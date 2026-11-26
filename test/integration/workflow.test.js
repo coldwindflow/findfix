@@ -801,7 +801,6 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
           technician_id: tech.user_id,
         };
         const first = await command("/api/jobs", body, a);
-        const next = await command("/api/jobs", { ...body, minute: 660 }, a);
         h.setTime(first.start_at);
         for (const action of ["accept_assignment", "travel"])
           await command(`/api/jobs/${first.id}/transition`, { action }, tech);
@@ -823,6 +822,21 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
             extra_min: 30,
           },
           tech,
+        );
+        // The extension fit when proposed; a booking taken afterwards makes it collide at acceptance time.
+        const next = await command("/api/jobs", { ...body, minute: 660 }, a);
+        assert.equal(
+          (
+            await h.request(
+              "POST",
+              `/api/jobs/${first.id}/quotes`,
+              { reason: "Already colliding", delta_satang: 1, extra_min: 30 },
+              tech,
+              { "Idempotency-Key": randomUUID() },
+            )
+          ).data.error,
+          "QUOTE_OUTSIDE_SCHEDULE",
+          "a proposal that already collides is refused up front",
         );
         assert.equal(
           (
