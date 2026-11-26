@@ -1,0 +1,223 @@
+'use strict';
+const {fail,text,integer,uuid,hash,canonical,audit}=require('./lib');
+const {ownCustomer,staff}=require('./business');
+const {durationPresets,dateText,hhmm,calendarLock,quote,instant,candidates,allocate}=require('./scheduling/core');
+const {validateLockedDaySafeEdit}=require('./scheduling/cwf/calendar');
+async function idempotent(db,req,ctx,work) {
+ const key=text(req.headers['idempotency-key'],100);
+ const fingerprint=hash(JSON.stringify(canonical({method:req.method,path:req.path,body:req.body})));
+ await db.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))',[ctx.tenant_id,ctx.user_id+key]);
+ const previous=await db.query('SELECT * FROM idempotency WHERE tenant_id=$1 AND actor_id=$2 AND key=$3',[ctx.tenant_id,ctx.user_id,key]);
+ if(previous.rowCount) {if(previous.rows[0].fingerprint!==fingerprint) fail(409,'IDEMPOTENCY_CONFLICT');return previous.rows[0].response;}
+ const result=await work();
+ await db.query('INSERT INTO idempotency(tenant_id,actor_id,key,fingerprint,response) VALUES($1,$2,$3,$4,$5)',[ctx.tenant_id,ctx.user_id,key,fingerprint,result]);return result;
+}
+async function jobFor(db,ctx,id,{lock=false,offer=false}={}) {
+ const r=await db.query(`SELECT j.* FROM jobs j WHERE j.tenant_id=$1 AND j.id=$2 ${lock?'FOR UPDATE':''}`,[ctx.tenant_id,uuid(id)]);
+ if(!r.rowCount) fail(404,'NOT_FOUND');const job=r.rows[0];
+ if(ctx.role==='customer' && job.customer_id!==(await ownCustomer(db,ctx)).id) fail(404,'NOT_FOUND');
+ if(ctx.role==='technician' && job.technician_id!==ctx.user_id) {
+  if(!offer || !(await db.query("SELECT 1 FROM offers WHERE tenant_id=$1 AND job_id=$2 AND technician_id=$3",[ctx.tenant_id,job.id,ctx.user_id])).rowCount) fail(404,'NOT_FOUND');
+ }
+ if(ctx.role==='accountant') fail(403,'ROLE_FORBIDDEN');return job;
+}
+async function dateMinute(db,ctx,job) {
+ return (await db.query("SELECT ($1::timestamptz AT TIME ZONE $2)::date::text AS date, (extract(hour from $1::timestamptz AT TIME ZONE $2)*60+extract(minute from $1::timestamptz AT TIME ZONE $2))::int AS minute",[job.start_at,ctx.timezone])).rows[0];
+}
+async function expireOffers(db,ctx,jobId) {
+ await db.query("UPDATE offers SET status='expired' WHERE tenant_id=$1 AND job_id=$2 AND status='pending' AND expires_at<=now()",[ctx.tenant_id,jobId]);
+ const result=await db.query(`UPDATE jobs SET state='ADMIN_FALLBACK',version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND state='SEARCHING'
+   AND NOT EXISTS(SELECT 1 FROM offers WHERE tenant_id=$1 AND job_id=$2 AND status='pending') RETURNING id`,[ctx.tenant_id,jobId]);
+ if(result.rowCount) await audit(db,ctx,'dispatch.fallback',jobId);
+}
+function installJobs(route) {
+ route('get','/api/duration-presets',staff,async()=>durationPresets);
+ route('post','/api/availability',[...staff,'customer'],async(db,req,ctx)=>{
+  const date=dateText(req.body.date),q=await quote(db,ctx,req.body.items),slots=[];
+  for(let minute=0;minute<1440;minute+=ctx.step_min) {
+   const eligible=await candidates(db,ctx,date,minute,q);
+   if(eligible.length) slots.push({minute,start:hhmm(minute),available:true});
+  }
+  return {...q,slots,timezone:ctx.timezone};
+ });
+ route('get','/api/jobs',[...staff,'customer','technician'],async(db,req,ctx)=>{
+  const customer=ctx.role==='customer'?(await ownCustomer(db,ctx)).id:null;
+  return (await db.query(`SELECT j.*,c.name AS customer_name,s.name AS site_name,s.address,u.name AS technician_name
+    FROM jobs j JOIN customers c ON c.tenant_id=j.tenant_id AND c.id=j.customer_id JOIN sites s ON s.tenant_id=j.tenant_id AND s.id=j.site_id LEFT JOIN users u ON u.id=j.technician_id
+    WHERE j.tenant_id=$1 AND ($2::uuid IS NULL OR j.customer_id=$2) AND ($3::uuid IS NULL OR j.technician_id=$3) ORDER BY j.start_at DESC LIMIT 200`,[ctx.tenant_id,customer,ctx.role==='technician'?ctx.user_id:null])).rows;
+ });
+ route('get','/api/jobs/:id',[...staff,'customer','technician'],async(db,req,ctx)=>{
+  const job=await jobFor(db,ctx,req.params.id);
+  const evidence=(await db.query('SELECT id,note,checklist,photo_type,created_at FROM work_evidence WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at',[ctx.tenant_id,job.id])).rows;
+  const quotes=(await db.query('SELECT * FROM change_quotes WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at',[ctx.tenant_id,job.id])).rows;
+  return {...job,evidence,quotes};
+ });
+ route('post','/api/jobs',[...staff,'customer'],async(db,req,ctx)=>idempotent(db,req,ctx,async()=>{
+  await calendarLock(db,ctx);
+  const b=req.body,mode=b.mode||'scheduled';if(!['scheduled','urgent'].includes(mode)) fail(400,'INVALID_MODE');
+  const customer=ctx.role==='customer'?(await ownCustomer(db,ctx)).id:uuid(b.customer_id),site=uuid(b.site_id);
+  if(!(await db.query('SELECT 1 FROM sites WHERE tenant_id=$1 AND id=$2 AND customer_id=$3',[ctx.tenant_id,site,customer])).rowCount) fail(404,'SITE_NOT_FOUND');
+  const q=await quote(db,ctx,b.items);
+  for(const line of q.lines) if(line.asset_id && !(await db.query('SELECT 1 FROM assets WHERE tenant_id=$1 AND id=$2 AND site_id=$3',[ctx.tenant_id,line.asset_id,site])).rowCount) fail(404,'ASSET_NOT_FOUND');
+  const date=dateText(b.date),minute=integer(b.minute,0,1439),time=await instant(db,ctx,date,minute);
+  if(time.start_at<time.current_time) fail(409,'SLOT_IN_PAST');
+  let eligible=await candidates(db,ctx,date,minute,q,{urgent:mode==='urgent'});
+  if(b.technician_id && ctx.role!=='customer') eligible=eligible.filter(t=>t.id===uuid(b.technician_id));
+  if(mode==='scheduled'&&!eligible.length) fail(409,'CUSTOMER_SLOT_STALE');
+  const tech=mode==='scheduled'?eligible[0].id:null;
+  const source=ctx.role==='customer'?'OWN':(b.source||'OWN');if(!['OWN','MARKETPLACE','REFERRAL'].includes(source)) fail(400,'INVALID_SOURCE');
+  const job=(await db.query(`INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,[ctx.tenant_id,customer,site,tech,source,mode,tech?'CONFIRMED':eligible.length?'SEARCHING':'ADMIN_FALLBACK',time.start_at,q.duration_min,ctx.buffer_min,q.units,q.price_satang,{lines:q.lines,timezone:ctx.timezone}])).rows[0];
+  if(tech) await allocate(db,ctx,job,tech);
+  else for(const t of eligible) await db.query("INSERT INTO offers(tenant_id,job_id,technician_id,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes')",[ctx.tenant_id,job.id,t.id]);
+  await audit(db,ctx,'booking.created',job.id,{source,mode});return job;
+ }));
+ route('post','/api/jobs/:id/assign',staff,async(db,req,ctx)=>{
+  await calendarLock(db,ctx);const job=await jobFor(db,ctx,req.params.id,{lock:true});
+  return idempotent(db,req,ctx,async()=>{
+   if(!['CONFIRMED','SEARCHING','ADMIN_FALLBACK'].includes(job.state)) fail(409,'INVALID_TRANSITION');
+   const when=await dateMinute(db,ctx,job),id=uuid(req.body.technician_id);
+   const eligible=await candidates(db,{...ctx,buffer_min:job.buffer_min},when.date,when.minute,{...job,lines:job.snapshot.lines},{ignoreJob:job.id,publicOnly:false});
+   if(!eligible.some(t=>t.id===id)) fail(409,'CUSTOMER_SLOT_STALE');
+   await allocate(db,ctx,job,id);
+   const r=await db.query("UPDATE jobs SET technician_id=$3,state='CONFIRMED',technician_accepted=false,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",[ctx.tenant_id,job.id,id]);
+   await db.query("UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'",[ctx.tenant_id,job.id]);
+   await audit(db,ctx,'job.assigned',job.id,{technician_id:id});return r.rows[0];
+  });
+ });
+ route('post','/api/jobs/:id/transition',[...staff,'technician','customer'],async(db,req,ctx)=>{
+  await calendarLock(db,ctx);const job=await jobFor(db,ctx,req.params.id,{lock:true});
+  return idempotent(db,req,ctx,async()=>{
+   const action=req.body.action;
+   if(action==='accept_assignment') {
+    if(ctx.role!=='technician'||job.state!=='CONFIRMED') fail(403,'ROLE_OR_STATE_FORBIDDEN');
+    const r=await db.query('UPDATE jobs SET technician_accepted=true,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *',[ctx.tenant_id,job.id]);
+    await audit(db,ctx,'assignment.accepted',job.id);return r.rows[0];
+   }
+   const transitions={travel:['CONFIRMED','EN_ROUTE'],checkin:['EN_ROUTE','IN_PROGRESS'],pause:['IN_PROGRESS','PAUSED'],resume:['PAUSED','IN_PROGRESS'],complete:['IN_PROGRESS','COMPLETION_SUBMITTED'],approve:['COMPLETION_SUBMITTED','ACCEPTED']};
+   let next;
+   if(action==='cancel') {
+    if(!['owner','admin','dispatcher','customer'].includes(ctx.role)) fail(403,'ROLE_FORBIDDEN');
+    if(job.state==='CANCELLED') return job;
+    if(!['CONFIRMED','EN_ROUTE','SEARCHING','ADMIN_FALLBACK'].includes(job.state)) fail(409,'INVALID_TRANSITION');
+    text(req.body.reason,1000);next='CANCELLED';
+   } else {
+    const pair=transitions[action];if(!pair||job.state!==pair[0]) fail(409,'INVALID_TRANSITION');next=pair[1];
+    if(action==='approve') {if(ctx.role!=='customer') fail(403,'CUSTOMER_APPROVAL_REQUIRED');}
+    else if(ctx.role!=='technician'||!job.technician_accepted) fail(403,'ASSIGNED_ACCEPTED_TECHNICIAN_REQUIRED');
+    if(['pause','resume'].includes(action)) text(req.body.reason,1000);
+    if(action==='complete') {
+     if(!(await db.query("SELECT 1 FROM work_evidence WHERE tenant_id=$1 AND job_id=$2 AND photo IS NOT NULL AND checklist @> '{\"safety\":true,\"service\":true,\"cleanup\":true}'::jsonb",[ctx.tenant_id,job.id])).rowCount) fail(409,'COMPLETION_EVIDENCE_REQUIRED');
+     if((await db.query("SELECT 1 FROM change_quotes WHERE tenant_id=$1 AND job_id=$2 AND status='PROPOSED' AND expires_at>now()",[ctx.tenant_id,job.id])).rowCount) fail(409,'QUOTE_DECISION_REQUIRED');
+    }
+   }
+   const r=await db.query('UPDATE jobs SET state=$3,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *',[ctx.tenant_id,job.id,next]);
+   if(next==='CANCELLED') {
+    await db.query('UPDATE allocations SET active=false WHERE tenant_id=$1 AND job_id=$2',[ctx.tenant_id,job.id]);
+    await db.query("UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'",[ctx.tenant_id,job.id]);
+   }
+   // Completion/approval deliberately retain the booked travel buffer.
+   await audit(db,ctx,`job.${action}`,job.id,{from:job.state,to:next,reason:req.body.reason||null});return r.rows[0];
+  });
+ });
+ route('post','/api/jobs/:id/evidence',['technician'],async(db,req,ctx)=>{
+  const job=await jobFor(db,ctx,req.params.id,{lock:true});
+  return idempotent(db,req,ctx,async()=>{
+   if(job.state!=='IN_PROGRESS') fail(409,'INVALID_TRANSITION');
+   const b=req.body,checklist=b.checklist;
+   if(!checklist||['safety','service','cleanup'].some(k=>typeof checklist[k]!=='boolean')) fail(400,'CHECKLIST_REQUIRED');
+   let photo=null,type=null;
+   if(b.photo_base64) {
+    if(typeof b.photo_base64!=='string'||! /^[A-Za-z0-9+/]+={0,2}$/.test(b.photo_base64)) fail(400,'INVALID_PHOTO');
+    photo=Buffer.from(b.photo_base64,'base64');if(photo.length>1048576) fail(413,'PHOTO_TOO_LARGE');
+    type=photo.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))?'image/png':photo[0]===255&&photo[1]===216&&photo[2]===255?'image/jpeg':null;
+    if(!type) fail(400,'INVALID_PHOTO');
+   }
+   const r=await db.query('INSERT INTO work_evidence(tenant_id,job_id,actor_id,note,checklist,photo,photo_type) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,job_id,note,checklist,photo_type,created_at',[ctx.tenant_id,job.id,ctx.user_id,text(b.note,4000),Object.fromEntries(['safety','service','cleanup'].map(k=>[k,checklist[k]])),photo,type]);
+   await audit(db,ctx,'evidence.created',job.id,{evidence_id:r.rows[0].id});return r.rows[0];
+  });
+ });
+ route('get','/api/jobs/:id/evidence/:evidenceId',[...staff,'customer','technician'],async(db,req,ctx)=>{
+  const job=await jobFor(db,ctx,req.params.id);
+  const r=await db.query("SELECT id,note,checklist,photo_type,encode(photo,'base64') AS photo_base64 FROM work_evidence WHERE tenant_id=$1 AND job_id=$2 AND id=$3",[ctx.tenant_id,job.id,uuid(req.params.evidenceId)]);
+  if(!r.rowCount) fail(404,'NOT_FOUND');return r.rows[0];
+ });
+ route('post','/api/jobs/:id/quotes',[...staff,'technician'],async(db,req,ctx)=>{
+  const job=await jobFor(db,ctx,req.params.id,{lock:true});
+  return idempotent(db,req,ctx,async()=>{
+   if(job.state!=='IN_PROGRESS') fail(409,'INVALID_TRANSITION');
+   await db.query("UPDATE change_quotes SET status='SUPERSEDED' WHERE tenant_id=$1 AND job_id=$2 AND status='PROPOSED'",[ctx.tenant_id,job.id]);
+   const r=await db.query('INSERT INTO change_quotes(tenant_id,job_id,reason,delta_satang,extra_min) VALUES($1,$2,$3,$4,$5) RETURNING *',[ctx.tenant_id,job.id,text(req.body.reason,1000),integer(req.body.delta_satang,0,100000000),integer(req.body.extra_min,0,720)]);
+   await audit(db,ctx,'quote.proposed',job.id,{quote_id:r.rows[0].id});return r.rows[0];
+  });
+ });
+ route('post','/api/jobs/:id/quotes/:quoteId/decision',['customer'],async(db,req,ctx)=>{
+  await calendarLock(db,ctx);const job=await jobFor(db,ctx,req.params.id,{lock:true});
+  return idempotent(db,req,ctx,async()=>{
+   if(job.state!=='IN_PROGRESS') fail(409,'INVALID_TRANSITION');
+   const qr=await db.query("SELECT * FROM change_quotes WHERE tenant_id=$1 AND job_id=$2 AND id=$3 AND status='PROPOSED' AND expires_at>now() FOR UPDATE",[ctx.tenant_id,job.id,uuid(req.params.quoteId)]);
+   if(!qr.rowCount) fail(409,'QUOTE_EXPIRED_OR_DECIDED');const q=qr.rows[0];
+   if(typeof req.body.accept!=='boolean') fail(400,'DECISION_REQUIRED');
+   if(req.body.accept) {
+    integer(job.duration_min+q.extra_min,1,1440);integer(job.price_satang+q.delta_satang,0,2147483647);
+    await allocate(db,ctx,{...job,duration_min:job.duration_min+q.extra_min},job.technician_id);
+    await db.query('UPDATE jobs SET duration_min=duration_min+$3,price_satang=price_satang+$4,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2',[ctx.tenant_id,job.id,q.extra_min,q.delta_satang]);
+   }
+   const r=await db.query('UPDATE change_quotes SET status=$4 WHERE tenant_id=$1 AND job_id=$2 AND id=$3 RETURNING *',[ctx.tenant_id,job.id,q.id,req.body.accept?'APPLIED':'DECLINED']);
+   await audit(db,ctx,req.body.accept?'quote.applied':'quote.declined',job.id,{quote_id:q.id});return r.rows[0];
+  });
+ });
+ route('post','/api/technicians/ready',['technician'],async(db,req,ctx)=>{
+  if(typeof req.body.ready!=='boolean') fail(400,'INVALID_READY');
+  const r=await db.query("UPDATE technicians SET urgent_ready_until=CASE WHEN $3 THEN now()+interval '4 hours' ELSE NULL END WHERE tenant_id=$1 AND id=$2 RETURNING urgent_ready_until",[ctx.tenant_id,ctx.user_id,req.body.ready]);
+  if(!r.rowCount) fail(404,'TECHNICIAN_PROFILE_REQUIRED');await audit(db,ctx,'technician.readiness',ctx.user_id,{ready:req.body.ready});return r.rows[0];
+ });
+ route('get','/api/offers',['technician'],async(db,req,ctx)=>(await db.query(`SELECT o.id,o.job_id,o.expires_at,j.start_at,j.duration_min,j.snapshot FROM offers o JOIN jobs j ON j.tenant_id=o.tenant_id AND j.id=o.job_id WHERE o.tenant_id=$1 AND o.technician_id=$2 AND o.status='pending' AND o.expires_at>now() AND j.state='SEARCHING' ORDER BY o.expires_at`,[ctx.tenant_id,ctx.user_id])).rows);
+ route('post','/api/jobs/:id/offer',['technician'],async(db,req,ctx)=>{
+  await calendarLock(db,ctx);const job=await jobFor(db,ctx,req.params.id,{lock:true,offer:true});
+  return idempotent(db,req,ctx,async()=>{
+   await expireOffers(db,ctx,job.id);
+   const offer=await db.query("SELECT id FROM offers WHERE tenant_id=$1 AND job_id=$2 AND technician_id=$3 AND status='pending' AND expires_at>now() FOR UPDATE",[ctx.tenant_id,job.id,ctx.user_id]);
+   if(!offer.rowCount||job.state!=='SEARCHING') fail(409,'OFFER_NOT_AVAILABLE');
+   if(typeof req.body.accept!=='boolean') fail(400,'DECISION_REQUIRED');
+   if(req.body.accept) {
+    const when=await dateMinute(db,ctx,job),eligible=await candidates(db,{...ctx,buffer_min:job.buffer_min},when.date,when.minute,{...job,lines:job.snapshot.lines},{urgent:true});
+    if(!eligible.some(t=>t.id===ctx.user_id)) fail(409,'CUSTOMER_SLOT_STALE');
+    await allocate(db,ctx,job,ctx.user_id);
+    await db.query("UPDATE jobs SET state='CONFIRMED',technician_id=$3,technician_accepted=true,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",[ctx.tenant_id,job.id,ctx.user_id]);
+    await db.query("UPDATE offers SET status=CASE WHEN technician_id=$3 THEN 'accepted' ELSE 'cancelled' END WHERE tenant_id=$1 AND job_id=$2 AND status='pending'",[ctx.tenant_id,job.id,ctx.user_id]);
+   } else {
+    await db.query("UPDATE offers SET status='declined' WHERE tenant_id=$1 AND id=$2",[ctx.tenant_id,offer.rows[0].id]);await expireOffers(db,ctx,job.id);
+   }
+   await audit(db,ctx,req.body.accept?'offer.accepted':'offer.declined',job.id);return {id:job.id,accepted:req.body.accept};
+  });
+ });
+ route('post','/api/jobs/:id/dispatch',staff,async(db,req,ctx)=>{
+  await calendarLock(db,ctx);const job=await jobFor(db,ctx,req.params.id,{lock:true});
+  return idempotent(db,req,ctx,async()=>{
+   if(!['SEARCHING','ADMIN_FALLBACK'].includes(job.state)) fail(409,'INVALID_TRANSITION');
+   const when=await dateMinute(db,ctx,job),eligible=await candidates(db,{...ctx,buffer_min:job.buffer_min},when.date,when.minute,{...job,lines:job.snapshot.lines},{urgent:true});
+   for(const tech of eligible) await db.query("INSERT INTO offers(tenant_id,job_id,technician_id,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes') ON CONFLICT(tenant_id,job_id,technician_id) DO UPDATE SET status='pending',expires_at=EXCLUDED.expires_at",[ctx.tenant_id,job.id,tech.id]);
+   await db.query('UPDATE jobs SET state=$3,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2',[ctx.tenant_id,job.id,eligible.length?'SEARCHING':'ADMIN_FALLBACK']);
+   await audit(db,ctx,'dispatch.rebroadcast',job.id,{offer_count:eligible.length});return {id:job.id,offer_count:eligible.length};
+  });
+ });
+ route('post','/api/dispatch/sweep',staff,async(db,req,ctx)=>{
+  await calendarLock(db,ctx);const pending=await db.query("SELECT id FROM jobs WHERE tenant_id=$1 AND state='SEARCHING' FOR UPDATE",[ctx.tenant_id]);
+  for(const job of pending.rows) await expireOffers(db,ctx,job.id);return {checked:pending.rowCount};
+ });
+ route('get','/api/work-days',[...staff,'technician'],async(db,req,ctx)=>(await db.query('SELECT * FROM work_days WHERE tenant_id=$1 AND ($2::uuid IS NULL OR technician_id=$2) ORDER BY date DESC LIMIT 200',[ctx.tenant_id,ctx.role==='technician'?ctx.user_id:null])).rows);
+ route('post','/api/work-days',[...staff,'technician'],async(db,req,ctx)=>{
+  await calendarLock(db,ctx);const b=req.body,tech=ctx.role==='technician'?ctx.user_id:uuid(b.technician_id),date=dateText(b.date);
+  if(typeof b.available!=='boolean') fail(400,'INVALID_AVAILABILITY');
+  const start=integer(b.start_min,0,1439),end=integer(b.end_min,1,1440),max=integer(b.max_jobs,1,20),units=b.max_units==null?null:integer(b.max_units,1,99);
+  const usage=(await db.query(`SELECT count(*)::int AS jobs_count,COALESCE(sum(j.units),0)::int AS units_count,min(extract(hour from j.start_at AT TIME ZONE $3)*60+extract(minute from j.start_at AT TIME ZONE $3))::int AS earliest_start_min,
+    max(extract(hour from j.start_at AT TIME ZONE $3)*60+extract(minute from j.start_at AT TIME ZONE $3)+j.duration_min)::int AS latest_end_min
+    FROM jobs j JOIN allocations a ON a.tenant_id=j.tenant_id AND a.job_id=j.id WHERE j.tenant_id=$1 AND a.technician_id=$2 AND a.active AND (j.start_at AT TIME ZONE $3)::date=$4::date`,[ctx.tenant_id,tech,ctx.timezone,date])).rows[0];
+  const safe=validateLockedDaySafeEdit({can_accept_advance_job:b.available,day_status:b.available?'advance_only':'unavailable',start_time:hhmm(start),end_time:hhmm(end),max_jobs_per_day:max,max_units_per_day:units},usage);
+  if(!safe.ok) fail(409,safe.code);
+  const r=await db.query('INSERT INTO work_days(tenant_id,technician_id,date,available,start_min,end_min,max_jobs,max_units) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(tenant_id,technician_id,date) DO UPDATE SET available=EXCLUDED.available,start_min=EXCLUDED.start_min,end_min=EXCLUDED.end_min,max_jobs=EXCLUDED.max_jobs,max_units=EXCLUDED.max_units RETURNING *',[ctx.tenant_id,tech,date,b.available,start,end,max,units]);
+  await audit(db,ctx,'calendar.updated',tech,{date});return r.rows[0];
+ });
+}
+module.exports={installJobs,jobFor,idempotent};

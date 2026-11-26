@@ -1,0 +1,122 @@
+'use strict';
+const crypto = require('node:crypto');
+const { promisify } = require('node:util');
+const scrypt = promisify(crypto.scrypt);
+const { fail, text, email, hash, token, uuid, audit } = require('./lib');
+async function passwordHash(password) {
+  if (typeof password !== 'string' || password.length < 12 || password.length > 128) fail(400, 'PASSWORD_12_TO_128');
+  const salt = token();
+  const derived = await scrypt(password, salt, 64);
+  return `${salt}:${derived.toString('hex')}`;
+}
+async function passwordMatches(password, stored) {
+  if (typeof password !== 'string' || password.length > 128) return false;
+  const [salt, hex] = (stored || 'dummy:').split(':');
+  const derived = await scrypt(password, salt, 64);
+  const expected = Buffer.from(hex, 'hex');
+  return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
+}
+function sessionToken(req) {
+  return (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith('ff_session='))?.slice(11) || '';
+}
+function cookie(res, value, age = 43200) {
+  res.setHeader('Set-Cookie', `ff_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}`);
+}
+async function newSession(db, res, user, tenantId) {
+  const secret = token(), csrf = token();
+  await db.query('INSERT INTO sessions(token_hash,user_id,tenant_id,csrf_token) VALUES($1,$2,$3,$4)', [hash(secret), user.id, tenantId, csrf]);
+  // Cookie applied only after transaction commits by the public route wrapper.
+  res.locals.sessionSecret = secret;
+  return { user_id: user.id, tenant_id: tenantId, csrf_token: csrf };
+}
+async function rateLimit(db, key) {
+  const r = await db.query(`INSERT INTO auth_limits(key_hash,expires_at) VALUES($1,now()+interval '15 minutes')
+    ON CONFLICT(key_hash) DO UPDATE SET attempts=CASE WHEN auth_limits.expires_at<now() THEN 1 ELSE auth_limits.attempts+1 END,
+    expires_at=CASE WHEN auth_limits.expires_at<now() THEN now()+interval '15 minutes' ELSE auth_limits.expires_at END RETURNING attempts`, [hash(key)]);
+  if (r.rows[0].attempts > 30) fail(429, 'TOO_MANY_ATTEMPTS');
+}
+async function context(client, req) {
+  const r = await client.query(`SELECT s.user_id,s.tenant_id,s.csrf_token,m.role,t.status,t.name AS tenant_name,t.slug,t.timezone,t.buffer_min,t.step_min,u.name
+    FROM sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id
+    JOIN tenants t ON t.id=m.tenant_id JOIN users u ON u.id=m.user_id
+    WHERE s.token_hash=$1 AND s.expires_at>now() AND m.active=true AND t.status<>'closed' FOR SHARE OF s,m,t`, [hash(sessionToken(req))]);
+  if (!r.rowCount) fail(401, 'AUTH_REQUIRED');
+  const ctx = r.rows[0];
+  await client.query("SELECT set_config('app.tenant_id',$1,true)", [ctx.tenant_id]);
+  if (!['GET','HEAD'].includes(req.method)) {
+    if (req.headers['x-csrf-token'] !== ctx.csrf_token) fail(403, 'CSRF_REJECTED');
+    if (!['trial','active'].includes(ctx.status) && req.path !== '/api/logout') fail(403, 'TENANT_READ_ONLY');
+  }
+  return ctx;
+}
+function roles(ctx, permitted) { if (!permitted.includes(ctx.role)) fail(403, 'ROLE_FORBIDDEN'); }
+function installAuth(app, db, route, origin) {
+  function publicPost(path, fn) {
+    app.post(path, async (req, res, next) => {
+      try {
+        await rateLimit(db.pool, `${req.ip}:${path}`);
+        const result = await db.tx(null, client => fn(client, req, res));
+        if (res.locals.sessionSecret) cookie(res, res.locals.sessionSecret);
+        res.status(201).json(result);
+      } catch (e) { next(e); }
+    });
+  }
+  publicPost('/api/register', async (client, req, res) => {
+    const b = req.body;
+    const mail = email(b.email), name = text(b.name), tenantName = text(b.tenant_name), slug = text(b.slug, 50);
+    if (!/^[a-z0-9][a-z0-9-]{2,49}$/.test(slug)) fail(400, 'INVALID_SLUG');
+    const pwd = await passwordHash(b.password);
+    const u = (await client.query('INSERT INTO users(email,password_hash,name) VALUES($1,$2,$3) RETURNING id', [mail,pwd,name])).rows[0];
+    const t = (await client.query('INSERT INTO tenants(name,slug) VALUES($1,$2) RETURNING id', [tenantName,slug])).rows[0];
+    await client.query('INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,\'owner\')',[t.id,u.id]);
+    await client.query("SELECT set_config('app.tenant_id',$1,true)",[t.id]);
+    await audit(client,{tenant_id:t.id,user_id:u.id},'tenant.created',t.id);
+    return newSession(client,res,u,t.id);
+  });
+  publicPost('/api/login', async (client,req,res) => {
+    const r = await client.query(`SELECT u.id,u.password_hash,m.tenant_id FROM users u JOIN memberships m ON m.user_id=u.id
+      JOIN tenants t ON t.id=m.tenant_id WHERE u.email=$1 AND t.slug=$2 AND m.active AND t.status<>'closed'`, [email(req.body.email),text(req.body.slug,50)]);
+    const match = await passwordMatches(req.body.password,r.rows[0]?.password_hash);
+    if (!match || !r.rowCount) fail(401,'INVALID_CREDENTIALS');
+    return newSession(client,res,r.rows[0],r.rows[0].tenant_id);
+  });
+  publicPost('/api/invitations/accept', async (client,req,res) => {
+    const r = await client.query(`SELECT i.* FROM invitations i JOIN tenants t ON t.id=i.tenant_id
+      WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() AND t.status IN ('trial','active') FOR UPDATE OF i`, [hash(text(req.body.token,100))]);
+    if (!r.rowCount) fail(410,'INVITATION_EXPIRED');
+    const invite = r.rows[0];
+    let user = (await client.query('SELECT id,password_hash FROM users WHERE email=$1',[invite.email])).rows[0];
+    if (user) { if (!await passwordMatches(req.body.password,user.password_hash)) fail(401,'INVALID_CREDENTIALS'); }
+    else user = (await client.query('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) RETURNING id',[invite.email,text(req.body.name),await passwordHash(req.body.password)])).rows[0];
+    // Existing membership cannot be elevated or reactivated by an invitation.
+    await client.query('INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,$3)',[invite.tenant_id,user.id,invite.role]);
+    await client.query('UPDATE invitations SET used_at=now() WHERE tenant_id=$1 AND id=$2',[invite.tenant_id,invite.id]);
+    await client.query("SELECT set_config('app.tenant_id',$1,true)",[invite.tenant_id]);
+    await audit(client,{tenant_id:invite.tenant_id,user_id:user.id},'membership.accepted',user.id,{role:invite.role});
+    return newSession(client,res,user,invite.tenant_id);
+  });
+  route('get','/api/session',null,async (client,req,ctx) => ctx);
+  route('post','/api/logout',null,async (client,req,ctx,res) => {
+    await client.query('DELETE FROM sessions WHERE token_hash=$1 AND user_id=$2',[hash(sessionToken(req)),ctx.user_id]);
+    res.locals.clearCookie=true;
+    return {ok:true};
+  });
+  route('get','/api/members',['owner','admin','dispatcher'],async (client,req,ctx) => (await client.query(`SELECT m.user_id,m.role,m.active,u.name,u.email FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.tenant_id=$1 ORDER BY u.name`,[ctx.tenant_id])).rows);
+  route('post','/api/invitations',['owner','admin'],async (client,req,ctx) => {
+    const role = req.body.role;
+    if (!['admin','dispatcher','technician','accountant','customer'].includes(role) || (ctx.role==='admin' && role==='admin')) fail(403,'ROLE_FORBIDDEN');
+    const secret = token();
+    const r = await client.query('INSERT INTO invitations(tenant_id,email,role,token_hash) VALUES($1,$2,$3,$4) RETURNING id',[ctx.tenant_id,email(req.body.email),role,hash(secret)]);
+    await audit(client,ctx,'invitation.created',r.rows[0].id,{role});
+    return {id:r.rows[0].id, invitation_url:`${origin}/#invite=${secret}`};
+  });
+  route('patch','/api/members/:id',['owner'],async (client,req,ctx) => {
+    const id = uuid(req.params.id);
+    if (id===ctx.user_id || typeof req.body.active!=='boolean') fail(400,'INVALID_MEMBERSHIP_CHANGE');
+    const r = await client.query("UPDATE memberships SET active=$3 WHERE tenant_id=$1 AND user_id=$2 AND role<>'owner' RETURNING user_id",[ctx.tenant_id,id,req.body.active]);
+    if (!r.rowCount) fail(404,'NOT_FOUND');
+    await audit(client,ctx,'membership.changed',id,{active:req.body.active});
+    return {ok:true};
+  });
+}
+module.exports = { installAuth, context, roles, cookie, passwordHash, passwordMatches };

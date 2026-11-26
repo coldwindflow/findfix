@@ -1,0 +1,23 @@
+{
+  "name": "findfix",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FindFix local multi-tenant service operations",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node --env-file=.env server/main.js",
+    "migrate": "node --env-file=.env scripts/migrate.js",
+    "test": "node --test test/*.test.js",
+    "test:integration": "node --env-file=.env --test --test-concurrency=1 test/integration/*.test.js",
+    "test:browser": "node --env-file=.env scripts/browser-test.js"
+  },
+  "dependencies": {
+    "express": "4.22.3",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}
