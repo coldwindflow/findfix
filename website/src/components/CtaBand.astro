@@ -1,0 +1,21 @@
+---
+import Icon from './Icon.astro';
+const {
+  title = 'อยากรู้ว่า FindFix เหมาะกับกิจการของคุณไหม',
+  text = 'ดูโครงสร้างของระบบและแผนการเปิดตัว หรือติดต่อทีมงานเพื่อพูดคุยโจทย์ของธุรกิจคุณ',
+  primary = { href: '/contact', label: 'ติดต่อทีม FindFix' },
+  secondary = { href: '/features', label: 'ดูฟีเจอร์ทั้งหมด' },
+} = Astro.props;
+---
+<section class="section--tight">
+  <div class="container">
+    <div class="cta-band reveal">
+      <h2>{title}</h2>
+      <p>{text}</p>
+      <div class="btn-row">
+        <a class="btn btn--gold" href={primary.href}>{primary.label}<Icon name="arrow" class="arrow" /></a>
+        <a class="btn btn--on-navy" href={secondary.href}>{secondary.label}</a>
+      </div>
+    </div>
+  </div>
+</section>

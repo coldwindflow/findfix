@@ -1,0 +1,75 @@
+/* FindFix website design tokens. Brand values follow docs/DESIGN.md (proposed, not measured standards). */
+@font-face{font-family:'IBM Plex Sans Thai';font-weight:400;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-400-normal.woff2') format('woff2');unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}
+@font-face{font-family:'IBM Plex Sans Thai';font-weight:400;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'IBM Plex Sans Thai';font-weight:500;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-500-normal.woff2') format('woff2');unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}
+@font-face{font-family:'IBM Plex Sans Thai';font-weight:500;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-500-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'IBM Plex Sans Thai';font-weight:600;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-600-normal.woff2') format('woff2');unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}
+@font-face{font-family:'IBM Plex Sans Thai';font-weight:600;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'IBM Plex Sans Thai';font-weight:700;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-700-normal.woff2') format('woff2');unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}
+@font-face{font-family:'IBM Plex Sans Thai';font-weight:700;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-700-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Plus Jakarta Sans';font-weight:700;font-style:normal;font-display:swap;src:url('@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-700-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Plus Jakarta Sans';font-weight:800;font-style:normal;font-display:swap;src:url('@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-800-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+:root {
+  /* Brand */
+  --navy-950: #041a3a;
+  --navy-900: #06234d;
+  --navy-800: #0b2f66;
+  --navy-700: #123d80;
+  --blue-600: #005bc5;
+  --blue-500: #1a74dc;
+  --blue-100: #dbeafe;
+  --blue-50: #eef5ff;
+  --green-600: #169c46;
+  --green-700: #0e7a34; /* text-safe green (AA on white) */
+  --green-100: #dcf5e4;
+  --green-50: #effaf2;
+  --gold-500: #ffc107;
+  --gold-400: #ffd24a;
+  --gold-100: #fff3c4;
+  --gold-800: #7a5a00; /* text-safe gold */
+
+  /* Neutral */
+  --bg: #ffffff;
+  --bg-soft: #f5f7fa;
+  --surface: #ffffff;
+  --line: #e1e7f0;
+  --line-strong: #c9d3e2;
+  --text: #14243b;
+  --text-soft: #4a5b75; /* AA on white and bg-soft */
+  --text-faint: #66768f;
+  --on-navy: #ffffff;
+  --on-navy-soft: #c9d8f0;
+
+  /* Type */
+  --font-sans: 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Leelawadee UI', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Leelawadee UI', system-ui, sans-serif;
+  --fs-xs: 0.8125rem;
+  --fs-sm: 0.9375rem;
+  --fs-base: 1.0625rem;
+  --fs-lg: 1.1875rem;
+  --fs-xl: clamp(1.3rem, 1.1rem + 0.7vw, 1.6rem);
+  --fs-2xl: clamp(1.7rem, 1.3rem + 1.6vw, 2.5rem);
+  --fs-3xl: clamp(2.1rem, 1.5rem + 2.6vw, 3.4rem);
+  --fs-hero: clamp(2.4rem, 1.5rem + 3.8vw, 4.25rem);
+  --lh-body: 1.7; /* Thai needs generous leading for stacked tone marks */
+  --lh-head: 1.28;
+
+  /* Spacing (4px base) */
+  --s-1: 0.25rem; --s-2: 0.5rem; --s-3: 0.75rem; --s-4: 1rem; --s-5: 1.5rem;
+  --s-6: 2rem; --s-7: 3rem; --s-8: 4rem; --s-9: 6rem; --s-10: 8rem;
+  --section-y: clamp(4rem, 3rem + 5vw, 7.5rem);
+  --container: 1200px;
+  --gutter: clamp(1.25rem, 0.5rem + 3vw, 2.5rem);
+
+  /* Shape and elevation */
+  --r-sm: 10px; --r-md: 16px; --r-lg: 24px; --r-pill: 999px;
+  --shadow-sm: 0 1px 2px rgba(6, 35, 77, 0.06), 0 1px 3px rgba(6, 35, 77, 0.05);
+  --shadow-md: 0 8px 24px -8px rgba(6, 35, 77, 0.16), 0 2px 6px rgba(6, 35, 77, 0.05);
+  --shadow-lg: 0 32px 64px -24px rgba(6, 35, 77, 0.35), 0 8px 20px -8px rgba(6, 35, 77, 0.12);
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --t-fast: 160ms; --t-med: 360ms; --t-slow: 700ms;
+  --header-h: 72px;
+}

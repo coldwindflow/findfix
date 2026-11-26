@@ -1,0 +1,11 @@
+---
+const { items } = Astro.props;
+---
+<div class="faq">
+  {items.map((f) => (
+    <details>
+      <summary>{f.q}</summary>
+      <div class="ans"><p>{f.a}</p></div>
+    </details>
+  ))}
+</div>

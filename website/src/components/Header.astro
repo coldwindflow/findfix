@@ -1,0 +1,26 @@
+---
+import Icon from './Icon.astro';
+import { brand, nav } from '../data/site.mjs';
+const { path = '/' } = Astro.props;
+const here = (href) => (path === href || path.startsWith(href + '/') ? 'page' : undefined);
+---
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand-link" href="/" aria-label="FindFix หน้าแรก">
+      <img src={brand.logo} alt="FindFix ทุกปัญหา หาช่างได้ที่นี่" width="128" height="64" decoding="async" fetchpriority="high" />
+    </a>
+    <nav class="nav-desktop" aria-label="เมนูหลัก">
+      <ul>
+        {nav.map((n) => <li><a class="nav-link" href={n.href} aria-current={here(n.href)}>{n.label}</a></li>)}
+      </ul>
+    </nav>
+    <a class="btn btn--primary header-cta" href="/contact">ติดต่อเรา</a>
+    <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="เปิดเมนู">
+      <Icon name="menu" class="i-open" /><Icon name="close" class="i-close" />
+    </button>
+  </div>
+  <nav class="mobile-nav" id="mobile-nav" aria-label="เมนูมือถือ" inert>
+    {nav.map((n) => <a class="m-link" href={n.href} aria-current={here(n.href)}>{n.label}<Icon name="arrow" class="m-arrow" /></a>)}
+    <a class="btn btn--primary" href="/contact">ติดต่อเรา</a>
+  </nav>
+</header>

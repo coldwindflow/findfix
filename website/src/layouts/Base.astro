@@ -1,0 +1,90 @@
+---
+import '../styles/global.css';
+import '../styles/home.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { brand } from '../data/site.mjs';
+
+const { title, description, path = Astro.url.pathname, jsonLd = [], noindex = false } = Astro.props;
+const site = Astro.site;
+const clean = path === '/' ? '/' : path.replace(/\/$/, '');
+const canonical = new URL(clean, site).href;
+const ogImage = new URL(brand.logo, site).href;
+const fullTitle = path === '/' ? title : `${title} | FindFix`;
+const orgLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  name: 'FindFix',
+  url: new URL('/', site).href,
+  logo: ogImage,
+  slogan: brand.tagline,
+};
+---
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#06234d" />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="data:," />
+    {noindex && <meta name="robots" content="noindex" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="FindFix" />
+    <meta property="og:locale" content="th_TH" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:alt" content="โลโก้ FindFix ทุกปัญหา หาช่างได้ที่นี่" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    <script is:inline>document.documentElement.classList.add('js');</script>
+    <script type="application/ld+json" set:html={JSON.stringify(orgLd)} />
+    {jsonLd.map((d) => <script type="application/ld+json" set:html={JSON.stringify(d)} />)}
+  </head>
+  <body>
+    <a class="skip-link" href="#main">ข้ามไปยังเนื้อหาหลัก</a>
+    <Header path={clean} />
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
+    <Footer />
+    <script>
+      const header = document.querySelector('.site-header');
+      const onScroll = () => header?.classList.toggle('scrolled', window.scrollY > 8);
+      onScroll();
+      window.addEventListener('scroll', onScroll, { passive: true });
+
+      const btn = document.getElementById('menu-btn');
+      const panel = document.getElementById('mobile-nav');
+      const setOpen = (open) => {
+        if (!btn || !panel) return;
+        btn.setAttribute('aria-expanded', String(open));
+        btn.setAttribute('aria-label', open ? 'ปิดเมนู' : 'เปิดเมนู');
+        panel.classList.toggle('open', open);
+        document.body.classList.toggle('nav-open', open);
+        if (open) panel.removeAttribute('inert');
+        else panel.setAttribute('inert', '');
+      };
+      btn?.addEventListener('click', () => setOpen(btn.getAttribute('aria-expanded') !== 'true'));
+      panel?.addEventListener('click', (e) => { if (e.target.closest('a')) setOpen(false); });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && btn?.getAttribute('aria-expanded') === 'true') { setOpen(false); btn.focus(); }
+      });
+      window.matchMedia('(min-width: 1060px)').addEventListener('change', (m) => { if (m.matches) setOpen(false); });
+
+      const els = document.querySelectorAll('.reveal');
+      if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+        }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+        els.forEach((el) => io.observe(el));
+      } else els.forEach((el) => el.classList.add('in'));
+    </script>
+  </body>
+</html>

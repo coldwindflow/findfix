@@ -1,0 +1,40 @@
+---
+import { brand, status } from '../data/site.mjs';
+const year = new Date().getFullYear();
+---
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="footer-logo" href="/" aria-label="FindFix หน้าแรก"><img src={brand.logo} alt="FindFix ทุกปัญหา หาช่างได้ที่นี่" width="150" height="76" loading="lazy" decoding="async" /></a>
+        <p>ซอฟต์แวร์บริหารธุรกิจบริการช่างสำหรับเจ้าของกิจการ ใช้ได้ครบด้วยตัวเอง โดยไม่ต้องพึ่ง Marketplace</p>
+      </div>
+      <div>
+        <h3>ผลิตภัณฑ์</h3>
+        <ul>
+          <li><a href="/features">ฟีเจอร์</a></li>
+          <li><a href="/solutions">โซลูชันตามธุรกิจ</a></li>
+          <li><a href="/how-it-works">วิธีการทำงาน</a></li>
+          <li><a href="/pricing">โครงสร้างราคา</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>บริษัท</h3>
+        <ul>
+          <li><a href="/about">เกี่ยวกับ FindFix</a></li>
+          <li><a href="/faq">คำถามที่พบบ่อย</a></li>
+          <li><a href="/contact">ติดต่อเรา</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>สถานะ</h3>
+        <p>{status.label}</p>
+        <p class="footer-status-sub">ยังไม่เปิดให้สมัครหรือเข้าสู่ระบบ</p>
+      </div>
+    </div>
+    <div class="footer-note">
+      <span>© {year} FindFix สงวนลิขสิทธิ์</span>
+      <span>{status.note}</span>
+    </div>
+  </div>
+</footer>
