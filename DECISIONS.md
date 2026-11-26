@@ -9,3 +9,5 @@ This is limited local engineering authorization, NOT evidence that G0/G1 busines
 ## M01 urgent appointment changes before assignment
 
 On 2026-11-26 the Founder selected “แอดมินคัดเลือก แล้วลูกค้ายืนยันก่อนจอง” for an alternative time offered by an unassigned technician. The owner/admin selects a proposal. Only the job's customer can confirm it. Confirmation must recheck availability and create the allocation atomically. A proposal or admin selection alone reserves no capacity.
+
+On 2026-11-27 the Founder designated Claude Code to review the local milestone after implementation. Independent review is pending. This decision sets the reviewer and timing only.

@@ -2,6 +2,8 @@ import {
   el,
   button,
   field,
+  coordinateFields,
+  siteCoordinates,
   select,
   form,
   modal,
@@ -32,9 +34,10 @@ export async function locations(ctx) {
         [
           field("ชื่อสถานที่", "name"),
           field("ที่อยู่", "address", { maxlength: 1000 }),
+          ...coordinateFields(),
         ],
         async (data) => {
-          await post("/sites", data);
+          await post("/sites", { ...data, ...siteCoordinates(data) });
           d.close();
           ctx.navigate("locations");
           toast("เพิ่มสถานที่แล้ว");

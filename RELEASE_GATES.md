@@ -6,3 +6,5 @@ M01-LOCAL | AUTHORIZED 2026-11-26 by Founder in current conversation | Local Mil
 M01-VERIFY | LOCAL EVIDENCE RECORDED, ACCEPTANCE PENDING | Unit, real PostgreSQL/API, credential-misuse/isolation/concurrency, migration/restore and browser workflows executed; see TEST_EVIDENCE.md. Independent reviewer signoff NOT RUN. Full CWF parity reconciliation incomplete. Remote CI NOT RUN. These local results do not satisfy or waive G0/G1 business, legal, identity, PSP, external-pilot or production gates.
 
 M01-VERIFY update 2026-11-26 | Local unit 5/5, PostgreSQL/API 20/20, migration/restore and both browser workflows PASS. Independent review pending. Historical CWF coverage and remaining differences are mapped in docs/FF004_REGRESSION_MAP.md. Production and business gates unchanged.
+
+M01-LOCAL delivery 2026-11-27 | Local verification PASS. Founder designated Claude Code for later independent review. Final acceptance PENDING. G0/G1 business validation UNVERIFIED and production remains unauthorized.

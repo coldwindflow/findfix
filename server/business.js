@@ -9,7 +9,111 @@ async function ownCustomer(db, ctx) {
   if (!r.rowCount) fail(409, "CUSTOMER_PROFILE_REQUIRED");
   return r.rows[0];
 }
+const { calendarLock } = require("./scheduling/core");
+function technicianEligibility(b) {
+  if (
+    !Array.isArray(b.service_ids) ||
+    !b.service_ids.length ||
+    b.service_ids.length > 100
+  )
+    fail(400, "SERVICE_SKILLS_REQUIRED");
+  const zones = b.service_zones ?? [],
+    employment = b.employment_type ?? "company";
+  if (!Array.isArray(zones) || zones.length > 2)
+    fail(400, "INVALID_SERVICE_ZONES");
+  if (!["company", "partner", "custom", "special_only"].includes(employment))
+    fail(400, "INVALID_EMPLOYMENT_TYPE");
+  return {
+    skills: [...new Set(b.service_ids.map(uuid))],
+    zones: zones.map((v) => text(v, 50).toUpperCase()),
+    employment,
+    visible: b.visible === true,
+    outside: b.allow_out_of_zone === true,
+  };
+}
+async function insertSkills(db, ctx, id, skills) {
+  await db.query(
+    "INSERT INTO technician_services(tenant_id,technician_id,service_id) SELECT $1,$2,unnest($3::uuid[])",
+    [ctx.tenant_id, id, skills],
+  );
+}
 function installBusiness(route) {
+  route(
+    "patch",
+    "/api/technicians/:id/eligibility",
+    ["owner", "admin"],
+    async (db, req, ctx) => {
+      const id = uuid(req.params.id),
+        e = technicianEligibility(req.body);
+      await calendarLock(db, ctx);
+      const updated = await db.query(
+        "UPDATE technicians SET visible=$3,employment_type=$4,service_zones=$5,allow_out_of_zone=$6,version=version+1 WHERE tenant_id=$1 AND id=$2 AND version=$7 RETURNING id,version",
+        [
+          ctx.tenant_id,
+          id,
+          e.visible,
+          e.employment,
+          e.zones,
+          e.outside,
+          integer(req.body.version, 1, 2147483647),
+        ],
+      );
+      if (!updated.rowCount) fail(409, "VERSION_CONFLICT");
+      await db.query(
+        "DELETE FROM technician_services WHERE tenant_id=$1 AND technician_id=$2",
+        [ctx.tenant_id, id],
+      );
+      await insertSkills(db, ctx, id, e.skills);
+      await audit(db, ctx, "technician.eligibility_updated", id);
+      return updated.rows[0];
+    },
+  );
+  const admins = ["owner", "admin"];
+  route(
+    "get",
+    "/api/service-regions",
+    admins,
+    async (db, req, ctx) =>
+      (
+        await db.query(
+          "SELECT * FROM service_regions WHERE tenant_id=$1 ORDER BY priority",
+          [ctx.tenant_id],
+        )
+      ).rows,
+  );
+  route("post", "/api/service-regions", admins, async (db, req, ctx) => {
+    const b = req.body,
+      code = text(b.code, 50).toUpperCase();
+    if (
+      ![b.south, b.north, b.west, b.east].every(Number.isFinite) ||
+      typeof b.active !== "boolean"
+    )
+      fail(400, "INVALID_REGION");
+    await calendarLock(db, ctx);
+    const args = [
+      ctx.tenant_id,
+      code,
+      integer(b.priority, 1, 9999),
+      b.south,
+      b.north,
+      b.west,
+      b.east,
+      b.active,
+    ];
+    const r =
+      b.version == null
+        ? await db.query(
+            "INSERT INTO service_regions(tenant_id,code,priority,south,north,west,east,active) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING code,version",
+            args,
+          )
+        : await db.query(
+            "UPDATE service_regions SET priority=$3,south=$4,north=$5,west=$6,east=$7,active=$8,version=version+1 WHERE tenant_id=$1 AND code=$2 AND version=$9 RETURNING code,version",
+            [...args, integer(b.version, 1, 2147483647)],
+          );
+    if (!r.rowCount) fail(409, "VERSION_CONFLICT");
+    await audit(db, ctx, "service_region.saved", ctx.tenant_id, { code });
+    return r.rows[0];
+  });
   route(
     "get",
     "/api/settings",
@@ -176,7 +280,7 @@ function installBusiness(route) {
     const zone = req.body.service_zone
       ? text(req.body.service_zone, 50).toUpperCase()
       : null;
-    await require("./scheduling/core").calendarLock(db, ctx);
+    await calendarLock(db, ctx);
     const result = await db.query(
       "UPDATE sites SET service_zone=$3,version=version+1 WHERE tenant_id=$1 AND id=$2 AND version=$4 RETURNING id,service_zone,version",
       [
@@ -195,13 +299,27 @@ function installBusiness(route) {
       ctx.role === "customer"
         ? (await ownCustomer(db, ctx)).id
         : uuid(req.body.customer_id);
+    const { latitude = null, longitude = null } = req.body;
+    if (
+      (latitude !== null || longitude !== null) &&
+      !(
+        Number.isFinite(latitude) &&
+        (latitude !== 0 || longitude !== 0) &&
+        Math.abs(latitude) <= 90 &&
+        Number.isFinite(longitude) &&
+        Math.abs(longitude) <= 180
+      )
+    )
+      fail(400, "INVALID_COORDINATES");
     const r = await db.query(
-      "INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,$3,$4) RETURNING *",
+      "INSERT INTO sites(tenant_id,customer_id,name,address,latitude,longitude) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
       [
         ctx.tenant_id,
         customer,
         text(req.body.name),
         text(req.body.address, 1000),
+        latitude,
+        longitude,
       ],
     );
     await audit(db, ctx, "site.created", r.rows[0].id);
@@ -324,42 +442,26 @@ function installBusiness(route) {
         b.work_days.some((x) => !Number.isInteger(x) || x < 0 || x > 6)
       )
         fail(400, "INVALID_WORK_DAYS");
-      if (
-        !Array.isArray(b.service_ids) ||
-        !b.service_ids.length ||
-        b.service_ids.length > 100
-      )
-        fail(400, "SERVICE_SKILLS_REQUIRED");
-      const zones = b.service_zones ?? [];
-      if (!Array.isArray(zones) || zones.length > 2)
-        fail(400, "INVALID_SERVICE_ZONES");
-      const employment = b.employment_type || "company";
-      if (
-        !["company", "partner", "custom", "special_only"].includes(employment)
-      )
-        fail(400, "INVALID_EMPLOYMENT_TYPE");
+      const eligibility = technicianEligibility(b);
+      await calendarLock(db, ctx);
       const r = await db.query(
         "INSERT INTO technicians(tenant_id,id,branch_id,visible,work_start,work_end,work_days,max_jobs,max_units,employment_type,service_zones,allow_out_of_zone) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *",
         [
           ctx.tenant_id,
           id,
           b.branch_id ? uuid(b.branch_id) : null,
-          b.visible === true,
+          eligibility.visible,
           integer(b.work_start, 0, 1439),
           integer(b.work_end, 1, 1440),
           b.work_days,
           integer(b.max_jobs, 1, 20),
           b.max_units == null ? null : integer(b.max_units, 1, 99),
-          employment,
-          zones.map((z) => text(z, 50).toUpperCase()),
-          b.allow_out_of_zone === true,
+          eligibility.employment,
+          eligibility.zones,
+          eligibility.outside,
         ],
       );
-      for (const service of new Set(b.service_ids))
-        await db.query(
-          "INSERT INTO technician_services(tenant_id,technician_id,service_id) VALUES($1,$2,$3)",
-          [ctx.tenant_id, id, uuid(service)],
-        );
+      await insertSkills(db, ctx, id, eligibility.skills);
       await audit(db, ctx, "technician.created", id);
       return r.rows[0];
     },
@@ -380,6 +482,7 @@ function installBusiness(route) {
     const result = { tenant_id: ctx.tenant_id };
     for (const table of [
       "branches",
+      "service_regions",
       "customers",
       "sites",
       "assets",

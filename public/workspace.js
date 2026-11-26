@@ -2,6 +2,10 @@ import {
   el,
   button,
   field,
+  coordinateFields,
+  siteCoordinates,
+  extraWindowField,
+  parseExtraWindows,
   select,
   check,
   area,
@@ -367,9 +371,10 @@ export async function business(ctx) {
                     select("ลูกค้า", "customer_id", option(customers)),
                     field("ชื่อสถานที่", "name"),
                     area("ที่อยู่", "address"),
+                    ...coordinateFields(),
                   ],
                   async (data) => {
-                    await post("/sites", data);
+                    await post("/sites", { ...data, ...siteCoordinates(data) });
                     refresh();
                   },
                 ),
@@ -678,6 +683,60 @@ export async function team(ctx) {
       },
     );
   }
+  function editEligibility(t) {
+    editor(
+      "แก้ไขการรับงาน",
+      [
+        el("strong", {}, t.name),
+        select(
+          "ประเภททีมช่าง",
+          "employment_type",
+          [
+            { value: "company", label: "ทีมบริษัท" },
+            { value: "partner", label: "พาร์ตเนอร์ของกิจการ" },
+            { value: "custom", label: "ทีมกำหนดเอง" },
+            { value: "special_only", label: "ทีมเฉพาะกิจ" },
+          ],
+          t.employment_type,
+        ),
+        field("เขตบริการหลักและรอง (คั่นด้วยจุลภาค)", "zones", {
+          value: t.service_zones.join(", "),
+          required: false,
+        }),
+        check("รับงานนอกเขตได้", "outside", t.allow_out_of_zone),
+        check("แสดงในระบบจองลูกค้า", "visible", t.visible),
+        el(
+          "fieldset",
+          {},
+          el("legend", {}, "ทักษะบริการ"),
+          services
+            .filter((s) => s.active)
+            .map((s) =>
+              check(s.name, "skill_" + s.id, t.service_ids.includes(s.id)),
+            ),
+        ),
+      ],
+      async (data, node) => {
+        await api(`/technicians/${t.id}/eligibility`, {
+          method: "PATCH",
+          body: {
+            version: t.version,
+            employment_type: data.employment_type,
+            service_zones: data.zones
+              .split(",")
+              .map((z) => z.trim())
+              .filter(Boolean),
+            allow_out_of_zone: node.elements.outside.checked,
+            visible: node.elements.visible.checked,
+            service_ids: services
+              .filter((s) => node.elements["skill_" + s.id]?.checked)
+              .map((s) => s.id),
+          },
+        });
+        await refresh();
+      },
+    );
+  }
   const workday = () =>
     editor(
       "กำหนดวันทำงาน",
@@ -686,6 +745,7 @@ export async function team(ctx) {
         field("วันที่", "date", { type: "date" }),
         check("เปิดวันทำงาน", "available", true),
         check("รับงานด่วนในวันนั้น", "urgent_allowed", true),
+        extraWindowField(),
         el(
           "div",
           { class: "form-grid" },
@@ -712,6 +772,7 @@ export async function team(ctx) {
           date: data.date,
           available: node.elements.available.checked,
           urgent_allowed: node.elements.urgent_allowed.checked,
+          extra_windows: parseExtraWindows(data.extra_windows),
           start_min: mins(data.start),
           end_min: mins(data.end),
           max_jobs: Number(data.max_jobs),
@@ -735,7 +796,7 @@ export async function team(ctx) {
         "ทีมช่าง",
         techs.length
           ? table(
-              ["ช่าง", "เวลารับคิว", "ความจุ / วัน", ""],
+              ["ช่าง", "เวลารับคิว", "ความจุ / วัน", "การรับจอง", ""],
               techs.map((t) => [
                 t.name,
                 `${Math.floor(t.work_start / 60)}:${String(t.work_start % 60).padStart(2, "0")} – ${Math.floor(t.work_end / 60)}:${String(t.work_end % 60).padStart(2, "0")}`,
@@ -745,6 +806,9 @@ export async function team(ctx) {
                   { class: `badge ${t.visible ? "green" : "gray"}` },
                   t.visible ? "รับจองลูกค้า" : "ไม่แสดง",
                 ),
+                canEdit
+                  ? button("แก้ไขการรับงาน", () => editEligibility(t), "small")
+                  : null,
               ]),
             )
           : empty("ยังไม่มีโปรไฟล์ช่าง", "ให้ช่างรับคำเชิญก่อน แล้วกำหนดทักษะและเวลาทำงาน"),
@@ -792,11 +856,46 @@ export async function team(ctx) {
   );
 }
 export async function settings(ctx) {
-  const [s, branches, audit] = await Promise.all([
+  const [s, branches, audit, regions] = await Promise.all([
     api("/settings"),
     api("/branches"),
     api("/audit"),
+    api("/service-regions"),
   ]);
+  function editRegion(r = {}) {
+    const bounds = [
+      ["south", "ละติจูดใต้"],
+      ["north", "ละติจูดเหนือ"],
+      ["west", "ลองจิจูดตะวันตก"],
+      ["east", "ลองจิจูดตะวันออก"],
+    ];
+    editor(
+      "เขตบริการจากพิกัด",
+      [
+        r.version ? el("strong", {}, r.code) : field("รหัสเขต", "code"),
+        field("ลำดับเมื่อเขตซ้อนกัน (เลขน้อยก่อน)", "priority", {
+          type: "number",
+          min: 1,
+          max: 9999,
+          value: r.priority ?? 1,
+        }),
+        ...bounds.map(([k, label]) =>
+          field(label, k, { type: "number", step: "any", value: r[k] ?? "" }),
+        ),
+        check("เปิดใช้เขตนี้", "active", r.active ?? true),
+      ],
+      async (data, node) => {
+        await post("/service-regions", {
+          code: r.code ?? data.code,
+          version: r.version,
+          priority: Number(data.priority),
+          active: node.elements.active.checked,
+          ...Object.fromEntries(bounds.map(([k]) => [k, Number(data[k])])),
+        });
+        await ctx.navigate("settings");
+      },
+    );
+  }
   return el(
     "div",
     {},
@@ -935,6 +1034,20 @@ export async function settings(ctx) {
     el(
       "div",
       { class: "section-space" },
+      card(
+        "เขตบริการจากพิกัด",
+        el(
+          "div",
+          { class: "stack" },
+          ...regions.map((r) =>
+            button(
+              `${r.priority}. ${r.code} · ${r.active ? "เปิดใช้" : "ปิดใช้"}`,
+              () => editRegion(r),
+            ),
+          ),
+        ),
+        button("เพิ่มเขตบริการ", () => editRegion(), "small"),
+      ),
       card(
         "ประวัติการทำรายการล่าสุด",
         table(

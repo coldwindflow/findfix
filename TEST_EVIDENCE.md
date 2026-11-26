@@ -67,3 +67,17 @@ On 2026-11-26 the original runner output identified every file in the accepted 4
 Availability integration now covers strict all-line skills, revoked and invisible members, manual duration, late scheduled finish, mode switches, closed days, full urgent window, employment group preserved on rebroadcast, trusted site zones and strict published-day controls. Two eligible technicians can propose different times. An admin selection supersedes the other choice. Customer cannot approve before selection, and a subsequent day closure prevents allocation. The final customer acceptance creates exactly one allocation for the selected technician. Runtime DB grants are transactional and request settings are reloaded under the membership/session/tenant locks. Unassigned offers omit asset identifiers and prices.
 
 Browser failure investigations found a confirmation toast cleared during same-page refresh and a customer detail dialog that could only be refreshed by reopening it. Fixed both. The browser journey verifies the advertised controls. Failure captures stay in ignored .local/browser-failures. Six synthetic screenshots are in docs/evidence/m01.
+
+## Local delivery for Claude Code review, 2026-11-27
+
+| Verification | Observed result |
+|---|---|
+| Node 22 unit tests, node --test test/*.test.js | PASS 5/5 |
+| node --env-file=.env scripts/test-integration.js | PASS 22/22 including subtests, no skips, real PostgreSQL and HTTP |
+| node --env-file=.env scripts/browser-test.js | PASS scheduled booking through approval, recovery and urgent alternate-time confirmation in Chromium. Owner created a geographic region and edited an existing technician's eligibility. Customer booked using synthetic site coordinates. |
+| scripts/migrate.js and scripts/grant-app.js | PASS on findfix_local through 016. Fresh migration, checksum failure, transactional rollback and separate database restore exercised in integration suite. |
+| npm audit --omit=dev | 0 reported production dependency vulnerabilities |
+| GET /api/health | HTTP 200, status ok on loopback 3210 |
+| Independent review by Claude Code / remote CI | NOT RUN |
+
+Additional coverage includes multi-window days, preservation of breaks and committed appointments, atomic skill replacement and stale edits, overlapping geographic regions, role boundaries, tenant isolation, and the assigned-only site location projection. Published-day filtering is opt-in. Region overlap precedence is an explicit unique priority set by a tenant administrator. Local GPS fixtures are synthetic coordinate pairs. Device geolocation, public tracking links and all historical CWF UI cases remain outside these executed assertions. For per-file coverage see docs/FF004_REGRESSION_MAP.md.

@@ -12,13 +12,17 @@ const {
   allocate,
 } = require("./scheduling/core");
 const { validateLockedDaySafeEdit } = require("./scheduling/cwf/calendar");
+const { mergeMinIntervals } = require("./scheduling/cwf/intervals");
 const { normalizeUrgentTechType } = require("./scheduling/cwf/urgent");
 async function dispatchZone(db, ctx, siteId) {
   if (!ctx.zone_filter || !siteId) return null;
   const customer =
     ctx.role === "customer" ? (await ownCustomer(db, ctx)).id : null;
   const result = await db.query(
-    "SELECT service_zone FROM sites WHERE tenant_id=$1 AND id=$2 AND ($3::uuid IS NULL OR customer_id=$3)",
+    `SELECT COALESCE(s.service_zone,(SELECT r.code FROM service_regions r
+      WHERE r.tenant_id=s.tenant_id AND r.active AND s.latitude BETWEEN r.south AND r.north
+        AND s.longitude BETWEEN r.west AND r.east ORDER BY r.priority LIMIT 1)) AS service_zone
+      FROM sites s WHERE s.tenant_id=$1 AND s.id=$2 AND ($3::uuid IS NULL OR s.customer_id=$3)`,
     [ctx.tenant_id, uuid(siteId), customer],
   );
   if (!result.rowCount) fail(404, "SITE_NOT_FOUND");
@@ -203,7 +207,13 @@ function installJobs(route, { now = () => new Date() } = {}) {
           [ctx.tenant_id, job.id, staff.includes(ctx.role)],
         )
       ).rows;
-      return { ...job, evidence, quotes, reschedules };
+      const location = (
+        await db.query(
+          "SELECT name,address,latitude,longitude FROM sites WHERE tenant_id=$1 AND id=$2",
+          [ctx.tenant_id, job.site_id],
+        )
+      ).rows[0];
+      return { ...job, location, evidence, quotes, reschedules };
     },
   );
   route("post", "/api/jobs", [...staff, "customer"], async (db, req, ctx) => {
@@ -984,7 +994,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
     async (db, req, ctx) =>
       (
         await db.query(
-          "SELECT * FROM work_days WHERE tenant_id=$1 AND ($2::uuid IS NULL OR technician_id=$2) ORDER BY date DESC LIMIT 200",
+          "SELECT w.*,w.date::text AS date FROM work_days w WHERE tenant_id=$1 AND ($2::uuid IS NULL OR technician_id=$2) ORDER BY w.date DESC LIMIT 200",
           [ctx.tenant_id, ctx.role === "technician" ? ctx.user_id : null],
         )
       ).rows,
@@ -1013,20 +1023,50 @@ function installJobs(route, { now = () => new Date() } = {}) {
           [ctx.tenant_id, tech, ctx.timezone, date],
         )
       ).rows[0];
+      const extra = b.extra_windows ?? [];
+      if (start >= end || !Array.isArray(extra) || extra.length > 12)
+        fail(400, "INVALID_WORK_WINDOW");
+      const additional = extra.map((w) => {
+        const startMin = integer(w?.startMin, 0, 1439),
+          endMin = integer(w?.endMin, 1, 1440);
+        if (startMin >= endMin) fail(400, "INVALID_WORK_WINDOW");
+        return { startMin, endMin };
+      });
+      const windows = mergeMinIntervals([
+        { startMin: start, endMin: end },
+        ...additional,
+      ]);
       const safe = validateLockedDaySafeEdit(
         {
           can_accept_advance_job: b.available,
           day_status: b.available ? "advance_only" : "unavailable",
-          start_time: hhmm(start),
-          end_time: hhmm(end),
+          start_time: hhmm(windows[0].startMin),
+          end_time: hhmm(windows.at(-1).endMin),
           max_jobs_per_day: max,
           max_units_per_day: units,
         },
         usage,
       );
       if (!safe.ok) fail(409, safe.code);
+      if (usage.jobs_count) {
+        const assigned = await db.query(
+          "SELECT (extract(hour from j.start_at AT TIME ZONE $3)*60+extract(minute from j.start_at AT TIME ZONE $3))::int AS minute,j.duration_min + CASE WHEN j.mode='urgent' THEN j.buffer_min ELSE 0 END AS required_minutes FROM jobs j JOIN allocations a ON a.tenant_id=j.tenant_id AND a.job_id=j.id WHERE j.tenant_id=$1 AND a.technician_id=$2 AND a.active AND (j.start_at AT TIME ZONE $3)::date=$4::date",
+          [ctx.tenant_id, tech, ctx.timezone, date],
+        );
+        if (
+          assigned.rows.some(
+            (j) =>
+              !windows.some(
+                (w) =>
+                  w.startMin <= j.minute &&
+                  w.endMin >= j.minute + j.required_minutes,
+              ),
+          )
+        )
+          fail(409, "LOCKED_DAY_WINDOW_CUTS_JOB");
+      }
       const r = await db.query(
-        "INSERT INTO work_days(tenant_id,technician_id,date,available,start_min,end_min,max_jobs,max_units,urgent_allowed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(tenant_id,technician_id,date) DO UPDATE SET available=EXCLUDED.available,start_min=EXCLUDED.start_min,end_min=EXCLUDED.end_min,max_jobs=EXCLUDED.max_jobs,max_units=EXCLUDED.max_units,urgent_allowed=EXCLUDED.urgent_allowed RETURNING *",
+        "INSERT INTO work_days(tenant_id,technician_id,date,available,start_min,end_min,max_jobs,max_units,urgent_allowed,extra_windows) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(tenant_id,technician_id,date) DO UPDATE SET available=EXCLUDED.available,start_min=EXCLUDED.start_min,end_min=EXCLUDED.end_min,max_jobs=EXCLUDED.max_jobs,max_units=EXCLUDED.max_units,urgent_allowed=EXCLUDED.urgent_allowed,extra_windows=EXCLUDED.extra_windows RETURNING *",
         [
           ctx.tenant_id,
           tech,
@@ -1037,6 +1077,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
           max,
           units,
           b.urgent_allowed ?? true,
+          JSON.stringify(additional),
         ],
       );
       await audit(db, ctx, "calendar.updated", tech, { date });

@@ -87,7 +87,13 @@ test("CWF availability contracts on real tenant fixtures: strict skills, visibil
     const site = await call(
       "POST",
       "/api/sites",
-      { name: "Synthetic location", address: "Synthetic address" },
+      {
+        name: "Synthetic location",
+        address: "Synthetic address",
+        latitude: 1.5,
+        longitude: 2.5,
+        service_zone: "WEST",
+      },
       customer,
     );
     const date = new Date(Date.now() + 22 * 86400000)
@@ -107,6 +113,45 @@ test("CWF availability contracts on real tenant fixtures: strict skills, visibil
       max_jobs: 4,
       max_units: null,
     });
+    await t.test(
+      "eligibility updates preserve skills on failure and reject stale edits",
+      async () => {
+        const path = `/api/technicians/${first.user_id}/eligibility`;
+        const input = {
+          version: 1,
+          visible: true,
+          employment_type: "company",
+          service_zones: ["SOUTH"],
+          allow_out_of_zone: true,
+          service_ids: [wash.id],
+        };
+        assert.equal(
+          (await h.request("PATCH", path, input, first)).status,
+          403,
+        );
+        assert.equal(
+          (
+            await h.request(
+              "PATCH",
+              path,
+              { ...input, service_ids: [randomUUID()] },
+              owner,
+            )
+          ).status,
+          400,
+        );
+        const row = (
+          await call("GET", "/api/technicians", undefined, owner, 200)
+        ).find((t) => t.id === first.user_id);
+        assert.deepEqual(row.service_ids, [wash.id]);
+        assert.equal(row.version, 1);
+        assert.equal((await call("PATCH", path, input, owner, 200)).version, 2);
+        assert.equal(
+          (await h.request("PATCH", path, input, owner)).data.error,
+          "VERSION_CONFLICT",
+        );
+      },
+    );
     await t.test(
       "all service lines must match one visible active technician; no broad fallback",
       async () => {
@@ -405,6 +450,49 @@ test("CWF availability contracts on real tenant fixtures: strict skills, visibil
           200,
         );
         assert.equal(west.service_zone, "WEST");
+        // Manual staff override wins, then removal falls back to tenant-owned geographic regions.
+        const region = {
+          code: "EAST",
+          priority: 1,
+          south: 1,
+          north: 2,
+          west: 2,
+          east: 3,
+          active: true,
+        };
+        assert.equal(
+          (await h.request("POST", "/api/service-regions", region, customer))
+            .status,
+          403,
+        );
+        const east = await call("POST", "/api/service-regions", region, owner);
+        await call(
+          "POST",
+          "/api/service-regions",
+          { ...region, code: "WEST", priority: 2 },
+          owner,
+        );
+        assert((await slots()).slots.length > 0);
+        await call(
+          "PATCH",
+          zonePath,
+          { version: west.version, service_zone: null },
+          owner,
+          200,
+        );
+        assert.equal((await slots()).slots.length, 0);
+        await call(
+          "POST",
+          "/api/service-regions",
+          { ...region, version: east.version, active: false },
+          owner,
+        );
+        assert((await slots()).slots.length > 0);
+        const foreign = await h.register("regions");
+        assert.deepEqual(
+          await call("GET", "/api/service-regions", undefined, foreign, 200),
+          [],
+        );
         await saveDay(false);
         assert.equal((await slots()).slots.length, 0);
         await saveDay(true);
@@ -522,10 +610,102 @@ test("CWF availability contracts on real tenant fixtures: strict skills, visibil
         assert.equal(await count(), 1);
         assert.equal((await detail()).technician_id, all.user_id);
         assert.equal((await detail()).state, "CONFIRMED");
+        const assignedView = await call(
+          "GET",
+          `/api/jobs/${job.id}`,
+          undefined,
+          all,
+          200,
+        );
+        assert.equal(assignedView.location.latitude, 1.5);
+        assert.equal(assignedView.location.longitude, 2.5);
+        assert.equal(
+          (await h.request("GET", `/api/jobs/${job.id}`, undefined, first))
+            .status,
+          404,
+        );
         await call(
           "PATCH",
           "/api/booking-controls",
           { ...controls, zone_filter: false, published_days_only: false },
+          owner,
+          200,
+        );
+      },
+    );
+    await t.test(
+      "split-day windows expose only allowed starts, merge adjacent windows and protect confirmed jobs across breaks",
+      async () => {
+        const visit = new Date(Date.now() + 45 * 86400000)
+          .toISOString()
+          .slice(0, 10);
+        await call(
+          "PATCH",
+          "/api/booking-controls",
+          {
+            scheduled_enabled: true,
+            urgent_enabled: true,
+            published_days_only: true,
+          },
+          owner,
+          200,
+        );
+        const dayWithWindows = {
+          ...day(first.user_id, true),
+          date: visit,
+          end_min: 660,
+          extra_windows: [
+            { startMin: 780, endMin: 840 },
+            { startMin: 840, endMin: 960 },
+          ],
+        };
+        await call("POST", "/api/work-days", dayWithWindows, owner);
+        const quote = await call(
+          "POST",
+          "/api/availability",
+          { date: visit, items: single, mode: "urgent" },
+          customer,
+        );
+        assert(quote.slots.some((s) => s.minute === 780));
+        assert(!quote.slots.some((s) => s.minute === 720 || s.minute === 900));
+        await call(
+          "POST",
+          "/api/jobs",
+          {
+            customer_id: person.id,
+            site_id: site.id,
+            date: visit,
+            minute: 780,
+            items: single,
+            technician_id: first.user_id,
+          },
+          owner,
+        );
+        const broken = await h.request(
+          "POST",
+          "/api/work-days",
+          {
+            ...dayWithWindows,
+            extra_windows: [{ startMin: 840, endMin: 960 }],
+          },
+          owner,
+        );
+        assert.equal(broken.data.error, "LOCKED_DAY_WINDOW_CUTS_JOB");
+        assert.equal(
+          (await call("GET", "/api/work-days", undefined, owner, 200)).find(
+            (row) =>
+              row.date.startsWith(visit) && row.technician_id === first.user_id,
+          ).extra_windows.length,
+          2,
+        );
+        await call(
+          "PATCH",
+          "/api/booking-controls",
+          {
+            scheduled_enabled: true,
+            urgent_enabled: true,
+            published_days_only: false,
+          },
           owner,
           200,
         );

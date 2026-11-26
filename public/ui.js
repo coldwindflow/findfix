@@ -220,3 +220,50 @@ export const roleName = {
   customer: "ลูกค้า",
   accountant: "บัญชี",
 };
+export function extraWindowField() {
+  return field(
+    "ช่วงเวลาทำงานเพิ่มเติม (เช่น 13:00-16:00, 18:00-20:00)",
+    "extra_windows",
+    { required: false },
+  );
+}
+export function parseExtraWindows(value) {
+  if (!value.trim()) return [];
+  const toMinute = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
+  return value.split(",").map((part) => {
+    const match = part
+      .trim()
+      .match(
+        /^([01]\d:[0-5]\d|2[0-3]:[0-5]\d)\s*-\s*([01]\d:[0-5]\d|2[0-3]:[0-5]\d|24:00)$/,
+      );
+    if (!match || toMinute(match[1]) >= toMinute(match[2]))
+      throw new Error("ระบุช่วงเวลาแบบ 13:00-16:00");
+    return { startMin: toMinute(match[1]), endMin: toMinute(match[2]) };
+  });
+}
+export function coordinateFields() {
+  return [
+    field("ละติจูด (ถ้ามี)", "latitude", {
+      type: "number",
+      step: "any",
+      min: -90,
+      max: 90,
+      required: false,
+    }),
+    field("ลองจิจูด (ถ้ามี)", "longitude", {
+      type: "number",
+      step: "any",
+      min: -180,
+      max: 180,
+      required: false,
+    }),
+  ];
+}
+export function siteCoordinates(data) {
+  return Object.fromEntries(
+    ["latitude", "longitude"].map((k) => [
+      k,
+      data[k] === "" ? null : Number(data[k]),
+    ]),
+  );
+}

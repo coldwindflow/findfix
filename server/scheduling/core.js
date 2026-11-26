@@ -2,7 +2,10 @@
 const { isUrgentEmploymentEligible } = require("./cwf/urgent");
 const { fail, integer, uuid } = require("../lib");
 const { rankCustomerScheduledCandidates } = require("./cwf/ranking");
-const { buildStartIntervalsByCollision } = require("./cwf/intervals");
+const {
+  buildStartIntervalsByCollision,
+  mergeMinIntervals,
+} = require("./cwf/intervals");
 const timing = require("./cwf/services/jobTiming");
 const durationPresets = [
   ["ล้างแอร์ติดผนัง", "wash", "wall", "normal", ""],
@@ -126,7 +129,7 @@ async function candidates(
   const time = await instant(db, ctx, date, minute);
   if (time.start_at.getTime() < time.current_time.getTime()) return [];
   const r = await db.query(
-    `SELECT t.*,u.name,w.date IS NOT NULL AS published,w.urgent_allowed,
+    `SELECT t.*,u.name,w.date IS NOT NULL AS published,w.urgent_allowed,w.extra_windows,
    COALESCE(w.available,extract(dow from $2::date)::int=ANY(t.work_days)) AS available,
    COALESCE(w.start_min,t.work_start) AS start_min, COALESCE(w.end_min,t.work_end) AS end_min,
    COALESCE(w.max_jobs,t.max_jobs) AS daily_jobs,CASE WHEN w.date IS NOT NULL THEN w.max_units ELSE t.max_units END AS daily_units
@@ -149,14 +152,18 @@ async function candidates(
       continue;
     if (urgent && !isUrgentEmploymentEligible(t.employment_type, urgentGroup))
       continue;
-    if (
-      !t.available ||
-      minute < t.start_min ||
-      minute >= t.end_min ||
-      (urgent && minute + q.duration_min + ctx.buffer_min > t.end_min) ||
-      minute % ctx.step_min !== 0
-    )
-      continue;
+    if (!t.available || minute % ctx.step_min !== 0) continue;
+    const windows = mergeMinIntervals([
+      { startMin: t.start_min, endMin: t.end_min },
+      ...(t.extra_windows || []),
+    ]);
+    const window = windows.find(
+      (w) =>
+        minute >= w.startMin &&
+        minute < w.endMin &&
+        (!urgent || minute + q.duration_min + ctx.buffer_min <= w.endMin),
+    );
+    if (!window) continue;
     const usage = (
       await db.query(
         `SELECT count(*)::int AS jobs_count,COALESCE(sum(j.units),0)::int AS units_count,COALESCE(sum(j.duration_min),0)::int AS scheduled_minutes,
@@ -184,8 +191,8 @@ async function candidates(
     // Preserve CWF collision start intervals, including the conservative boundary convention.
     const ranges = buildStartIntervalsByCollision(
       busy,
-      t.start_min,
-      t.end_min,
+      window.startMin,
+      window.endMin,
       q.duration_min,
       ctx.buffer_min,
     );

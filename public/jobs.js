@@ -2,6 +2,8 @@ import {
   el,
   button,
   field,
+  extraWindowField,
+  parseExtraWindows,
   select,
   check,
   area,
@@ -136,6 +138,24 @@ export async function showJob(id, ctx) {
           {},
           el("dt", {}, "นัดหมาย"),
           el("dd", {}, datetime(job.start_at, ctx.session.timezone)),
+        ),
+        el(
+          "div",
+          {},
+          el("dt", {}, "สถานที่ให้บริการ"),
+          el(
+            "dd",
+            {},
+            job.location.name,
+            el("small", {}, job.location.address),
+            job.location.latitude !== null && job.location.longitude !== null
+              ? el(
+                  "small",
+                  {},
+                  `${job.location.latitude}, ${job.location.longitude}`,
+                )
+              : null,
+          ),
         ),
         el(
           "div",
@@ -688,6 +708,7 @@ export async function offers(ctx) {
         field("วันที่", "date", { type: "date" }),
         check("เปิดวันทำงาน", "available", true),
         check("รับงานด่วนในวันนั้น", "urgent_allowed", true),
+        extraWindowField(),
         el(
           "div",
           { class: "form-grid" },
@@ -707,6 +728,7 @@ export async function offers(ctx) {
           date: data.date,
           available: node.elements.available.checked,
           urgent_allowed: node.elements.urgent_allowed.checked,
+          extra_windows: parseExtraWindows(data.extra_windows),
           start_min: mins(data.start),
           end_min: mins(data.end),
           max_jobs: Number(data.max_jobs),

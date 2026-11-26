@@ -100,11 +100,29 @@ async function run() {
     await fill(owner, "ที่อยู่", "สถานที่สังเคราะห์สำหรับทดสอบ");
     await saveDialog(owner);
     await owner.getByLabel("เปิดรับจองล่วงหน้า", { exact: true }).check();
+    await owner
+      .getByLabel("จำกัดงานด่วนตามเขตบริการของสถานที่", { exact: true })
+      .check();
     await owner.getByLabel("เปิดรับงานด่วน", { exact: true }).check();
     await owner
       .getByRole("button", { name: "บันทึกการเปิดรับจอง", exact: true })
       .click();
     await owner.getByText("บันทึกการเปิดรับจองแล้ว", { exact: true }).waitFor();
+    await owner
+      .getByRole("button", { name: "เพิ่มเขตบริการ", exact: true })
+      .click();
+    for (const [label, value] of [
+      ["รหัสเขต", "LOCAL"],
+      ["ละติจูดใต้", "1"],
+      ["ละติจูดเหนือ", "2"],
+      ["ลองจิจูดตะวันตก", "2"],
+      ["ลองจิจูดตะวันออก", "3"],
+    ])
+      await fill(owner, label, value);
+    await saveDialog(owner);
+    await owner
+      .getByRole("button", { name: "1. LOCAL · เปิดใช้", exact: true })
+      .waitFor();
     const techUrl = await invite(
       "technician",
       "ช่างเทคนิค",
@@ -118,6 +136,11 @@ async function run() {
       .getByRole("dialog")
       .getByLabel("ล้างแอร์ติดผนัง · ทดสอบ", { exact: true })
       .check();
+    await saveDialog(owner);
+    await owner
+      .getByRole("button", { name: "แก้ไขการรับงาน", exact: true })
+      .click();
+    await fill(owner, "เขตบริการหลักและรอง (คั่นด้วยจุลภาค)", "LOCAL");
     await saveDialog(owner);
     const customerUrl = await invite(
       "customer",
@@ -135,6 +158,8 @@ async function run() {
     await customer.getByRole("button", { name: "＋ เพิ่มสถานที่" }).click();
     await fill(customer, "ชื่อสถานที่", "บ้านทดสอบ");
     await fill(customer, "ที่อยู่", "ที่อยู่สังเคราะห์ ไม่มีลูกค้าจริง");
+    await fill(customer, "ละติจูด (ถ้ามี)", "1.5");
+    await fill(customer, "ลองจิจูด (ถ้ามี)", "2.5");
     await saveDialog(customer);
     await nav(customer, "จองบริการ");
     await customer.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
@@ -401,7 +426,7 @@ async function run() {
     );
   } catch (error) {
     const failureDir = path.resolve(".local/browser-failures");
-    fs.mkdirSync(failureDir, {recursive:true});
+    fs.mkdirSync(failureDir, { recursive: true });
     for (const [name, page] of [
       ["owner", owner],
       ["technician", tech],
