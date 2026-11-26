@@ -3,35 +3,22 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
 import CtaBand from '../components/CtaBand.astro';
-import { steps, principles } from '../data/site.mjs';
-const tones = ['', 'icon-tile--green', 'icon-tile--gold'];
+import Workflow from '../components/Workflow.astro';
+import { principles } from '../data/site.mjs';
 ---
 <Base title="FindFix ทำงานอย่างไร" description="ขั้นตอนการใช้ FindFix: ตั้งค่าธุรกิจ รับงานเข้าปฏิทินเดียว จัดทีมและติดตามหน้างาน ปิดงาน บันทึกเงิน และดูแลลูกค้าต่อ" path="/how-it-works">
-  <PageHero eyebrow="วิธีการทำงาน" title='จากตั้งค่าร้าน ถึง <span class="hl">ปิดงานและดูแลลูกค้า</span>' lead="สี่ขั้นตอนที่เชื่อมต่อกัน ข้อมูลที่กรอกครั้งเดียวถูกใช้ต่อทั้งระบบ" />
-  <section class="section">
+  <PageHero eyebrow="Workflow" title='จากตั้งค่าร้าน ถึง <span class="grad">ปิดงานและดูแลลูกค้า</span>' lead="สี่ขั้นตอนที่เชื่อมต่อกัน ข้อมูลที่กรอกครั้งเดียวถูกใช้ต่อทั้งระบบ" />
+  <section class="sec"><div class="container"><Workflow level={2} /></div></section>
+  <section class="sec sec--alt">
     <div class="container">
-      <ol class="steps" style="list-style:none;padding:0">
-        {steps.map((s, i) => (
-          <li class="step reveal" style={`--d:${i * 90}ms`}>
-            <div class="n" aria-hidden="true">{s.n}</div>
-            <div class={`icon-tile ${tones[i % 3]}`}><Icon name={s.icon} /></div>
-            <h2 style="font-size:1.15rem;margin-bottom:var(--s-2)">{s.title}</h2>
-            <p>{s.text}</p>
-          </li>
-        ))}
-      </ol>
-    </div>
-  </section>
-  <section class="section section--soft">
-    <div class="container">
-      <div class="section-head reveal">
-        <p class="eyebrow">หลักการที่เราออกแบบตาม</p>
+      <div class="sec-head reveal">
+        <p class="kicker">Principles</p>
         <h2>ระบบที่เชื่อถือได้ ต้องเริ่มจากพื้นฐานที่ถูกต้อง</h2>
       </div>
       <div class="grid grid--4">
         {principles.map((p, i) => (
-          <div class="card card--hover reveal" style={`--d:${i * 70}ms`}>
-            <div class={`icon-tile ${tones[i % 3]}`}><Icon name={p.icon} /></div>
+          <div class="panel reveal" style={`--d:${i * 70}ms`}>
+            <div class="icon-tile"><Icon name={p.icon} /></div>
             <h3>{p.title}</h3>
             <p>{p.text}</p>
           </div>
@@ -39,5 +26,5 @@ const tones = ['', 'icon-tile--green', 'icon-tile--gold'];
       </div>
     </div>
   </section>
-  <CtaBand secondary={{ href: '/features', label: 'ดูฟีเจอร์ทั้งหมด' }} />
+  <CtaBand secondary="explore" />
 </Base>

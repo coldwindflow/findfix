@@ -4,53 +4,54 @@ import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
 import CtaBand from '../components/CtaBand.astro';
 import StatusNote from '../components/StatusNote.astro';
-import { featureGroups, nextModules } from '../data/site.mjs';
-const tones = ['', 'icon-tile--green', 'icon-tile--gold'];
+import { modules } from '../data/modules.mjs';
+import { statusOf, statusMeta, isCore } from '../data/availability.mjs';
+const core = modules.filter((m) => isCore(m.id));
+const later = modules.filter((m) => !isCore(m.id));
 ---
-<Base title="ฟีเจอร์ของ FindFix" description="ฟีเจอร์สำหรับธุรกิจบริการช่าง: จองคิวและปฏิทินกลาง งานภาคสนามบนมือถือ ลูกค้า สถานที่และเครื่อง ราคา การเงินระดับงาน รับประกัน และสิทธิ์ทีมงาน" path="/features">
-  <PageHero eyebrow="ฟีเจอร์" title='ทุกอย่างที่ธุรกิจช่างต้องใช้ <span class="hl">ในระบบเดียว</span>' lead="ฟังก์ชันหลักที่อยู่ในแผนพัฒนาปัจจุบันของ FindFix เรียงตามเส้นทางของงานจริง ตั้งแต่รับจองจนถึงดูแลหลังการขาย" />
-
-  <section class="section--tight">
-    <div class="container"><StatusNote /></div>
-  </section>
-
-  <section class="section" style="padding-top:var(--s-5)">
+<Base title="ฟีเจอร์ของ FindFix" description="โมดูลของแพลตฟอร์ม FindFix: จองคิวและปฏิทินกลาง งานภาคสนามบนมือถือ ลูกค้า สถานที่และเครื่อง ราคา การเงินระดับงาน รับประกัน และสิทธิ์ทีมงาน" path="/features">
+  <PageHero eyebrow="Platform" title='ทุกอย่างที่ธุรกิจช่างต้องใช้ <span class="grad">บนแพลตฟอร์มเดียว</span>' lead="โมดูลหลักในแผนพัฒนาปัจจุบันของ FindFix เรียงตามเส้นทางของงานจริง ตั้งแต่รับจองจนถึงดูแลหลังการขาย" />
+  <section class="sec sec--tight"><div class="container"><StatusNote /></div></section>
+  <section class="sec" style="padding-top:var(--s-5)">
     <div class="container">
-      {featureGroups.map((f, i) => (
-        <article class="feat-row reveal" id={f.id}>
-          <div>
-            <div class={`icon-tile ${tones[i % 3]}`}><Icon name={f.icon} /></div>
-            <h2>{f.title}</h2>
-            <p class="summary">{f.summary}</p>
-            <div class="chips"><span class="chip chip--build"><i></i>อยู่ระหว่างพัฒนา</span></div>
-          </div>
-          <ul class="ticks">
-            {f.points.map((p) => <li>{p}</li>)}
-          </ul>
-        </article>
-      ))}
+      {core.map((m, i) => {
+        const st = statusMeta[statusOf(m.id)];
+        return (
+          <article class="feat reveal" id={m.id}>
+            <span class="n">{String(i + 1).padStart(2, '0')}</span>
+            <div>
+              <div class="icon-tile"><Icon name={m.icon} /></div>
+              <h2>{m.title}</h2>
+              <p class="summary">{m.summary}</p>
+              <div class="chips"><span class={`chip ${st.chip}`}><i></i>{st.label}</span></div>
+            </div>
+            <ul class="ticks">{m.points.map((p) => <li>{p}</li>)}</ul>
+          </article>
+        );
+      })}
     </div>
   </section>
-
-  <section class="section section--soft">
+  <section class="sec sec--alt">
     <div class="container">
-      <div class="section-head reveal">
-        <p class="eyebrow">แผนระยะถัดไป</p>
+      <div class="sec-head reveal">
+        <p class="kicker">Roadmap</p>
         <h2>ส่วนเสริมที่จะเปิดตามลำดับความพร้อม</h2>
-        <p>โมดูลเหล่านี้ยังไม่อยู่ในรอบพัฒนาปัจจุบัน และจะเปิดหลังจากแกนหลักผ่านการทดสอบและการใช้งานจริงกับกิจการนำร่อง</p>
+        <p class="lead">โมดูลเหล่านี้ยังไม่อยู่ในรอบพัฒนาปัจจุบัน และจะเปิดหลังจากแกนหลักผ่านการทดสอบและการใช้งานจริงกับกิจการนำร่อง</p>
       </div>
       <div class="grid grid--3">
-        {nextModules.map((m, i) => (
-          <div class="card card--hover reveal" style={`--d:${(i % 3) * 80}ms`}>
-            <div class="icon-tile"><Icon name={m.icon} /></div>
-            <h3>{m.title}</h3>
-            <p>{m.text}</p>
-            <div style="margin-top:var(--s-4)"><span class="chip chip--next">แผนระยะถัดไป</span></div>
-          </div>
-        ))}
+        {later.map((m, i) => {
+          const st = statusMeta[statusOf(m.id)];
+          return (
+            <div class="panel reveal" style={`--d:${(i % 3) * 80}ms`}>
+              <div class="icon-tile"><Icon name={m.icon} /></div>
+              <h3>{m.title}</h3>
+              <p>{m.summary}</p>
+              <div style="margin-top:var(--s-4)"><span class={`chip ${st.chip}`}>{st.label}</span></div>
+            </div>
+          );
+        })}
       </div>
     </div>
   </section>
-
-  <CtaBand title="อยากให้ฟีเจอร์ไหนมาก่อน" text="บอกเราว่าธุรกิจของคุณติดขัดที่ขั้นตอนไหน ข้อมูลนี้ช่วยกำหนดลำดับการพัฒนา" secondary={{ href: '/how-it-works', label: 'ดูวิธีการทำงาน' }} />
+  <CtaBand title="อยากให้โมดูลไหนมาก่อน" text="บอกเราว่าธุรกิจของคุณติดขัดที่ขั้นตอนไหน ข้อมูลนี้ช่วยกำหนดลำดับการพัฒนา" secondary="how" />
 </Base>

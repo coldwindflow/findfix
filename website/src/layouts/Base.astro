@@ -1,6 +1,6 @@
 ---
-import '../styles/global.css';
-import '../styles/home.css';
+import '../styles/base.css';
+import '../styles/sections.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { brand } from '../data/site.mjs';
@@ -85,6 +85,27 @@ const orgLd = {
         if (e.key === 'Escape' && btn?.getAttribute('aria-expanded') === 'true') { setOpen(false); btn.focus(); }
       });
       window.matchMedia('(min-width: 1060px)').addEventListener('change', (m) => { if (m.matches) setOpen(false); });
+
+      // Showcase: mark the scene nearest the viewport centre
+      const scenes = document.querySelectorAll('[data-scene]');
+      if (scenes.length && 'IntersectionObserver' in window) {
+        const so = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('is-active', e.isIntersecting)), { rootMargin: '-35% 0px -35% 0px' });
+        scenes.forEach((s) => so.observe(s));
+      } else scenes.forEach((s) => s.classList.add('is-active'));
+
+      // Workflow line + bento spotlight (pointer devices only)
+      const wf = document.querySelectorAll('[data-workflow]');
+      if ('IntersectionObserver' in window) {
+        const wo = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); wo.unobserve(e.target); } }), { threshold: 0.3 });
+        wf.forEach((w) => wo.observe(w));
+      } else wf.forEach((w) => w.classList.add('in'));
+      if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+        document.querySelectorAll('.bt').forEach((el) => el.addEventListener('pointermove', (e) => {
+          const r = el.getBoundingClientRect();
+          el.style.setProperty('--mx', e.clientX - r.left + 'px');
+          el.style.setProperty('--my', e.clientY - r.top + 'px');
+        }, { passive: true }));
+      }
 
       const els = document.querySelectorAll('.reveal');
       if ('IntersectionObserver' in window) {

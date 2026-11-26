@@ -1,0 +1,17 @@
+---
+import Icon from './Icon.astro';
+import { steps } from '../data/site.mjs';
+const { level = 3 } = Astro.props;
+const H = `h${level}`;
+---
+<ol class="wf" data-workflow>
+  <span class="wf-line" aria-hidden="true"><i></i></span>
+  {steps.map((s, i) => (
+    <li class="wf-step" style={`--i:${i}`}>
+      <span class="wf-dot" aria-hidden="true"><Icon name={s.icon} /></span>
+      <p class="mono wf-n">{s.n}</p>
+      <H>{s.title}</H>
+      <p class="muted">{s.text}</p>
+    </li>
+  ))}
+</ol>

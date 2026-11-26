@@ -1,72 +1,86 @@
-/* FindFix website design tokens. Brand values follow docs/DESIGN.md (proposed, not measured standards). */
-@font-face{font-family:'IBM Plex Sans Thai';font-weight:400;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-400-normal.woff2') format('woff2');unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}
-@font-face{font-family:'IBM Plex Sans Thai';font-weight:400;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-400-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:'IBM Plex Sans Thai';font-weight:600;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-600-normal.woff2') format('woff2');unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}
-@font-face{font-family:'IBM Plex Sans Thai';font-weight:600;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-600-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:'IBM Plex Sans Thai';font-weight:700;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-700-normal.woff2') format('woff2');unicode-range:U+0E01-0E5B,U+200C-200D,U+25CC}
-@font-face{font-family:'IBM Plex Sans Thai';font-weight:700;font-style:normal;font-display:swap;src:url('@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-700-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:'Plus Jakarta Sans';font-weight:700;font-style:normal;font-display:swap;src:url('@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-700-normal.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-
+/* FindFix commercial-site tokens. Layer 1 = brand palette (proposed, docs/DESIGN.md). Layer 2 = semantic theme tokens.
+   Semantic values are literal hex so contrast tests can verify them (tests/contrast.test.mjs). */
 :root {
-  /* Brand */
-  --navy-950: #041a3a;
-  --navy-900: #06234d;
-  --navy-800: #0b2f66;
-  --navy-700: #123d80;
-  --blue-600: #005bc5;
-  --blue-500: #1a74dc;
-  --blue-100: #dbeafe;
-  --blue-50: #eef5ff;
-  --green-600: #169c46;
-  --green-700: #0e7a34; /* text-safe green (AA on white) */
-  --green-100: #dcf5e4;
-  --green-50: #effaf2;
-  --gold-500: #ffc107;
-  --gold-400: #ffd24a;
-  --gold-100: #fff3c4;
-  --gold-800: #7a5a00; /* text-safe gold */
+  /* ---- Brand palette ---- */
+  --ff-navy-980: #030a18;
+  --ff-navy-950: #050d1f;
+  --ff-navy-900: #06234d;
+  --ff-navy-800: #0b2f66;
+  --ff-navy-700: #123d80;
+  --ff-blue-600: #005bc5;
+  --ff-blue-500: #1a74dc;
+  --ff-blue-400: #4da3ff; /* luminous blue (on navy) */
+  --ff-blue-300: #8cc4ff;
+  --ff-green-600: #169c46;
+  --ff-green-500: #2fbf63;
+  --ff-green-400: #4be08a;
+  --ff-green-700: #0e7a34;
+  --ff-gold-500: #ffc107;
+  --ff-gold-400: #ffd24a;
+  --ff-gold-800: #7a5a00;
 
-  /* Neutral */
+  /* ---- Theme: light (default) ---- */
+  color-scheme: light;
   --bg: #ffffff;
-  --bg-soft: #f5f7fa;
-  --surface: #ffffff;
-  --line: #e1e7f0;
-  --line-strong: #c9d3e2;
-  --text: #14243b;
-  --text-soft: #4a5b75; /* AA on white and bg-soft */
-  --text-faint: #66768f;
-  --on-navy: #ffffff;
-  --on-navy-soft: #c9d8f0;
+  --bg-alt: #f3f6fb;
+  --card: #ffffff;
+  --fg: #0a1a33;
+  --fg-muted: #44587a;
+  --line: #dde5f1;
+  --line-strong: #bccade;
+  --accent: #005bc5;
+  --accent-soft: #e8f1ff;
+  --ok: #0e7a34;
+  --ok-soft: #dcf5e4;
+  --warn: #7a5a00;
+  --warn-soft: #fff1bd;
+  --focus: #005bc5;
 
-  /* Type */
+  /* ---- Type ---- */
   --font-sans: 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Leelawadee UI', 'Segoe UI', system-ui, sans-serif;
   --font-display: 'Plus Jakarta Sans', 'IBM Plex Sans Thai', 'Noto Sans Thai', 'Leelawadee UI', system-ui, sans-serif;
-  --fs-xs: 0.8125rem;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  --fs-mono: 0.75rem;
   --fs-sm: 0.9375rem;
   --fs-base: 1.0625rem;
   --fs-lg: 1.1875rem;
   --fs-xl: clamp(1.3rem, 1.1rem + 0.7vw, 1.6rem);
-  --fs-2xl: clamp(1.7rem, 1.3rem + 1.6vw, 2.5rem);
-  --fs-3xl: clamp(2.1rem, 1.5rem + 2.6vw, 3.4rem);
-  --fs-hero: clamp(2.4rem, 1.5rem + 3.8vw, 4.25rem);
-  --lh-body: 1.7; /* Thai needs generous leading for stacked tone marks */
-  --lh-head: 1.28;
+  --fs-2xl: clamp(1.8rem, 1.3rem + 2vw, 2.9rem);
+  --fs-3xl: clamp(2.2rem, 1.5rem + 3vw, 3.9rem);
+  --fs-hero: clamp(2.2rem, 1.2rem + 3.6vw, 4.1rem);
+  --lh-body: 1.7;
+  --lh-head: 1.22;
 
-  /* Spacing (4px base) */
-  --s-1: 0.25rem; --s-2: 0.5rem; --s-3: 0.75rem; --s-4: 1rem; --s-5: 1.5rem;
-  --s-6: 2rem; --s-7: 3rem; --s-8: 4rem; --s-9: 6rem; --s-10: 8rem;
-  --section-y: clamp(4rem, 3rem + 5vw, 7.5rem);
+  /* ---- Space / shape / motion ---- */
+  --s-1: 0.25rem; --s-2: 0.5rem; --s-3: 0.75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem; --s-7: 3rem; --s-8: 4rem;
+  --section-y: clamp(4.5rem, 3rem + 6vw, 8.5rem);
   --container: 1200px;
   --gutter: clamp(1.25rem, 0.5rem + 3vw, 2.5rem);
-
-  /* Shape and elevation */
-  --r-sm: 10px; --r-md: 16px; --r-lg: 24px; --r-pill: 999px;
-  --shadow-sm: 0 1px 2px rgba(6, 35, 77, 0.06), 0 1px 3px rgba(6, 35, 77, 0.05);
-  --shadow-md: 0 8px 24px -8px rgba(6, 35, 77, 0.16), 0 2px 6px rgba(6, 35, 77, 0.05);
-  --shadow-lg: 0 32px 64px -24px rgba(6, 35, 77, 0.35), 0 8px 20px -8px rgba(6, 35, 77, 0.12);
-
-  /* Motion */
+  --r-sm: 10px; --r-md: 16px; --r-lg: 24px; --r-xl: 32px; --r-pill: 999px;
+  --shadow-md: 0 10px 30px -12px rgba(6, 35, 77, 0.2);
+  --shadow-lg: 0 40px 80px -30px rgba(2, 10, 30, 0.6), 0 12px 24px -12px rgba(2, 10, 30, 0.35);
   --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
-  --t-fast: 160ms; --t-med: 360ms; --t-slow: 700ms;
-  --header-h: 72px;
+  --t-fast: 160ms; --t-med: 380ms; --t-slow: 800ms;
+  --header-h: 76px;
+}
+
+/* ---- Theme: dark (hero, showcase, CTA, footer) ---- */
+.theme-dark {
+  color-scheme: dark;
+  --bg: #050d1f;
+  --bg-alt: #081635;
+  --card: #0a1a3a;
+  --fg: #f3f7ff;
+  --fg-muted: #a9bcdb;
+  --line: #1c2e55;
+  --line-strong: #2d4476;
+  --accent: #4da3ff;
+  --accent-soft: #0e2a57;
+  --ok: #4be08a;
+  --ok-soft: #0b3320;
+  --warn: #ffd24a;
+  --warn-soft: #3a2f08;
+  --focus: #ffc107;
+  background: var(--bg);
+  color: var(--fg);
 }

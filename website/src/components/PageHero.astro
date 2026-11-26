@@ -1,9 +1,11 @@
 ---
 const { eyebrow, title, lead } = Astro.props;
 ---
-<section class="page-hero">
+<section class="page-hero theme-dark">
+  <div class="ambient"></div>
+  <div class="grid-bg"></div>
   <div class="container">
-    <p class="eyebrow">{eyebrow}</p>
+    <p class="kicker">{eyebrow}</p>
     <h1 set:html={title} />
     {lead && <p class="lead">{lead}</p>}
   </div>

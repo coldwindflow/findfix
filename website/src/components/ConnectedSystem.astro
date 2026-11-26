@@ -1,0 +1,41 @@
+---
+// Hero visual: customer ↔ business ↔ technician team ↔ shared calendar ↔ management, connected.
+// Concept illustration only. Packets are decorative motion (SMIL), hidden under prefers-reduced-motion.
+import Icon from './Icon.astro';
+import ConceptCalendar from './showcase/ConceptCalendar.astro';
+const nodes = [
+  { cls: 'tl', icon: 'users', t: 'ลูกค้า', s: 'จองผ่านหน้าร้าน' },
+  { cls: 'tr', icon: 'store', t: 'กิจการ', s: 'เจ้าของ · แอดมิน' },
+  { cls: 'bl', icon: 'phone', t: 'ทีมช่าง', s: 'งานบนมือถือ' },
+  { cls: 'br', icon: 'receipt', t: 'การเงิน', s: 'ผลตอบแทนรายงาน' },
+];
+const paths = [
+  { id: 'cs-p1', d: 'M 120 60 C 190 60 150 110 190 120', c: 'gold', delay: '0s' },
+  { id: 'cs-p2', d: 'M 480 60 C 410 60 450 110 410 120', c: 'blue', delay: '0.9s' },
+  { id: 'cs-p3', d: 'M 190 380 C 150 390 190 440 120 440', c: 'green', delay: '1.8s', rev: true },
+  { id: 'cs-p4', d: 'M 410 380 C 450 390 410 440 480 440', c: 'blue', delay: '2.7s', rev: true },
+];
+---
+<div class="cs" role="img" aria-label="ภาพประกอบแนวคิด: ลูกค้า กิจการ ทีมช่าง และการเงิน เชื่อมกันผ่านปฏิทินกลางของ FindFix">
+  <svg class="cs-lines" viewBox="0 0 600 500" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="cs-g" x1="0" x2="1"><stop offset="0" stop-color="#4da3ff" stop-opacity=".55" /><stop offset=".5" stop-color="#4da3ff" /><stop offset="1" stop-color="#4be08a" stop-opacity=".6" /></linearGradient>
+    </defs>
+    {paths.map((p) => <path id={p.id} class="cs-line" d={p.d} pathLength="1" stroke="url(#cs-g)" />)}
+    {paths.map((p) => (
+      <circle class={`pkt pkt--${p.c}`} r="4.5">
+        <animateMotion dur="3.4s" begin={`${parseFloat(p.delay) + 1.8}s`} repeatCount="indefinite" keyPoints={p.rev ? '1;0' : '0;1'} keyTimes="0;1" calcMode="linear"><mpath href={`#${p.id}`} /></animateMotion>
+      </circle>
+    ))}
+  </svg>
+  <div class="cs-core" aria-hidden="true">
+    <ConceptCalendar compact />
+  </div>
+  {nodes.map((n, i) => (
+    <div class={`cs-node cs-node--${n.cls}`} style={`--i:${i}`} aria-hidden="true">
+      <span class="cs-ico"><Icon name={n.icon} /></span>
+      <span class="cs-txt"><b>{n.t}</b><small>{n.s}</small></span>
+    </div>
+  ))}
+  <div class="cs-tag mono" aria-hidden="true">ภาพประกอบแนวคิด</div>
+</div>

@@ -4,16 +4,10 @@ import PageHero from '../components/PageHero.astro';
 import Faq from '../components/Faq.astro';
 import CtaBand from '../components/CtaBand.astro';
 import { faqs } from '../data/site.mjs';
-const faqLd = {
-  '@context': 'https://schema.org',
-  '@type': 'FAQPage',
-  mainEntity: faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
-};
+const faqLd = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) };
 ---
 <Base title="คำถามที่พบบ่อย" description="คำตอบสำหรับคำถามเกี่ยวกับ FindFix: สถานะการพัฒนา Marketplace ราคา ความปลอดภัยของข้อมูล การนำเข้าข้อมูล และช่องทางติดต่อ" path="/faq" jsonLd={[faqLd]}>
-  <PageHero eyebrow="คำถามที่พบบ่อย" title='คำตอบ <span class="hl">ตรงไปตรงมา</span>' lead="เรารวบรวมสิ่งที่เจ้าของกิจการมักถามก่อนตัดสินใจ รวมถึงสิ่งที่ยังไม่พร้อมใช้งาน" />
-  <section class="section">
-    <div class="container" style="max-width:960px"><div class="reveal"><Faq items={faqs} /></div></div>
-  </section>
-  <CtaBand title="ยังมีคำถามอื่นอีกไหม" text="ดูช่องทางติดต่ออย่างเป็นทางการของทีม FindFix" secondary={{ href: '/pricing', label: 'ดูโครงสร้างราคา' }} />
+  <PageHero eyebrow="FAQ" title='คำตอบ <span class="grad">ตรงไปตรงมา</span>' lead="เรารวบรวมสิ่งที่เจ้าของกิจการมักถามก่อนตัดสินใจ รวมถึงสิ่งที่ยังไม่พร้อมใช้งาน" />
+  <section class="sec"><div class="container" style="max-width:960px"><div class="reveal"><Faq items={faqs} /></div></div></section>
+  <CtaBand title="ยังมีคำถามอื่นอีกไหม" text="ดูช่องทางติดต่ออย่างเป็นทางการของทีม FindFix" secondary="pricing" />
 </Base>

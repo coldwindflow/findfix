@@ -1,0 +1,27 @@
+---
+// Independent product frame. Renders a device frame around EITHER a real screenshot or a labelled concept.
+// Everything it needs comes from src/data/product.mjs (media[id]); it knows nothing about page layout.
+import { media } from '../../data/product.mjs';
+import { concepts } from './registry.mjs';
+
+const { id, compact = false, title = '' } = Astro.props;
+const m = media[id];
+if (!m) throw new Error(`ProductFrame: no media configured for "${id}" in src/data/product.mjs`);
+const Concept = m.kind === 'concept' ? concepts[m.concept] : null;
+if (m.kind === 'concept' && !Concept) throw new Error(`ProductFrame: unknown concept "${m.concept}"`);
+const real = m.kind === 'screenshot';
+---
+<figure class:list={['pf', `pf--${m.surface}`, { 'pf--compact': compact }]} data-kind={m.kind}>
+  <div class="pf-chrome">
+    {m.surface === 'desktop' && <div class="pf-bar"><i></i><i></i><i></i><span>{title}</span></div>}
+    {m.surface === 'phone' && <div class="pf-notch"></div>}
+    <div class="pf-screen" role={real ? undefined : 'img'} aria-label={real ? undefined : m.alt}>
+      {real
+        ? <img src={m.src} alt={m.alt} width={m.width} height={m.height} loading="lazy" decoding="async" />
+        : <Concept compact={compact} />}
+    </div>
+  </div>
+  <figcaption class="pf-badge">
+    {real ? <span class="chip chip--ok"><i></i>ภาพหน้าจอจริง</span> : <span class="chip chip--concept">ภาพประกอบแนวคิด · ไม่ใช่หน้าจอผลิตภัณฑ์จริง</span>}
+  </figcaption>
+</figure>

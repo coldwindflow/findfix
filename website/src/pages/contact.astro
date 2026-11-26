@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
 import StatusNote from '../components/StatusNote.astro';
-import { contact, flags } from '../data/site.mjs';
+import { contact } from '../data/site.mjs';
 // Only channels the founder has confirmed are rendered. Nothing is invented.
 const channels = [
   contact.email && { icon: 'mail', label: 'อีเมล', value: contact.email, href: `mailto:${contact.email}` },
@@ -14,8 +14,8 @@ const channels = [
 ].filter(Boolean);
 ---
 <Base title="ติดต่อเรา" description="ช่องทางติดต่อทีม FindFix สถานะการเปิดให้สมัครใช้งาน และสิ่งที่ควรรู้ก่อนติดต่อ" path="/contact">
-  <PageHero eyebrow="ติดต่อเรา" title='คุยกับทีม <span class="hl">FindFix</span>' lead="หน้านี้แสดงเฉพาะช่องทางติดต่อที่ยืนยันแล้ว เรายังไม่เปิดฟอร์มสมัครหรือฟอร์มขอเดโมบนเว็บไซต์" />
-  <section class="section">
+  <PageHero eyebrow="Contact" title='คุยกับทีม <span class="grad">FindFix</span>' lead="หน้านี้แสดงเฉพาะช่องทางติดต่อที่ยืนยันแล้ว เรายังไม่เปิดฟอร์มสมัครหรือฟอร์มขอเดโมบนเว็บไซต์" />
+  <section class="sec">
     <div class="container contact-grid">
       <div class="reveal">
         {channels.length > 0 ? (
@@ -29,7 +29,7 @@ const channels = [
           </ul>
         ) : (
           <div class="contact-empty">
-            <div class="icon-tile icon-tile--gold"><Icon name="info" /></div>
+            <div class="icon-tile"><Icon name="info" /></div>
             <h2>ช่องทางติดต่ออย่างเป็นทางการจะประกาศที่นี่</h2>
             <p class="muted">ทีม FindFix ยังไม่ได้ยืนยันอีเมล เบอร์โทรศัพท์ หรือช่องทางข้อความสำหรับสาธารณะ เพื่อไม่ให้คุณติดต่อผิดที่ เราจะแสดงช่องทางจริงเมื่อพร้อมเท่านั้น</p>
           </div>

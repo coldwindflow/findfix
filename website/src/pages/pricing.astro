@@ -3,22 +3,20 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
 import CtaBand from '../components/CtaBand.astro';
-import { pricingStages, pricingPrinciples, featureGroups } from '../data/site.mjs';
-const tones = ['', 'icon-tile--green', 'icon-tile--gold'];
+import { pricingStages, pricingPrinciples } from '../data/site.mjs';
+import { modules } from '../data/modules.mjs';
+import { isCore } from '../data/availability.mjs';
+const core = modules.filter((m) => isCore(m.id));
 ---
 <Base title="โครงสร้างราคา" description="โครงสร้างค่าบริการของ FindFix: ทดลองใช้ ค่าบริการแบบสมาชิก และส่วนเสริมในอนาคต ราคายังไม่ประกาศ และจะประกาศก่อนเปิดให้สมัครใช้งานจริง" path="/pricing">
-  <PageHero eyebrow="ราคา" title='โครงสร้างค่าบริการที่ <span class="hl">ชัดเจนก่อนใช้งานจริง</span>' lead="ตอนนี้ FindFix ยังไม่ประกาศราคา เราแสดงเฉพาะโครงสร้างและหลักการ เพื่อให้คุณรู้ล่วงหน้าว่าค่าบริการจะประกอบด้วยอะไร" />
-
-  <section class="section">
+  <PageHero eyebrow="Pricing" title='โครงสร้างค่าบริการที่ <span class="grad">ชัดเจนก่อนใช้งานจริง</span>' lead="ตอนนี้ FindFix ยังไม่ประกาศราคา เราแสดงเฉพาะโครงสร้างและหลักการ เพื่อให้คุณรู้ล่วงหน้าว่าค่าบริการจะประกอบด้วยอะไร" />
+  <section class="sec">
     <div class="container">
-      <div class="section-head reveal">
-        <p class="eyebrow">โครงสร้างค่าบริการ</p>
-        <h2>สามส่วนที่จะประกาศพร้อมการเปิดตัว</h2>
-      </div>
-      <div class="stage-line">
+      <div class="sec-head reveal"><p class="kicker">Structure</p><h2>สามส่วนที่จะประกาศพร้อมการเปิดตัว</h2></div>
+      <div class="stage">
         {pricingStages.map((s, i) => (
-          <div class="card card--hover price-card reveal" style={`--d:${i * 90}ms`}>
-            <div class={`icon-tile ${tones[i % 3]}`}><Icon name={s.icon} /></div>
+          <div class="panel reveal" style={`--d:${i * 90}ms`}>
+            <div class="icon-tile"><Icon name={s.icon} /></div>
             <h3>{s.title}</h3>
             <p>{s.text}</p>
             <p class="tbd">ราคา: ประกาศก่อนเปิดตัวจริง</p>
@@ -27,41 +25,32 @@ const tones = ['', 'icon-tile--green', 'icon-tile--gold'];
       </div>
     </div>
   </section>
-
-  <section class="section section--soft">
+  <section class="sec sec--alt">
     <div class="container">
-      <div class="section-head reveal">
-        <p class="eyebrow">สิ่งที่รวมอยู่ในระบบหลัก</p>
-        <h2>แกนหลักสำหรับบริหารกิจการ</h2>
-        <p>รายการด้านล่างคือขอบเขตของระบบหลักตามแผนพัฒนา การจัดแพ็กเกจและขีดจำกัดการใช้งานจะประกาศพร้อมราคา</p>
-      </div>
+      <div class="sec-head reveal"><p class="kicker">Core</p><h2>แกนหลักสำหรับบริหารกิจการ</h2><p class="lead">ขอบเขตของระบบหลักตามแผนพัฒนา การจัดแพ็กเกจและขีดจำกัดการใช้งานจะประกาศพร้อมราคา</p></div>
       <ul class="grid grid--4">
-        {featureGroups.map((f, i) => (
-          <li class="card reveal" style={`--d:${(i % 4) * 60}ms;padding:var(--s-5)`}>
-            <div class="icon-tile" style="width:40px;height:40px;margin-bottom:var(--s-3)"><Icon name={f.icon} /></div>
-            <h3 style="font-size:1.02rem">{f.title}</h3>
+        {core.map((m, i) => (
+          <li class="panel reveal" style={`--d:${(i % 4) * 60}ms;padding:var(--s-5)`}>
+            <div class="icon-tile" style="width:40px;height:40px;margin-bottom:var(--s-3)"><Icon name={m.icon} /></div>
+            <h3 style="font-size:1.02rem">{m.title}</h3>
           </li>
         ))}
       </ul>
       <p class="mt-5"><a class="link-arrow" href="/features">ดูรายละเอียดฟีเจอร์<Icon name="arrow" /></a></p>
     </div>
   </section>
-
-  <section class="section">
+  <section class="sec">
     <div class="container">
-      <div class="section-head reveal">
-        <p class="eyebrow">หลักการของเรา</p>
-        <h2>สิ่งที่เรายึดไม่ว่าราคาจะเป็นเท่าไร</h2>
-      </div>
+      <div class="sec-head reveal"><p class="kicker">Principles</p><h2>สิ่งที่เรายึดไม่ว่าราคาจะเป็นเท่าไร</h2></div>
       <div class="grid grid--2">
         {pricingPrinciples.map((p, i) => (
-          <div class="card card--hover reveal" style={`--d:${(i % 2) * 80}ms;display:flex;gap:var(--s-4)`}>
-            <div class={`icon-tile ${tones[i % 3]}`} style="flex:none;margin:0"><Icon name={p.icon} /></div>
+          <div class="panel reveal" style={`--d:${(i % 2) * 80}ms;display:flex;gap:var(--s-4)`}>
+            <div class="icon-tile" style="flex:none;margin:0"><Icon name={p.icon} /></div>
             <div><h3>{p.title}</h3><p>{p.text}</p></div>
           </div>
         ))}
       </div>
     </div>
   </section>
-  <CtaBand title="อยากรู้ราคาก่อนใคร" text="ช่องทางติดต่ออย่างเป็นทางการจะอยู่ที่หน้าติดต่อ เรายังไม่มีฟอร์มสมัครหรือรับชำระเงินบนเว็บไซต์นี้" secondary={{ href: '/faq', label: 'ดูคำถามที่พบบ่อย' }} />
+  <CtaBand title="อยากรู้ราคาก่อนใคร" text="ช่องทางติดต่ออย่างเป็นทางการจะอยู่ที่หน้าติดต่อ เรายังไม่มีฟอร์มสมัครหรือรับชำระเงินบนเว็บไซต์นี้" secondary="how" />
 </Base>

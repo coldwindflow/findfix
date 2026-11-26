@@ -1,21 +1,24 @@
 ---
 import Icon from './Icon.astro';
+import { cta } from '../data/cta.mjs';
 const {
-  title = 'อยากรู้ว่า FindFix เหมาะกับกิจการของคุณไหม',
-  text = 'ดูโครงสร้างของระบบและแผนการเปิดตัว หรือติดต่อทีมงานเพื่อพูดคุยโจทย์ของธุรกิจคุณ',
-  primary = { href: '/contact', label: 'ติดต่อทีม FindFix' },
-  secondary = { href: '/features', label: 'ดูฟีเจอร์ทั้งหมด' },
+  title = 'พร้อมดูว่า FindFix เหมาะกับกิจการของคุณไหม',
+  text = 'ดูโครงสร้างของแพลตฟอร์มและแผนการเปิดตัว หรือติดต่อทีมงานเพื่อพูดคุยโจทย์ของธุรกิจคุณ',
+  primary = 'contact',
+  secondary = 'explore',
 } = Astro.props;
+const p = cta(primary);
+const s = cta(secondary);
 ---
-<section class="section--tight">
+<section class="cta theme-dark sec">
+  <div class="ambient"></div>
   <div class="container">
-    <div class="cta-band reveal">
-      <h2>{title}</h2>
-      <p>{text}</p>
-      <div class="btn-row">
-        <a class="btn btn--gold" href={primary.href}>{primary.label}<Icon name="arrow" class="arrow" /></a>
-        <a class="btn btn--on-navy" href={secondary.href}>{secondary.label}</a>
-      </div>
+    <p class="kicker reveal">Next</p>
+    <h2 class="reveal">{title}</h2>
+    <p class="reveal">{text}</p>
+    <div class="btn-row reveal">
+      {p && <a class="btn btn--gold" href={p.href}>{p.label}<Icon name="arrow" class="arrow" /></a>}
+      {s && <a class="btn btn--ghost" href={s.href}>{s.label}</a>}
     </div>
   </div>
 </section>

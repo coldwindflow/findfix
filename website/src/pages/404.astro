@@ -3,9 +3,10 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 ---
 <Base title="ไม่พบหน้าที่ต้องการ" description="ไม่พบหน้าที่คุณค้นหา กลับไปหน้าแรกหรือดูฟีเจอร์ของ FindFix" path="/404" noindex={true}>
-  <section class="section nf">
+  <section class="sec nf theme-dark">
+    <div class="ambient"></div>
     <div class="container">
-      <div class="code" aria-hidden="true">404</div>
+      <div class="code grad" aria-hidden="true">404</div>
       <h1 style="font-size:var(--fs-2xl);margin-top:var(--s-4)">ไม่พบหน้าที่คุณต้องการ</h1>
       <p class="muted mt-5">ลิงก์อาจเปลี่ยนไปหรือพิมพ์ไม่ถูกต้อง ลองกลับไปที่หน้าแรกหรือดูฟีเจอร์ของเรา</p>
       <div class="btn-row mt-6" style="justify-content:center">
