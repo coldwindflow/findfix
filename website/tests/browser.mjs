@@ -1,0 +1,96 @@
+// Real-browser checks against the running preview (default http://127.0.0.1:3001).
+import { chromium } from 'playwright';
+const base = process.env.BASE || 'http://127.0.0.1:3001';
+const paths = ['/', '/features', '/solutions', '/how-it-works', '/pricing', '/about', '/faq', '/contact'];
+const sizes = { desktop: [1440, 900], laptop: [1024, 768], tablet: [820, 1100], mobile: [390, 844], small: [320, 640] };
+const failures = [];
+const ok = (cond, msg) => { if (!cond) failures.push(msg); };
+const browser = await chromium.launch();
+
+for (const [name, [width, height]] of Object.entries(sizes)) {
+  const ctx = await browser.newContext({ viewport: { width, height } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('requestfailed', (r) => errors.push('requestfailed ' + r.url()));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  for (const p of paths) {
+    await page.goto(base + p, { waitUntil: 'networkidle' });
+    const m = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      h1: document.querySelectorAll('h1').length,
+      fonts: [...document.fonts].filter((f) => f.status === 'loaded').length,
+      smallTargets: [...document.querySelectorAll('a.btn, button, .nav-link, .m-link, summary')].filter((e) => e.offsetParent && (e.getBoundingClientRect().height < 40)).map((e) => e.textContent.trim().slice(0, 20)),
+    }));
+    ok(m.overflow <= 0, `${name} ${p}: horizontal overflow ${m.overflow}px`);
+    ok(m.h1 === 1, `${name} ${p}: h1 count ${m.h1}`);
+    ok(m.fonts > 0, `${name} ${p}: webfonts not loaded`);
+    ok(m.smallTargets.length === 0, `${name} ${p}: small touch targets ${m.smallTargets}`);
+  }
+  ok(errors.length === 0, `${name}: console/network errors: ${errors.join(' | ')}`);
+
+  // Navigation actually works
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  const desktopNav = width >= 1060;
+  const labels = ['ฟีเจอร์', 'โซลูชัน', 'วิธีการทำงาน', 'ราคา', 'เกี่ยวกับเรา', 'คำถามที่พบบ่อย'];
+  const urls = ['/features', '/solutions', '/how-it-works', '/pricing', '/about', '/faq'];
+  for (let i = 0; i < labels.length; i++) {
+    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    if (!desktopNav) {
+      await page.click('#menu-btn');
+      ok((await page.getAttribute('#menu-btn', 'aria-expanded')) === 'true', `${name}: menu did not open`);
+      await page.locator('#mobile-nav').getByRole('link', { name: labels[i], exact: true }).click();
+    } else {
+      await page.locator('.nav-desktop').getByRole('link', { name: labels[i], exact: true }).click();
+    }
+    await page.waitForLoadState('networkidle');
+    ok(new URL(page.url()).pathname.replace(/\.html$/, '') === urls[i], `${name}: nav ${labels[i]} -> ${page.url()}`);
+    ok((await page.locator('[aria-current="page"]').count()) >= 1, `${name}: no aria-current on ${urls[i]}`);
+  }
+  if (!desktopNav) {
+    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    await page.click('#menu-btn');
+    await page.keyboard.press('Escape');
+    ok((await page.getAttribute('#menu-btn', 'aria-expanded')) === 'false', `${name}: Escape did not close menu`);
+    ok((await page.evaluate(() => document.body.classList.contains('nav-open'))) === false, `${name}: scroll lock stuck`);
+  }
+  // FAQ toggles
+  await page.goto(base + '/faq', { waitUntil: 'networkidle' });
+  const first = page.locator('.faq details').first();
+  await first.locator('summary').click();
+  ok(await first.evaluate((d) => d.open), `${name}: FAQ did not open`);
+  // Logo served unmodified and visible
+  const logo = await page.goto(base + '/findfix-logo.jpeg');
+  ok(logo.status() === 200, `${name}: logo 404`);
+  await ctx.close();
+}
+
+// Keyboard: skip link is first focusable and works
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  await page.keyboard.press('Tab');
+  ok((await page.evaluate(() => document.activeElement.className)) === 'skip-link', 'skip link not first tab stop');
+  await page.keyboard.press('Enter');
+  ok((await page.evaluate(() => location.hash)) === '#main', 'skip link did not jump to main');
+  // Unknown route
+  const r = await page.goto(base + '/does-not-exist');
+  ok(r.status() === 404, `unknown route status ${r.status()}`);
+  // robots + sitemap reachable
+  for (const f of ['/robots.txt', '/sitemap-index.xml', '/sitemap-0.xml']) ok((await page.goto(base + f)).status() === 200, `${f} not served`);
+  await ctx.close();
+}
+// Reduced motion respected
+{
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  const hidden = await page.evaluate(() => [...document.querySelectorAll('.reveal')].filter((e) => getComputedStyle(e).opacity === '0').length);
+  ok(hidden === 0, `reduced motion: ${hidden} reveal elements still hidden`);
+  await ctx.close();
+}
+await browser.close();
+if (failures.length) { console.error('BROWSER TESTS FAILED:\n- ' + failures.join('\n- ')); process.exit(1); }
+console.log('BROWSER TESTS PASSED:', Object.keys(sizes).join(', '), '×', paths.length, 'pages');
