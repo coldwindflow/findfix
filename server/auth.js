@@ -314,6 +314,35 @@ function installAuth(app, db, route, origin) {
     const id = uuid(req.params.id);
     if (id === ctx.user_id || typeof req.body.active !== "boolean")
       fail(400, "INVALID_MEMBERSHIP_CHANGE");
+    let released = { offers: 0, fallback_jobs: [] };
+    if (!req.body.active) {
+      // Serialize with booking/assignment so no job can be assigned between the check and the change.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1),77101)", [ctx.tenant_id]);
+      const assigned = await client.query(
+        `SELECT DISTINCT j.id FROM jobs j LEFT JOIN allocations a ON a.tenant_id=j.tenant_id AND a.job_id=j.id
+          WHERE j.tenant_id=$1 AND ((j.technician_id=$2 AND j.state IN ('CONFIRMED','EN_ROUTE','IN_PROGRESS','PAUSED','COMPLETION_SUBMITTED'))
+             OR (a.technician_id=$2 AND a.active AND a.busy_end_at>now() AND j.state NOT IN ('CANCELLED','ACCEPTED')))`,
+        [ctx.tenant_id, id],
+      );
+      if (assigned.rowCount) fail(409, "TECHNICIAN_HAS_ACTIVE_JOBS");
+      const offers = await client.query(
+        "UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND technician_id=$2 AND status='pending' RETURNING job_id",
+        [ctx.tenant_id, id],
+      );
+      released.offers = offers.rowCount;
+      await client.query(
+        "UPDATE reschedule_proposals SET status='SUPERSEDED' WHERE tenant_id=$1 AND proposed_by_tech=$2 AND status='PROPOSED'",
+        [ctx.tenant_id, id],
+      );
+      const fallback = await client.query(
+        `UPDATE jobs SET state='ADMIN_FALLBACK',version=version+1,updated_at=now() WHERE tenant_id=$1 AND state='SEARCHING' AND id=ANY($2::uuid[])
+          AND NOT EXISTS(SELECT 1 FROM offers o WHERE o.tenant_id=$1 AND o.job_id=jobs.id AND o.status='pending' AND o.expires_at>now()) RETURNING id`,
+        [ctx.tenant_id, [...new Set(offers.rows.map((o) => o.job_id))]],
+      );
+      released.fallback_jobs = fallback.rows.map((j) => j.id);
+      for (const job of released.fallback_jobs)
+        await audit(client, ctx, "dispatch.fallback", job, { reason: "technician_deactivated" });
+    }
     const r = await client.query(
       "UPDATE memberships SET active=$3 WHERE tenant_id=$1 AND user_id=$2 AND role<>'owner' RETURNING user_id",
       [ctx.tenant_id, id, req.body.active],
@@ -321,8 +350,9 @@ function installAuth(app, db, route, origin) {
     if (!r.rowCount) fail(404, "NOT_FOUND");
     await audit(client, ctx, "membership.changed", id, {
       active: req.body.active,
+      ...(req.body.active ? {} : { released_offers: released.offers, fallback_jobs: released.fallback_jobs }),
     });
-    return { ok: true };
+    return { ok: true, released_offers: released.offers, fallback_jobs: released.fallback_jobs };
   });
 }
 module.exports = {
