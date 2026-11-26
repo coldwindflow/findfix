@@ -168,6 +168,8 @@ function installBusiness(route) {
       fail(400, "INVALID_TIMEZONE");
     }
     if (![15, 30, 60].includes(b.step_min)) fail(400, "INVALID_STEP");
+    // Buffer/step changes affect every slot calculation; serialize with bookings and policy saves.
+    await calendarLock(db, ctx);
     if (
       timezone !== ctx.timezone &&
       (

@@ -56,6 +56,20 @@ messages.QUOTE_CHANGED =
   "ราคา / ระยะเวลาบริการเปลี่ยนแล้ว กรุณาค้นหาเวลาและตรวจสอบรายการใหม่";
 messages.CUSTOMER_ARRIVAL_ACK_REQUIRED =
   "รอลูกค้ายืนยันช่างถึงหน้างานและขอบเขตบริการก่อนเริ่มงาน";
+Object.assign(messages, {
+  INVALID_WORK_WINDOW: "ช่วงเวลาไม่ถูกต้อง ตรวจสอบเวลาเริ่มและสิ้นสุด (ไม่เกิน 24 ชั่วโมงต่อช่วง)",
+  INVALID_POLICY: "ข้อมูลนโยบายไม่ครบหรือไม่ถูกต้อง",
+  INVALID_NUMBER: "ตัวเลขหรือเวลาไม่ถูกต้อง",
+  INVALID_SCOPE: "ระดับตารางไม่ถูกต้อง",
+  INVALID_TEAM: "ข้อมูลทีมไม่ถูกต้อง",
+  INVALID_DATE: "วันที่ไม่ถูกต้อง",
+  INVALID_SCHEDULE_REFERENCE: "สาขา ทีม ช่าง หรือบริการที่อ้างถึงไม่อยู่ในกิจการนี้",
+  PREVIEW_CHANGED: "ข้อมูลเปลี่ยนหลังการตรวจสอบ กรุณากดตรวจสอบอีกครั้งก่อนบันทึก",
+  OWNER_APPROVAL_POLICY_REQUIRED: "เฉพาะเจ้าของกิจการเปลี่ยนสิทธิ์อนุมัติล่วงเวลาได้",
+  OVERTIME_APPROVAL_FORBIDDEN: "คุณไม่มีสิทธิ์อนุมัติล่วงเวลาตามนโยบายของกิจการ",
+  AFTER_HOURS_QUOTE_CHANGED: "ค่าบริการนอกเวลาเปลี่ยนแล้ว กรุณาเลือกเวลาใหม่",
+  NONEXISTENT_LOCAL_TIME: "เวลานี้ไม่มีอยู่จริงในเขตเวลาของกิจการ (เปลี่ยนเวลาออมแสง)",
+});
 messages.SCHEDULED_DATE_REQUIRED = "เริ่มเดินทางได้ในวันที่นัดหมายเท่านั้น";
 export async function command(path, body, key) {
   if (key) return post(path, body, key);

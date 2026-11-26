@@ -403,6 +403,9 @@ tbody tr:last-child td {
 .empty .btn {
   margin-top: 18px;
 }
+.error:empty {
+  display: none;
+}
 .error {
   border: 1px solid #f3c8c4;
   background: #fff0ee;

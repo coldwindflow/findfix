@@ -11,7 +11,8 @@
     "migrate": "node --env-file=.env scripts/migrate.js",
     "test": "node --test test/*.test.js",
     "test:integration": "node --env-file=.env scripts/test-integration.js",
-    "test:browser": "node --env-file=.env scripts/browser-test.js"
+    "test:browser": "node --env-file=.env scripts/browser-test.js",
+    "test:browser:scheduling": "node --env-file=.env scripts/browser-scheduling-test.js"
   },
   "dependencies": {
     "express": "4.22.3",
