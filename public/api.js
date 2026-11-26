@@ -1,0 +1,80 @@
+export let session = null;
+export const setSession = (value) => {
+  session = value;
+};
+const messages = {
+  AUTH_REQUIRED: "กรุณาเข้าสู่ระบบอีกครั้ง",
+  INVALID_CREDENTIALS: "อีเมล รหัสผ่าน หรือรหัสกิจการไม่ถูกต้อง",
+  PASSWORD_12_TO_128: "รหัสผ่านต้องยาว 12–128 ตัวอักษร",
+  ALREADY_EXISTS: "ข้อมูลนี้มีอยู่แล้ว กรุณาตรวจสอบอีกครั้ง",
+  CUSTOMER_SLOT_STALE: "เวลานี้ไม่ว่างแล้ว กรุณาเลือกเวลาใหม่",
+  SLOT_IN_PAST: "เวลานัดหมายผ่านไปแล้ว",
+  ROLE_FORBIDDEN: "บัญชีนี้ไม่มีสิทธิ์ทำรายการ",
+  NOT_FOUND: "ไม่พบข้อมูลหรือคุณไม่มีสิทธิ์เข้าถึง",
+  TENANT_READ_ONLY: "กิจการอยู่ในสถานะอ่านข้อมูลเท่านั้น",
+  COMPLETION_EVIDENCE_REQUIRED: "กรุณาแนบภาพและตรวจ checklist ให้ครบก่อนส่งมอบ",
+  CUSTOMER_PROFILE_REQUIRED: "กรุณาบันทึกข้อมูลติดต่อก่อน",
+  INVALID_TRANSITION: "สถานะงานเปลี่ยนแล้ว กรุณาโหลดข้อมูลใหม่",
+  INVITATION_EXPIRED: "ลิงก์เชิญหมดอายุหรือใช้แล้ว",
+  VERSION_CONFLICT: "ข้อมูลถูกแก้ไขแล้ว กรุณาโหลดใหม่",
+  RETRY_TRANSACTION: "มีรายการพร้อมกัน กรุณาลองอีกครั้ง",
+  ADMIN_DURATION_REQUIRED: "บริการนี้ต้องให้ผู้ดูแลกำหนดระยะเวลา",
+  QUOTE_DECISION_REQUIRED: "รอลูกค้าตัดสินใจใบเสนอราคาเพิ่มเติมก่อน",
+  TOO_MANY_ATTEMPTS: "ทำรายการบ่อยเกินไป กรุณาลองอีกครั้งภายหลัง",
+  INTERNAL_ERROR: "บันทึกไม่สำเร็จ กรุณาลองใหม่ ข้อมูลจะไม่ถูกบันทึกบางส่วน",
+};
+export async function api(path, { method = "GET", body, key } = {}) {
+  let response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        ...(session ? { "X-CSRF-Token": session.csrf_token } : {}),
+        ...(key ? { "Idempotency-Key": key } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    throw new Error("เชื่อมต่อไม่ได้ ตรวจสอบเครือข่ายแล้วลองอีกครั้ง");
+  }
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error(
+      messages[data.error] || `ทำรายการไม่สำเร็จ (${data.error})`,
+    );
+    error.code = data.error;
+    throw error;
+  }
+  return data;
+}
+export const post = (path, body, key) =>
+  api(path, { method: "POST", body, key });
+messages.BOOKING_CLOSED = "กิจการปิดรับการจองรูปแบบนี้ชั่วคราว กรุณาติดต่อผู้ดูแล";
+messages.QUOTE_CHANGED =
+  "ราคา / ระยะเวลาบริการเปลี่ยนแล้ว กรุณาค้นหาเวลาและตรวจสอบรายการใหม่";
+messages.CUSTOMER_ARRIVAL_ACK_REQUIRED =
+  "รอลูกค้ายืนยันช่างถึงหน้างานและขอบเขตบริการก่อนเริ่มงาน";
+messages.SCHEDULED_DATE_REQUIRED = "เริ่มเดินทางได้ในวันที่นัดหมายเท่านั้น";
+export async function command(path, body, key) {
+  if (key) return post(path, body, key);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(path + JSON.stringify(body)),
+  );
+  const fingerprint = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const storage = `ff-command:${session?.tenant_id}:${session?.user_id}:${fingerprint}`;
+  const pending = sessionStorage.getItem(storage) || crypto.randomUUID();
+  sessionStorage.setItem(storage, pending);
+  try {
+    const result = await post(path, body, pending);
+    sessionStorage.removeItem(storage);
+    return result;
+  } catch (e) {
+    if (e.code) sessionStorage.removeItem(storage);
+    throw e;
+  }
+}

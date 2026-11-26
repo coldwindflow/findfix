@@ -1,0 +1,222 @@
+export const el = (tag, attrs = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "class") node.className = value;
+    else if (key === "checked" || key === "disabled" || key === "selected")
+      node[key] = !!value;
+    else if (value !== null && value !== undefined)
+      node.setAttribute(key, String(value));
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child !== null && child !== undefined)
+      node.append(
+        child instanceof Node ? child : document.createTextNode(String(child)),
+      );
+  }
+  return node;
+};
+export const button = (label, onClick, kind = "") =>
+  el(
+    "button",
+    { type: "button", class: `btn ${kind}`, onclick: onClick },
+    label,
+  );
+export const field = (label, name, options = {}) => {
+  const { type = "text", value = "", required = true, ...attrs } = options;
+  const input = el("input", {
+    name,
+    type,
+    value,
+    ...(required ? { required: true } : {}),
+    ...attrs,
+  });
+  return el("label", { class: "field" }, label, input);
+};
+export const select = (label, name, options, value = "", required = true) =>
+  el(
+    "label",
+    { class: "field" },
+    label,
+    el(
+      "select",
+      { name, "aria-label": label, ...(required ? { required: true } : {}) },
+      options.map((o) =>
+        el(
+          "option",
+          { value: o.value, selected: String(o.value) === String(value) },
+          o.label,
+        ),
+      ),
+    ),
+  );
+export const check = (label, name, checked = false) =>
+  el(
+    "label",
+    { class: "check" },
+    el("input", { type: "checkbox", name, checked }),
+    label,
+  );
+export const area = (label, name, value = "") =>
+  el(
+    "label",
+    { class: "field" },
+    label,
+    el("textarea", { name, required: true, maxlength: 4000 }, value),
+  );
+export function form(children, save, label = "บันทึก") {
+  const error = el("div", { role: "alert", hidden: true }),
+    submit = el("button", { type: "submit", class: "btn primary" }, label);
+  const node = el(
+    "form",
+    { class: "form" },
+    children,
+    error,
+    el("div", { class: "form-actions" }, submit),
+  );
+  node.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!node.reportValidity()) return;
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      await save(Object.fromEntries(new FormData(node)), node);
+    } catch (err) {
+      error.textContent = err.message;
+      error.className = "error";
+      error.hidden = false;
+      error.scrollIntoView({ block: "nearest" });
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  return node;
+}
+export function modal(title, body) {
+  const node = el(
+    "dialog",
+    {},
+    el(
+      "div",
+      { class: "dialog-head" },
+      el("h2", {}, title),
+      button("×", () => node.close(), "ghost"),
+    ),
+    el("div", { class: "dialog-body" }, body),
+  );
+  node
+    .querySelector(".dialog-head button")
+    .setAttribute("aria-label", "ปิดหน้าต่าง");
+  document.body.append(node);
+  node.addEventListener("close", () => node.remove());
+  node.showModal();
+  return node;
+}
+let toastTimer;
+export function toast(message) {
+  clearTimeout(toastTimer);
+  document.querySelector("#toast").textContent = message;
+  toastTimer = setTimeout(
+    () => (document.querySelector("#toast").textContent = ""),
+    5000,
+  );
+}
+export const empty = (title, description, action) =>
+  el(
+    "div",
+    { class: "empty" },
+    el("div", { class: "empty-symbol", "aria-hidden": true }, "◇"),
+    el("h3", {}, title),
+    el("p", {}, description),
+    action,
+  );
+export const card = (title, content, action) =>
+  el(
+    "section",
+    { class: "card" },
+    title
+      ? el("div", { class: "card-head" }, el("h2", {}, title), action)
+      : null,
+    content,
+  );
+export const money = (n) =>
+  new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB" }).format(
+    n / 100,
+  );
+export const datetime = (date, tz = "Asia/Bangkok") =>
+  new Intl.DateTimeFormat("th-TH", {
+    timeZone: tz,
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(date));
+export const time = (date, tz = "Asia/Bangkok") =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz,
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(date));
+export const statuses = {
+  SEARCHING: ["กำลังหาช่าง", "gold"],
+  ADMIN_FALLBACK: ["รอผู้ดูแลจัดช่าง", "gold"],
+  CONFIRMED: ["ยืนยันคิวแล้ว", ""],
+  EN_ROUTE: ["กำลังเดินทาง", ""],
+  IN_PROGRESS: ["กำลังทำงาน", ""],
+  PAUSED: ["พักงาน", "gold"],
+  COMPLETION_SUBMITTED: ["รอลูกค้ายืนยัน", "gold"],
+  ACCEPTED: ["ลูกค้ายืนยันแล้ว", "green"],
+  CANCELLED: ["ยกเลิก", "gray"],
+};
+export const badge = (state) =>
+  el(
+    "span",
+    { class: `badge ${statuses[state]?.[1] || ""}` },
+    statuses[state]?.[0] || state,
+  );
+export function table(headers, rows) {
+  return el(
+    "div",
+    { class: "table-wrap" },
+    el(
+      "table",
+      {},
+      el(
+        "thead",
+        {},
+        el(
+          "tr",
+          {},
+          headers.map((h) => el("th", { scope: "col" }, h)),
+        ),
+      ),
+      el(
+        "tbody",
+        {},
+        rows.map((row) =>
+          el(
+            "tr",
+            {},
+            row.map((cell) => el("td", {}, cell)),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+export function download(name, data) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+  );
+  const a = el("a", { href: url, download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export const roleName = {
+  owner: "เจ้าของกิจการ",
+  admin: "ผู้ดูแล",
+  dispatcher: "ผู้จัดงาน",
+  technician: "ช่างเทคนิค",
+  customer: "ลูกค้า",
+  accountant: "บัญชี",
+};

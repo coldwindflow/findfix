@@ -1,0 +1,754 @@
+import {
+  el,
+  button,
+  field,
+  select,
+  check,
+  area,
+  form,
+  modal,
+  toast,
+  empty,
+  card,
+  table,
+  money,
+  datetime,
+  badge,
+} from "./ui.js";
+import { api, post, command } from "./api.js";
+import { head, satang, jobTable } from "./workspace.js";
+const staff = (role) => ["owner", "admin", "dispatcher"].includes(role);
+export async function jobs(ctx) {
+  let data;
+  try {
+    data = await api("/jobs");
+  } catch (e) {
+    if (e.code === "CUSTOMER_PROFILE_REQUIRED")
+      return el(
+        "div",
+        {},
+        head("งานบริการ", "ติดตามการนัดหมายและการส่งมอบ"),
+        card(
+          null,
+          empty(
+            "ยังไม่มีงานบริการ",
+            "เพิ่มข้อมูลติดต่อเพื่อเริ่มจองบริการ",
+            button("เพิ่มข้อมูล", () => ctx.navigate("locations"), "primary"),
+          ),
+        ),
+      );
+    throw e;
+  }
+  const search = field("ค้นหางาน", "search", {
+      required: false,
+      placeholder: "ชื่อลูกค้า บริการ หรือสถานะ",
+    }),
+    list = el("div");
+  function render() {
+    const term = search.querySelector("input").value.toLowerCase();
+    const rows = data.filter((j) =>
+      `${j.customer_name} ${j.snapshot.lines.map((l) => l.name)} ${j.state}`
+        .toLowerCase()
+        .includes(term),
+    );
+    list.replaceChildren(
+      rows.length
+        ? jobTable(rows, ctx)
+        : empty(
+            "ไม่พบงานบริการ",
+            data.length ? "ลองใช้คำค้นอื่น" : "เมื่อมีการจอง งานของคุณจะแสดงที่นี่",
+          ),
+    );
+  }
+  search.addEventListener("input", render);
+  render();
+  return el(
+    "div",
+    {},
+    head(
+      ctx.session.role === "technician" ? "งานของฉัน" : "งานบริการ",
+      "สถานะปัจจุบันและข้อมูลการให้บริการ",
+      ctx.session.role !== "technician"
+        ? button("＋ จองบริการ", () => ctx.navigate("booking"), "primary")
+        : null,
+    ),
+    card(null, el("div", { class: "stack" }, search, list)),
+  );
+}
+async function fileBase64(file) {
+  if (!file) return null;
+  if (file.size > 1048576) throw new Error("ภาพต้องมีขนาดไม่เกิน 1 MB");
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(new Error("อ่านภาพไม่สำเร็จ"));
+    reader.readAsDataURL(file);
+  });
+}
+export async function showJob(id, ctx) {
+  let dialog;
+  try {
+    const job = await api(`/jobs/${id}`);
+    const mutate = (path, body) =>
+      command(path, { ...body, expected_version: job.version });
+    const role = ctx.session.role;
+    const body = el("div", { class: "stack" });
+    dialog = modal(`งาน #${job.id.slice(0, 8)}`, body);
+    const refresh = async () => {
+      dialog.close();
+      await showJob(id, ctx);
+    };
+    async function transition(action, reason) {
+      await mutate(`/jobs/${id}/transition`, {
+        action,
+        ...(reason ? { reason } : {}),
+      });
+      toast("อัปเดตสถานะแล้ว");
+      await refresh();
+    }
+    const progress = [
+      "CONFIRMED",
+      "EN_ROUTE",
+      "IN_PROGRESS",
+      "COMPLETION_SUBMITTED",
+      "ACCEPTED",
+    ];
+    const progressIndex = progress.indexOf(job.state);
+    body.append(
+      el(
+        "div",
+        { class: "row spread" },
+        badge(job.state),
+        el("small", {}, job.source),
+      ),
+      el(
+        "div",
+        { class: "progress-track", "aria-label": `สถานะ ${job.state}` },
+        progress.map((s, i) =>
+          el("span", { class: i <= progressIndex ? "done" : "" }),
+        ),
+      ),
+      el(
+        "dl",
+        { class: "details" },
+        el(
+          "div",
+          {},
+          el("dt", {}, "นัดหมาย"),
+          el("dd", {}, datetime(job.start_at, ctx.session.timezone)),
+        ),
+        el(
+          "div",
+          {},
+          el("dt", {}, "ระยะเวลาบริการ"),
+          el("dd", {}, `${job.duration_min} นาที`),
+        ),
+        el(
+          "div",
+          {},
+          el("dt", {}, "ค่าบริการตามข้อตกลง"),
+          el("dd", {}, money(job.price_satang)),
+        ),
+        el(
+          "div",
+          {},
+          el("dt", {}, "เวลาเดินทางหลังงาน"),
+          el("dd", {}, `${job.buffer_min} นาที`),
+        ),
+      ),
+      card(
+        "รายการบริการ",
+        el(
+          "div",
+          { class: "stack" },
+          job.snapshot.lines.map((l) =>
+            el(
+              "div",
+              { class: "row spread" },
+              el("span", {}, `${l.name} × ${l.quantity}`),
+              el("strong", {}, money(l.unit_price_satang * l.quantity)),
+            ),
+          ),
+        ),
+      ),
+    );
+    const actions = el("div", { class: "row" });
+    body.append(actions);
+    function action(label, fn, kind = "primary") {
+      actions.append(
+        button(
+          label,
+          async (e) => {
+            const b = e.currentTarget;
+            b.disabled = true;
+            try {
+              await fn();
+            } catch (err) {
+              toast(err.message);
+            } finally {
+              b.disabled = false;
+            }
+          },
+          kind,
+        ),
+      );
+    }
+    if (role === "technician") {
+      if (job.state === "CONFIRMED" && !job.technician_accepted)
+        action("ยืนยันรับงาน", () => transition("accept_assignment"));
+      if (job.state === "CONFIRMED" && job.technician_accepted)
+        action("เริ่มเดินทาง", () => transition("travel"));
+      if (job.state === "EN_ROUTE" && job.arrival_acknowledged_at)
+        action("เช็กอิน / เริ่มงาน", () => transition("checkin"));
+      if (job.state === "EN_ROUTE" && !job.arrival_acknowledged_at)
+        body.append(
+          el(
+            "p",
+            { class: "hint" },
+            "รอลูกค้ายืนยันช่างถึงหน้างานและขอบเขตบริการก่อนเริ่มงาน",
+          ),
+          button("โหลดสถานะล่าสุด", refresh),
+        );
+      if (job.state === "IN_PROGRESS") {
+        action("ส่งมอบงาน", () => {
+          let d;
+          d = modal(
+            "ยืนยันส่งมอบงาน",
+            form(
+              [el("p", {}, "ตรวจสอบหลักฐานและ checklist ก่อนส่งให้ลูกค้ายืนยัน")],
+              async () => {
+                await mutate(`/jobs/${id}/transition`, { action: "complete" });
+                d.close();
+                await refresh();
+              },
+              "ส่งมอบให้ลูกค้ายืนยัน",
+            ),
+          );
+        });
+        action(
+          "พักงาน",
+          () => {
+            let d;
+            d = modal(
+              "พักงาน",
+              form([area("เหตุผล", "reason")], async (data) => {
+                await mutate(`/jobs/${id}/transition`, {
+                  action: "pause",
+                  reason: data.reason,
+                });
+                d.close();
+                await refresh();
+              }),
+            );
+          },
+          "",
+        );
+      }
+      if (job.state === "PAUSED")
+        action("กลับมาทำงาน", () => {
+          let d;
+          d = modal(
+            "กลับมาทำงาน",
+            form([area("เหตุผล / ความพร้อม", "reason")], async (data) => {
+              await mutate(`/jobs/${id}/transition`, {
+                action: "resume",
+                reason: data.reason,
+              });
+              d.close();
+              await refresh();
+            }),
+          );
+        });
+    }
+    if (role === "customer" && job.state === "COMPLETION_SUBMITTED")
+      action("ยืนยันรับมอบงาน", () => {
+        let d;
+        d = modal(
+          "ยืนยันรับมอบงาน",
+          form(
+            [
+              el(
+                "p",
+                {},
+                "โปรดตรวจสอบงานและหลักฐานก่อนยืนยัน การยืนยันนี้ไม่ตัดสิทธิ์ตามกฎหมายของคุณ",
+              ),
+            ],
+            async () => {
+              await mutate(`/jobs/${id}/transition`, { action: "approve" });
+              d.close();
+              await refresh();
+            },
+            "ยืนยันรับมอบงาน",
+          ),
+        );
+      });
+    if (
+      role === "customer" &&
+      job.state === "EN_ROUTE" &&
+      !job.arrival_acknowledged_at
+    )
+      action("ยืนยันช่างถึงหน้างาน", () => {
+        let d;
+        d = modal(
+          "ยืนยันช่างและขอบเขตบริการ",
+          form(
+            [
+              el(
+                "p",
+                {},
+                `ยืนยันว่าช่างถึงหน้างาน และยอมรับรายการบริการข้างต้น รวม ${money(job.price_satang)} ก่อนเริ่มงาน`,
+              ),
+            ],
+            async () => {
+              await mutate(`/jobs/${id}/transition`, {
+                action: "acknowledge_arrival",
+              });
+              d.close();
+              await refresh();
+            },
+            "ยืนยันช่างและขอบเขตบริการ",
+          ),
+        );
+      });
+    if (
+      (staff(role) || role === "customer") &&
+      ["CONFIRMED", "EN_ROUTE", "SEARCHING", "ADMIN_FALLBACK"].includes(
+        job.state,
+      )
+    )
+      action(
+        "ยกเลิกงาน",
+        () => {
+          let d;
+          d = modal(
+            "ยกเลิกงาน",
+            form(
+              [area("เหตุผลการยกเลิก", "reason")],
+              async (data) => {
+                await mutate(`/jobs/${id}/transition`, {
+                  action: "cancel",
+                  reason: data.reason,
+                });
+                d.close();
+                await refresh();
+              },
+              "ยืนยันยกเลิก",
+            ),
+          );
+        },
+        "danger",
+      );
+    if (
+      staff(role) &&
+      ["CONFIRMED", "SEARCHING", "ADMIN_FALLBACK"].includes(job.state)
+    )
+      action(
+        "จัด / เปลี่ยนช่าง",
+        async () => {
+          const techs = await api("/technicians");
+          let d;
+          d = modal(
+            "จัดช่าง",
+            form(
+              [
+                select(
+                  "ช่าง",
+                  "technician_id",
+                  techs.map((t) => ({ value: t.id, label: t.name })),
+                ),
+                el(
+                  "p",
+                  { class: "hint" },
+                  "ระบบตรวจทักษะ ความจุ และคิวชนก่อนมอบหมาย",
+                ),
+              ],
+              async (data) => {
+                await mutate(`/jobs/${id}/assign`, data);
+                d.close();
+                await refresh();
+              },
+            ),
+          );
+        },
+        "",
+      );
+    if (staff(role) && ["SEARCHING", "ADMIN_FALLBACK"].includes(job.state))
+      action(
+        "ส่งข้อเสนองานอีกครั้ง",
+        async () => {
+          await mutate(`/jobs/${id}/dispatch`, {});
+          await refresh();
+        },
+        "",
+      );
+    if ((staff(role) || role === "customer") && job.state === "CONFIRMED")
+      action(
+        "เสนอเลื่อนนัด",
+        () => {
+          let d;
+          d = modal(
+            "เสนอเลื่อนนัด",
+            form(
+              [
+                field("วันใหม่", "date", { type: "date" }),
+                field("เวลาใหม่", "time", {
+                  type: "time",
+                  step: ctx.session.step_min * 60,
+                }),
+                area("เหตุผล", "reason"),
+                el(
+                  "p",
+                  { class: "hint" },
+                  "คิวเดิมยังถูกจองไว้จนลูกค้ายืนยันวันใหม่ ข้อเสนอมีอายุ 24 ชั่วโมง",
+                ),
+              ],
+              async (values) => {
+                await mutate(`/jobs/${id}/reschedule`, {
+                  date: values.date,
+                  minute:
+                    Number(values.time.slice(0, 2)) * 60 +
+                    Number(values.time.slice(3)),
+                  reason: values.reason,
+                });
+                d.close();
+                await refresh();
+              },
+              "เสนอวันใหม่",
+            ),
+          );
+        },
+        "",
+      );
+    if (job.reschedules?.length)
+      body.append(
+        card(
+          "คำขอเลื่อนนัด",
+          el(
+            "div",
+            { class: "stack" },
+            job.reschedules.map((p) =>
+              el(
+                "div",
+                { class: "timeline-item" },
+                el(
+                  "strong",
+                  {},
+                  `${p.proposed_date} · ${String(Math.floor(p.proposed_minute / 60)).padStart(2, "0")}:${String(p.proposed_minute % 60).padStart(2, "0")}`,
+                ),
+                el("p", {}, p.reason),
+                el("small", {}, p.status),
+                role === "customer" &&
+                  p.status === "PROPOSED" &&
+                  new Date(p.expires_at) > new Date()
+                  ? form(
+                      [
+                        select("การตัดสินใจเลื่อนนัด", "accept", [
+                          { value: "false", label: "คงวันนัดเดิม" },
+                          { value: "true", label: "ยืนยันวันนัดใหม่" },
+                        ]),
+                      ],
+                      async (values) => {
+                        await mutate(
+                          `/jobs/${id}/reschedule/${p.id}/decision`,
+                          { accept: values.accept === "true" },
+                        );
+                        await refresh();
+                      },
+                      "ยืนยันการเลื่อนนัด",
+                    )
+                  : null,
+              ),
+            ),
+          ),
+        ),
+      );
+    if (role === "technician" && job.state === "IN_PROGRESS")
+      body.append(
+        card(
+          "บันทึกหลักฐานงาน",
+          form(
+            [
+              area("บันทึกงานที่ทำ", "note"),
+              check("ตรวจสอบความปลอดภัยแล้ว", "safety"),
+              check("ทำบริการตามข้อตกลงแล้ว", "service"),
+              check("ตรวจสอบและทำความสะอาดพื้นที่แล้ว", "cleanup"),
+              field("ภาพหลักฐาน (PNG/JPEG สูงสุด 1 MB)", "photo", {
+                type: "file",
+                accept: "image/png,image/jpeg",
+              }),
+            ],
+            async (data, node) => {
+              const photo = await fileBase64(node.elements.photo.files[0]);
+              await mutate(`/jobs/${id}/evidence`, {
+                note: data.note,
+                checklist: {
+                  safety: node.elements.safety.checked,
+                  service: node.elements.service.checked,
+                  cleanup: node.elements.cleanup.checked,
+                },
+                photo_base64: photo,
+              });
+              toast("บันทึกหลักฐานแล้ว");
+              await refresh();
+            },
+            "บันทึกหลักฐาน",
+          ),
+        ),
+      );
+    body.append(
+      card(
+        "หลักฐานการทำงาน",
+        job.evidence.length
+          ? el(
+              "div",
+              { class: "timeline" },
+              job.evidence.map((e) =>
+                el(
+                  "div",
+                  { class: "timeline-item" },
+                  el("p", {}, e.note),
+                  el("small", {}, datetime(e.created_at, ctx.session.timezone)),
+                  e.photo_type
+                    ? button(
+                        "ดูภาพหลักฐาน",
+                        async () => {
+                          try {
+                            const data = await api(
+                              `/jobs/${id}/evidence/${e.id}`,
+                            );
+                            const bytes = Uint8Array.from(
+                              atob(data.photo_base64.replace(/\s/g, "")),
+                              (c) => c.charCodeAt(0),
+                            );
+                            const url = URL.createObjectURL(
+                              new Blob([bytes], { type: data.photo_type }),
+                            );
+                            const d = modal(
+                              "ภาพหลักฐาน",
+                              el("img", {
+                                src: url,
+                                alt: e.note,
+                                class: "photo",
+                              }),
+                            );
+                            d.addEventListener("close", () =>
+                              URL.revokeObjectURL(url),
+                            );
+                          } catch (err) {
+                            toast(err.message);
+                          }
+                        },
+                        "small",
+                      )
+                    : null,
+                ),
+              ),
+            )
+          : el("p", { class: "muted" }, "ยังไม่มีหลักฐานที่บันทึก"),
+      ),
+    );
+    if ((role === "technician" || staff(role)) && job.state === "IN_PROGRESS")
+      body.append(
+        card(
+          "เสนอราคาเพิ่มเติม",
+          form(
+            [
+              area("เหตุผล / รายละเอียดงานเพิ่ม", "reason"),
+              field("เพิ่มค่าบริการ (บาท)", "price", {
+                type: "number",
+                min: 0,
+                step: ".01",
+              }),
+              field("เพิ่มเวลา (นาที)", "extra_min", {
+                type: "number",
+                min: 0,
+                max: 720,
+                value: 0,
+              }),
+              el(
+                "p",
+                { class: "hint" },
+                "ต้องให้ลูกค้ายืนยันก่อนทำงานเพิ่ม ข้อเสนอมีอายุ 15 นาที",
+              ),
+            ],
+            async (data) => {
+              await mutate(`/jobs/${id}/quotes`, {
+                reason: data.reason,
+                delta_satang: satang(data.price),
+                extra_min: Number(data.extra_min),
+              });
+              await refresh();
+            },
+            "ส่งข้อเสนอให้ลูกค้า",
+          ),
+        ),
+      );
+    if (job.quotes.length)
+      body.append(
+        card(
+          "ข้อเสนอเพิ่มเติม",
+          el(
+            "div",
+            { class: "stack" },
+            job.quotes.map((q) =>
+              el(
+                "div",
+                { class: "timeline-item" },
+                el("strong", {}, q.reason),
+                el(
+                  "p",
+                  {},
+                  `เพิ่ม ${money(q.delta_satang)} · ${q.extra_min} นาที`,
+                ),
+                el(
+                  "small",
+                  {},
+                  `${q.status} · หมดอายุ ${datetime(q.expires_at, ctx.session.timezone)}`,
+                ),
+                role === "customer" &&
+                  q.status === "PROPOSED" &&
+                  new Date(q.expires_at) > new Date()
+                  ? form(
+                      [
+                        select("การตัดสินใจ", "accept", [
+                          { value: "false", label: "ไม่อนุมัติ" },
+                          { value: "true", label: "อนุมัติงานและราคาเพิ่มเติม" },
+                        ]),
+                      ],
+                      async (data) => {
+                        await mutate(`/jobs/${id}/quotes/${q.id}/decision`, {
+                          accept: data.accept === "true",
+                        });
+                        await refresh();
+                      },
+                      "ยืนยันการตัดสินใจ",
+                    )
+                  : null,
+              ),
+            ),
+          ),
+        ),
+      );
+    dialog.addEventListener(
+      "close",
+      () =>
+        ctx.navigate(
+          role === "customer" || role === "technician" ? "jobs" : "calendar",
+        ),
+      { once: true },
+    );
+  } catch (e) {
+    toast(e.message);
+  }
+}
+export async function offers(ctx) {
+  const data = await api("/offers");
+  const available = card(
+    "ความพร้อมรับงานด่วน",
+    form(
+      [
+        select("สถานะความพร้อม", "ready", [
+          { value: "true", label: "พร้อมรับงานด่วนใน 4 ชั่วโมงข้างหน้า" },
+          { value: "false", label: "หยุดรับงานด่วน" },
+        ]),
+      ],
+      async (values) => {
+        const result = await post("/technicians/ready", {
+          ready: values.ready === "true",
+        });
+        toast(result.urgent_ready_until ? "เปิดรับงานด่วนแล้ว" : "หยุดรับงานด่วนแล้ว");
+      },
+      "บันทึกความพร้อม",
+    ),
+  );
+  const day = card(
+    "ตั้งวันทำงานของฉัน",
+    form(
+      [
+        field("วันที่", "date", { type: "date" }),
+        check("รับงานล่วงหน้า", "available", true),
+        el(
+          "div",
+          { class: "form-grid" },
+          field("เริ่มรับคิว", "start", { type: "time", value: "09:00" }),
+          field("เวลาสิ้นสุด", "end", { type: "time", value: "18:00" }),
+        ),
+        field("งานสูงสุดต่อวัน", "max_jobs", {
+          type: "number",
+          min: 1,
+          max: 20,
+          value: 4,
+        }),
+      ],
+      async (data, node) => {
+        const mins = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+        await post("/work-days", {
+          date: data.date,
+          available: node.elements.available.checked,
+          start_min: mins(data.start),
+          end_min: mins(data.end),
+          max_jobs: Number(data.max_jobs),
+          max_units: null,
+        });
+        toast("บันทึกวันทำงานแล้ว");
+      },
+    ),
+  );
+  const list = card(
+    "ข้อเสนองานที่ยังเปิดอยู่",
+    data.length
+      ? el(
+          "div",
+          { class: "stack" },
+          data.map((o) =>
+            card(
+              o.snapshot.lines.map((l) => l.name).join(", "),
+              el(
+                "div",
+                { class: "stack" },
+                el(
+                  "p",
+                  {},
+                  `${datetime(o.start_at, ctx.session.timezone)} · ${o.duration_min} นาที`,
+                ),
+                el(
+                  "small",
+                  {},
+                  `ตอบรับก่อน ${datetime(o.expires_at, ctx.session.timezone)}`,
+                ),
+                form(
+                  [
+                    select("ตอบข้อเสนอ", "accept", [
+                      { value: "true", label: "รับงาน" },
+                      { value: "false", label: "ไม่รับงาน" },
+                    ]),
+                  ],
+                  async (values) => {
+                    await command(`/jobs/${o.job_id}/offer`, {
+                      accept: values.accept === "true",
+                      expected_version: o.job_version,
+                    });
+                    toast("บันทึกคำตอบแล้ว");
+                    ctx.navigate(values.accept === "true" ? "jobs" : "offers");
+                  },
+                  "ยืนยันคำตอบ",
+                ),
+              ),
+            ),
+          ),
+        )
+      : empty("ยังไม่มีข้อเสนองาน", "เปิดความพร้อมรับงานแล้วกดรีเฟรชเพื่อตรวจสอบ"),
+    button("รีเฟรช", () => ctx.navigate("offers"), "small"),
+  );
+  return el(
+    "div",
+    {},
+    head("งานด่วนและความพร้อม", "ตอบรับเฉพาะงานที่คุณพร้อมให้บริการ"),
+    el(
+      "div",
+      { class: "grid two-col" },
+      el("div", { class: "stack" }, list, day),
+      available,
+    ),
+  );
+}

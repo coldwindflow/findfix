@@ -24,4 +24,6 @@ try {
 } finally { Remove-Item Env:PGPASSWORD }
 $content = "NODE_ENV=development`nHOST=127.0.0.1`nPORT=3210`nAPP_ORIGIN=http://127.0.0.1:3210`nDATABASE_URL=postgresql://findfix_app:$appPassword@127.0.0.1:55432/findfix_local`nMIGRATION_DATABASE_URL=postgresql://findfix_owner:$ownerPassword@127.0.0.1:55432/findfix_local`n"
 [IO.File]::WriteAllText((Join-Path $workspace '.env'), $content)
+$signingKey = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
+[IO.File]::AppendAllText((Join-Path $workspace '.env'), "CONTEXT_SIGNING_KEY=$signingKey`n")
 Write-Output 'Local synthetic-data PostgreSQL ready on 127.0.0.1:55432; credentials saved in ignored .env.'

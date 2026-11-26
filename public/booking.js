@@ -1,0 +1,576 @@
+import {
+  el,
+  button,
+  field,
+  select,
+  form,
+  modal,
+  toast,
+  empty,
+  card,
+  money,
+  datetime,
+} from "./ui.js";
+import { api, post, command } from "./api.js";
+import { head } from "./workspace.js";
+import { showJob } from "./jobs.js";
+import { normalizePublicSlots, hhmmToMinutes } from "./availability.js";
+export async function locations(ctx) {
+  let profile;
+  try {
+    profile = await api("/customer-profile");
+  } catch (e) {
+    if (e.code !== "CUSTOMER_PROFILE_REQUIRED") throw e;
+  }
+  const sites = profile ? await api("/sites") : [],
+    assets = profile ? await api("/assets") : [];
+  function addSite() {
+    let d;
+    d = modal(
+      "เพิ่มสถานที่",
+      form(
+        [
+          field("ชื่อสถานที่", "name"),
+          field("ที่อยู่", "address", { maxlength: 1000 }),
+        ],
+        async (data) => {
+          await post("/sites", data);
+          d.close();
+          ctx.navigate("locations");
+          toast("เพิ่มสถานที่แล้ว");
+        },
+      ),
+    );
+  }
+  function addAsset() {
+    let d;
+    d = modal(
+      "เพิ่มอุปกรณ์",
+      form(
+        [
+          select(
+            "สถานที่",
+            "site_id",
+            sites.map((s) => ({ value: s.id, label: s.name })),
+          ),
+          field("ชื่อ / รุ่นอุปกรณ์", "name"),
+          field("Serial", "serial", { required: false }),
+        ],
+        async (data) => {
+          await post("/assets", data);
+          d.close();
+          ctx.navigate("locations");
+          toast("เพิ่มอุปกรณ์แล้ว");
+        },
+      ),
+    );
+  }
+  return el(
+    "div",
+    {},
+    head("ข้อมูลและสถานที่", "ข้อมูลติดต่อและสถานที่ที่คุณต้องการรับบริการ"),
+    el(
+      "div",
+      { class: "grid two-col" },
+      card(
+        "ข้อมูลติดต่อ",
+        form(
+          [
+            field("ชื่อผู้ติดต่อ", "name", {
+              value: profile?.name || ctx.session.name,
+            }),
+            field("เบอร์โทร", "phone", {
+              type: "tel",
+              value: profile?.phone || "",
+              required: false,
+            }),
+          ],
+          async (data) => {
+            await post("/customer-profile", data);
+            toast("บันทึกข้อมูลติดต่อแล้ว");
+            ctx.navigate("locations");
+          },
+        ),
+      ),
+      card(
+        "สถานที่ของคุณ",
+        sites.length
+          ? el(
+              "div",
+              { class: "stack" },
+              sites.map((s) =>
+                el(
+                  "div",
+                  {},
+                  el("h3", {}, s.name),
+                  el("p", { class: "muted" }, s.address),
+                ),
+              ),
+            )
+          : empty("ยังไม่มีสถานที่", "บันทึกข้อมูลติดต่อแล้วเพิ่มสถานที่ให้บริการ"),
+        profile ? button("＋ เพิ่มสถานที่", addSite, "small") : null,
+      ),
+    ),
+    el(
+      "div",
+      { class: "section-space" },
+      card(
+        "อุปกรณ์ของคุณ",
+        assets.length
+          ? el(
+              "div",
+              { class: "stack" },
+              assets.map((a) =>
+                el(
+                  "div",
+                  {},
+                  el("h3", {}, a.name),
+                  el(
+                    "small",
+                    {},
+                    `${sites.find((s) => s.id === a.site_id)?.name} · ${a.serial || "ไม่ระบุ Serial"}`,
+                  ),
+                ),
+              ),
+            )
+          : empty("ยังไม่มีอุปกรณ์", "บันทึกอุปกรณ์เพื่อผูกกับรายการบริการ"),
+        sites.length ? button("＋ เพิ่มอุปกรณ์", addAsset, "small") : null,
+      ),
+    ),
+  );
+}
+export async function booking(ctx) {
+  const customer = ctx.session.role === "customer";
+  let sites,
+    services,
+    customers = [];
+  try {
+    [sites, services] = await Promise.all([api("/sites"), api("/services")]);
+  } catch (e) {
+    if (e.code === "CUSTOMER_PROFILE_REQUIRED")
+      return el(
+        "div",
+        {},
+        head("จองบริการ", "เริ่มด้วยข้อมูลติดต่อของคุณ"),
+        card(
+          null,
+          empty(
+            "เพิ่มข้อมูลก่อนจองบริการ",
+            "บันทึกชื่อและสถานที่เพื่อให้ทีมช่างเข้ารับบริการได้ถูกต้อง",
+            button(
+              "เพิ่มข้อมูลและสถานที่",
+              () => ctx.navigate("locations"),
+              "primary",
+            ),
+          ),
+        ),
+      );
+    throw e;
+  }
+  if (!customer) customers = await api("/customers");
+  if (!sites.length || !services.some((s) => s.active))
+    return el(
+      "div",
+      {},
+      head("จองบริการ", "เลือกบริการ สถานที่ และเวลาที่คุณสะดวก"),
+      card(
+        null,
+        empty(
+          "ยังไม่พร้อมสร้างงาน",
+          !sites.length
+            ? "เพิ่มลูกค้าและสถานที่ให้บริการก่อน"
+            : "กิจการยังไม่มีบริการที่เปิดรับจอง",
+          button(
+            customer ? "เพิ่มสถานที่" : "จัดการข้อมูล",
+            () =>
+              ctx.navigate(
+                customer ? "locations" : !sites.length ? "business" : "catalog",
+              ),
+            "primary",
+          ),
+        ),
+      ),
+    );
+  let stage = 1,
+    items = [{ service_id: services.find((s) => s.active).id, quantity: 1 }],
+    siteId = sites[0].id,
+    date = new Date(Date.now() + 86400000).toLocaleDateString("en-CA", {
+      timeZone: ctx.session.timezone,
+    }),
+    minute = null,
+    availability = null,
+    mode = "scheduled";
+  const storageKey = `ff-booking:${ctx.session.tenant_id}:${ctx.session.user_id}`;
+  let pending;
+  try {
+    pending = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+  } catch {
+    sessionStorage.removeItem(storageKey);
+  }
+  const container = el("div"),
+    body = el("div"),
+    summary = el("aside", { class: "card booking-summary" }),
+    steps = el("div", { class: "steps" }),
+    error = el("div", { role: "alert", hidden: true });
+  function showError(e) {
+    error.textContent = e.message;
+    error.className = "error";
+    error.hidden = false;
+  }
+  async function submit(bodyData, key) {
+    const result = await post("/jobs", bodyData, key);
+    sessionStorage.removeItem(storageKey);
+    pending = null;
+    toast("บันทึกงานแล้ว");
+    await ctx.navigate("jobs");
+    showJob(result.id, ctx);
+  }
+  async function confirm() {
+    const bodyData = {
+      date,
+      minute,
+      site_id: siteId,
+      mode,
+      items,
+      quote_fingerprint: availability?.quote_fingerprint,
+      ...(!customer
+        ? { customer_id: sites.find((s) => s.id === siteId).customer_id }
+        : {}),
+    };
+    pending = { body: bodyData, key: crypto.randomUUID() };
+    sessionStorage.setItem(storageKey, JSON.stringify(pending));
+    try {
+      await submit(pending.body, pending.key);
+    } catch (e) {
+      if (e.code) {
+        sessionStorage.removeItem(storageKey);
+        pending = null;
+      }
+      throw e;
+    }
+  }
+  function render() {
+    error.hidden = true;
+    steps.replaceChildren(
+      ...["1. บริการและสถานที่", "2. เลือกวันและเวลา", "3. ตรวจสอบและยืนยัน"].map(
+        (label, i) =>
+          el(
+            "div",
+            { class: `step ${stage === i + 1 ? "active" : ""}` },
+            label,
+          ),
+      ),
+    );
+    const total = items.reduce(
+      (sum, i) =>
+        sum +
+        (services.find((s) => s.id === i.service_id)?.price_satang || 0) *
+          i.quantity,
+      0,
+    );
+    summary.replaceChildren(
+      el("div", { class: "eyebrow" }, "BOOKING SUMMARY"),
+      el("h2", {}, "สรุปรายการ"),
+      el("hr", { class: "divider" }),
+      ...items.map((i) =>
+        el(
+          "div",
+          { class: "row spread" },
+          el(
+            "span",
+            {},
+            `${services.find((s) => s.id === i.service_id)?.name} × ${i.quantity}`,
+          ),
+          el(
+            "strong",
+            {},
+            money(
+              (services.find((s) => s.id === i.service_id)?.price_satang || 0) *
+                i.quantity,
+            ),
+          ),
+        ),
+      ),
+      el("hr", { class: "divider" }),
+      el(
+        "div",
+        { class: "row spread" },
+        el("strong", {}, "รวมค่าบริการ"),
+        el("strong", { class: "amount" }, money(total)),
+      ),
+      el(
+        "p",
+        { class: "hint" },
+        availability
+          ? `ระยะเวลาบริการ ${availability.duration_min} นาที`
+          : "ราคาจากรายการบริการปัจจุบัน",
+      ),
+      el("small", {}, "ไม่มีการรับชำระเงินผ่านหน้านี้"),
+    );
+    if (stage === 1) {
+      const lines = el("div", { class: "stack" });
+      items.forEach((item, index) => {
+        const service = select(
+          "บริการ",
+          `service_${index}`,
+          services
+            .filter((s) => s.active)
+            .map((s) => ({ value: s.id, label: s.name })),
+          item.service_id,
+        );
+        service.addEventListener("change", (e) => {
+          item.service_id = e.target.value;
+          availability = null;
+          render();
+        });
+        const qty = field("จำนวน", `qty_${index}`, {
+          type: "number",
+          value: item.quantity,
+          min: 1,
+          max: 99,
+        });
+        qty.addEventListener("change", (e) => {
+          item.quantity = Number(e.target.value);
+          availability = null;
+          render();
+        });
+        lines.append(
+          el(
+            "div",
+            { class: "booking-line" },
+            service,
+            qty,
+            items.length > 1
+              ? button("×", () => {
+                  items.splice(index, 1);
+                  render();
+                })
+              : null,
+          ),
+        );
+        if (
+          !customer &&
+          services.find((s) => s.id === item.service_id).first_min === 0
+        ) {
+          const duration = field(
+            "ระยะเวลาที่ผู้ดูแลกำหนด (นาที)",
+            `duration_${index}`,
+            {
+              type: "number",
+              min: 1,
+              max: 1440,
+              value: item.duration_override || 60,
+            },
+          );
+          item.duration_override = Number(
+            duration.querySelector("input").value,
+          );
+          duration.addEventListener(
+            "change",
+            (e) => (item.duration_override = Number(e.target.value)),
+          );
+          lines.append(duration);
+        }
+      });
+      const location = select(
+        "สถานที่ให้บริการ",
+        "site_id",
+        sites.map((s) => ({
+          value: s.id,
+          label: `${s.name}${!customer ? " · " + (customers.find((c) => c.id === s.customer_id)?.name || "") : ""}`,
+        })),
+        siteId,
+      );
+      location.addEventListener("change", (e) => (siteId = e.target.value));
+      const bookingMode = select(
+        "รูปแบบงาน",
+        "mode",
+        [
+          { value: "scheduled", label: "นัดหมายล่วงหน้า" },
+          { value: "urgent", label: "ส่งข้อเสนองานด่วนให้ช่างที่พร้อมรับ" },
+        ],
+        mode,
+      );
+      bookingMode.addEventListener("change", (e) => (mode = e.target.value));
+      body.replaceChildren(
+        form(
+          [
+            location,
+            lines,
+            button(
+              "＋ เพิ่มบริการ",
+              () => {
+                items.push({
+                  service_id: services.find((s) => s.active).id,
+                  quantity: 1,
+                });
+                render();
+              },
+              "small",
+            ),
+            bookingMode,
+          ],
+          async () => {
+            stage = 2;
+            render();
+          },
+          "ถัดไป: เลือกเวลา",
+        ),
+      );
+    } else if (stage === 2) {
+      const slots = el("div", { class: "slot-grid" }),
+        dateField = field("วันที่ต้องการรับบริการ", "date", {
+          type: "date",
+          value: date,
+        });
+      const next = button(
+        "ถัดไป: ตรวจสอบ",
+        () => {
+          stage = 3;
+          render();
+        },
+        "primary",
+      );
+      next.disabled = minute === null;
+      function renderSlots() {
+        slots.replaceChildren(
+          ...(availability?.slots || []).map((s) =>
+            button(
+              s.start,
+              () => {
+                minute = s.minute;
+                renderSlots();
+                next.disabled = false;
+                slots
+                  .querySelector("[aria-pressed=true]")
+                  ?.focus({ preventScroll: true });
+              },
+              "slot",
+            ),
+          ),
+        );
+        Array.from(slots.children).forEach((b, i) =>
+          b.setAttribute(
+            "aria-pressed",
+            availability.slots[i].minute === minute ? "true" : "false",
+          ),
+        );
+        if (availability && !availability.slots.length)
+          slots.replaceChildren(
+            empty("ไม่มีคิวว่าง", "ลองเลือกวันอื่น หรือติดต่อผู้ดูแลกิจการ"),
+          );
+      }
+      dateField.addEventListener("change", (e) => {
+        date = e.target.value;
+        minute = null;
+        availability = null;
+        renderSlots();
+        next.disabled = true;
+      });
+      renderSlots();
+      body.replaceChildren(
+        form(
+          [dateField],
+          async () => {
+            availability = await post("/availability", { date, items });
+            availability.slots = normalizePublicSlots({
+              ...availability,
+              date,
+            }).map((slot) => ({ ...slot, minute: hhmmToMinutes(slot.start) }));
+            minute = null;
+            render();
+          },
+          "ค้นหาเวลาว่าง",
+        ),
+        el("div", { class: "section-space" }, slots),
+        el(
+          "div",
+          { class: "form-actions" },
+          button("ย้อนกลับ", () => {
+            stage = 1;
+            render();
+          }),
+          next,
+        ),
+      );
+    } else {
+      const chosen = sites.find((s) => s.id === siteId);
+      body.replaceChildren(
+        form(
+          [
+            el("h2", {}, "ตรวจสอบก่อนยืนยัน"),
+            el(
+              "dl",
+              { class: "details" },
+              el(
+                "div",
+                {},
+                el("dt", {}, "สถานที่"),
+                el("dd", {}, chosen.name),
+                el("p", { class: "muted" }, chosen.address),
+              ),
+              el(
+                "div",
+                {},
+                el("dt", {}, "วันและเวลา"),
+                el(
+                  "dd",
+                  {},
+                  `${date} · ${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`,
+                ),
+                el("p", { class: "muted" }, ctx.session.timezone),
+              ),
+            ),
+            el(
+              "p",
+              { class: "hint" },
+              mode === "urgent"
+                ? "ระบบจะส่งข้อเสนอให้ช่างที่พร้อมรับ หากยังไม่มีช่าง ผู้ดูแลจะติดตามจัดช่างให้"
+                : "ระบบจะตรวจคิวอีกครั้งก่อนยืนยัน และจัดช่างที่มีทักษะตรงกับบริการ",
+            ),
+            button("ย้อนกลับ", () => {
+              stage = 2;
+              render();
+            }),
+          ],
+          confirm,
+          "ยืนยันการจอง",
+        ),
+      );
+    }
+  }
+  container.append(
+    ...[
+      head(
+        customer ? "จองบริการ" : "สร้างงานบริการ",
+        "เลือกบริการและเวลาที่เหมาะกับคุณ",
+      ),
+      pending
+        ? card(
+            "พบรายการที่ยังไม่ได้รับผลยืนยัน",
+            el(
+              "div",
+              { class: "stack" },
+              el("p", {}, "ตรวจสอบรายการเดิมโดยใช้รหัสคำขอเดิม เพื่อป้องกันงานซ้ำ"),
+              form(
+                [
+                  el(
+                    "p",
+                    {},
+                    `${pending.body.date} · ${pending.body.items.length} รายการบริการ`,
+                  ),
+                ],
+                () => submit(pending.body, pending.key),
+                "ตรวจสอบ / ส่งรายการเดิมอีกครั้ง",
+              ),
+            ),
+          )
+        : null,
+      steps,
+      error,
+      el("div", { class: "booking-layout" }, card(null, body), summary),
+    ].filter(Boolean),
+  );
+  render();
+  return container;
+}

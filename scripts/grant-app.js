@@ -1,21 +1,69 @@
-'use strict';
-const {Client}=require('pg');
-const {config}=require('../server/config');
+"use strict";
+const { Client } = require("pg");
+const { config } = require("../server/config");
 async function grant() {
- config(); config({...process.env,DATABASE_URL:process.env.MIGRATION_DATABASE_URL});
- const app=new URL(process.env.DATABASE_URL);
- if(app.username!=='findfix_app') throw new Error('Expected findfix_app role');
- const password=decodeURIComponent(app.password);
- if(!/^[a-zA-Z0-9_-]{24,128}$/.test(password)) throw new Error('Use a generated local app password');
- const db=new Client({connectionString:process.env.MIGRATION_DATABASE_URL});await db.connect();
- try {
-  const exists=await db.query("SELECT 1 FROM pg_roles WHERE rolname='findfix_app'");
-  if(!exists.rowCount) await db.query(`CREATE ROLE findfix_app LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`);
-  await db.query('GRANT USAGE ON SCHEMA public TO findfix_app');
-  await db.query('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO findfix_app');
-  await db.query('REVOKE ALL ON schema_migrations FROM findfix_app');
-  await db.query('REVOKE UPDATE,DELETE ON audit_log,outbox FROM findfix_app');
-  await db.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
- } finally {await db.end();}
+  config();
+  config({ ...process.env, DATABASE_URL: process.env.MIGRATION_DATABASE_URL });
+  const app = new URL(process.env.DATABASE_URL);
+  if (app.username !== "findfix_app")
+    throw new Error("Expected findfix_app role");
+  const password = decodeURIComponent(app.password);
+  if (!/^[a-zA-Z0-9_-]{24,128}$/.test(password))
+    throw new Error("Use a generated local app password");
+  const db = new Client({
+    connectionString: process.env.MIGRATION_DATABASE_URL,
+  });
+  await db.connect();
+  try {
+    const exists = await db.query(
+      "SELECT 1 FROM pg_roles WHERE rolname='findfix_app'",
+    );
+    if (!exists.rowCount)
+      await db.query(
+        `CREATE ROLE findfix_app LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`,
+      );
+    else
+      await db.query(
+        `ALTER ROLE findfix_app LOGIN PASSWORD '${password}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`,
+      );
+    await db.query("GRANT USAGE ON SCHEMA public TO findfix_app");
+    await db.query(
+      "GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO findfix_app",
+    );
+    await db.query("REVOKE ALL ON schema_migrations FROM findfix_app");
+    await db.query("REVOKE UPDATE,DELETE ON audit_log,outbox FROM findfix_app");
+    await db.query("REVOKE UPDATE ON tenants FROM findfix_app");
+    await db.query(
+      "GRANT UPDATE(name,timezone,buffer_min,step_min,version,scheduled_enabled,urgent_enabled) ON tenants TO findfix_app",
+    );
+    await db.query("REVOKE CREATE ON SCHEMA public FROM PUBLIC");
+    const key = process.env.CONTEXT_SIGNING_KEY;
+    if (!/^[a-f0-9]{64}$/.test(key || ""))
+      throw new Error(
+        "CONTEXT_SIGNING_KEY must be generated before provisioning",
+      );
+    await db.query(
+      "INSERT INTO authz.context_key(singleton,secret) VALUES(true,decode($1,'hex')) ON CONFLICT(singleton) DO UPDATE SET secret=EXCLUDED.secret",
+      [key],
+    );
+    await db.query(
+      "GRANT EXECUTE ON FUNCTION public.authenticated_tenant(),public.resource_available(uuid,timestamptz,timestamptz,uuid) TO findfix_app",
+    );
+    await db.query("REVOKE ALL ON SCHEMA authz FROM findfix_app");
+    await db.query("REVOKE ALL ON authz.context_key FROM findfix_app");
+    await db.query(
+      "GRANT EXECUTE ON FUNCTION public.request_context(),public.auth_subject(),public.context_role(),public.same_tenant_member(uuid) TO findfix_app",
+    );
+    await db.query(
+      "GRANT EXECUTE ON FUNCTION public.lock_actor(),public.lock_invitation() TO findfix_app",
+    );
+  } finally {
+    await db.end();
+  }
 }
-grant().catch(e=>{console.error(e.message);process.exitCode=1;});
+if (require.main === module)
+  grant().catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
+module.exports = { grant };

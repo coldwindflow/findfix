@@ -1,0 +1,348 @@
+"use strict";
+const { chromium } = require("@playwright/test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { harness } = require("../test/integration/helpers");
+const { withTestDatabase } = require("./test-database");
+async function run() {
+  const h = await harness(),
+    browser = await chromium.launch({ headless: true }),
+    errors = [];
+  const prefix = crypto.randomBytes(4).toString("hex"),
+    slug = `browser-${prefix}`,
+    password = "Synthetic-password-123";
+  const dir = path.resolve("docs/evidence/m01");
+  fs.mkdirSync(dir, { recursive: true });
+  const ownerContext = await browser.newContext({
+      viewport: { width: 1440, height: 1000 },
+    }),
+    techContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+    }),
+    customerContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+    });
+  const owner = await ownerContext.newPage(),
+    tech = await techContext.newPage(),
+    customer = await customerContext.newPage();
+  for (const page of [owner, tech, customer])
+    page.on("pageerror", (error) => errors.push(error.message));
+  async function nav(page, label) {
+    await page
+      .getByRole("navigation")
+      .getByRole("button", { name: label, exact: true })
+      .click();
+  }
+  async function fill(page, label, value) {
+    await page.getByLabel(label, { exact: true }).fill(String(value));
+  }
+  async function saveDialog(page, label = "บันทึก") {
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: label, exact: true })
+      .click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+  }
+  async function invite(role, label, email) {
+    await nav(owner, "ทีมช่าง");
+    await owner.getByRole("button", { name: "＋ เชิญสมาชิก" }).click();
+    await fill(owner, "อีเมล", email);
+    await owner.getByLabel("บทบาท", { exact: true }).selectOption(role);
+    await owner.getByRole("button", { name: "สร้างลิงก์เชิญ" }).click();
+    const link = await owner.locator(".link-box").getAttribute("href");
+    await owner.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+    return link;
+  }
+  async function accept(page, url, name) {
+    await page.goto(url);
+    await fill(page, "ชื่อผู้ใช้งาน", name);
+    await fill(page, "รหัสผ่าน (บัญชีเดิมใช้รหัสผ่านเดิม)", password);
+    await page.getByRole("button", { name: "ยอมรับคำเชิญ", exact: true }).click();
+    await page.getByRole("navigation").waitFor();
+  }
+  async function overflow(page) {
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      ),
+      false,
+      "Horizontal overflow",
+    );
+  }
+  try {
+    await owner.goto("http://127.0.0.1:3210");
+    await owner
+      .locator(".auth-tabs")
+      .getByRole("button", { name: "สร้างกิจการ", exact: true })
+      .click();
+    await fill(owner, "ชื่อผู้ใช้งาน", "เจ้าของกิจการทดสอบ");
+    await fill(owner, "ชื่อกิจการ", "FindFix Demo • ทีมบริการทดสอบ");
+    await fill(owner, "รหัสกิจการ (a–z, 0–9, -)", slug);
+    await fill(owner, "อีเมล", `${slug}@example.test`);
+    await fill(owner, "รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", password);
+    await owner
+      .locator("form")
+      .getByRole("button", { name: "สร้างกิจการ", exact: true })
+      .click();
+    await owner.getByRole("navigation").waitFor();
+    await nav(owner, "บริการและราคา");
+    await owner
+      .getByRole("button", { name: "＋ เพิ่มบริการ", exact: true })
+      .click();
+    await fill(owner, "ชื่อบริการ", "ล้างแอร์ติดผนัง · ทดสอบ");
+    await fill(owner, "ราคาต่อหน่วย (บาท)", "650");
+    await saveDialog(owner);
+    await nav(owner, "ตั้งค่ากิจการ");
+    await owner.getByRole("button", { name: "＋ เพิ่มสาขา" }).click();
+    await fill(owner, "ชื่อสาขา", "สาขาทดสอบ");
+    await fill(owner, "ที่อยู่", "สถานที่สังเคราะห์สำหรับทดสอบ");
+    await saveDialog(owner);
+    await owner.getByLabel("เปิดรับจองล่วงหน้า", { exact: true }).check();
+    await owner.getByLabel("เปิดรับงานด่วน", { exact: true }).check();
+    await owner
+      .getByRole("button", { name: "บันทึกการเปิดรับจอง", exact: true })
+      .click();
+    await owner.getByText("บันทึกการเปิดรับจองแล้ว", { exact: true }).waitFor();
+    const techUrl = await invite(
+      "technician",
+      "ช่างเทคนิค",
+      `tech-${slug}@example.test`,
+    );
+    await accept(tech, techUrl, "ช่างทดสอบ");
+    await nav(owner, "ทีมช่าง");
+    await owner.getByRole("button", { name: "＋ เพิ่มโปรไฟล์ช่าง" }).click();
+    await fill(owner, "วันทำงาน (0=อาทิตย์ ถึง 6=เสาร์)", "0,1,2,3,4,5,6");
+    await owner
+      .getByRole("dialog")
+      .getByLabel("ล้างแอร์ติดผนัง · ทดสอบ", { exact: true })
+      .check();
+    await saveDialog(owner);
+    const customerUrl = await invite(
+      "customer",
+      "ลูกค้า",
+      `customer-${slug}@example.test`,
+    );
+    await accept(customer, customerUrl, "ลูกค้าทดสอบ");
+    await nav(customer, "ข้อมูลและสถานที่");
+    await fill(customer, "ชื่อผู้ติดต่อ", "ลูกค้าสังเคราะห์");
+    await fill(customer, "เบอร์โทร", "0000000000");
+    await customer
+      .locator("form")
+      .getByRole("button", { name: "บันทึก", exact: true })
+      .click();
+    await customer.getByRole("button", { name: "＋ เพิ่มสถานที่" }).click();
+    await fill(customer, "ชื่อสถานที่", "บ้านทดสอบ");
+    await fill(customer, "ที่อยู่", "ที่อยู่สังเคราะห์ ไม่มีลูกค้าจริง");
+    await saveDialog(customer);
+    await nav(customer, "จองบริการ");
+    await customer.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
+    const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    await fill(customer, "วันที่ต้องการรับบริการ", date);
+    await customer.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
+    await customer.getByRole("button", { name: "09:00", exact: true }).click();
+    await overflow(customer);
+    await customer.screenshot({
+      path: path.join(dir, "customer-booking-mobile.png"),
+      fullPage: true,
+    });
+    await customer.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
+    await customer
+      .getByRole("button", { name: "ยืนยันการจอง", exact: true })
+      .click();
+    await customer.getByRole("dialog").waitFor();
+    assert(
+      await customer
+        .getByRole("dialog")
+        .getByText("ยืนยันคิวแล้ว", { exact: true })
+        .isVisible(),
+    );
+    await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+    h.setTime(`${date}T09:00:00+07:00`); // Test-only domain clock; production uses actual time.
+    await nav(tech, "งานบริการ");
+    await tech.getByRole("button", { name: "ดูงาน", exact: true }).click();
+    await tech.getByRole("button", { name: "ยืนยันรับงาน", exact: true }).click();
+    await tech.getByRole("button", { name: "เริ่มเดินทาง", exact: true }).click();
+    await nav(customer, "งานบริการ");
+    await customer.getByRole("button", { name: "ดูงาน", exact: true }).click();
+    await customer
+      .getByRole("button", { name: "ยืนยันช่างถึงหน้างาน", exact: true })
+      .click();
+    await customer
+      .getByRole("button", { name: "ยืนยันช่างและขอบเขตบริการ", exact: true })
+      .click();
+    await customer
+      .getByRole("heading", { name: "ยืนยันช่างและขอบเขตบริการ", exact: true })
+      .waitFor({ state: "hidden" });
+    await customer
+      .getByRole("dialog")
+      .getByText("กำลังเดินทาง", { exact: true })
+      .waitFor();
+    await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+    await tech
+      .getByRole("button", { name: "โหลดสถานะล่าสุด", exact: true })
+      .click();
+    await tech
+      .getByRole("button", { name: "เช็กอิน / เริ่มงาน", exact: true })
+      .click();
+    await fill(tech, "บันทึกงานที่ทำ", "ทำความสะอาดและตรวจระบบด้วยข้อมูลสังเคราะห์");
+    await tech.getByLabel("ตรวจสอบความปลอดภัยแล้ว", { exact: true }).check();
+    await tech.getByLabel("ทำบริการตามข้อตกลงแล้ว", { exact: true }).check();
+    await tech
+      .getByLabel("ตรวจสอบและทำความสะอาดพื้นที่แล้ว", { exact: true })
+      .check();
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTioAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await tech
+      .getByLabel("ภาพหลักฐาน (PNG/JPEG สูงสุด 1 MB)", { exact: true })
+      .setInputFiles({
+        name: "synthetic-evidence.png",
+        mimeType: "image/png",
+        buffer: png,
+      });
+    await tech.getByRole("button", { name: "บันทึกหลักฐาน", exact: true }).click();
+    await tech
+      .getByText("ทำความสะอาดและตรวจระบบด้วยข้อมูลสังเคราะห์", { exact: true })
+      .waitFor();
+    await tech
+      .getByText("ทำความสะอาดและตรวจระบบด้วยข้อมูลสังเคราะห์", { exact: true })
+      .scrollIntoViewIfNeeded();
+    await overflow(tech);
+    await tech.screenshot({
+      path: path.join(dir, "technician-evidence-mobile.png"),
+      fullPage: true,
+    });
+    await tech.getByRole("button", { name: "ส่งมอบงาน", exact: true }).click();
+    await tech
+      .getByRole("button", { name: "ส่งมอบให้ลูกค้ายืนยัน", exact: true })
+      .click();
+    await tech
+      .getByRole("dialog")
+      .getByText("รอลูกค้ายืนยัน", { exact: true })
+      .waitFor();
+    await nav(customer, "งานบริการ");
+    await customer.getByRole("button", { name: "ดูงาน", exact: true }).click();
+    await customer
+      .getByRole("button", { name: "ยืนยันรับมอบงาน", exact: true })
+      .click();
+    await customer
+      .getByRole("dialog")
+      .last()
+      .getByRole("button", { name: "ยืนยันรับมอบงาน", exact: true })
+      .click();
+    await customer
+      .getByRole("dialog")
+      .getByText("ลูกค้ายืนยันแล้ว", { exact: true })
+      .waitFor();
+    await customer.screenshot({
+      path: path.join(dir, "customer-completion-mobile.png"),
+      fullPage: true,
+    });
+    await nav(owner, "ภาพรวม");
+    await owner.getByText("฿650.00", { exact: true }).waitFor();
+    await overflow(owner);
+    await owner.screenshot({
+      path: path.join(dir, "dashboard-desktop.png"),
+      fullPage: true,
+    });
+    await nav(owner, "ปฏิทินงาน");
+    await fill(owner, "วันที่", date);
+    await owner.getByText("ช่างทดสอบ", { exact: false }).waitFor();
+    await owner.screenshot({
+      path: path.join(dir, "calendar-desktop.png"),
+      fullPage: true,
+    });
+    await owner.setViewportSize({ width: 390, height: 844 });
+    await overflow(owner);
+    await owner.screenshot({
+      path: path.join(dir, "calendar-mobile.png"),
+      fullPage: true,
+    });
+    // Real reload persistence, authenticated customer scope and keyboard focus.
+    await customer.reload();
+    await customer.getByRole("navigation").waitFor();
+    await nav(customer, "งานบริการ");
+    await customer
+      .locator(".mobile-jobs")
+      .getByText("ลูกค้ายืนยันแล้ว", { exact: true })
+      .waitFor({ state: "visible" });
+    await owner.keyboard.press("Tab");
+    assert(
+      await owner.evaluate(() => document.activeElement !== document.body),
+    );
+    const countBefore = (
+      await (
+        await customer.request.get("http://127.0.0.1:3210/api/jobs")
+      ).json()
+    ).length;
+    await nav(customer, "จองบริการ");
+    await customer.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
+    await fill(
+      customer,
+      "วันที่ต้องการรับบริการ",
+      new Date(Date.now() + 16 * 86400000).toISOString().slice(0, 10),
+    );
+    await customer.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
+    await customer.getByRole("button", { name: "09:00", exact: true }).click();
+    await customer.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
+    let dropped = false;
+    await customer.route("**/api/jobs", async (route) => {
+      if (route.request().method() === "POST" && !dropped) {
+        dropped = true;
+        await route.fetch();
+        await route.abort("connectionfailed");
+      } else await route.continue();
+    });
+    await customer
+      .getByRole("button", { name: "ยืนยันการจอง", exact: true })
+      .click();
+    await customer
+      .getByRole("alert")
+      .getByText("เชื่อมต่อไม่ได้ ตรวจสอบเครือข่ายแล้วลองอีกครั้ง", { exact: true })
+      .waitFor();
+    await customer.unroute("**/api/jobs");
+    await customer.reload();
+    await customer.getByRole("navigation").waitFor();
+    await nav(customer, "จองบริการ");
+    await customer
+      .getByRole("button", { name: "ตรวจสอบ / ส่งรายการเดิมอีกครั้ง", exact: true })
+      .click();
+    await customer.getByRole("dialog").waitFor();
+    assert.equal(
+      (
+        await (
+          await customer.request.get("http://127.0.0.1:3210/api/jobs")
+        ).json()
+      ).length,
+      countBefore + 1,
+      "Lost response/reload must not duplicate booking",
+    );
+    assert.deepEqual(errors, [], "Browser runtime errors");
+    console.log(
+      "PASS browser E2E: tenant → service/branch → invitations → technician profile → customer/site → 3-step booking → assignment/travel/customer arrival acknowledgement/checkin → photo/checklist → completion → customer approval → reload; lost-response retry persists exactly once; desktop/mobile screenshots; no overflow or runtime errors.",
+    );
+  } catch (error) {
+    for (const [name, page] of [
+      ["owner", owner],
+      ["technician", tech],
+      ["customer", customer],
+    ])
+      await page
+        .screenshot({
+          path: path.join(dir, `failure-${name}.png`),
+          fullPage: true,
+        })
+        .catch(() => {});
+    throw error;
+  } finally {
+    await browser.close();
+    await h.close();
+  }
+}
+withTestDatabase(run).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,0 +1,333 @@
+import { el, button, field, form, toast, card, empty, roleName } from "./ui.js";
+import { api, post, session, setSession } from "./api.js";
+import {
+  dashboard,
+  business,
+  catalog,
+  team,
+  settings,
+  calendar,
+} from "./workspace.js";
+import { booking, locations } from "./booking.js";
+import { jobs, offers } from "./jobs.js";
+const root = document.querySelector("#app");
+let current = "dashboard";
+let renderVersion = 0;
+const views = {
+  dashboard,
+  calendar,
+  jobs,
+  business,
+  catalog,
+  team,
+  settings,
+  booking,
+  locations,
+  offers,
+};
+const labels = {
+  dashboard: ["◫", "ภาพรวม"],
+  calendar: ["▦", "ปฏิทินงาน"],
+  jobs: ["▤", "งานบริการ"],
+  business: ["◎", "ลูกค้าและสถานที่"],
+  catalog: ["◇", "บริการและราคา"],
+  team: ["♧", "ทีมช่าง"],
+  settings: ["⚙", "ตั้งค่ากิจการ"],
+  booking: ["＋", "จองบริการ"],
+  locations: ["⌂", "ข้อมูลและสถานที่"],
+  offers: ["◷", "งานด่วนที่เสนอ"],
+};
+const menus = {
+  owner: [
+    "dashboard",
+    "calendar",
+    "jobs",
+    "business",
+    "catalog",
+    "team",
+    "settings",
+  ],
+  admin: [
+    "dashboard",
+    "calendar",
+    "jobs",
+    "business",
+    "catalog",
+    "team",
+    "settings",
+  ],
+  dispatcher: ["dashboard", "calendar", "jobs", "business", "team"],
+  technician: ["jobs", "offers"],
+  customer: ["booking", "jobs", "locations"],
+  accountant: ["dashboard"],
+};
+export async function navigate(view = current) {
+  document.querySelector("#toast").textContent = "";
+  current = view;
+  const version = ++renderVersion;
+  document
+    .querySelectorAll("[data-nav]")
+    .forEach((b) =>
+      b.setAttribute("aria-current", b.dataset.nav === view ? "page" : "false"),
+    );
+  const main = document.querySelector("#main");
+  main.replaceChildren(
+    el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"),
+  );
+  try {
+    const content = await views[view]({ navigate, session });
+    if (version === renderVersion) main.replaceChildren(content);
+  } catch (error) {
+    if (version !== renderVersion) return;
+    if (error.code === "AUTH_REQUIRED") {
+      setSession(null);
+      auth();
+      return;
+    }
+    main.replaceChildren(
+      card(
+        "โหลดข้อมูลไม่สำเร็จ",
+        el(
+          "div",
+          { class: "stack" },
+          el("p", { class: "error", role: "alert" }, error.message),
+          button("ลองอีกครั้ง", () => navigate(view), "primary"),
+        ),
+      ),
+    );
+  }
+}
+function shell() {
+  const menu = menus[session.role] || [];
+  root.replaceChildren(
+    el(
+      "div",
+      { class: "app-shell" },
+      el(
+        "aside",
+        { class: "sidebar" },
+        el(
+          "div",
+          { class: "brand-wrap" },
+          el("img", {
+            src: "/assets/findfix-logo.jpeg",
+            alt: "FindFix",
+            class: "brand",
+          }),
+        ),
+        el("p", { class: "workspace-tag" }, "SERVICE WORKSPACE"),
+        el(
+          "nav",
+          { class: "nav", "aria-label": "เมนูหลัก" },
+          menu.map((key) =>
+            el(
+              "button",
+              { "data-nav": key, onclick: () => navigate(key) },
+              el(
+                "span",
+                { class: "nav-icon", "aria-hidden": true },
+                labels[key][0],
+              ),
+              labels[key][1],
+            ),
+          ),
+        ),
+        el(
+          "div",
+          { class: "sidebar-foot" },
+          el("strong", {}, "Local Development"),
+          el("small", {}, "พื้นที่ทดสอบ • ข้อมูลสังเคราะห์"),
+        ),
+      ),
+      el(
+        "div",
+        { class: "main-wrap" },
+        el(
+          "header",
+          { class: "topbar" },
+          el(
+            "div",
+            {},
+            el("div", { class: "mobile-title" }, "FindFix"),
+            el("div", { class: "tenant-name" }, session.tenant_name),
+            el("div", { class: "role" }, `กิจการ / ${session.slug}`),
+          ),
+          el(
+            "div",
+            { class: "row" },
+            el(
+              "div",
+              { class: "avatar", "aria-hidden": true },
+              session.name.slice(0, 1),
+            ),
+            el(
+              "div",
+              {},
+              el("strong", {}, session.name),
+              el("div", { class: "role" }, roleName[session.role]),
+            ),
+            button(
+              "ออกจากระบบ",
+              async () => {
+                try {
+                  await post("/logout", {});
+                  setSession(null);
+                  auth();
+                } catch (e) {
+                  toast(e.message);
+                }
+              },
+              "ghost small",
+            ),
+          ),
+        ),
+        el("main", { id: "main", class: "content", tabindex: -1 }),
+      ),
+    ),
+  );
+  current = menu.includes(current) ? current : menu[0];
+  navigate(current);
+}
+function auth(mode = "login", inviteToken = null) {
+  const heading =
+    mode === "register"
+      ? "เริ่มต้นกิจการของคุณ"
+      : mode === "invite"
+        ? "เข้าร่วมทีมใน FindFix"
+        : "ยินดีต้อนรับกลับ";
+  const fields = [field("ชื่อผู้ใช้งาน", "name", { autocomplete: "name" })];
+  let items;
+  if (mode === "register")
+    items = [
+      ...fields,
+      field("ชื่อกิจการ", "tenant_name"),
+      field("รหัสกิจการ (a–z, 0–9, -)", "slug", {
+        pattern: "[a-z0-9][a-z0-9-]{2,49}",
+        autocomplete: "organization",
+      }),
+      field("อีเมล", "email", { type: "email", autocomplete: "email" }),
+      field("รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", "password", {
+        type: "password",
+        minlength: 12,
+        maxlength: 128,
+        autocomplete: "new-password",
+      }),
+    ];
+  else if (mode === "invite")
+    items = [
+      ...fields,
+      field("รหัสผ่าน (บัญชีเดิมใช้รหัสผ่านเดิม)", "password", {
+        type: "password",
+        minlength: 12,
+        maxlength: 128,
+        autocomplete: "current-password",
+      }),
+    ];
+  else
+    items = [
+      field("รหัสกิจการ", "slug", { autocomplete: "organization" }),
+      field("อีเมล", "email", { type: "email", autocomplete: "username" }),
+      field("รหัสผ่าน", "password", {
+        type: "password",
+        autocomplete: "current-password",
+      }),
+    ];
+  const f = form(
+    items,
+    async (data) => {
+      await post(
+        mode === "register"
+          ? "/register"
+          : mode === "invite"
+            ? "/invitations/accept"
+            : "/login",
+        { ...data, ...(inviteToken ? { token: inviteToken } : {}) },
+      );
+      setSession(await api("/session"));
+      shell();
+    },
+    mode === "register"
+      ? "สร้างกิจการ"
+      : mode === "invite"
+        ? "ยอมรับคำเชิญ"
+        : "เข้าสู่ระบบ",
+  );
+  root.replaceChildren(
+    el(
+      "main",
+      { id: "main", class: "auth-layout" },
+      el(
+        "section",
+        { class: "auth-story" },
+        el("div", { class: "eyebrow" }, "FINDFIX / SERVICE OPERATIONS"),
+        el("h1", {}, "ทุกงานบริการ", el("br"), "จัดการได้ในที่เดียว"),
+        el(
+          "p",
+          {},
+          "ดูแลลูกค้า จัดคิวทีมช่าง และติดตามงานตั้งแต่จองจนส่งมอบ ให้ทีมของคุณทำงานต่อกันได้อย่างเป็นระบบ",
+        ),
+        el(
+          "div",
+          { class: "auth-points" },
+          el("div", { class: "auth-point" }, "01　ปฏิทินเดียวสำหรับทุกงาน"),
+          el("div", { class: "auth-point" }, "02　ข้อมูลแยกเป็นส่วนตัวตามกิจการ"),
+          el("div", { class: "auth-point" }, "03　หลักฐานงานและการยืนยันจากลูกค้า"),
+        ),
+      ),
+      el(
+        "section",
+        { class: "auth-form" },
+        el("img", {
+          class: "brand",
+          src: "/assets/findfix-logo.jpeg",
+          alt: "FindFix",
+        }),
+        el("h2", {}, heading),
+        el(
+          "p",
+          { class: "muted" },
+          mode === "invite"
+            ? "คำเชิญนี้ใช้ได้ครั้งเดียว ภายใน 24 ชั่วโมง"
+            : "เชื่อมทีม ลูกค้า และงานบริการของกิจการคุณ",
+        ),
+        mode !== "invite"
+          ? el(
+              "div",
+              { class: "auth-tabs" },
+              button(
+                "เข้าสู่ระบบ",
+                () => auth("login"),
+                mode === "login" ? "primary" : "",
+              ),
+              button(
+                "สร้างกิจการ",
+                () => auth("register"),
+                mode === "register" ? "primary" : "",
+              ),
+            )
+          : null,
+        f,
+        el(
+          "p",
+          { class: "auth-foot" },
+          "Local Development • ใช้ข้อมูลสังเคราะห์เท่านั้น",
+        ),
+      ),
+    ),
+  );
+}
+async function start() {
+  const hash = location.hash;
+  history.replaceState(null, "", location.pathname);
+  if (hash.startsWith("#invite=")) {
+    auth("invite", hash.slice(8));
+    return;
+  }
+  try {
+    setSession(await api("/session"));
+    shell();
+  } catch {
+    auth();
+  }
+}
+start();

@@ -1,0 +1,50 @@
+name: FindFix local milestone verification
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-postgres-password
+          POSTGRES_DB: findfix_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d findfix_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      HOST: 127.0.0.1
+      PORT: 3210
+      APP_ORIGIN: http://127.0.0.1:3210
+      DATABASE_URL: postgresql://findfix_app:synthetic_ci_application_password@127.0.0.1:5432/findfix_ci
+      MIGRATION_DATABASE_URL: postgresql://postgres:synthetic-ci-postgres-password@127.0.0.1:5432/findfix_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Generate ephemeral context key
+        run: node -e "require('fs').appendFileSync(process.env.GITHUB_ENV,'CONTEXT_SIGNING_KEY='+require('crypto').randomBytes(32).toString('hex')+'\n')"
+      - name: Install PostgreSQL 18 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-18
+          echo '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - run: node scripts/test-integration.js
+      - run: node scripts/browser-test.js
+      - run: npm audit --omit=dev
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: findfix-browser-evidence
+          path: docs/evidence/m01/*.png

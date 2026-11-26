@@ -1,79 +1,369 @@
-'use strict';
-const {fail,text,integer,uuid,audit}=require('./lib');
-const staff=['owner','admin','dispatcher'];
-async function ownCustomer(db,ctx) {
- const r=await db.query('SELECT * FROM customers WHERE tenant_id=$1 AND user_id=$2',[ctx.tenant_id,ctx.user_id]);
- if(!r.rowCount) fail(409,'CUSTOMER_PROFILE_REQUIRED');return r.rows[0];
+"use strict";
+const { fail, text, integer, uuid, audit } = require("./lib");
+const staff = ["owner", "admin", "dispatcher"];
+async function ownCustomer(db, ctx) {
+  const r = await db.query(
+    "SELECT * FROM customers WHERE tenant_id=$1 AND user_id=$2",
+    [ctx.tenant_id, ctx.user_id],
+  );
+  if (!r.rowCount) fail(409, "CUSTOMER_PROFILE_REQUIRED");
+  return r.rows[0];
 }
 function installBusiness(route) {
- route('get','/api/settings',staff,async(db,req,ctx)=>(await db.query('SELECT id,name,slug,timezone,buffer_min,step_min,status,version FROM tenants WHERE id=$1',[ctx.tenant_id])).rows[0]);
- route('patch','/api/settings',['owner','admin'],async(db,req,ctx)=>{
-  const b=req.body; const timezone=text(b.timezone,80);try {new Intl.DateTimeFormat('en',{timeZone:timezone});} catch {fail(400,'INVALID_TIMEZONE');}
-  if(![15,30,60].includes(b.step_min)) fail(400,'INVALID_STEP');
-  if(timezone!==ctx.timezone && (await db.query('SELECT 1 FROM jobs WHERE tenant_id=$1 LIMIT 1',[ctx.tenant_id])).rowCount) fail(409,'TIMEZONE_LOCKED_WITH_JOBS');
-  const r=await db.query('UPDATE tenants SET name=$2,timezone=$3,buffer_min=$4,step_min=$5,version=version+1 WHERE id=$1 AND version=$6 RETURNING id,version',[ctx.tenant_id,text(b.name),timezone,integer(b.buffer_min,0,240),b.step_min,integer(b.version,1,2147483647)]);
-  if(!r.rowCount) fail(409,'VERSION_CONFLICT');await audit(db,ctx,'tenant.updated',ctx.tenant_id);return r.rows[0];
- });
- route('get','/api/branches',staff,async(db,req,ctx)=>(await db.query('SELECT * FROM branches WHERE tenant_id=$1 ORDER BY name',[ctx.tenant_id])).rows);
- route('post','/api/branches',['owner','admin'],async(db,req,ctx)=>{const r=await db.query('INSERT INTO branches(tenant_id,name,address) VALUES($1,$2,$3) RETURNING *',[ctx.tenant_id,text(req.body.name),text(req.body.address,1000)]);await audit(db,ctx,'branch.created',r.rows[0].id);return r.rows[0];});
- route('get','/api/customers',staff,async(db,req,ctx)=>(await db.query('SELECT * FROM customers WHERE tenant_id=$1 ORDER BY name',[ctx.tenant_id])).rows);
- route('post','/api/customers',staff,async(db,req,ctx)=>{
-  const b=req.body;const user=b.user_id?uuid(b.user_id):null;
-  if(user && !(await db.query("SELECT 1 FROM memberships WHERE tenant_id=$1 AND user_id=$2 AND role='customer' AND active",[ctx.tenant_id,user])).rowCount) fail(400,'INVALID_CUSTOMER_MEMBER');
-  const r=await db.query('INSERT INTO customers(tenant_id,user_id,name,phone,email) VALUES($1,$2,$3,$4,$5) RETURNING *',[ctx.tenant_id,user,text(b.name),String(b.phone||'').slice(0,50),String(b.email||'').slice(0,254)]);
-  await audit(db,ctx,'customer.created',r.rows[0].id);return r.rows[0];
- });
- route('get','/api/customer-profile',['customer'],async(db,req,ctx)=>ownCustomer(db,ctx));
- route('post','/api/customer-profile',['customer'],async(db,req,ctx)=>{
-  const r=await db.query('INSERT INTO customers(tenant_id,user_id,name,phone) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,user_id) DO UPDATE SET name=EXCLUDED.name,phone=EXCLUDED.phone,version=customers.version+1 RETURNING *',[ctx.tenant_id,ctx.user_id,text(req.body.name),String(req.body.phone||'').slice(0,50)]);
-  await audit(db,ctx,'customer.profile_saved',r.rows[0].id);return r.rows[0];
- });
- route('get','/api/sites',[...staff,'customer'],async(db,req,ctx)=>{
-  const customer=ctx.role==='customer'?(await ownCustomer(db,ctx)).id:null;
-  return (await db.query('SELECT * FROM sites WHERE tenant_id=$1 AND ($2::uuid IS NULL OR customer_id=$2) ORDER BY name',[ctx.tenant_id,customer])).rows;
- });
- route('post','/api/sites',[...staff,'customer'],async(db,req,ctx)=>{
-  const customer=ctx.role==='customer'?(await ownCustomer(db,ctx)).id:uuid(req.body.customer_id);
-  const r=await db.query('INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,$3,$4) RETURNING *',[ctx.tenant_id,customer,text(req.body.name),text(req.body.address,1000)]);
-  await audit(db,ctx,'site.created',r.rows[0].id);return r.rows[0];
- });
- route('get','/api/assets',[...staff,'customer'],async(db,req,ctx)=>{
-  const customer=ctx.role==='customer'?(await ownCustomer(db,ctx)).id:null;
-  return (await db.query('SELECT a.* FROM assets a JOIN sites s ON s.tenant_id=a.tenant_id AND s.id=a.site_id WHERE a.tenant_id=$1 AND ($2::uuid IS NULL OR s.customer_id=$2) ORDER BY a.name',[ctx.tenant_id,customer])).rows;
- });
- route('post','/api/assets',[...staff,'customer'],async(db,req,ctx)=>{
-  const site=uuid(req.body.site_id);
-  if(ctx.role==='customer' && !(await db.query('SELECT 1 FROM sites WHERE tenant_id=$1 AND id=$2 AND customer_id=$3',[ctx.tenant_id,site,(await ownCustomer(db,ctx)).id])).rowCount) fail(404,'NOT_FOUND');
-  const r=await db.query('INSERT INTO assets(tenant_id,site_id,name,serial) VALUES($1,$2,$3,$4) RETURNING *',[ctx.tenant_id,site,text(req.body.name),String(req.body.serial||'').slice(0,200)]);
-  await audit(db,ctx,'asset.created',r.rows[0].id);return r.rows[0];
- });
- route('get','/api/services',[...staff,'customer'],async(db,req,ctx)=>(await db.query('SELECT * FROM services WHERE tenant_id=$1 AND ($2 OR active) ORDER BY name',[ctx.tenant_id,ctx.role!=='customer'])).rows);
- function serviceValues(b) {return [text(b.name),integer(b.price_satang,0,100000000),integer(b.first_min,0,1440),integer(b.additional_min,0,1440)];}
- route('post','/api/services',['owner','admin'],async(db,req,ctx)=>{
-  const r=await db.query('INSERT INTO services(tenant_id,name,price_satang,first_min,additional_min) VALUES($1,$2,$3,$4,$5) RETURNING *',[ctx.tenant_id,...serviceValues(req.body)]);
-  await audit(db,ctx,'service.created',r.rows[0].id);return r.rows[0];
- });
- route('patch','/api/services/:id',['owner','admin'],async(db,req,ctx)=>{
-  if(typeof req.body.active!=='boolean') fail(400,'INVALID_ACTIVE');
-  const r=await db.query('UPDATE services SET name=$3,price_satang=$4,first_min=$5,additional_min=$6,active=$7,version=version+1 WHERE tenant_id=$1 AND id=$2 AND version=$8 RETURNING *',[ctx.tenant_id,uuid(req.params.id),...serviceValues(req.body),req.body.active,integer(req.body.version,1,2147483647)]);
-  if(!r.rowCount) fail(409,'VERSION_CONFLICT');await audit(db,ctx,'service.updated',r.rows[0].id);return r.rows[0];
- });
- route('get','/api/technicians',staff,async(db,req,ctx)=>(await db.query(`SELECT t.*,u.name,COALESCE((SELECT json_agg(service_id) FROM technician_services s WHERE s.tenant_id=t.tenant_id AND s.technician_id=t.id),'[]') AS service_ids FROM technicians t JOIN users u ON u.id=t.id WHERE t.tenant_id=$1 ORDER BY u.name`,[ctx.tenant_id])).rows);
- route('post','/api/technicians',['owner','admin'],async(db,req,ctx)=>{
-  const b=req.body,id=uuid(b.user_id);
-  if(!(await db.query("SELECT 1 FROM memberships WHERE tenant_id=$1 AND user_id=$2 AND role='technician' AND active",[ctx.tenant_id,id])).rowCount) fail(400,'INVALID_TECHNICIAN_MEMBER');
-  if(!Array.isArray(b.work_days)||!b.work_days.length||b.work_days.some(x=>!Number.isInteger(x)||x<0||x>6)) fail(400,'INVALID_WORK_DAYS');
-  if(!Array.isArray(b.service_ids)||!b.service_ids.length||b.service_ids.length>100) fail(400,'SERVICE_SKILLS_REQUIRED');
-  const r=await db.query('INSERT INTO technicians(tenant_id,id,branch_id,visible,work_start,work_end,work_days,max_jobs,max_units) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[ctx.tenant_id,id,b.branch_id?uuid(b.branch_id):null,b.visible===true,integer(b.work_start,0,1439),integer(b.work_end,1,1440),b.work_days,integer(b.max_jobs,1,20),b.max_units==null?null:integer(b.max_units,1,99)]);
-  for(const service of new Set(b.service_ids)) await db.query('INSERT INTO technician_services(tenant_id,technician_id,service_id) VALUES($1,$2,$3)',[ctx.tenant_id,id,uuid(service)]);
-  await audit(db,ctx,'technician.created',id);return r.rows[0];
- });
- route('get','/api/audit',['owner','admin'],async(db,req,ctx)=>(await db.query('SELECT id,actor_id,action,entity_id,detail,created_at FROM audit_log WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 200',[ctx.tenant_id])).rows);
- route('get','/api/export',['owner','admin'],async(db,req,ctx)=>{
-  const result={tenant_id:ctx.tenant_id};
-  for(const table of ['branches','customers','sites','assets','services','technicians','work_days','jobs','allocations']) result[table]=(await db.query(`SELECT * FROM ${table} WHERE tenant_id=$1`,[ctx.tenant_id])).rows;
-  result.evidence_manifest=(await db.query('SELECT id,job_id,note,checklist,photo_type,created_at FROM work_evidence WHERE tenant_id=$1',[ctx.tenant_id])).rows;
-  await audit(db,ctx,'tenant.exported',ctx.tenant_id);return result;
- });
+  route(
+    "get",
+    "/api/settings",
+    staff,
+    async (db, req, ctx) =>
+      (
+        await db.query(
+          "SELECT id,name,slug,timezone,buffer_min,step_min,status,version,scheduled_enabled,urgent_enabled FROM tenants WHERE id=$1",
+          [ctx.tenant_id],
+        )
+      ).rows[0],
+  );
+  route(
+    "patch",
+    "/api/booking-controls",
+    ["owner", "admin"],
+    async (db, req, ctx) => {
+      if (
+        typeof req.body.scheduled_enabled !== "boolean" ||
+        typeof req.body.urgent_enabled !== "boolean"
+      )
+        fail(400, "INVALID_BOOKING_CONTROLS");
+      const r = await db.query(
+        "UPDATE tenants SET scheduled_enabled=$2,urgent_enabled=$3,version=version+1 WHERE id=$1 RETURNING scheduled_enabled,urgent_enabled",
+        [ctx.tenant_id, req.body.scheduled_enabled, req.body.urgent_enabled],
+      );
+      await audit(
+        db,
+        ctx,
+        "booking.controls_updated",
+        ctx.tenant_id,
+        r.rows[0],
+      );
+      return r.rows[0];
+    },
+  );
+  route("patch", "/api/settings", ["owner", "admin"], async (db, req, ctx) => {
+    const b = req.body;
+    const timezone = text(b.timezone, 80);
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: timezone });
+    } catch {
+      fail(400, "INVALID_TIMEZONE");
+    }
+    if (![15, 30, 60].includes(b.step_min)) fail(400, "INVALID_STEP");
+    if (
+      timezone !== ctx.timezone &&
+      (
+        await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 LIMIT 1", [
+          ctx.tenant_id,
+        ])
+      ).rowCount
+    )
+      fail(409, "TIMEZONE_LOCKED_WITH_JOBS");
+    const r = await db.query(
+      "UPDATE tenants SET name=$2,timezone=$3,buffer_min=$4,step_min=$5,version=version+1 WHERE id=$1 AND version=$6 RETURNING id,version",
+      [
+        ctx.tenant_id,
+        text(b.name),
+        timezone,
+        integer(b.buffer_min, 0, 240),
+        b.step_min,
+        integer(b.version, 1, 2147483647),
+      ],
+    );
+    if (!r.rowCount) fail(409, "VERSION_CONFLICT");
+    await audit(db, ctx, "tenant.updated", ctx.tenant_id);
+    return r.rows[0];
+  });
+  route(
+    "get",
+    "/api/branches",
+    staff,
+    async (db, req, ctx) =>
+      (
+        await db.query(
+          "SELECT * FROM branches WHERE tenant_id=$1 ORDER BY name",
+          [ctx.tenant_id],
+        )
+      ).rows,
+  );
+  route("post", "/api/branches", ["owner", "admin"], async (db, req, ctx) => {
+    const r = await db.query(
+      "INSERT INTO branches(tenant_id,name,address) VALUES($1,$2,$3) RETURNING *",
+      [ctx.tenant_id, text(req.body.name), text(req.body.address, 1000)],
+    );
+    await audit(db, ctx, "branch.created", r.rows[0].id);
+    return r.rows[0];
+  });
+  route(
+    "get",
+    "/api/customers",
+    staff,
+    async (db, req, ctx) =>
+      (
+        await db.query(
+          "SELECT * FROM customers WHERE tenant_id=$1 ORDER BY name",
+          [ctx.tenant_id],
+        )
+      ).rows,
+  );
+  route("post", "/api/customers", staff, async (db, req, ctx) => {
+    const b = req.body;
+    const user = b.user_id ? uuid(b.user_id) : null;
+    if (
+      user &&
+      !(
+        await db.query(
+          "SELECT 1 FROM memberships WHERE tenant_id=$1 AND user_id=$2 AND role='customer' AND active",
+          [ctx.tenant_id, user],
+        )
+      ).rowCount
+    )
+      fail(400, "INVALID_CUSTOMER_MEMBER");
+    const r = await db.query(
+      "INSERT INTO customers(tenant_id,user_id,name,phone,email) VALUES($1,$2,$3,$4,$5) RETURNING *",
+      [
+        ctx.tenant_id,
+        user,
+        text(b.name),
+        String(b.phone || "").slice(0, 50),
+        String(b.email || "").slice(0, 254),
+      ],
+    );
+    await audit(db, ctx, "customer.created", r.rows[0].id);
+    return r.rows[0];
+  });
+  route("get", "/api/customer-profile", ["customer"], async (db, req, ctx) =>
+    ownCustomer(db, ctx),
+  );
+  route("post", "/api/customer-profile", ["customer"], async (db, req, ctx) => {
+    const r = await db.query(
+      "INSERT INTO customers(tenant_id,user_id,name,phone) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,user_id) DO UPDATE SET name=EXCLUDED.name,phone=EXCLUDED.phone,version=customers.version+1 RETURNING *",
+      [
+        ctx.tenant_id,
+        ctx.user_id,
+        text(req.body.name),
+        String(req.body.phone || "").slice(0, 50),
+      ],
+    );
+    await audit(db, ctx, "customer.profile_saved", r.rows[0].id);
+    return r.rows[0];
+  });
+  route("get", "/api/sites", [...staff, "customer"], async (db, req, ctx) => {
+    const customer =
+      ctx.role === "customer" ? (await ownCustomer(db, ctx)).id : null;
+    return (
+      await db.query(
+        "SELECT * FROM sites WHERE tenant_id=$1 AND ($2::uuid IS NULL OR customer_id=$2) ORDER BY name",
+        [ctx.tenant_id, customer],
+      )
+    ).rows;
+  });
+  route("post", "/api/sites", [...staff, "customer"], async (db, req, ctx) => {
+    const customer =
+      ctx.role === "customer"
+        ? (await ownCustomer(db, ctx)).id
+        : uuid(req.body.customer_id);
+    const r = await db.query(
+      "INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,$3,$4) RETURNING *",
+      [
+        ctx.tenant_id,
+        customer,
+        text(req.body.name),
+        text(req.body.address, 1000),
+      ],
+    );
+    await audit(db, ctx, "site.created", r.rows[0].id);
+    return r.rows[0];
+  });
+  route("get", "/api/assets", [...staff, "customer"], async (db, req, ctx) => {
+    const customer =
+      ctx.role === "customer" ? (await ownCustomer(db, ctx)).id : null;
+    return (
+      await db.query(
+        "SELECT a.* FROM assets a JOIN sites s ON s.tenant_id=a.tenant_id AND s.id=a.site_id WHERE a.tenant_id=$1 AND ($2::uuid IS NULL OR s.customer_id=$2) ORDER BY a.name",
+        [ctx.tenant_id, customer],
+      )
+    ).rows;
+  });
+  route("post", "/api/assets", [...staff, "customer"], async (db, req, ctx) => {
+    const site = uuid(req.body.site_id);
+    if (
+      ctx.role === "customer" &&
+      !(
+        await db.query(
+          "SELECT 1 FROM sites WHERE tenant_id=$1 AND id=$2 AND customer_id=$3",
+          [ctx.tenant_id, site, (await ownCustomer(db, ctx)).id],
+        )
+      ).rowCount
+    )
+      fail(404, "NOT_FOUND");
+    const r = await db.query(
+      "INSERT INTO assets(tenant_id,site_id,name,serial) VALUES($1,$2,$3,$4) RETURNING *",
+      [
+        ctx.tenant_id,
+        site,
+        text(req.body.name),
+        String(req.body.serial || "").slice(0, 200),
+      ],
+    );
+    await audit(db, ctx, "asset.created", r.rows[0].id);
+    return r.rows[0];
+  });
+  route(
+    "get",
+    "/api/services",
+    [...staff, "customer"],
+    async (db, req, ctx) =>
+      (
+        await db.query(
+          "SELECT * FROM services WHERE tenant_id=$1 AND ($2 OR active) ORDER BY name",
+          [ctx.tenant_id, ctx.role !== "customer"],
+        )
+      ).rows,
+  );
+  function serviceValues(b) {
+    return [
+      text(b.name),
+      integer(b.price_satang, 0, 100000000),
+      integer(b.first_min, 0, 1440),
+      integer(b.additional_min, 0, 1440),
+    ];
+  }
+  route("post", "/api/services", ["owner", "admin"], async (db, req, ctx) => {
+    const r = await db.query(
+      "INSERT INTO services(tenant_id,name,price_satang,first_min,additional_min) VALUES($1,$2,$3,$4,$5) RETURNING *",
+      [ctx.tenant_id, ...serviceValues(req.body)],
+    );
+    await audit(db, ctx, "service.created", r.rows[0].id);
+    return r.rows[0];
+  });
+  route(
+    "patch",
+    "/api/services/:id",
+    ["owner", "admin"],
+    async (db, req, ctx) => {
+      if (typeof req.body.active !== "boolean") fail(400, "INVALID_ACTIVE");
+      const r = await db.query(
+        "UPDATE services SET name=$3,price_satang=$4,first_min=$5,additional_min=$6,active=$7,version=version+1 WHERE tenant_id=$1 AND id=$2 AND version=$8 RETURNING *",
+        [
+          ctx.tenant_id,
+          uuid(req.params.id),
+          ...serviceValues(req.body),
+          req.body.active,
+          integer(req.body.version, 1, 2147483647),
+        ],
+      );
+      if (!r.rowCount) fail(409, "VERSION_CONFLICT");
+      await audit(db, ctx, "service.updated", r.rows[0].id);
+      return r.rows[0];
+    },
+  );
+  route(
+    "get",
+    "/api/technicians",
+    staff,
+    async (db, req, ctx) =>
+      (
+        await db.query(
+          `SELECT t.*,u.name,COALESCE((SELECT json_agg(service_id) FROM technician_services s WHERE s.tenant_id=t.tenant_id AND s.technician_id=t.id),'[]') AS service_ids FROM technicians t JOIN users u ON u.id=t.id WHERE t.tenant_id=$1 ORDER BY u.name`,
+          [ctx.tenant_id],
+        )
+      ).rows,
+  );
+  route(
+    "post",
+    "/api/technicians",
+    ["owner", "admin"],
+    async (db, req, ctx) => {
+      const b = req.body,
+        id = uuid(b.user_id);
+      if (
+        !(
+          await db.query(
+            "SELECT 1 FROM memberships WHERE tenant_id=$1 AND user_id=$2 AND role='technician' AND active",
+            [ctx.tenant_id, id],
+          )
+        ).rowCount
+      )
+        fail(400, "INVALID_TECHNICIAN_MEMBER");
+      if (
+        !Array.isArray(b.work_days) ||
+        !b.work_days.length ||
+        b.work_days.some((x) => !Number.isInteger(x) || x < 0 || x > 6)
+      )
+        fail(400, "INVALID_WORK_DAYS");
+      if (
+        !Array.isArray(b.service_ids) ||
+        !b.service_ids.length ||
+        b.service_ids.length > 100
+      )
+        fail(400, "SERVICE_SKILLS_REQUIRED");
+      const r = await db.query(
+        "INSERT INTO technicians(tenant_id,id,branch_id,visible,work_start,work_end,work_days,max_jobs,max_units) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
+        [
+          ctx.tenant_id,
+          id,
+          b.branch_id ? uuid(b.branch_id) : null,
+          b.visible === true,
+          integer(b.work_start, 0, 1439),
+          integer(b.work_end, 1, 1440),
+          b.work_days,
+          integer(b.max_jobs, 1, 20),
+          b.max_units == null ? null : integer(b.max_units, 1, 99),
+        ],
+      );
+      for (const service of new Set(b.service_ids))
+        await db.query(
+          "INSERT INTO technician_services(tenant_id,technician_id,service_id) VALUES($1,$2,$3)",
+          [ctx.tenant_id, id, uuid(service)],
+        );
+      await audit(db, ctx, "technician.created", id);
+      return r.rows[0];
+    },
+  );
+  route(
+    "get",
+    "/api/audit",
+    ["owner", "admin"],
+    async (db, req, ctx) =>
+      (
+        await db.query(
+          "SELECT id,actor_id,action,entity_id,detail,created_at FROM audit_log WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 200",
+          [ctx.tenant_id],
+        )
+      ).rows,
+  );
+  route("get", "/api/export", ["owner", "admin"], async (db, req, ctx) => {
+    const result = { tenant_id: ctx.tenant_id };
+    for (const table of [
+      "branches",
+      "customers",
+      "sites",
+      "assets",
+      "services",
+      "technicians",
+      "work_days",
+      "jobs",
+      "allocations",
+    ])
+      result[table] = (
+        await db.query(`SELECT * FROM ${table} WHERE tenant_id=$1`, [
+          ctx.tenant_id,
+        ])
+      ).rows;
+    result.evidence_manifest = (
+      await db.query(
+        "SELECT id,job_id,note,checklist,photo_type,created_at FROM work_evidence WHERE tenant_id=$1",
+        [ctx.tenant_id],
+      )
+    ).rows;
+    await audit(db, ctx, "tenant.exported", ctx.tenant_id);
+    return result;
+  });
 }
-module.exports={installBusiness,ownCustomer,staff};
+module.exports = { installBusiness, ownCustomer, staff };

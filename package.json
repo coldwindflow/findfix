@@ -10,7 +10,7 @@
     "start": "node --env-file=.env server/main.js",
     "migrate": "node --env-file=.env scripts/migrate.js",
     "test": "node --test test/*.test.js",
-    "test:integration": "node --env-file=.env --test --test-concurrency=1 test/integration/*.test.js",
+    "test:integration": "node --env-file=.env scripts/test-integration.js",
     "test:browser": "node --env-file=.env scripts/browser-test.js"
   },
   "dependencies": {

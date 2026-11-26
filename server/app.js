@@ -1,48 +1,98 @@
-'use strict';
-const express = require('express');
-const path = require('node:path');
-const { context, roles, cookie, installAuth } = require('./auth');
-const { installBusiness } = require('./business');
-const { installJobs } = require('./jobs');
-function createApp(db, config) {
+"use strict";
+const express = require("express");
+const path = require("node:path");
+const { context, roles, cookie, installAuth } = require("./auth");
+const { installBusiness } = require("./business");
+const { installJobs } = require("./jobs");
+function createApp(db, config, dependencies = {}) {
   const app = express();
-  app.disable('x-powered-by');
-  app.use((req,res,next) => {
-    res.set({ 'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer', 'X-Frame-Options':'DENY', 'Cache-Control':'no-store', 'Permissions-Policy':'camera=(), microphone=(), geolocation=()' });
-    if (req.headers.host !== new URL(config.origin).host) return res.status(403).json({error:'HOST_REJECTED'});
-    if (!['GET','HEAD','OPTIONS'].includes(req.method) && (req.headers.origin!==config.origin || !req.is('application/json'))) return res.status(403).json({error:'ORIGIN_OR_CONTENT_TYPE_REJECTED'});
+  app.disable("x-powered-by");
+  app.use((req, res, next) => {
+    res.set({
+      "Content-Security-Policy":
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+      "Cache-Control": "no-store",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    });
+    if (req.headers.host !== new URL(config.origin).host)
+      return res.status(403).json({ error: "HOST_REJECTED" });
+    if (
+      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      (req.headers.origin !== config.origin || !req.is("application/json"))
+    )
+      return res.status(403).json({ error: "ORIGIN_OR_CONTENT_TYPE_REJECTED" });
     next();
   });
-  app.use(express.json({limit:'2mb',strict:true}));
-  function route(method,url,allowed,handler) {
-    app[method](url,async (req,res,next) => {
+  app.use(express.json({ limit: "2mb", strict: true }));
+  function route(method, url, allowed, handler) {
+    app[method](url, async (req, res, next) => {
       try {
-        const result = await db.tx(null, async client => {
-          const ctx = await context(client,req);
-          if (allowed) roles(ctx,allowed);
-          return handler(client,req,ctx,res);
+        const result = await db.tx(null, async (client) => {
+          const ctx = await context(client, req);
+          if (allowed) roles(ctx, allowed);
+          return handler(client, req, ctx, res);
         });
-        if (res.locals.clearCookie) cookie(res,'',0);
-        res.status(method==='post'?201:200).json(result);
-      } catch(e) { next(e); }
+        if (res.locals.clearCookie) cookie(res, "", 0);
+        res.status(method === "post" ? 201 : 200).json(result);
+      } catch (e) {
+        next(e);
+      }
     });
   }
-  installAuth(app,db,route,config.origin);
+  installAuth(app, db, route, config.origin);
   installBusiness(route);
-  installJobs(route);
-  app.get('/api/health',async (req,res,next) => { try { await db.pool.query('SELECT 1'); res.json({status:'ok'}); } catch(e) {next(e);} });
-  app.use('/assets',express.static(path.join(__dirname,'../assets'),{dotfiles:'deny'}));
-  app.use(express.static(path.join(__dirname,'../public'),{dotfiles:'deny'}));
-  app.use((req,res) => res.status(404).json({error:'NOT_FOUND'}));
-  app.use((err,req,res,next) => {
-    let status=err.status||500, code=err.code||'INTERNAL_ERROR';
-    if (err.code==='23505') {status=409;code='ALREADY_EXISTS';}
-    if (['23503','23514','22P02','22007','22008'].includes(err.code)) {status=400;code='INVALID_REFERENCE_OR_VALUE';}
-    if (err.code==='23P01') {status=409;code='CUSTOMER_SLOT_STALE';}
-    if (['40001','40P01','55P03','57014'].includes(err.code)) {status=409;code='RETRY_TRANSACTION';}
-    if (status>=500) {console.error('Request failed',{method:req.method,path:req.route?.path||'unknown',code:err.code||err.name});code='INTERNAL_ERROR';}
-    if (err.type==='entity.parse.failed') {status=400;code='INVALID_JSON';}
-    res.status(status).json({error:code});
+  installJobs(route, { now: dependencies.now || (() => new Date()) });
+  app.get("/api/health", async (req, res, next) => {
+    try {
+      await db.pool.query("SELECT 1");
+      res.json({ status: "ok" });
+    } catch (e) {
+      next(e);
+    }
+  });
+  app.use(
+    "/assets",
+    express.static(path.join(__dirname, "../assets"), { dotfiles: "deny" }),
+  );
+  app.use(
+    express.static(path.join(__dirname, "../public"), { dotfiles: "deny" }),
+  );
+  app.use((req, res) => res.status(404).json({ error: "NOT_FOUND" }));
+  app.use((err, req, res, next) => {
+    let status = err.status || 500,
+      code = err.code || "INTERNAL_ERROR";
+    if (err.code === "23505") {
+      status = 409;
+      code = "ALREADY_EXISTS";
+    }
+    if (["23503", "23514", "22P02", "22007", "22008"].includes(err.code)) {
+      status = 400;
+      code = "INVALID_REFERENCE_OR_VALUE";
+    }
+    if (err.code === "23P01") {
+      status = 409;
+      code = "CUSTOMER_SLOT_STALE";
+    }
+    if (["40001", "40P01", "55P03", "57014"].includes(err.code)) {
+      status = 409;
+      code = "RETRY_TRANSACTION";
+    }
+    if (status >= 500) {
+      console.error("Request failed", {
+        method: req.method,
+        path: req.route?.path || "unknown",
+        code: err.code || err.name,
+      });
+      code = "INTERNAL_ERROR";
+    }
+    if (err.type === "entity.parse.failed") {
+      status = 400;
+      code = "INVALID_JSON";
+    }
+    res.status(status).json({ error: code });
   });
   return app;
 }

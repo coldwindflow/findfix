@@ -10,6 +10,31 @@ Environment: Node 22.23.5 (workspace-local runtime), PostgreSQL 18.3 isolated lo
 - Initial workflow run: FAIL because exclusion-constraint test inserted an existing allocation primary key (23505 before 23P01). Corrected test to move the existing allocation into an occupied interval; same exclusion assertion now PASS. No production behavior or assertion weakened.
 - Local DB bootstrap initially waited for the Windows process tree instead of launcher; fixed to wait on launcher only. Stopped only the new FindFix cluster and preserved initial empty cluster in ignored `.local/postgres-initial`; successful cluster recreated. No existing database touched.
 - `npm install` dependency audit: 0 reported vulnerabilities at install. Browser, restore and independent review still pending. This is a ported behavior subset, NOT a claim that all 45 CWF files/652 cases have been ported or that full CWF parity is achieved.
+
+## M01 implementation/verification checkpoint — 2026-11-26 | independent review NOT RUN
+
+Commands below used `.local/runtime/node_modules/node/bin/node.exe` (Node 22.23.5), PostgreSQL 18.3, synthetic fixtures, loopback only. Integration/browser runners provision a fresh `findfix_test_<random>` database, use the restricted application role for HTTP requests and remove only that test database. Actual SQL, transactions, RLS, locks and exclusion constraints are exercised. No CWF suite rerun or source modification.
+
+| Command | Actual result |
+|---|---|
+| `node --test test/*.test.js` | PASS 5/5; config, CWF-derived duration/multi-line/override, intervals/buffers, same-day grid, caps/safe edits and ranking |
+| `node --env-file=.env scripts/test-integration.js` | PASS 13/13 including subtests; latest run after expected_version enforcement and canonical booking lock order |
+| `node --env-file=.env scripts/browser-test.js` | PASS: three independent browser sessions, tenant/service/branch/invitation/technician setup, customer profile/site, three-step booking, scheduled-date travel, customer arrival/scope acknowledgement, assigned-tech checkin/photo/checklist/completion, explicit customer approval, reload persistence and lost-HTTP-response replay without duplicate booking |
+| `npm audit --omit=dev` | PASS: 0 reported vulnerabilities |
+| `git diff --check` | PASS at checkpoint |
+| `.github/workflows/local-milestone.yml` | Authored; remote execution NOT RUN (no remote/push/deploy) |
+
+Security evidence now includes signed tenant/actor/session/transaction/expiry validation; forged GUC/signature denial; cross-transaction replay denial; private signing-key/table/role/DDL/TRUNCATE denial; raw DB credentials cannot mint sessions or memberships; audit actor forgery denial; worker contexts cannot read CRM/catalog; revoked/expired sessions; CSRF/origin/role spoofing; cross-tenant/customer/job/photo/export boundaries; entitlement read-only and restoration. Shared authenticated person across two synthetic tenants cannot double-book; losing tenant sees only unavailable time, not competitor job data. Security-definer helper search paths explicitly put pg_temp last; temp membership shadowing is tested.
+
+Concurrency/failure evidence includes idempotent duplicates, mixed-source and cross-tenant person races, urgent accept/cancel races, partial/all declines, persisted kill switches, worker expiry idempotence, quote extension collision rollback, audit-failure rollback for create and cancel, stale/missing expected_version rejection, and reschedule proposals that retain old capacity until atomic customer acceptance. Catalog changes reject stale customer quote fingerprints; existing jobs keep price snapshots and travel buffers.
+
+Migration/restore evidence: migrations 001–011 fresh apply and repeat no-op; deliberately failing test-only migration rolls back its table/record; changed checksum rejected; actual pg_dump/pg_restore into a second fresh database preserves service totals, migration records, runtime grants and tenant isolation. The successful test-only migration is confined to the disposable test database. Backup artifacts are ignored under `.local/backups` and are not published.
+
+Browser evidence: `docs/evidence/m01/dashboard-desktop.png`, `calendar-desktop.png`, `calendar-mobile.png`, `customer-booking-mobile.png`, `technician-evidence-mobile.png`, `customer-completion-mobile.png`. 1440px desktop and 390px mobile tested; no horizontal overflow or uncaught JavaScript errors. Original logo preserved. Shared controls use visible labels, focus states and keyboard navigation. Test-only domain clock advances the scheduled visit date while authentication/DB clocks stay real; app production entry point has no time override. No browser/API mocks; only the response-loss test deliberately drops a response after the real request commits.
+
+Fix history: identity-table RLS initially hid rows under SELECT FOR SHARE because PostgreSQL also applies UPDATE policies. A targeted diagnostic proved visible=1/lockable=0; narrow signed identity/invitation lock helpers fixed this without granting runtime broad identity updates. Browser failures exposed dropdown accessible-name ambiguity and timing/hidden-layout locator issues; labels and observable-state waits were corrected, not assertions removed. Visual QA removed a literal null node, improved mobile job cards, and corrected offscreen skip-link capture.
+
+Limits: independent security/tenant/calendar/migration review NOT RUN; G0/G1 business validation UNVERIFIED; full 45-file/652-case CWF parity NOT CLAIMED. The accepted assessment gives the total but not the complete file manifest. Remaining reconciliation includes CWF urgent zone/employment-group/time proposals, monthly-calendar semantics and broader recovery/privacy/UI contracts. These are open scope/coverage items, not waived tests. No production or external-pilot approval.
 FF-001 | cwf-services-system main @ ab78cae | static read-only discovery | tests NOT RUN (no installs permitted) | docs/CWF_REUSE_ASSESSMENT.md | reviewer: pending
 
 ## FF-002 — CWF baseline (2026-11-26) | reviewer: pending
