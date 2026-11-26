@@ -1,0 +1,2 @@
+# FINDFIX-AUDIT-001 — Claude Code
+Read AGENTS.md and current TASKS.md. Locate CWF reference repo and relevant booking/scheduling/dispatch/UI modules, stack, tests and git state. Read only relevant code; report paths, symbols, reuse candidates and blockers. No edits to CWF, installs, production access or deploy. Return concise report and next recommended action. Stop after discovery; no full audit repeat.

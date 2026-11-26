@@ -1,0 +1,2 @@
+# Architecture
+Local M01 authorized: Node.js 22, Express, PostgreSQL with explicit SQL migrations; modular monolith and responsive vanilla JS interfaces, reusing inspected CWF pure scheduling logic and UX patterns. See DECISIONS.md M01-LOCAL. Blueprint architecture: docs/BLUEPRINT/V3_OVERLAY/01_PRODUCT_AND_ARCHITECTURE.md. CWF evidence and reuse map: docs/CWF_REUSE_ASSESSMENT.md. Production architecture and external service procurement remain gated.
