@@ -1,5 +1,6 @@
 ---
 import '../styles/site.css';
+import '../styles/refine.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { brand } from '../content/site.mjs';
@@ -83,6 +84,21 @@ const orgLd = {
         if (e.key === 'Escape' && btn?.getAttribute('aria-expanded') === 'true') { setOpen(false); btn.focus(); }
       });
       window.matchMedia('(min-width: 1000px)').addEventListener('change', (m) => { if (m.matches) setOpen(false); });
+
+      // Hero tilt: follows the pointer by a few degrees (fine pointers only, motion allowed)
+      const tilt = document.querySelector('[data-tilt]');
+      if (tilt && matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const house = tilt.querySelector('.house');
+        let raf = 0;
+        tilt.addEventListener('pointermove', (e) => {
+          const r = tilt.getBoundingClientRect();
+          const x = (e.clientX - r.left) / r.width - 0.5;
+          const y = (e.clientY - r.top) / r.height - 0.5;
+          cancelAnimationFrame(raf);
+          raf = requestAnimationFrame(() => { house.style.transform = `rotateY(${x * 5}deg) rotateX(${-y * 4}deg)`; });
+        });
+        tilt.addEventListener('pointerleave', () => { house.style.transform = ''; });
+      }
 
       const els = document.querySelectorAll('.reveal');
       if ('IntersectionObserver' in window) {

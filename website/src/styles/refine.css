@@ -1,0 +1,79 @@
+/* =========================================================================
+   R3 refinement — quieter luxury + modern motion. Same structure and palette.
+   Loaded after site.css.
+   ========================================================================= */
+:root { --shadow-soft: 0 1px 1px rgba(6,35,77,.04), 0 12px 24px -16px rgba(6,35,77,.16), 0 40px 80px -40px rgba(6,35,77,.28); }
+
+/* Typography: finer tracking, calmer eyebrows */
+h1, .h2 { letter-spacing: -0.018em; }
+.eyebrow { font-size: 0.875rem; letter-spacing: 0.04em; font-weight: 500; }
+
+/* Frosted header */
+.site-header { background: rgba(255,255,255,.78); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
+.site-header.scrolled { background: rgba(255,255,255,.84); border-bottom-color: rgba(6,35,77,.08); }
+.site-header::before { height: 2px; }
+
+/* Hero atmosphere: a whisper of light behind the house + fine dot grid */
+.hero { position: relative; overflow: hidden; background:
+  radial-gradient(48% 60% at 78% 38%, rgba(0, 91, 197, .09), transparent 70%),
+  radial-gradient(24% 30% at 92% 12%, rgba(255, 193, 7, .10), transparent 70%),
+  linear-gradient(180deg, #fff 0%, #fbfcfe 60%, #f3f7fd 100%); }
+.hero::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(6,35,77,.10) 1px, transparent 1.2px); background-size: 22px 22px; mask-image: radial-gradient(55% 60% at 75% 40%, #000, transparent 75%); -webkit-mask-image: radial-gradient(55% 60% at 75% 40%, #000, transparent 75%); opacity: .55; }
+.hero > .wrap { position: relative; }
+
+/* Headline: blur-in, phrase by phrase (transform/filter only — text is never hidden) */
+@keyframes blur-in { from { filter: blur(10px); transform: translateY(12px); } to { filter: none; transform: none; } }
+.hero h1 .nb { display: inline-block; animation: blur-in .9s var(--ease) both; }
+.hero h1 > span:first-child .nb:nth-child(2) { animation-delay: .08s; }
+.hero h1 > span:last-child .nb:nth-child(1) { animation-delay: .16s; }
+.hero h1 > span:last-child .nb:nth-child(2) { animation-delay: .24s; }
+
+/* The house: thinner roof, glass-edged canvas, depth, pointer tilt */
+.hero-grid .brand-roof path { stroke-width: clamp(11px, 1.9vw, 28px); }
+.hero-media { perspective: 1400px; }
+.hero-media .house { transform-style: preserve-3d; transition: transform .6s var(--ease); }
+.canvas--hero { box-shadow: 0 0 0 1px rgba(255,255,255,.9) inset, var(--shadow-soft); border-color: rgba(6,35,77,.08); }
+
+/* Canvases: hairline glass edge + quiet light sweep on hover */
+.canvas { box-shadow: 0 0 0 1px rgba(255,255,255,.8) inset, 0 24px 48px -36px rgba(6,35,77,.35); transition: transform .5s var(--ease), box-shadow .5s var(--ease); }
+.canvas::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); transform: translateX(-120%); }
+.chapter .canvas:hover, .pair .canvas:hover, .detail .canvas:hover { transform: translateY(-4px); box-shadow: 0 0 0 1px rgba(255,255,255,.8) inset, var(--shadow-soft); }
+.chapter .canvas:hover::after, .pair .canvas:hover::after, .detail .canvas:hover::after { transform: translateX(120%); transition: transform 1.1s var(--ease); }
+
+/* Scroll-driven entrance for product visuals (progressive enhancement) */
+@supports (animation-timeline: view()) {
+  @keyframes rise-in { from { transform: translateY(56px) scale(.97); } to { transform: none; } }
+  .chapter .canvas, .pair .canvas, .detail .canvas { animation: rise-in linear both; animation-timeline: view(); animation-range: entry 0% cover 35%; }
+}
+
+/* Pillars: refined tiles (tint + coloured icon + hairline ring) */
+.pillar .tile { width: 46px; height: 46px; border-radius: 14px; background: var(--tone-tint) !important; color: var(--tone-ink) !important; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent) inset; }
+.pillar h3 { font-weight: 600; color: var(--ff-navy); }
+
+/* Primary buttons: depth + light sweep */
+.btn--primary { position: relative; overflow: hidden; background: linear-gradient(180deg, #1268d6, #0053b8); box-shadow: 0 1px 0 rgba(255,255,255,.22) inset, 0 1px 2px rgba(6,35,77,.2), 0 10px 24px -12px rgba(0,83,184,.75); }
+.btn--primary::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%); transform: translateX(-130%); pointer-events: none; }
+.btn--primary:hover::after { transform: translateX(130%); transition: transform .9s var(--ease); }
+.btn--primary:hover { background: linear-gradient(180deg, #0b4fa8, #06234d); transform: translateY(-1px); }
+
+/* How-it-works band → deep, quiet "midnight roof" */
+.band--blue { position: relative; overflow: hidden; background:
+  radial-gradient(60% 90% at 85% 0%, rgba(31, 116, 224, .55), transparent 70%),
+  linear-gradient(160deg, #06234d 0%, #0a3d91 100%); }
+.band--blue::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px); background-size: 72px 72px; mask-image: linear-gradient(180deg, #000, transparent 85%); -webkit-mask-image: linear-gradient(180deg, #000, transparent 85%); }
+.band--blue > .wrap { position: relative; }
+.band--blue .step .n { font-variant-numeric: tabular-nums; letter-spacing: .06em; }
+
+/* Closing CTA: soft depth behind the roof */
+.cta.band { background: radial-gradient(50% 80% at 90% 100%, rgba(31,116,224,.35), transparent 70%), var(--ff-navy); }
+
+/* Rows: refined hover */
+a.row { transition: padding .35s var(--ease), background .35s var(--ease); }
+a.row:hover { background: linear-gradient(90deg, rgba(0,91,197,.05), transparent 70%); }
+
+
+@media (prefers-reduced-motion: reduce) {
+  .hero h1 .nb { animation: none; }
+  .chapter .canvas, .pair .canvas, .detail .canvas { animation: none; }
+  .hero-media .house { transform: none !important; }
+}

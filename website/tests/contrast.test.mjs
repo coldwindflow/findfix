@@ -33,6 +33,10 @@ const pairs = [
   ['green-ink', 'paper', 4.5, 'green eyebrow'], ['gold-ink', 'paper', 4.5, 'gold eyebrow / icons'],
   ['#ffffff', 'blue-band', 4.5, 'blue band headings'], ['#d6e4fb', 'blue-band', 4.5, 'blue band body'], ['ff-gold', 'blue-band', 3, 'blue band step numbers/eyebrow (bold)'],
   ['ff-gold', 'ff-navy', 3, 'focus/accents on navy'],
+  // R3 refinement: lightest points of gradients carrying text
+  ['#ffffff', '#1268d6', 4.5, 'primary button top stop'], ['#ffffff', '#0053b8', 4.5, 'primary button bottom stop'],
+  ['#ffffff', '#165bbc', 4.5, 'band headings at brightest glow'], ['#d6e4fb', '#165bbc', 4.5, 'band body at brightest glow'], ['ff-gold', '#165bbc', 3, 'band numbers at brightest glow'],
+  ['#d6e4fb', '#0a3d91', 4.5, 'band body at gradient end'],
   ['#ffffff', 'ff-green', 3, 'icon on green tile (non-text)'], ['ff-navy', 'ff-gold', 3, 'icon on gold tile (non-text)'], ['#ffffff', 'ff-blue', 3, 'icon on blue tile (non-text)'],
 ];
 for (const [fg, bg, min, use] of pairs) {

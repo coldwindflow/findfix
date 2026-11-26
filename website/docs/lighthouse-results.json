@@ -1,78 +1,18 @@
 {
-  "date": "2026-11-26T15:51:02.007Z",
+  "date": "2026-11-26T16:22:30.848Z",
   "lighthouse": "default settings, simulated throttling",
   "results": [
     {
       "form": "mobile",
       "path": "/",
-      "perf": 89,
+      "perf": 75,
       "a11y": 100,
       "bp": 100,
       "seo": 69,
-      "fcp": 810,
-      "lcp": 810,
-      "tbt": 436,
+      "fcp": 754,
+      "lcp": 754,
+      "tbt": 1258,
       "cls": 0
-    },
-    {
-      "form": "mobile",
-      "path": "/features",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 759,
-      "lcp": 759,
-      "tbt": 47,
-      "cls": 0
-    },
-    {
-      "form": "mobile",
-      "path": "/pricing",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 759,
-      "lcp": 759,
-      "tbt": 18,
-      "cls": 0.001
-    },
-    {
-      "form": "desktop",
-      "path": "/",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 222,
-      "lcp": 222,
-      "tbt": 0,
-      "cls": 0.004
-    },
-    {
-      "form": "desktop",
-      "path": "/features",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 212,
-      "lcp": 212,
-      "tbt": 0,
-      "cls": 0.004
-    },
-    {
-      "form": "desktop",
-      "path": "/pricing",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 209,
-      "lcp": 209,
-      "tbt": 0,
-      "cls": 0.004
     }
   ]
 }
