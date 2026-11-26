@@ -50,3 +50,20 @@ Env: isolated copy `C:\Projects\cwf-baseline-run` (local clone of the reference;
 | 5bc96d9 (unmerged) | full suite, LF | 1836: 1832 PASS / 0 FAIL / 4 SKIP |
 | ab78cae | local auth probe (synthetic job, anonymous requests; script kept in session scratchpad `ff002-probe/`) | CONFIRMED: assign 200, status 200, dispatch_v2 200, admin-delete got past the guard (rolled back: 42P01). Controls 401. |
 CWF reference `C:\Projects\cwf-reference-readonly`: HEAD ab78cae, `git status` clean, push URL `DISABLED_READ_ONLY`. Only remote-tracking refs were fetched (no source change).
+
+## FF-004?008 local acceptance candidate after 95f7b29
+
+On 2026-11-26 the original runner output identified every file in the accepted 45-file/652-case CWF baseline. See docs/FF004_REGRESSION_MAP.md for per-file counts and coverage. Earlier notes about the missing manifest describe previous checkpoints.
+
+| Command (workspace Node 22) | Result |
+|---|---|
+| node --test test/*.test.js | PASS 5/5 |
+| node --env-file=.env scripts/test-integration.js | PASS 20/20 including subtests, fresh PG18, real HTTP, isolation, migration failure/restore, concurrency and field lifecycle |
+| node --env-file=.env scripts/browser-test.js | PASS three browser sessions. Scheduled visit through customer completion. Draft date after reload, lost-response replay once. Urgent visit through technician alternative, admin selection and customer confirmation at the persisted time. |
+| node --env-file=.env scripts/migrate.js and scripts/grant-app.js | Applied 012?014 and restricted grants to FindFix local database |
+| git diff --check | PASS |
+| Independent review / remote CI | NOT RUN |
+
+Availability integration now covers strict all-line skills, revoked and invisible members, manual duration, late scheduled finish, mode switches, closed days, full urgent window, employment group preserved on rebroadcast, trusted site zones and strict published-day controls. Two eligible technicians can propose different times. An admin selection supersedes the other choice. Customer cannot approve before selection, and a subsequent day closure prevents allocation. The final customer acceptance creates exactly one allocation for the selected technician. Runtime DB grants are transactional and request settings are reloaded under the membership/session/tenant locks. Unassigned offers omit asset identifiers and prices.
+
+Browser failure investigations found a confirmation toast cleared during same-page refresh and a customer detail dialog that could only be refreshed by reopening it. Fixed both. The browser journey verifies the advertised controls. Failure captures stay in ignored .local/browser-failures. Six synthetic screenshots are in docs/evidence/m01.

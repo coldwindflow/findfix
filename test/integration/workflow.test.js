@@ -188,6 +188,7 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
         );
         assert.equal(job.tenant_id, a.tenant_id);
         assert.equal(job.source, "OWN");
+        assert.equal(job.auto_assigned, true);
         assert.equal(job.marketplace_fee_satang, 0);
         assert.equal(
           (
@@ -542,6 +543,12 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
         assert.equal(urgent.state, "SEARCHING");
         const offers = await ok("GET", "/api/offers", undefined, tech, 200);
         assert(offers.some((o) => o.job_id === urgent.id));
+        assert.deepEqual(
+          Object.keys(
+            offers.find((o) => o.job_id === urgent.id).snapshot.lines[0],
+          ).sort(),
+          ["name", "quantity"],
+        );
         const results = await Promise.all(
           [tech, tech2].map((s) =>
             h.request(

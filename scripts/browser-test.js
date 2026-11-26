@@ -140,6 +140,15 @@ async function run() {
     await customer.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
     const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
     await fill(customer, "วันที่ต้องการรับบริการ", date);
+    await customer.reload();
+    await customer.getByRole("navigation").waitFor();
+    await nav(customer, "จองบริการ");
+    assert.equal(
+      await customer
+        .getByLabel("วันที่ต้องการรับบริการ", { exact: true })
+        .inputValue(),
+      date,
+    );
     await customer.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
     await customer.getByRole("button", { name: "09:00", exact: true }).click();
     await overflow(customer);
@@ -320,11 +329,79 @@ async function run() {
       countBefore + 1,
       "Lost response/reload must not duplicate booking",
     );
+    await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+    await tech.reload();
+    await nav(tech, "งานด่วนที่เสนอ");
+    await tech.getByRole("button", { name: "บันทึกความพร้อม" }).click();
+    await tech.getByText("เปิดรับงานด่วนแล้ว", { exact: true }).waitFor();
+    await nav(customer, "จองบริการ");
+    await customer
+      .getByLabel("รูปแบบงาน", { exact: true })
+      .selectOption("urgent");
+    await customer
+      .getByLabel("กลุ่มช่างสำหรับงานด่วน", { exact: true })
+      .selectOption("company");
+    await customer
+      .getByLabel("อนุญาตให้ช่างเสนอเวลาอื่น", { exact: true })
+      .selectOption("true");
+    await customer.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
+    const urgentDate = new Date(Date.now() + 24 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    await fill(customer, "วันที่ต้องการรับบริการ", urgentDate);
+    await customer.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
+    await customer.getByRole("button", { name: "09:00", exact: true }).click();
+    await customer.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
+    await customer
+      .getByRole("button", { name: "ยืนยันการจอง", exact: true })
+      .click();
+    await customer.getByRole("dialog").waitFor();
+    await tech.getByRole("button", { name: "รีเฟรช", exact: true }).click();
+    await fill(tech, "เสนอวันที่", urgentDate);
+    await fill(tech, "เสนอเวลา", "11:00");
+    await fill(tech, "เหตุผล", "ทดสอบเวลาใหม่");
+    await tech.getByRole("button", { name: "เสนอเวลาอื่น", exact: true }).click();
+    await tech.getByText("ส่งเวลาที่เสนอให้ผู้ดูแลแล้ว", { exact: true }).waitFor();
+    await nav(owner, "งานบริการ");
+    await owner
+      .getByRole("button", { name: "ดูงาน", exact: true })
+      .first()
+      .click();
+    await owner.getByRole("button", { name: "เลือกเวลานี้ส่งให้ลูกค้ายืนยัน" }).click();
+    await owner
+      .getByRole("button", { name: "เลือกเวลานี้ส่งให้ลูกค้ายืนยัน" })
+      .waitFor({ state: "hidden" });
+    await customer.getByRole("button", { name: "โหลดสถานะล่าสุด" }).click();
+    await customer
+      .getByLabel("การตัดสินใจเลื่อนนัด", { exact: true })
+      .selectOption("true");
+    await customer
+      .getByRole("button", { name: "ยืนยันการเลื่อนนัด", exact: true })
+      .click();
+    await customer
+      .getByRole("dialog")
+      .getByText("ยืนยันคิวแล้ว", { exact: true })
+      .waitFor();
+    const confirmed = (
+      await (
+        await customer.request.get("http://127.0.0.1:3210/api/jobs")
+      ).json()
+    ).find((j) => j.mode === "urgent");
+    assert.equal(confirmed.state, "CONFIRMED");
+    assert.equal(
+      Date.parse(confirmed.start_at),
+      Date.parse(urgentDate + "T11:00:00+07:00"),
+    );
+    console.log(
+      "PASS browser urgent alternate time: technician proposes, owner selects, customer confirms the persisted appointment.",
+    );
     assert.deepEqual(errors, [], "Browser runtime errors");
     console.log(
       "PASS browser E2E: tenant → service/branch → invitations → technician profile → customer/site → 3-step booking → assignment/travel/customer arrival acknowledgement/checkin → photo/checklist → completion → customer approval → reload; lost-response retry persists exactly once; desktop/mobile screenshots; no overflow or runtime errors.",
     );
   } catch (error) {
+    const failureDir = path.resolve(".local/browser-failures");
+    fs.mkdirSync(failureDir, {recursive:true});
     for (const [name, page] of [
       ["owner", owner],
       ["technician", tech],
@@ -332,7 +409,7 @@ async function run() {
     ])
       await page
         .screenshot({
-          path: path.join(dir, `failure-${name}.png`),
+          path: path.join(failureDir, `failure-${name}.png`),
           fullPage: true,
         })
         .catch(() => {});

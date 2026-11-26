@@ -193,6 +193,7 @@ export async function showJob(id, ctx) {
         ),
       );
     }
+    action("โหลดสถานะล่าสุด", refresh, "small");
     if (role === "technician") {
       if (job.state === "CONFIRMED" && !job.technician_accepted)
         action("ยืนยันรับงาน", () => transition("accept_assignment"));
@@ -207,7 +208,6 @@ export async function showJob(id, ctx) {
             { class: "hint" },
             "รอลูกค้ายืนยันช่างถึงหน้างานและขอบเขตบริการก่อนเริ่มงาน",
           ),
-          button("โหลดสถานะล่าสุด", refresh),
         );
       if (job.state === "IN_PROGRESS") {
         action("ส่งมอบงาน", () => {
@@ -435,10 +435,30 @@ export async function showJob(id, ctx) {
                   {},
                   `${p.proposed_date} · ${String(Math.floor(p.proposed_minute / 60)).padStart(2, "0")}:${String(p.proposed_minute % 60).padStart(2, "0")}`,
                 ),
+                p.technician_name ? el("p", {}, p.technician_name) : null,
                 el("p", {}, p.reason),
                 el("small", {}, p.status),
+                ["owner", "admin"].includes(role) &&
+                  p.offered_time &&
+                  !p.selected_at &&
+                  p.job_version === job.version &&
+                  p.status === "PROPOSED" &&
+                  new Date(p.expires_at) > new Date()
+                  ? form(
+                      [],
+                      async () => {
+                        await mutate(
+                          `/jobs/${id}/reschedule/${p.id}/select`,
+                          {},
+                        );
+                        await refresh();
+                      },
+                      "เลือกเวลานี้ส่งให้ลูกค้ายืนยัน",
+                    )
+                  : null,
                 role === "customer" &&
                   p.status === "PROPOSED" &&
+                  p.job_version === job.version &&
                   new Date(p.expires_at) > new Date()
                   ? form(
                       [
@@ -666,7 +686,8 @@ export async function offers(ctx) {
     form(
       [
         field("วันที่", "date", { type: "date" }),
-        check("รับงานล่วงหน้า", "available", true),
+        check("เปิดวันทำงาน", "available", true),
+        check("รับงานด่วนในวันนั้น", "urgent_allowed", true),
         el(
           "div",
           { class: "form-grid" },
@@ -685,6 +706,7 @@ export async function offers(ctx) {
         await post("/work-days", {
           date: data.date,
           available: node.elements.available.checked,
+          urgent_allowed: node.elements.urgent_allowed.checked,
           start_min: mins(data.start),
           end_min: mins(data.end),
           max_jobs: Number(data.max_jobs),
@@ -733,6 +755,29 @@ export async function offers(ctx) {
                   },
                   "ยืนยันคำตอบ",
                 ),
+                o.allow_time_proposal
+                  ? form(
+                      [
+                        field("เสนอวันที่", "date", { type: "date" }),
+                        field("เสนอเวลา", "time", { type: "time" }),
+                        field("เหตุผล", "reason"),
+                      ],
+                      async (values) => {
+                        const [hour, minute] = values.time
+                          .split(":")
+                          .map(Number);
+                        await command(`/jobs/${o.job_id}/offer-time`, {
+                          date: values.date,
+                          minute: hour * 60 + minute,
+                          reason: values.reason,
+                          expected_version: o.job_version,
+                        });
+                        await ctx.navigate("offers");
+                        toast("ส่งเวลาที่เสนอให้ผู้ดูแลแล้ว");
+                      },
+                      "เสนอเวลาอื่น",
+                    )
+                  : null,
               ),
             ),
           ),

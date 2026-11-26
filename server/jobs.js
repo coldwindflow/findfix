@@ -12,6 +12,25 @@ const {
   allocate,
 } = require("./scheduling/core");
 const { validateLockedDaySafeEdit } = require("./scheduling/cwf/calendar");
+const { normalizeUrgentTechType } = require("./scheduling/cwf/urgent");
+async function dispatchZone(db, ctx, siteId) {
+  if (!ctx.zone_filter || !siteId) return null;
+  const customer =
+    ctx.role === "customer" ? (await ownCustomer(db, ctx)).id : null;
+  const result = await db.query(
+    "SELECT service_zone FROM sites WHERE tenant_id=$1 AND id=$2 AND ($3::uuid IS NULL OR customer_id=$3)",
+    [ctx.tenant_id, uuid(siteId), customer],
+  );
+  if (!result.rowCount) fail(404, "SITE_NOT_FOUND");
+  return result.rows[0].service_zone;
+}
+function dispatchGroup(value) {
+  try {
+    return normalizeUrgentTechType(value, "all");
+  } catch {
+    fail(400, "INVALID_URGENT_TECH_TYPE");
+  }
+}
 async function idempotent(db, req, ctx, work) {
   const key = text(req.headers["idempotency-key"], 100);
   const fingerprint = hash(
@@ -106,13 +125,28 @@ function installJobs(route, { now = () => new Date() } = {}) {
     "/api/availability",
     [...staff, "customer"],
     async (db, req, ctx) => {
-      if (ctx.role === "customer" && !ctx.scheduled_enabled)
+      const mode = req.body.mode || "scheduled";
+      if (!["scheduled", "urgent"].includes(mode)) fail(400, "INVALID_MODE");
+      const group =
+        mode === "urgent" ? dispatchGroup(req.body.urgent_group) : "all";
+      if (
+        ctx.role === "customer" &&
+        !(mode === "urgent" ? ctx.urgent_enabled : ctx.scheduled_enabled)
+      )
         fail(409, "BOOKING_CLOSED");
       const date = dateText(req.body.date),
         q = await quote(db, ctx, req.body.items),
         slots = [];
+      const zone =
+        mode === "urgent"
+          ? await dispatchZone(db, ctx, req.body.site_id)
+          : null;
       for (let minute = 0; minute < 1440; minute += ctx.step_min) {
-        const eligible = await candidates(db, ctx, date, minute, q);
+        const eligible = await candidates(db, ctx, date, minute, q, {
+          urgent: mode === "urgent",
+          urgentGroup: group,
+          zone,
+        });
         if (eligible.length)
           slots.push({ minute, start: hhmm(minute), available: true });
       }
@@ -165,8 +199,8 @@ function installJobs(route, { now = () => new Date() } = {}) {
       ).rows;
       const reschedules = (
         await db.query(
-          "SELECT id,job_version,proposed_date::text,proposed_minute,status,reason,expires_at FROM reschedule_proposals WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at",
-          [ctx.tenant_id, job.id],
+          "SELECT id,job_version,proposed_date::text,proposed_minute,status,reason,expires_at,proposed_by_tech IS NOT NULL AS offered_time,selected_at,CASE WHEN $3 THEN (SELECT name FROM users WHERE id=proposed_by_tech) END AS technician_name FROM reschedule_proposals WHERE tenant_id=$1 AND job_id=$2 AND ($3 OR proposed_by_tech IS NULL OR selected_at IS NOT NULL) ORDER BY created_at",
+          [ctx.tenant_id, job.id, staff.includes(ctx.role)],
         )
       ).rows;
       return { ...job, evidence, quotes, reschedules };
@@ -178,6 +212,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
       const b = req.body,
         mode = b.mode || "scheduled";
       if (!["scheduled", "urgent"].includes(mode)) fail(400, "INVALID_MODE");
+      const group = mode === "urgent" ? dispatchGroup(b.urgent_group) : "all";
       if (
         ctx.role === "customer" &&
         !(mode === "urgent" ? ctx.urgent_enabled : ctx.scheduled_enabled)
@@ -220,6 +255,8 @@ function installJobs(route, { now = () => new Date() } = {}) {
       if (time.start_at < time.current_time) fail(409, "SLOT_IN_PAST");
       let eligible = await candidates(db, ctx, date, minute, q, {
         urgent: mode === "urgent",
+        urgentGroup: group,
+        zone: mode === "urgent" ? await dispatchZone(db, ctx, site) : null,
       });
       if (b.technician_id && ctx.role !== "customer")
         eligible = eligible.filter((t) => t.id === uuid(b.technician_id));
@@ -231,8 +268,8 @@ function installJobs(route, { now = () => new Date() } = {}) {
         fail(400, "INVALID_SOURCE");
       const job = (
         await db.query(
-          `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+          `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
           [
             ctx.tenant_id,
             customer,
@@ -251,6 +288,8 @@ function installJobs(route, { now = () => new Date() } = {}) {
             q.units,
             q.price_satang,
             { lines: q.lines, timezone: ctx.timezone },
+            group,
+            mode === "urgent" && b.allow_time_proposal === true,
           ],
         )
       ).rows[0];
@@ -261,13 +300,16 @@ function installJobs(route, { now = () => new Date() } = {}) {
             "INSERT INTO offers(tenant_id,job_id,technician_id,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes')",
             [ctx.tenant_id, job.id, t.id],
           );
-      if (tech && !b.technician_id)
+      const autoAssigned = Boolean(
+        tech && (ctx.role === "customer" || !b.technician_id),
+      );
+      if (autoAssigned)
         await db.query(
           "UPDATE jobs SET auto_assigned=true WHERE tenant_id=$1 AND id=$2",
           [ctx.tenant_id, job.id],
         );
       await audit(db, ctx, "booking.created", job.id, { source, mode });
-      job.auto_assigned = Boolean(tech && !b.technician_id);
+      job.auto_assigned = autoAssigned;
       return job;
     });
   });
@@ -345,13 +387,111 @@ function installJobs(route, { now = () => new Date() } = {}) {
   );
   route(
     "post",
+    "/api/jobs/:id/offer-time",
+    ["technician"],
+    async (db, req, ctx) => {
+      await calendarLock(db, ctx);
+      const job = await jobFor(db, ctx, req.params.id, {
+        lock: true,
+        offer: true,
+      });
+      return idempotent(db, req, ctx, async () => {
+        if (
+          !job.allow_time_proposal ||
+          !["SEARCHING", "ADMIN_FALLBACK"].includes(job.state)
+        )
+          fail(409, "OFFER_NOT_AVAILABLE");
+        const offer = await db.query(
+          "SELECT 1 FROM offers WHERE tenant_id=$1 AND job_id=$2 AND technician_id=$3 AND status='pending' AND expires_at>now()",
+          [ctx.tenant_id, job.id, ctx.user_id],
+        );
+        if (!offer.rowCount) fail(409, "OFFER_NOT_AVAILABLE");
+        const date = dateText(req.body.date),
+          minute = integer(req.body.minute, 0, 1439);
+        const options = {
+          urgent: true,
+          urgentGroup: job.urgent_group,
+          zone: await dispatchZone(db, ctx, job.site_id),
+        };
+        const eligible = await candidates(
+          db,
+          { ...ctx, buffer_min: job.buffer_min },
+          date,
+          minute,
+          { ...job, lines: job.snapshot.lines },
+          options,
+        );
+        const tech = eligible.find((row) => row.id === ctx.user_id);
+        if (!tech || +tech.start_at === +job.start_at)
+          fail(409, "ALTERNATE_TIME_UNAVAILABLE");
+        await db.query(
+          "UPDATE offers SET status='declined' WHERE tenant_id=$1 AND job_id=$2 AND technician_id=$3 AND status='pending'",
+          [ctx.tenant_id, job.id, ctx.user_id],
+        );
+        let proposalVersion = job.version;
+        if (job.state === "SEARCHING") {
+          await db.query(
+            "UPDATE jobs SET state='ADMIN_FALLBACK',version=version+1 WHERE tenant_id=$1 AND id=$2",
+            [ctx.tenant_id, job.id],
+          );
+          proposalVersion++;
+        }
+        const result = await db.query(
+          "INSERT INTO reschedule_proposals(tenant_id,job_id,job_version,proposed_date,proposed_minute,reason,proposed_by_tech) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",
+          [
+            ctx.tenant_id,
+            job.id,
+            proposalVersion,
+            date,
+            minute,
+            text(req.body.reason, 1000),
+            ctx.user_id,
+          ],
+        );
+        await audit(db, ctx, "offer.time_proposed", job.id, {
+          proposal_id: result.rows[0].id,
+        });
+        return result.rows[0];
+      });
+    },
+  );
+  route(
+    "post",
+    "/api/jobs/:id/reschedule/:proposalId/select",
+    ["owner", "admin"],
+    async (db, req, ctx) => {
+      await calendarLock(db, ctx);
+      const job = await jobFor(db, ctx, req.params.id, { lock: true });
+      return idempotent(db, req, ctx, async () => {
+        if (job.state !== "ADMIN_FALLBACK") fail(409, "INVALID_TRANSITION");
+        const result = await db.query(
+          "UPDATE reschedule_proposals SET selected_at=now() WHERE tenant_id=$1 AND job_id=$2 AND id=$3 AND job_version=$4 AND proposed_by_tech IS NOT NULL AND selected_at IS NULL AND status='PROPOSED' AND expires_at>now() RETURNING id",
+          [ctx.tenant_id, job.id, uuid(req.params.proposalId), job.version],
+        );
+        if (!result.rowCount) fail(409, "PROPOSAL_EXPIRED_OR_STALE");
+        await db.query(
+          "UPDATE reschedule_proposals SET status='SUPERSEDED' WHERE tenant_id=$1 AND job_id=$2 AND id<>$3 AND status='PROPOSED'",
+          [ctx.tenant_id, job.id, result.rows[0].id],
+        );
+        await db.query(
+          "UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'",
+          [ctx.tenant_id, job.id],
+        );
+        await audit(db, ctx, "offer.time_selected", job.id, {
+          proposal_id: result.rows[0].id,
+        });
+        return result.rows[0];
+      });
+    },
+  );
+  route(
+    "post",
     "/api/jobs/:id/reschedule/:proposalId/decision",
     ["customer"],
     async (db, req, ctx) => {
       await calendarLock(db, ctx);
       const job = await jobFor(db, ctx, req.params.id, { lock: true });
       return idempotent(db, req, ctx, async () => {
-        if (job.state !== "CONFIRMED") fail(409, "INVALID_TRANSITION");
         const p = (
           await db.query(
             "SELECT *,proposed_date::text AS date FROM reschedule_proposals WHERE tenant_id=$1 AND job_id=$2 AND id=$3 AND status='PROPOSED' AND expires_at>now() FOR UPDATE",
@@ -360,6 +500,12 @@ function installJobs(route, { now = () => new Date() } = {}) {
         ).rows[0];
         if (!p || p.job_version !== job.version)
           fail(409, "PROPOSAL_EXPIRED_OR_STALE");
+        if (
+          p.proposed_by_tech
+            ? !p.selected_at || job.state !== "ADMIN_FALLBACK"
+            : job.state !== "CONFIRMED"
+        )
+          fail(409, "INVALID_TRANSITION");
         if (typeof req.body.accept !== "boolean")
           fail(400, "DECISION_REQUIRED");
         if (req.body.accept) {
@@ -369,11 +515,18 @@ function installJobs(route, { now = () => new Date() } = {}) {
             p.date,
             p.proposed_minute,
             { ...job, lines: job.snapshot.lines },
-            { ignoreJob: job.id },
+            {
+              ignoreJob: job.id,
+              urgent: Boolean(p.proposed_by_tech),
+              urgentGroup: job.urgent_group,
+              zone: await dispatchZone(db, ctx, job.site_id),
+            },
           );
           if (!eligible.length) fail(409, "CUSTOMER_SLOT_STALE");
-          const chosen =
-            eligible.find((t) => t.id === job.technician_id) || eligible[0];
+          const chosen = p.proposed_by_tech
+            ? eligible.find((t) => t.id === p.proposed_by_tech)
+            : eligible.find((t) => t.id === job.technician_id) || eligible[0];
+          if (!chosen) fail(409, "CUSTOMER_SLOT_STALE");
           await allocate(
             db,
             ctx,
@@ -381,8 +534,14 @@ function installJobs(route, { now = () => new Date() } = {}) {
             chosen.id,
           );
           await db.query(
-            "UPDATE jobs SET start_at=$3,technician_id=$4,technician_accepted=false,arrival_acknowledged_at=NULL,arrival_acknowledged_by=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
-            [ctx.tenant_id, job.id, chosen.start_at, chosen.id],
+            "UPDATE jobs SET start_at=$3,technician_id=$4,state='CONFIRMED',technician_accepted=$5,arrival_acknowledged_at=NULL,arrival_acknowledged_by=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
+            [
+              ctx.tenant_id,
+              job.id,
+              chosen.start_at,
+              chosen.id,
+              Boolean(p.proposed_by_tech),
+            ],
           );
         }
         await db.query(
@@ -700,7 +859,10 @@ function installJobs(route, { now = () => new Date() } = {}) {
     async (db, req, ctx) =>
       (
         await db.query(
-          `SELECT o.id,o.job_id,o.expires_at,j.version AS job_version,j.start_at,j.duration_min,j.snapshot FROM offers o JOIN jobs j ON j.tenant_id=o.tenant_id AND j.id=o.job_id WHERE o.tenant_id=$1 AND o.technician_id=$2 AND o.status='pending' AND o.expires_at>now() AND j.state='SEARCHING' ORDER BY o.expires_at`,
+          `SELECT o.id,o.job_id,o.expires_at,j.version AS job_version,j.allow_time_proposal,j.start_at,j.duration_min,
+            jsonb_build_object('lines',(SELECT jsonb_agg(jsonb_build_object('name',line->>'name','quantity',line->'quantity') ORDER BY position)
+              FROM jsonb_array_elements(j.snapshot->'lines') WITH ORDINALITY AS items(line,position))) AS snapshot
+           FROM offers o JOIN jobs j ON j.tenant_id=o.tenant_id AND j.id=o.job_id WHERE o.tenant_id=$1 AND o.technician_id=$2 AND o.status='pending' AND o.expires_at>now() AND j.state IN ('SEARCHING','ADMIN_FALLBACK') ORDER BY o.expires_at`,
           [ctx.tenant_id, ctx.user_id],
         )
       ).rows,
@@ -717,7 +879,10 @@ function installJobs(route, { now = () => new Date() } = {}) {
         "SELECT id FROM offers WHERE tenant_id=$1 AND job_id=$2 AND technician_id=$3 AND status='pending' AND expires_at>now() FOR UPDATE",
         [ctx.tenant_id, job.id, ctx.user_id],
       );
-      if (!offer.rowCount || job.state !== "SEARCHING")
+      if (
+        !offer.rowCount ||
+        !["SEARCHING", "ADMIN_FALLBACK"].includes(job.state)
+      )
         fail(409, "OFFER_NOT_AVAILABLE");
       if (typeof req.body.accept !== "boolean") fail(400, "DECISION_REQUIRED");
       if (req.body.accept) {
@@ -728,7 +893,11 @@ function installJobs(route, { now = () => new Date() } = {}) {
             when.date,
             when.minute,
             { ...job, lines: job.snapshot.lines },
-            { urgent: true },
+            {
+              urgent: true,
+              urgentGroup: job.urgent_group,
+              zone: await dispatchZone(db, ctx, job.site_id),
+            },
           );
         if (!eligible.some((t) => t.id === ctx.user_id))
           fail(409, "CUSTOMER_SLOT_STALE");
@@ -770,8 +939,16 @@ function installJobs(route, { now = () => new Date() } = {}) {
           when.date,
           when.minute,
           { ...job, lines: job.snapshot.lines },
-          { urgent: true },
+          {
+            urgent: true,
+            urgentGroup: job.urgent_group,
+            zone: await dispatchZone(db, ctx, job.site_id),
+          },
         );
+      await db.query(
+        "UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'",
+        [ctx.tenant_id, job.id],
+      );
       for (const tech of eligible)
         await db.query(
           "INSERT INTO offers(tenant_id,job_id,technician_id,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes') ON CONFLICT(tenant_id,job_id,technician_id) DO UPDATE SET status='pending',expires_at=EXCLUDED.expires_at",
@@ -822,6 +999,8 @@ function installJobs(route, { now = () => new Date() } = {}) {
         tech = ctx.role === "technician" ? ctx.user_id : uuid(b.technician_id),
         date = dateText(b.date);
       if (typeof b.available !== "boolean") fail(400, "INVALID_AVAILABILITY");
+      if ("urgent_allowed" in b && typeof b.urgent_allowed !== "boolean")
+        fail(400, "INVALID_AVAILABILITY");
       const start = integer(b.start_min, 0, 1439),
         end = integer(b.end_min, 1, 1440),
         max = integer(b.max_jobs, 1, 20),
@@ -847,8 +1026,18 @@ function installJobs(route, { now = () => new Date() } = {}) {
       );
       if (!safe.ok) fail(409, safe.code);
       const r = await db.query(
-        "INSERT INTO work_days(tenant_id,technician_id,date,available,start_min,end_min,max_jobs,max_units) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(tenant_id,technician_id,date) DO UPDATE SET available=EXCLUDED.available,start_min=EXCLUDED.start_min,end_min=EXCLUDED.end_min,max_jobs=EXCLUDED.max_jobs,max_units=EXCLUDED.max_units RETURNING *",
-        [ctx.tenant_id, tech, date, b.available, start, end, max, units],
+        "INSERT INTO work_days(tenant_id,technician_id,date,available,start_min,end_min,max_jobs,max_units,urgent_allowed) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(tenant_id,technician_id,date) DO UPDATE SET available=EXCLUDED.available,start_min=EXCLUDED.start_min,end_min=EXCLUDED.end_min,max_jobs=EXCLUDED.max_jobs,max_units=EXCLUDED.max_units,urgent_allowed=EXCLUDED.urgent_allowed RETURNING *",
+        [
+          ctx.tenant_id,
+          tech,
+          date,
+          b.available,
+          start,
+          end,
+          max,
+          units,
+          b.urgent_allowed ?? true,
+        ],
       );
       await audit(db, ctx, "calendar.updated", tech, { date });
       return r.rows[0];

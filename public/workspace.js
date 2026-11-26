@@ -325,11 +325,35 @@ export async function business(ctx) {
         "สถานที่ให้บริการ",
         sites.length
           ? table(
-              ["สถานที่", "ที่อยู่", "ลูกค้า"],
+              ["สถานที่", "ที่อยู่", "ลูกค้า", "เขตบริการ"],
               sites.map((s) => [
                 s.name,
                 s.address,
                 customers.find((c) => c.id === s.customer_id)?.name || "—",
+                button(
+                  s.service_zone || "กำหนดเขต",
+                  () =>
+                    editor(
+                      "เขตบริการของสถานที่",
+                      [
+                        field("รหัสเขตบริการ", "service_zone", {
+                          value: s.service_zone || "",
+                          required: false,
+                        }),
+                      ],
+                      async (values) => {
+                        await api(`/sites/${s.id}/zone`, {
+                          method: "PATCH",
+                          body: {
+                            service_zone: values.service_zone,
+                            version: s.version,
+                          },
+                        });
+                        refresh();
+                      },
+                    ),
+                  "small",
+                ),
               ]),
             )
           : empty("ยังไม่มีสถานที่", "เพิ่มลูกค้าก่อน แล้วบันทึกสถานที่ให้บริการ"),
@@ -572,6 +596,12 @@ export async function team(ctx) {
           "user_id",
           available.map((m) => ({ value: m.user_id, label: m.name })),
         ),
+        select("ประเภททีมช่าง", "employment_type", [
+          { value: "company", label: "ทีมบริษัท" },
+          { value: "partner", label: "พาร์ตเนอร์ของกิจการ" },
+          { value: "custom", label: "ทีมกำหนดเอง" },
+          { value: "special_only", label: "ทีมเฉพาะกิจ" },
+        ]),
         select(
           "สาขา",
           "branch_id",
@@ -616,6 +646,10 @@ export async function team(ctx) {
             .map((s) => check(s.name, `skill_${s.id}`)),
         ),
         check("แสดงในระบบจองลูกค้า", "visible", true),
+        field("เขตบริการหลักและรอง (คั่นด้วยจุลภาค)", "service_zones", {
+          required: false,
+        }),
+        check("รับงานนอกเขตได้", "allow_out_of_zone", false),
       ],
       async (data, node) => {
         const min = (s) =>
@@ -625,6 +659,12 @@ export async function team(ctx) {
           .map((s) => s.id);
         await post("/technicians", {
           user_id: data.user_id,
+          employment_type: data.employment_type,
+          service_zones: data.service_zones
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean),
+          allow_out_of_zone: node.elements.allow_out_of_zone.checked,
           branch_id: data.branch_id || null,
           work_start: min(data.work_start),
           work_end: min(data.work_end),
@@ -644,7 +684,8 @@ export async function team(ctx) {
       [
         select("ช่าง", "technician_id", option(techs)),
         field("วันที่", "date", { type: "date" }),
-        check("รับงานล่วงหน้า", "available", true),
+        check("เปิดวันทำงาน", "available", true),
+        check("รับงานด่วนในวันนั้น", "urgent_allowed", true),
         el(
           "div",
           { class: "form-grid" },
@@ -670,6 +711,7 @@ export async function team(ctx) {
           technician_id: data.technician_id,
           date: data.date,
           available: node.elements.available.checked,
+          urgent_allowed: node.elements.urgent_allowed.checked,
           start_min: mins(data.start),
           end_min: mins(data.end),
           max_jobs: Number(data.max_jobs),
@@ -825,6 +867,16 @@ export async function settings(ctx) {
             [
               check("เปิดรับจองล่วงหน้า", "scheduled_enabled", s.scheduled_enabled),
               check("เปิดรับงานด่วน", "urgent_enabled", s.urgent_enabled),
+              check(
+                "จำกัดงานด่วนตามเขตบริการของสถานที่",
+                "zone_filter",
+                s.zone_filter,
+              ),
+              check(
+                "รับจองเฉพาะวันที่ช่างลงตารางไว้",
+                "published_days_only",
+                s.published_days_only,
+              ),
               el(
                 "p",
                 { class: "hint" },
@@ -837,6 +889,9 @@ export async function settings(ctx) {
                 body: {
                   scheduled_enabled: node.elements.scheduled_enabled.checked,
                   urgent_enabled: node.elements.urgent_enabled.checked,
+                  zone_filter: node.elements.zone_filter.checked,
+                  published_days_only:
+                    node.elements.published_days_only.checked,
                 },
               });
               toast("บันทึกการเปิดรับจองแล้ว");

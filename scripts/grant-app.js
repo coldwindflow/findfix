@@ -15,6 +15,7 @@ async function grant() {
   });
   await db.connect();
   try {
+    await db.query("BEGIN");
     const exists = await db.query(
       "SELECT 1 FROM pg_roles WHERE rolname='findfix_app'",
     );
@@ -34,7 +35,7 @@ async function grant() {
     await db.query("REVOKE UPDATE,DELETE ON audit_log,outbox FROM findfix_app");
     await db.query("REVOKE UPDATE ON tenants FROM findfix_app");
     await db.query(
-      "GRANT UPDATE(name,timezone,buffer_min,step_min,version,scheduled_enabled,urgent_enabled) ON tenants TO findfix_app",
+      "GRANT UPDATE(name,timezone,buffer_min,step_min,version,scheduled_enabled,urgent_enabled,zone_filter,published_days_only) ON tenants TO findfix_app",
     );
     await db.query("REVOKE CREATE ON SCHEMA public FROM PUBLIC");
     const key = process.env.CONTEXT_SIGNING_KEY;
@@ -57,6 +58,10 @@ async function grant() {
     await db.query(
       "GRANT EXECUTE ON FUNCTION public.lock_actor(),public.lock_invitation() TO findfix_app",
     );
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
   } finally {
     await db.end();
   }

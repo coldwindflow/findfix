@@ -1,4 +1,5 @@
 "use strict";
+const { isUrgentEmploymentEligible } = require("./cwf/urgent");
 const { fail, integer, uuid } = require("../lib");
 const { rankCustomerScheduledCandidates } = require("./cwf/ranking");
 const { buildStartIntervalsByCollision } = require("./cwf/intervals");
@@ -114,12 +115,18 @@ async function candidates(
   date,
   minute,
   q,
-  { urgent = false, ignoreJob = null, publicOnly = true } = {},
+  {
+    urgent = false,
+    urgentGroup = "all",
+    zone = null,
+    ignoreJob = null,
+    publicOnly = true,
+  } = {},
 ) {
   const time = await instant(db, ctx, date, minute);
   if (time.start_at.getTime() < time.current_time.getTime()) return [];
   const r = await db.query(
-    `SELECT t.*,u.name,
+    `SELECT t.*,u.name,w.date IS NOT NULL AS published,w.urgent_allowed,
    COALESCE(w.available,extract(dow from $2::date)::int=ANY(t.work_days)) AS available,
    COALESCE(w.start_min,t.work_start) AS start_min, COALESCE(w.end_min,t.work_end) AS end_min,
    COALESCE(w.max_jobs,t.max_jobs) AS daily_jobs,CASE WHEN w.date IS NOT NULL THEN w.max_units ELSE t.max_units END AS daily_units
@@ -132,10 +139,21 @@ async function candidates(
   );
   const available = [];
   for (const t of r.rows) {
+    if (ctx.published_days_only && !t.published) continue;
+    if (urgent && t.urgent_allowed === false) continue;
     if (
-      (!urgent && !t.available) ||
+      urgent &&
+      ctx.zone_filter &&
+      (!zone || (!t.allow_out_of_zone && !t.service_zones.includes(zone)))
+    )
+      continue;
+    if (urgent && !isUrgentEmploymentEligible(t.employment_type, urgentGroup))
+      continue;
+    if (
+      !t.available ||
       minute < t.start_min ||
       minute >= t.end_min ||
+      (urgent && minute + q.duration_min + ctx.buffer_min > t.end_min) ||
       minute % ctx.step_min !== 0
     )
       continue;
@@ -185,6 +203,16 @@ async function candidates(
     ).rows[0];
     if (!global.available) continue;
     available.push({ ...t, ...usage, username: t.id, start_at: time.start_at });
+  }
+  if (urgent) {
+    const priority = (tech) => {
+      if (zone && tech.service_zones[0] === zone) return 0;
+      if (zone && tech.service_zones[1] === zone) return 1;
+      return tech.allow_out_of_zone ? 2 : 3;
+    };
+    return available
+      .sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id))
+      .slice(0, 30);
   }
   return rankCustomerScheduledCandidates(available, {
     date,

@@ -199,8 +199,54 @@ export async function booking(ctx) {
     }),
     minute = null,
     availability = null,
-    mode = "scheduled";
+    mode = "scheduled",
+    urgentGroup = "all",
+    allowTimeProposal = false;
   const storageKey = `ff-booking:${ctx.session.tenant_id}:${ctx.session.user_id}`;
+  const draftKey = storageKey + ":draft";
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(draftKey));
+    if (
+      saved &&
+      sites.some((s) => s.id === saved.siteId) &&
+      Array.isArray(saved.items) &&
+      saved.items.length &&
+      saved.items.length <= 30 &&
+      saved.items.every(
+        (i) =>
+          services.some((s) => s.id === i.service_id && s.active) &&
+          Number.isInteger(i.quantity) &&
+          i.quantity > 0 &&
+          i.quantity <= 99,
+      )
+    ) {
+      items = saved.items;
+      siteId = saved.siteId;
+      date = saved.date;
+      mode = saved.mode === "urgent" ? "urgent" : "scheduled";
+      urgentGroup = ["partner", "company"].includes(saved.urgentGroup)
+        ? saved.urgentGroup
+        : "all";
+      allowTimeProposal = saved.allowTimeProposal === true;
+      stage = saved.stage > 1 ? 2 : 1;
+    }
+  } catch {
+    sessionStorage.removeItem(draftKey);
+  }
+  function saveDraft() {
+    sessionStorage.setItem(
+      draftKey,
+      JSON.stringify({
+        siteId,
+        items,
+        date,
+        mode,
+        urgentGroup,
+        allowTimeProposal,
+        stage,
+      }),
+    );
+  }
   let pending;
   try {
     pending = JSON.parse(sessionStorage.getItem(storageKey) || "null");
@@ -221,8 +267,9 @@ export async function booking(ctx) {
     const result = await post("/jobs", bodyData, key);
     sessionStorage.removeItem(storageKey);
     pending = null;
-    toast("บันทึกงานแล้ว");
+    sessionStorage.removeItem(draftKey);
     await ctx.navigate("jobs");
+    toast("บันทึกงานแล้ว");
     showJob(result.id, ctx);
   }
   async function confirm() {
@@ -231,12 +278,21 @@ export async function booking(ctx) {
       minute,
       site_id: siteId,
       mode,
+      urgent_group: urgentGroup,
+      allow_time_proposal: mode === "urgent" && allowTimeProposal,
       items,
       quote_fingerprint: availability?.quote_fingerprint,
       ...(!customer
         ? { customer_id: sites.find((s) => s.id === siteId).customer_id }
         : {}),
     };
+    if (pending) {
+      if (JSON.stringify(pending.body) !== JSON.stringify(bodyData)) {
+        await ctx.navigate("booking");
+        return;
+      }
+      return submit(pending.body, pending.key);
+    }
     pending = { body: bodyData, key: crypto.randomUUID() };
     sessionStorage.setItem(storageKey, JSON.stringify(pending));
     try {
@@ -250,6 +306,7 @@ export async function booking(ctx) {
     }
   }
   function render() {
+    saveDraft();
     error.hidden = true;
     steps.replaceChildren(
       ...["1. บริการและสถานที่", "2. เลือกวันและเวลา", "3. ตรวจสอบและยืนยัน"].map(
@@ -261,34 +318,30 @@ export async function booking(ctx) {
           ),
       ),
     );
-    const total = items.reduce(
-      (sum, i) =>
-        sum +
-        (services.find((s) => s.id === i.service_id)?.price_satang || 0) *
-          i.quantity,
+    const quotedLines =
+      availability?.lines ??
+      items.map((i) => {
+        const service = services.find((s) => s.id === i.service_id);
+        return {
+          ...i,
+          name: service.name,
+          unit_price_satang: service.price_satang,
+        };
+      });
+    const total = quotedLines.reduce(
+      (sum, i) => sum + i.unit_price_satang * i.quantity,
       0,
     );
     summary.replaceChildren(
       el("div", { class: "eyebrow" }, "BOOKING SUMMARY"),
       el("h2", {}, "สรุปรายการ"),
       el("hr", { class: "divider" }),
-      ...items.map((i) =>
+      ...quotedLines.map((i) =>
         el(
           "div",
           { class: "row spread" },
-          el(
-            "span",
-            {},
-            `${services.find((s) => s.id === i.service_id)?.name} × ${i.quantity}`,
-          ),
-          el(
-            "strong",
-            {},
-            money(
-              (services.find((s) => s.id === i.service_id)?.price_satang || 0) *
-                i.quantity,
-            ),
-          ),
+          el("span", {}, `${i.name} × ${i.quantity}`),
+          el("strong", {}, money(i.unit_price_satang * i.quantity)),
         ),
       ),
       el("hr", { class: "divider" }),
@@ -391,7 +444,27 @@ export async function booking(ctx) {
         ],
         mode,
       );
-      bookingMode.addEventListener("change", (e) => (mode = e.target.value));
+      bookingMode.addEventListener("change", (e) => {
+        mode = e.target.value;
+        availability = null;
+        minute = null;
+        render();
+      });
+      const groupField = select(
+        "กลุ่มช่างสำหรับงานด่วน",
+        "urgent_group",
+        [
+          { value: "all", label: "ทุกกลุ่มภายในกิจการ" },
+          { value: "company", label: "ทีมบริษัท" },
+          { value: "partner", label: "พาร์ตเนอร์ของกิจการ" },
+        ],
+        urgentGroup,
+      );
+      groupField.addEventListener("change", (e) => {
+        urgentGroup = e.target.value;
+        availability = null;
+        minute = null;
+      });
       body.replaceChildren(
         form(
           [
@@ -409,8 +482,25 @@ export async function booking(ctx) {
               "small",
             ),
             bookingMode,
+            ...(mode === "urgent"
+              ? [
+                  groupField,
+                  select(
+                    "อนุญาตให้ช่างเสนอเวลาอื่น",
+                    "allow_time",
+                    [
+                      { value: "false", label: "รับเฉพาะเวลาที่เลือก" },
+                      { value: "true", label: "พิจารณาเวลาอื่นก่อนยืนยัน" },
+                    ],
+                    String(allowTimeProposal),
+                  ),
+                ]
+              : []),
           ],
-          async () => {
+          async (values) => {
+            allowTimeProposal = values.allow_time === "true";
+            minute = null;
+            availability = null;
             stage = 2;
             render();
           },
@@ -462,6 +552,7 @@ export async function booking(ctx) {
       }
       dateField.addEventListener("change", (e) => {
         date = e.target.value;
+        saveDraft();
         minute = null;
         availability = null;
         renderSlots();
@@ -472,7 +563,13 @@ export async function booking(ctx) {
         form(
           [dateField],
           async () => {
-            availability = await post("/availability", { date, items });
+            availability = await post("/availability", {
+              date,
+              items,
+              mode,
+              urgent_group: urgentGroup,
+              site_id: siteId,
+            });
             availability.slots = normalizePublicSlots({
               ...availability,
               date,
@@ -560,15 +657,27 @@ export async function booking(ctx) {
                     `${pending.body.date} · ${pending.body.items.length} รายการบริการ`,
                   ),
                 ],
-                () => submit(pending.body, pending.key),
+                async () => {
+                  try {
+                    await submit(pending.body, pending.key);
+                  } catch (e) {
+                    if (e.code && e.code !== "RETRY_TRANSACTION") {
+                      sessionStorage.removeItem(storageKey);
+                      await ctx.navigate("booking");
+                      toast(e.message);
+                    } else throw e;
+                  }
+                },
                 "ตรวจสอบ / ส่งรายการเดิมอีกครั้ง",
               ),
             ),
           )
         : null,
-      steps,
+      pending ? null : steps,
       error,
-      el("div", { class: "booking-layout" }, card(null, body), summary),
+      pending
+        ? null
+        : el("div", { class: "booking-layout" }, card(null, body), summary),
     ].filter(Boolean),
   );
   render();

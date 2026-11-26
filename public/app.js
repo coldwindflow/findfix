@@ -62,7 +62,7 @@ const menus = {
   accountant: ["dashboard"],
 };
 export async function navigate(view = current) {
-  document.querySelector("#toast").textContent = "";
+  if (view !== current) document.querySelector("#toast").textContent = "";
   current = view;
   const version = ++renderVersion;
   document

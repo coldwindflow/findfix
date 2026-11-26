@@ -17,7 +17,7 @@ function installBusiness(route) {
     async (db, req, ctx) =>
       (
         await db.query(
-          "SELECT id,name,slug,timezone,buffer_min,step_min,status,version,scheduled_enabled,urgent_enabled FROM tenants WHERE id=$1",
+          "SELECT id,name,slug,timezone,buffer_min,step_min,status,version,scheduled_enabled,urgent_enabled,zone_filter,published_days_only FROM tenants WHERE id=$1",
           [ctx.tenant_id],
         )
       ).rows[0],
@@ -32,9 +32,18 @@ function installBusiness(route) {
         typeof req.body.urgent_enabled !== "boolean"
       )
         fail(400, "INVALID_BOOKING_CONTROLS");
+      for (const key of ["zone_filter", "published_days_only"])
+        if (key in req.body && typeof req.body[key] !== "boolean")
+          fail(400, "INVALID_BOOKING_CONTROLS");
       const r = await db.query(
-        "UPDATE tenants SET scheduled_enabled=$2,urgent_enabled=$3,version=version+1 WHERE id=$1 RETURNING scheduled_enabled,urgent_enabled",
-        [ctx.tenant_id, req.body.scheduled_enabled, req.body.urgent_enabled],
+        "UPDATE tenants SET scheduled_enabled=$2,urgent_enabled=$3,zone_filter=COALESCE($4,zone_filter),published_days_only=COALESCE($5,published_days_only),version=version+1 WHERE id=$1 RETURNING scheduled_enabled,urgent_enabled,zone_filter,published_days_only",
+        [
+          ctx.tenant_id,
+          req.body.scheduled_enabled,
+          req.body.urgent_enabled,
+          req.body.zone_filter,
+          req.body.published_days_only,
+        ],
       );
       await audit(
         db,
@@ -162,6 +171,24 @@ function installBusiness(route) {
         [ctx.tenant_id, customer],
       )
     ).rows;
+  });
+  route("patch", "/api/sites/:id/zone", staff, async (db, req, ctx) => {
+    const zone = req.body.service_zone
+      ? text(req.body.service_zone, 50).toUpperCase()
+      : null;
+    await require("./scheduling/core").calendarLock(db, ctx);
+    const result = await db.query(
+      "UPDATE sites SET service_zone=$3,version=version+1 WHERE tenant_id=$1 AND id=$2 AND version=$4 RETURNING id,service_zone,version",
+      [
+        ctx.tenant_id,
+        uuid(req.params.id),
+        zone,
+        integer(req.body.version, 1, 2147483647),
+      ],
+    );
+    if (!result.rowCount) fail(409, "VERSION_CONFLICT");
+    await audit(db, ctx, "site.zone_updated", req.params.id);
+    return result.rows[0];
   });
   route("post", "/api/sites", [...staff, "customer"], async (db, req, ctx) => {
     const customer =
@@ -303,8 +330,16 @@ function installBusiness(route) {
         b.service_ids.length > 100
       )
         fail(400, "SERVICE_SKILLS_REQUIRED");
+      const zones = b.service_zones ?? [];
+      if (!Array.isArray(zones) || zones.length > 2)
+        fail(400, "INVALID_SERVICE_ZONES");
+      const employment = b.employment_type || "company";
+      if (
+        !["company", "partner", "custom", "special_only"].includes(employment)
+      )
+        fail(400, "INVALID_EMPLOYMENT_TYPE");
       const r = await db.query(
-        "INSERT INTO technicians(tenant_id,id,branch_id,visible,work_start,work_end,work_days,max_jobs,max_units) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
+        "INSERT INTO technicians(tenant_id,id,branch_id,visible,work_start,work_end,work_days,max_jobs,max_units,employment_type,service_zones,allow_out_of_zone) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *",
         [
           ctx.tenant_id,
           id,
@@ -315,6 +350,9 @@ function installBusiness(route) {
           b.work_days,
           integer(b.max_jobs, 1, 20),
           b.max_units == null ? null : integer(b.max_units, 1, 99),
+          employment,
+          zones.map((z) => text(z, 50).toUpperCase()),
+          b.allow_out_of_zone === true,
         ],
       );
       for (const service of new Set(b.service_ids))

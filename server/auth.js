@@ -76,21 +76,26 @@ async function context(client, req) {
     { session_hash: hash(sessionToken(req)) },
     { kind: "auth", scope: "session-read" },
   );
-  const r = await client.query(
-    `SELECT s.user_id,s.tenant_id,s.csrf_token,m.role,t.status,t.name AS tenant_name,t.slug,t.timezone,t.buffer_min,t.step_min,t.scheduled_enabled,t.urgent_enabled,u.name
+  const sessionHash = hash(sessionToken(req));
+  const readIdentity = () =>
+    client.query(
+      `SELECT s.user_id,s.tenant_id,s.csrf_token,m.role,t.status,t.name AS tenant_name,t.slug,t.timezone,t.buffer_min,t.step_min,t.scheduled_enabled,t.urgent_enabled,t.zone_filter,t.published_days_only,u.name
     FROM sessions s JOIN memberships m ON m.tenant_id=s.tenant_id AND m.user_id=s.user_id
     JOIN tenants t ON t.id=m.tenant_id JOIN users u ON u.id=m.user_id
     WHERE s.token_hash=$1 AND s.expires_at>now() AND m.active=true AND t.status<>'closed'`,
-    [hash(sessionToken(req))],
-  );
+      [sessionHash],
+    );
+  const r = await readIdentity();
   if (!r.rowCount) fail(401, "AUTH_REQUIRED");
-  const ctx = r.rows[0];
   await signedContext(client, {
-    ...ctx,
-    session_hash: hash(sessionToken(req)),
+    ...r.rows[0],
+    session_hash: sessionHash,
   });
   if (!(await client.query("SELECT public.lock_actor() AS ok")).rows[0].ok)
     fail(401, "AUTH_REQUIRED");
+  // A settings or membership update can commit while the identity locks are acquired.
+  const ctx = (await readIdentity()).rows[0];
+  if (!ctx) fail(401, "AUTH_REQUIRED");
   if (!["GET", "HEAD"].includes(req.method)) {
     if (req.headers["x-csrf-token"] !== ctx.csrf_token)
       fail(403, "CSRF_REJECTED");
