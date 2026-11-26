@@ -1,0 +1,78 @@
+{
+  "date": "2026-11-26T13:56:44.844Z",
+  "lighthouse": "default settings, simulated throttling",
+  "results": [
+    {
+      "form": "mobile",
+      "path": "/",
+      "perf": 88,
+      "a11y": 96,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 1206,
+      "lcp": 1206,
+      "tbt": 474,
+      "cls": 0
+    },
+    {
+      "form": "mobile",
+      "path": "/features",
+      "perf": 100,
+      "a11y": 100,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 1060,
+      "lcp": 1060,
+      "tbt": 0,
+      "cls": 0
+    },
+    {
+      "form": "mobile",
+      "path": "/pricing",
+      "perf": 100,
+      "a11y": 100,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 1060,
+      "lcp": 1060,
+      "tbt": 0,
+      "cls": 0
+    },
+    {
+      "form": "desktop",
+      "path": "/",
+      "perf": 100,
+      "a11y": 96,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 344,
+      "lcp": 344,
+      "tbt": 0,
+      "cls": 0
+    },
+    {
+      "form": "desktop",
+      "path": "/features",
+      "perf": 100,
+      "a11y": 100,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 287,
+      "lcp": 287,
+      "tbt": 0,
+      "cls": 0
+    },
+    {
+      "form": "desktop",
+      "path": "/pricing",
+      "perf": 100,
+      "a11y": 100,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 291,
+      "lcp": 291,
+      "tbt": 0,
+      "cls": 0
+    }
+  ]
+}

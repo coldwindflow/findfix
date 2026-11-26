@@ -10,7 +10,9 @@ for (const [name, vp] of Object.entries(sizes)) {
   for (const p of pages) {
     if (only.length && !only.includes(p)) continue;
     await page.goto(base + p, { waitUntil: 'networkidle' });
-    await page.evaluate(() => document.querySelectorAll('.reveal').forEach((e) => e.classList.add('in')));
+    await page.addStyleTag({ content: '*{content-visibility:visible !important}' });
+    await page.evaluate(() => document.querySelectorAll('.reveal,[data-workflow],[data-scene]').forEach((e) => e.classList.add('in', 'is-active')));
+    await page.waitForTimeout(300);
     await page.screenshot({ path: `screenshots/${name}-${p === '/' ? 'home' : p.slice(1)}.png`, fullPage: true });
   }
   await ctx.close();

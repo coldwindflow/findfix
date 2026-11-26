@@ -13,10 +13,10 @@ for (const form of (process.env.FORMS || 'mobile,desktop').split(',')) {
     const r = await lighthouse(base + p, { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'] }, config);
     const c = r.lhr.categories, a = r.lhr.audits;
     const row = { form, path: p, perf: Math.round(c.performance.score * 100), a11y: Math.round(c.accessibility.score * 100), bp: Math.round(c['best-practices'].score * 100), seo: Math.round(c.seo.score * 100),
-      fcp: Math.round(a['first-contentful-paint'].numericValue), lcp: Math.round(a['largest-contentful-paint'].numericValue), tbt: Math.round(a['total-blocking-time'].numericValue), cls: +a['cumulative-layout-shift'].numericValue.toFixed(3) };
+      fcp: Math.round(a['first-contentful-paint'].numericValue), lcp: Math.round(a['largest-contentful-paint'].numericValue), tbt: Math.round(a['total-blocking-time'].numericValue), cls: +(a['cumulative-layout-shift'].numericValue ?? 0).toFixed(3) };
     out.push(row);
     console.log(JSON.stringify(row));
   }
 }
 await chrome.kill();
-writeFileSync(new URL('../docs/lighthouse-results.json', import.meta.url), JSON.stringify({ date: new Date().toISOString(), lighthouse: 'default settings, simulated throttling', results: out }, null, 2));
+writeFileSync(new URL('../docs/' + (process.env.OUT || 'lighthouse-results.json'), import.meta.url), JSON.stringify({ date: new Date().toISOString(), lighthouse: 'default settings, simulated throttling', results: out }, null, 2));

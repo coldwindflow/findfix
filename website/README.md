@@ -1,16 +1,20 @@
-# FindFix commercial website (FF-WEB-001)
+# FindFix commercial website
 
 Static Astro site. Local development only; not deployed. Touches nothing outside `website/`.
+Design: dark/light “night-to-day” technology identity (FF-WEB-003). Original logo only, shown on a white plate (the artwork is a JPEG on white).
 
 ```
 npm install
-npm run dev          # http://127.0.0.1:3001
-npm test             # build + static checks (links, SEO, logo byte-identity, no fake claims)
-npm run build && npm run preview   # then, in another shell:
-npm run test:browser # real Chromium: 5 viewports × 8 pages, nav, mobile menu, a11y basics
-npm run screenshots  # writes screenshots/{desktop,tablet,mobile}-*.png
+npm run dev                # http://127.0.0.1:3001
+npm test                   # build + unit/static checks (links, SEO, release gate, production build, contrast, config contracts)
+npm run build && npm run preview   # then in another shell:
+npm run test:browser       # real Chromium: 5 viewports × 8 pages, nav, mobile menu, keyboard focus, reduced motion
+npm run test:a11y          # axe-core (WCAG 2.0/2.1/2.2 A/AA + best-practice), desktop + mobile + open menu
+npm run lighthouse         # Lighthouse default settings → docs/lighthouse-results.json
+npm run screenshots        # screenshots/{desktop,tablet,mobile}-*.png  (screenshots/before = pre-redesign)
+SITE_URL=https://<confirmed-domain> npm run build:production   # refuses to build without a valid public https origin
 ```
 
-- Content/flags: `src/data/site.mjs`. Tokens: `src/styles/tokens.css`. Components: `src/components/`.
-- Logo: `public/findfix-logo.jpeg` is a byte-identical copy of `assets/findfix-logo.jpeg` (verified by test).
-- Integration contract and open launch items: `docs/INTEGRATION.md`.
+Default builds are **preview**: `noindex`, `robots.txt` Disallow, no sitemap. Only `build:production` is indexable.
+
+Docs (`docs/`): `PRODUCT_SHOWCASE.md` (how to swap screenshots / add modules), `BRAND_TOKEN_MAPPING.md`, `INTEGRATION.md` (proposed contracts), `PENDING_DECISIONS.md`, `legal/*_DRAFT.md` (unapproved), `lighthouse-*.json`.
