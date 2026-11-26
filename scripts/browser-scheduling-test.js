@@ -245,6 +245,11 @@ async function run() {
     await techCtx.close();
     assert.deepEqual(errors, []);
     console.log("PASS browser scheduling: UI hours/OT/fee/overnight/validation → preview → save → DB → customer availability; reload; desktop+mobile; non-manager 403; no console errors.");
+  } catch (e) {
+    const failures = path.resolve(process.env.FF_FAILURE_DIR || ".local/browser-failures");
+    fs.mkdirSync(failures, { recursive: true });
+    for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: path.join(failures, `scheduling-failure-${i}.png`), fullPage: true }).catch(() => {});
+    throw e;
   } finally {
     await browser.close();
     await h.close();

@@ -6,6 +6,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { harness } = require("../test/integration/helpers");
 const { withTestDatabase } = require("./test-database");
+// URL/port come from the env file (APP_ORIGIN/PORT); evidence and failure folders from FF_EVIDENCE_DIR / FF_FAILURE_DIR.
+const ORIGIN = require("../server/config").config().origin;
 async function run() {
   const h = await harness(),
     browser = await chromium.launch({ headless: true }),
@@ -13,7 +15,7 @@ async function run() {
   const prefix = crypto.randomBytes(4).toString("hex"),
     slug = `browser-${prefix}`,
     password = "Synthetic-password-123";
-  const dir = path.resolve("docs/evidence/m01");
+  const dir = path.resolve(process.env.FF_EVIDENCE_DIR || "docs/evidence/m01");
   fs.mkdirSync(dir, { recursive: true });
   const ownerContext = await browser.newContext({
       viewport: { width: 1440, height: 1000 },
@@ -72,7 +74,7 @@ async function run() {
     );
   }
   try {
-    await owner.goto(require("../server/config").config().origin);
+    await owner.goto(ORIGIN);
     await owner
       .locator(".auth-tabs")
       .getByRole("button", { name: "สร้างกิจการ", exact: true })
@@ -309,7 +311,7 @@ async function run() {
     );
     const countBefore = (
       await (
-        await customer.request.get(require("../server/config").config().origin+"/api/jobs")
+        await customer.request.get(ORIGIN+"/api/jobs")
       ).json()
     ).length;
     await nav(customer, "จองบริการ");
@@ -348,7 +350,7 @@ async function run() {
     assert.equal(
       (
         await (
-          await customer.request.get(require("../server/config").config().origin+"/api/jobs")
+          await customer.request.get(ORIGIN+"/api/jobs")
         ).json()
       ).length,
       countBefore + 1,
@@ -409,7 +411,7 @@ async function run() {
       .waitFor();
     const confirmed = (
       await (
-        await customer.request.get(require("../server/config").config().origin+"/api/jobs")
+        await customer.request.get(ORIGIN+"/api/jobs")
       ).json()
     ).find((j) => j.mode === "urgent");
     assert.equal(confirmed.state, "CONFIRMED");
@@ -425,7 +427,7 @@ async function run() {
       "PASS browser E2E: tenant → service/branch → invitations → technician profile → customer/site → 3-step booking → assignment/travel/customer arrival acknowledgement/checkin → photo/checklist → completion → customer approval → reload; lost-response retry persists exactly once; desktop/mobile screenshots; no overflow or runtime errors.",
     );
   } catch (error) {
-    const failureDir = path.resolve(".local/browser-failures");
+    const failureDir = path.resolve(process.env.FF_FAILURE_DIR || ".local/browser-failures");
     fs.mkdirSync(failureDir, { recursive: true });
     for (const [name, page] of [
       ["owner", owner],
