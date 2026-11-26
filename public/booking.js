@@ -284,6 +284,7 @@ export async function booking(ctx) {
       urgent_group: urgentGroup,
       allow_time_proposal: mode === "urgent" && allowTimeProposal,
       items,
+      after_hours_satang: availability?.slots.find(s=>s.minute===minute)?.after_hours_satang || 0,
       quote_fingerprint: availability?.quote_fingerprint,
       ...(!customer
         ? { customer_id: sites.find((s) => s.id === siteId).customer_id }
@@ -331,7 +332,8 @@ export async function booking(ctx) {
           unit_price_satang: service.price_satang,
         };
       });
-    const total = quotedLines.reduce(
+    const surcharge=availability?.slots.find(s=>s.minute===minute)?.after_hours_satang||0;
+    const total = surcharge + quotedLines.reduce(
       (sum, i) => sum + i.unit_price_satang * i.quantity,
       0,
     );
@@ -339,6 +341,7 @@ export async function booking(ctx) {
       el("div", { class: "eyebrow" }, "BOOKING SUMMARY"),
       el("h2", {}, "สรุปรายการ"),
       el("hr", { class: "divider" }),
+      surcharge ? el("p",{}, "ค่าบริการนอกเวลา "+money(surcharge)) : el("span"),
       ...quotedLines.map((i) =>
         el(
           "div",
@@ -532,6 +535,7 @@ export async function booking(ctx) {
               s.start,
               () => {
                 minute = s.minute;
+                render();
                 renderSlots();
                 next.disabled = false;
                 slots
@@ -573,10 +577,11 @@ export async function booking(ctx) {
               urgent_group: urgentGroup,
               site_id: siteId,
             });
+            const fees=new Map(availability.slots.map(s=>[s.start,s.after_hours_satang||0]));
             availability.slots = normalizePublicSlots({
               ...availability,
               date,
-            }).map((slot) => ({ ...slot, minute: hhmmToMinutes(slot.start) }));
+            }).map((slot) => ({ ...slot, minute: hhmmToMinutes(slot.start),after_hours_satang:fees.get(slot.start)||0 }));
             minute = null;
             render();
           },

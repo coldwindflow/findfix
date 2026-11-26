@@ -72,7 +72,7 @@ async function run() {
     );
   }
   try {
-    await owner.goto("http://127.0.0.1:3210");
+    await owner.goto(require("../server/config").config().origin);
     await owner
       .locator(".auth-tabs")
       .getByRole("button", { name: "สร้างกิจการ", exact: true })
@@ -309,7 +309,7 @@ async function run() {
     );
     const countBefore = (
       await (
-        await customer.request.get("http://127.0.0.1:3210/api/jobs")
+        await customer.request.get(require("../server/config").config().origin+"/api/jobs")
       ).json()
     ).length;
     await nav(customer, "จองบริการ");
@@ -348,7 +348,7 @@ async function run() {
     assert.equal(
       (
         await (
-          await customer.request.get("http://127.0.0.1:3210/api/jobs")
+          await customer.request.get(require("../server/config").config().origin+"/api/jobs")
         ).json()
       ).length,
       countBefore + 1,
@@ -409,7 +409,7 @@ async function run() {
       .waitFor();
     const confirmed = (
       await (
-        await customer.request.get("http://127.0.0.1:3210/api/jobs")
+        await customer.request.get(require("../server/config").config().origin+"/api/jobs")
       ).json()
     ).find((j) => j.mode === "urgent");
     assert.equal(confirmed.state, "CONFIRMED");

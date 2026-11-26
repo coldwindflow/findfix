@@ -457,6 +457,7 @@ export async function showJob(id, ctx) {
                 ),
                 p.technician_name ? el("p", {}, p.technician_name) : null,
                 el("p", {}, p.reason),
+ el("p",{}, "ราคาหลังยืนยัน "+money(job.price_satang-job.after_hours_satang+p.after_hours_satang)),
                 el("small", {}, p.status),
                 ["owner", "admin"].includes(role) &&
                   p.offered_time &&

@@ -6,6 +6,7 @@ const {
   buildStartIntervalsByCollision,
   mergeMinIntervals,
 } = require("./cwf/intervals");
+const { environment, civil, fits } = require("./policy");
 const timing = require("./cwf/services/jobTiming");
 const durationPresets = [
   ["ล้างแอร์ติดผนัง", "wash", "wall", "normal", ""],
@@ -124,10 +125,14 @@ async function candidates(
     zone = null,
     ignoreJob = null,
     publicOnly = true,
+    schedule = null,
   } = {},
 ) {
   const time = await instant(db, ctx, date, minute);
   if (time.start_at.getTime() < time.current_time.getTime()) return [];
+  const local=civil(+time.start_at,ctx.timezone);
+  if(local.day!==date || local.minute!==minute || minute%ctx.step_min!==0) return [];
+  const env=schedule||await environment(db,ctx,date);
   const r = await db.query(
     `SELECT t.*,u.name,w.date IS NOT NULL AS published,w.urgent_allowed,w.extra_windows,
    COALESCE(w.available,extract(dow from $2::date)::int=ANY(t.work_days)) AS available,
@@ -142,8 +147,7 @@ async function candidates(
   );
   const available = [];
   for (const t of r.rows) {
-    if (ctx.published_days_only && !t.published) continue;
-    if (urgent && t.urgent_allowed === false) continue;
+
     if (
       urgent &&
       ctx.zone_filter &&
@@ -152,18 +156,8 @@ async function candidates(
       continue;
     if (urgent && !isUrgentEmploymentEligible(t.employment_type, urgentGroup))
       continue;
-    if (!t.available || minute % ctx.step_min !== 0) continue;
-    const windows = mergeMinIntervals([
-      { startMin: t.start_min, endMin: t.end_min },
-      ...(t.extra_windows || []),
-    ]);
-    const window = windows.find(
-      (w) =>
-        minute >= w.startMin &&
-        minute < w.endMin &&
-        (!urgent || minute + q.duration_min + ctx.buffer_min <= w.endMin),
-    );
-    if (!window) continue;
+    const fit=fits(env,ctx,t,q.lines.map(l=>l.service_id),time.start_at,q.duration_min,urgent||q.mode==="urgent",ctx.buffer_min);
+    if (!fit) continue;
     const usage = (
       await db.query(
         `SELECT count(*)::int AS jobs_count,COALESCE(sum(j.units),0)::int AS units_count,COALESCE(sum(j.duration_min),0)::int AS scheduled_minutes,
@@ -191,8 +185,8 @@ async function candidates(
     // Preserve CWF collision start intervals, including the conservative boundary convention.
     const ranges = buildStartIntervalsByCollision(
       busy,
-      window.startMin,
-      window.endMin,
+      0,
+      1440,
       q.duration_min,
       ctx.buffer_min,
     );
@@ -209,7 +203,7 @@ async function candidates(
       )
     ).rows[0];
     if (!global.available) continue;
-    available.push({ ...t, ...usage, username: t.id, start_at: time.start_at });
+    available.push({ ...t, ...usage, after_hours_satang:fit.fee, username: t.id, start_at: time.start_at });
   }
   if (urgent) {
     const priority = (tech) => {
@@ -230,6 +224,12 @@ async function candidates(
   });
 }
 async function allocate(db, ctx, job, technicianId) {
+  const tech=(await db.query("SELECT * FROM technicians WHERE tenant_id=$1 AND id=$2",[ctx.tenant_id,technicianId])).rows[0];
+  const day=civil(+new Date(job.start_at),ctx.timezone).day;
+  const env=await environment(db,ctx,day);
+  const fit=tech && fits(env,ctx,tech,job.snapshot.lines.map(l=>l.service_id),new Date(job.start_at),job.duration_min,job.mode==="urgent",job.buffer_min);
+  if(!fit) fail(409,"CUSTOMER_SLOT_STALE");
+  if(fit.fee!==(job.after_hours_satang||0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
   await db.query(
     `INSERT INTO allocations(tenant_id,job_id,technician_id,start_at,busy_end_at)
    VALUES($1,$2,$3,$4,$4::timestamptz+$5*interval '1 minute')

@@ -911,6 +911,7 @@ export async function settings(ctx) {
         }
       }),
     ),
+    button("เวลาทำการและการจัดคิว",()=>ctx.navigate("hours"),"primary"),
     el(
       "div",
       { class: "grid two-col" },

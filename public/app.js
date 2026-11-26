@@ -13,7 +13,8 @@ import { jobs, offers } from "./jobs.js";
 const root = document.querySelector("#app");
 let current = "dashboard";
 let renderVersion = 0;
-const views = {
+import {hours} from "./hours.js";
+const views = {hours,
   dashboard,
   calendar,
   jobs,

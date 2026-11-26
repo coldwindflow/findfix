@@ -44,6 +44,7 @@ function createApp(db, config, dependencies = {}) {
   }
   installAuth(app, db, route, config.origin);
   installBusiness(route);
+  require("./scheduling/settings").installScheduling(route);
   installJobs(route, { now: dependencies.now || (() => new Date()) });
   app.get("/api/health", async (req, res, next) => {
     try {

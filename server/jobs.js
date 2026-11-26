@@ -145,14 +145,15 @@ function installJobs(route, { now = () => new Date() } = {}) {
         mode === "urgent"
           ? await dispatchZone(db, ctx, req.body.site_id)
           : null;
+      const schedule=await require("./scheduling/policy").environment(db,ctx,date);
       for (let minute = 0; minute < 1440; minute += ctx.step_min) {
         const eligible = await candidates(db, ctx, date, minute, q, {
           urgent: mode === "urgent",
-          urgentGroup: group,
+          urgentGroup: group, schedule,
           zone,
         });
         if (eligible.length)
-          slots.push({ minute, start: hhmm(minute), available: true });
+          slots.push({ minute, start: hhmm(minute), available: true, ...(eligible[0].after_hours_satang ? {after_hours_satang:eligible[0].after_hours_satang} : {}) });
       }
       return {
         ...q,
@@ -203,7 +204,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
       ).rows;
       const reschedules = (
         await db.query(
-          "SELECT id,job_version,proposed_date::text,proposed_minute,status,reason,expires_at,proposed_by_tech IS NOT NULL AS offered_time,selected_at,CASE WHEN $3 THEN (SELECT name FROM users WHERE id=proposed_by_tech) END AS technician_name FROM reschedule_proposals WHERE tenant_id=$1 AND job_id=$2 AND ($3 OR proposed_by_tech IS NULL OR selected_at IS NOT NULL) ORDER BY created_at",
+          "SELECT id,job_version,proposed_date::text,proposed_minute,status,reason,expires_at,after_hours_satang,proposed_by_tech IS NOT NULL AS offered_time,selected_at,CASE WHEN $3 THEN (SELECT name FROM users WHERE id=proposed_by_tech) END AS technician_name FROM reschedule_proposals WHERE tenant_id=$1 AND job_id=$2 AND ($3 OR proposed_by_tech IS NULL OR selected_at IS NOT NULL) ORDER BY created_at",
           [ctx.tenant_id, job.id, staff.includes(ctx.role)],
         )
       ).rows;
@@ -262,6 +263,8 @@ function installJobs(route, { now = () => new Date() } = {}) {
       const date = dateText(b.date),
         minute = integer(b.minute, 0, 1439),
         time = await instant(db, ctx, date, minute);
+      const local=require("./scheduling/policy").civil(+time.start_at,ctx.timezone);
+      if(local.day!==date||local.minute!==minute) fail(409,"NONEXISTENT_LOCAL_TIME");
       if (time.start_at < time.current_time) fail(409, "SLOT_IN_PAST");
       let eligible = await candidates(db, ctx, date, minute, q, {
         urgent: mode === "urgent",
@@ -272,14 +275,17 @@ function installJobs(route, { now = () => new Date() } = {}) {
         eligible = eligible.filter((t) => t.id === uuid(b.technician_id));
       if (mode === "scheduled" && !eligible.length)
         fail(409, "CUSTOMER_SLOT_STALE");
+      const fee=eligible[0]?.after_hours_satang||0;
+      if(ctx.role==="customer" && fee !== (b.after_hours_satang??0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
+      eligible=eligible.filter(t=>t.after_hours_satang===fee);
       const tech = mode === "scheduled" ? eligible[0].id : null;
       const source = ctx.role === "customer" ? "OWN" : b.source || "OWN";
       if (!["OWN", "MARKETPLACE", "REFERRAL"].includes(source))
         fail(400, "INVALID_SOURCE");
       const job = (
         await db.query(
-          `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+          `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
           [
             ctx.tenant_id,
             customer,
@@ -296,10 +302,10 @@ function installJobs(route, { now = () => new Date() } = {}) {
             q.duration_min,
             ctx.buffer_min,
             q.units,
-            q.price_satang,
+            integer(q.price_satang+fee,0,2147483647),
             { lines: q.lines, timezone: ctx.timezone },
             group,
-            mode === "urgent" && b.allow_time_proposal === true,
+            mode === "urgent" && b.allow_time_proposal === true,fee,
           ],
         )
       ).rows[0];
@@ -337,7 +343,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
         when.date,
         when.minute,
         { ...job, lines: job.snapshot.lines },
-        { ignoreJob: job.id, publicOnly: false },
+        { ignoreJob: job.id, publicOnly: false, urgent:job.mode==="urgent",urgentGroup:job.urgent_group,zone:await dispatchZone(db,ctx,job.site_id) },
       );
       if (!eligible.some((t) => t.id === id)) fail(409, "CUSTOMER_SLOT_STALE");
       await allocate(db, ctx, job, id);
@@ -370,7 +376,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
             date,
             minute,
             { ...job, lines: job.snapshot.lines },
-            { ignoreJob: job.id },
+            { ignoreJob: job.id, urgent:job.mode==="urgent",urgentGroup:job.urgent_group,zone:await dispatchZone(db,ctx,job.site_id) },
           );
         if (!eligible.length) fail(409, "CUSTOMER_SLOT_STALE");
         await db.query(
@@ -378,14 +384,14 @@ function installJobs(route, { now = () => new Date() } = {}) {
           [ctx.tenant_id, job.id],
         );
         const r = await db.query(
-          "INSERT INTO reschedule_proposals(tenant_id,job_id,job_version,proposed_date,proposed_minute,reason) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,status",
+          "INSERT INTO reschedule_proposals(tenant_id,job_id,job_version,proposed_date,proposed_minute,reason,after_hours_satang) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,status",
           [
             ctx.tenant_id,
             job.id,
             job.version,
             date,
             minute,
-            text(req.body.reason, 1000),
+            text(req.body.reason, 1000),(eligible.find(t=>t.id===job.technician_id)||eligible[0]).after_hours_satang,
           ],
         );
         await audit(db, ctx, "reschedule.proposed", job.id, {
@@ -447,7 +453,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
           proposalVersion++;
         }
         const result = await db.query(
-          "INSERT INTO reschedule_proposals(tenant_id,job_id,job_version,proposed_date,proposed_minute,reason,proposed_by_tech) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",
+          "INSERT INTO reschedule_proposals(tenant_id,job_id,job_version,proposed_date,proposed_minute,reason,proposed_by_tech,after_hours_satang) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
           [
             ctx.tenant_id,
             job.id,
@@ -455,7 +461,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
             date,
             minute,
             text(req.body.reason, 1000),
-            ctx.user_id,
+            ctx.user_id,tech.after_hours_satang,
           ],
         );
         await audit(db, ctx, "offer.time_proposed", job.id, {
@@ -527,7 +533,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
             { ...job, lines: job.snapshot.lines },
             {
               ignoreJob: job.id,
-              urgent: Boolean(p.proposed_by_tech),
+              urgent: job.mode==="urgent",
               urgentGroup: job.urgent_group,
               zone: await dispatchZone(db, ctx, job.site_id),
             },
@@ -537,20 +543,21 @@ function installJobs(route, { now = () => new Date() } = {}) {
             ? eligible.find((t) => t.id === p.proposed_by_tech)
             : eligible.find((t) => t.id === job.technician_id) || eligible[0];
           if (!chosen) fail(409, "CUSTOMER_SLOT_STALE");
+          if(chosen.after_hours_satang!==p.after_hours_satang)fail(409,"AFTER_HOURS_QUOTE_CHANGED");
           await allocate(
             db,
             ctx,
-            { ...job, start_at: chosen.start_at },
+            { ...job, start_at: chosen.start_at,after_hours_satang:p.after_hours_satang },
             chosen.id,
           );
           await db.query(
-            "UPDATE jobs SET start_at=$3,technician_id=$4,state='CONFIRMED',technician_accepted=$5,arrival_acknowledged_at=NULL,arrival_acknowledged_by=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
+            "UPDATE jobs SET start_at=$3,technician_id=$4,price_satang=price_satang-after_hours_satang+$6,after_hours_satang=$6,state='CONFIRMED',technician_accepted=$5,arrival_acknowledged_at=NULL,arrival_acknowledged_by=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
             [
               ctx.tenant_id,
               job.id,
               chosen.start_at,
               chosen.id,
-              Boolean(p.proposed_by_tech),
+              Boolean(p.proposed_by_tech),p.after_hours_satang,
             ],
           );
         }

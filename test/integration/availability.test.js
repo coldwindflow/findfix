@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { harness } = require("./helpers");
-test("CWF availability contracts on real tenant fixtures: strict skills, visibility, daily closure, stepped multi-service timing, manual overrides and late finish", async (t) => {
+test("CWF availability contracts on real tenant fixtures: strict skills, visibility, daily closure, stepped multi-service timing, manual overrides and strict window fit", async (t) => {
   const h = await harness();
   const call = async (method, path, body, session, status = 201) => {
     const r = await h.request(method, path, body, session, {
@@ -712,7 +712,7 @@ test("CWF availability contracts on real tenant fixtures: strict skills, visibil
       },
     );
     await t.test(
-      "time grid, invalid date and past time fail; late start can finish after work-window end",
+      "time grid, invalid and past dates fail; strict window permits exact completion but rejects late starts",
       async () => {
         const quoted = await call(
           "POST",
@@ -760,12 +760,14 @@ test("CWF availability contracts on real tenant fixtures: strict skills, visibil
           ).data.error,
           "DATE_OUT_OF_RANGE",
         );
+        const strictBody={date,minute:1050,customer_id:person.id,site_id:site.id,technician_id:first.user_id,items:[{service_id:wash.id,quantity:3}]};
+        assert.equal((await h.request("POST","/api/jobs",strictBody,owner,{"Idempotency-Key":randomUUID()})).data.error,"CUSTOMER_SLOT_STALE");
         const job = await call(
           "POST",
           "/api/jobs",
           {
             date,
-            minute: 1050,
+            minute: 960,
             customer_id: person.id,
             site_id: site.id,
             technician_id: first.user_id,
@@ -779,7 +781,7 @@ test("CWF availability contracts on real tenant fixtures: strict skills, visibil
             await h.request(
               "POST",
               "/api/work-days",
-              day(first.user_id, true),
+              {...day(first.user_id,true),end_min:1050},
               owner,
             )
           ).data.error,

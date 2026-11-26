@@ -71,7 +71,7 @@ test("FF-004 port: stepped wall/non-wall CWF duration, standard repair, manual i
     210,
   );
 });
-test("FF-004 port: start window permits late finish; busy buffer prevents overlap and merges intervals", () => {
+test("FF-004 port: collision kernel isolates occupied starts; effective policy enforces window fit", () => {
   assert.deepEqual(buildStartIntervalsByCollision([], 540, 1080, 180), [
     { startMin: 540, endMin: 1079 },
   ]);
