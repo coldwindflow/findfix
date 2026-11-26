@@ -61,14 +61,16 @@ async function newSession(db, res, user, tenantId) {
   });
   return { user_id: user.id, tenant_id: tenantId, csrf_token: csrf };
 }
-async function rateLimit(db, key) {
+// Fixed-window counter keyed by a hash; also used for resource-heavy scheduling endpoints.
+async function rateLimit(db, key, max = 30, windowSeconds = 900, code = "TOO_MANY_ATTEMPTS") {
   const r = await db.query(
-    `INSERT INTO auth_limits(key_hash,expires_at) VALUES($1,now()+interval '15 minutes')
+    `INSERT INTO auth_limits(key_hash,expires_at) VALUES($1,now()+$2*interval '1 second')
     ON CONFLICT(key_hash) DO UPDATE SET attempts=CASE WHEN auth_limits.expires_at<now() THEN 1 ELSE auth_limits.attempts+1 END,
-    expires_at=CASE WHEN auth_limits.expires_at<now() THEN now()+interval '15 minutes' ELSE auth_limits.expires_at END RETURNING attempts`,
-    [hash(key)],
+    expires_at=CASE WHEN auth_limits.expires_at<now() THEN now()+$2*interval '1 second' ELSE auth_limits.expires_at END RETURNING attempts`,
+    [hash(key), windowSeconds],
   );
-  if (r.rows[0].attempts > 30) fail(429, "TOO_MANY_ATTEMPTS");
+  if (Math.random() < 0.01) await db.query("DELETE FROM auth_limits WHERE expires_at<now()-interval '1 hour'");
+  if (r.rows[0].attempts > max) fail(429, code);
 }
 async function context(client, req) {
   await signedContext(
@@ -324,6 +326,7 @@ function installAuth(app, db, route, origin) {
   });
 }
 module.exports = {
+  rateLimit,
   installAuth,
   context,
   roles,

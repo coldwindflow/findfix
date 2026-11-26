@@ -27,8 +27,16 @@ function createApp(db, config, dependencies = {}) {
     next();
   });
   app.use(express.json({ limit: "2mb", strict: true }));
-  function route(method, url, allowed, handler) {
+  // Resource-heavy scheduling computations: bounded per process so they cannot exhaust the pool.
+  const heavyLimit = Number(dependencies.heavyConcurrency || 6);
+  let heavyActive = 0;
+  function route(method, url, allowed, handler, { heavy = false } = {}) {
     app[method](url, async (req, res, next) => {
+      if (heavy && heavyActive >= heavyLimit) {
+        res.set("Retry-After", "1");
+        return res.status(429).json({ error: "SCHEDULER_BUSY" });
+      }
+      if (heavy) heavyActive++;
       try {
         const result = await db.tx(null, async (client) => {
           const ctx = await context(client, req);
@@ -39,13 +47,15 @@ function createApp(db, config, dependencies = {}) {
         res.status(method === "post" ? 201 : 200).json(result);
       } catch (e) {
         next(e);
+      } finally {
+        if (heavy) heavyActive--;
       }
     });
   }
   installAuth(app, db, route, config.origin);
   installBusiness(route);
-  require("./scheduling/settings").installScheduling(route);
-  installJobs(route, { now: dependencies.now || (() => new Date()) });
+  require("./scheduling/settings").installScheduling(route, { pool: db.pool });
+  installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });
   app.get("/api/health", async (req, res, next) => {
     try {
       await db.pool.query("SELECT 1");

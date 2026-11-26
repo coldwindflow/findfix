@@ -68,6 +68,8 @@ Object.assign(messages, {
   OWNER_APPROVAL_POLICY_REQUIRED: "เฉพาะเจ้าของกิจการเปลี่ยนสิทธิ์อนุมัติล่วงเวลาได้",
   OVERTIME_APPROVAL_FORBIDDEN: "คุณไม่มีสิทธิ์อนุมัติล่วงเวลาตามนโยบายของกิจการ",
   AFTER_HOURS_QUOTE_CHANGED: "ค่าบริการนอกเวลาเปลี่ยนแล้ว กรุณาเลือกเวลาใหม่",
+  AVAILABILITY_RATE_LIMITED: "ตรวจคิวบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่",
+  SCHEDULER_BUSY: "ระบบกำลังคำนวณคิวจำนวนมาก กรุณาลองใหม่อีกครั้ง",
   NONEXISTENT_LOCAL_TIME: "เวลานี้ไม่มีอยู่จริงในเขตเวลาของกิจการ (เปลี่ยนเวลาออมแสง)",
 });
 messages.SCHEDULED_DATE_REQUIRED = "เริ่มเดินทางได้ในวันที่นัดหมายเท่านั้น";

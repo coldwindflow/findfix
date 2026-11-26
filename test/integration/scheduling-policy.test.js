@@ -289,6 +289,17 @@ test("tenant-owned scheduling policy on real tenants: hours, overnight, OT, appr
       await resetThrottle();
     });
 
+    await t.test("availability is throttled per actor (60/min) without affecting other actors", async () => {
+      const L = await business("pl", { first_min: 60 });
+      const statuses = [];
+      for (let i = 0; i < 61; i++) statuses.push((await req("POST", "/api/availability", { date: D, items: L.items }, L.customer)).status);
+      assert.ok(statuses.slice(0, 60).every((x) => x === 201), statuses.join(","));
+      const limited = await req("POST", "/api/availability", { date: D, items: L.items }, L.customer);
+      assert.deepEqual([limited.status, limited.data.error], [429, "AVAILABILITY_RATE_LIMITED"]);
+      assert.equal((await req("POST", "/api/availability", { date: D, items: L.items }, L.owner)).status, 201, "other actor unaffected");
+      await admin.query("DELETE FROM auth_limits");
+    });
+
     await t.test("tenant isolation of policies and persistence across restart", async () => {
       const own = await ok("GET", "/api/scheduling-policy", undefined, B.owner, 200);
       assert.equal(own.version, 0);

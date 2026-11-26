@@ -22,13 +22,15 @@ async function affected(db,ctx,state){
  }
  return conflicts;
 }
-function installScheduling(route){
+function installScheduling(route,{pool=null}={}){
+ const {rateLimit}=require("../auth");
  const managers=["owner","admin"];
  route("get","/api/scheduling-policy",managers,async(db,req,ctx)=>{
  const state=await current(db,ctx);
  return {...state,conflicts:await affected(db,ctx,state)};
  });
  for(const action of ["preview","save"])route("post","/api/scheduling-policy/"+action,managers,async(db,req,ctx)=>{
+ if(pool)await rateLimit(pool,"policy:"+action+":"+ctx.tenant_id+":"+ctx.user_id,30,60,"AVAILABILITY_RATE_LIMITED");
  await calendarLock(db,ctx);const old=await current(db,ctx);
  if(req.body.version!==old.version)fail(409,"VERSION_CONFLICT");
  const policy=validate(req.body.policy);await checkReferences(db,ctx,policy);
@@ -51,7 +53,7 @@ function installScheduling(route){
  await audit(db,ctx,"schedule.policy_changed",ctx.tenant_id,{version,impacted_jobs:conflicts.map(j=>j.id),before:old.policy,after:policy});
  if(conflicts.length)await audit(db,ctx,"schedule.manager_attention",ctx.tenant_id,{version,job_ids:conflicts.map(j=>j.id)});
  return {version,conflicts};
- });
+ },{heavy:true});
  route("post","/api/scheduling-policy/approve",managers,async(db,req,ctx)=>{
  await calendarLock(db,ctx);const state=await current(db,ctx);
  if(!state.policy.ot.approval|| (ctx.role!=="owner"&&!state.policy.ot.admin))fail(403,"OVERTIME_APPROVAL_FORBIDDEN");

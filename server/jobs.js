@@ -1,6 +1,7 @@
 "use strict";
 const { fail, text, integer, uuid, hash, canonical, audit } = require("./lib");
 const { ownCustomer, staff } = require("./business");
+const { rateLimit } = require("./auth");
 const {
   durationPresets,
   dateText,
@@ -123,7 +124,15 @@ async function expireOffers(db, ctx, jobId) {
   );
   if (result.rowCount) await audit(db, ctx, "dispatch.fallback", jobId);
 }
-function installJobs(route, { now = () => new Date() } = {}) {
+function installJobs(route, { now = () => new Date(), pool = null, limits = {} } = {}) {
+  const actorPerMinute = limits.availabilityPerActorPerMinute ?? 60;
+  const tenantPerMinute = limits.availabilityPerTenantPerMinute ?? 600;
+  // Counters use the pool (outside the request transaction) so they persist even if the request fails.
+  async function availabilityQuota(ctx) {
+    if (!pool) return;
+    await rateLimit(pool, `availability:actor:${ctx.tenant_id}:${ctx.user_id}`, actorPerMinute, 60, "AVAILABILITY_RATE_LIMITED");
+    await rateLimit(pool, `availability:tenant:${ctx.tenant_id}`, tenantPerMinute, 60, "AVAILABILITY_RATE_LIMITED");
+  }
   route("get", "/api/duration-presets", staff, async () => durationPresets);
   route(
     "post",
@@ -132,6 +141,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
     async (db, req, ctx) => {
       const mode = req.body.mode || "scheduled";
       if (!["scheduled", "urgent"].includes(mode)) fail(400, "INVALID_MODE");
+      await availabilityQuota(ctx);
       const group =
         mode === "urgent" ? dispatchGroup(req.body.urgent_group) : "all";
       if (
@@ -168,6 +178,7 @@ function installJobs(route, { now = () => new Date() } = {}) {
         quote_fingerprint: hash(JSON.stringify(canonical(q))),
       };
     },
+    { heavy: true },
   );
   route(
     "get",
