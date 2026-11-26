@@ -1,7 +1,8 @@
 ---
 const { eyebrow, title, lead } = Astro.props;
 // Thai wraps only between space-separated phrases on wider screens (no orphaned particles like "ใน").
-const html = title.split(' ').map((w) => `<span class="nbd">${w}</span>`).join(' ');
+// Long unspaced phrases are left breakable so they can never overflow narrow screens.
+const html = title.split(' ').map((w) => ([...w].length <= 14 ? `<span class="nbd">${w}</span>` : w)).join(' ');
 ---
 <section class="page-hero">
   <div class="wrap">
