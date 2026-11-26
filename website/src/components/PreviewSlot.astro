@@ -1,0 +1,7 @@
+---
+// Review slot for missing founder-supplied facts. Rendered ONLY in preview builds; production renders nothing
+// (and the release gate refuses to build while the fact is missing).
+const isProduction = import.meta.env.PUBLIC_FINDFIX_RELEASE === 'production';
+const { label, hint } = Astro.props;
+---
+{!isProduction && <div class="preview-slot" data-preview-slot><b>Preview · {label}</b>{hint}</div>}

@@ -1,57 +1,39 @@
 ---
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import Media from '../components/Media.astro';
 import PageHero from '../components/PageHero.astro';
-import CtaBand from '../components/CtaBand.astro';
-import StatusNote from '../components/StatusNote.astro';
-import { modules } from '../data/modules.mjs';
-import { statusOf, statusMeta, isCore } from '../data/availability.mjs';
-const core = modules.filter((m) => isCore(m.id));
-const later = modules.filter((m) => !isCore(m.id));
+import Cta from '../components/Cta.astro';
+import { modules } from '../content/modules.mjs';
+import { isVisible } from '../config/features.mjs';
+import { moduleMedia } from '../config/media.mjs';
+const shown = modules.filter((m) => isVisible(m.id));
+const major = shown.filter((m) => moduleMedia[m.id]);
+const more = shown.filter((m) => !moduleMedia[m.id]);
 ---
-<Base title="ฟีเจอร์ของ FindFix" description="โมดูลของแพลตฟอร์ม FindFix: จองคิวและปฏิทินกลาง งานภาคสนามบนมือถือ ลูกค้า สถานที่และเครื่อง ราคา การเงินระดับงาน รับประกัน และสิทธิ์ทีมงาน" path="/features">
-  <PageHero eyebrow="Platform" title='ทุกอย่างที่ธุรกิจช่างต้องใช้ <span class="grad">บนแพลตฟอร์มเดียว</span>' lead="โมดูลหลักในแผนพัฒนาปัจจุบันของ FindFix เรียงตามเส้นทางของงานจริง ตั้งแต่รับจองจนถึงดูแลหลังการขาย" />
-  <section class="sec sec--tight"><div class="container"><StatusNote /></div></section>
-  <section class="sec" style="padding-top:var(--s-5)">
-    <div class="container">
-      {core.map((m, i) => {
-        const st = statusMeta[statusOf(m.id)];
-        return (
-          <article class="feat reveal" id={m.id}>
-            <span class="n">{String(i + 1).padStart(2, '0')}</span>
-            <div>
-              <div class="icon-tile"><Icon name={m.icon} /></div>
-              <h2>{m.title}</h2>
-              <p class="summary">{m.summary}</p>
-              <div class="chips"><span class={`chip ${st.chip}`}><i></i>{st.label}</span></div>
-            </div>
-            <ul class="ticks">{m.points.map((p) => <li>{p}</li>)}</ul>
-          </article>
-        );
-      })}
+<Base title="ฟีเจอร์" description="ฟีเจอร์ของ FindFix ระบบจองคิวอัจฉริยะ บริหารทีมและส่งงานช่าง จัดการลูกค้า ติดตามรายได้ และประสบการณ์ลูกค้าที่ดีขึ้น" path="/features">
+  <PageHero eyebrow="ฟีเจอร์" title="ทุกเครื่องมือที่ธุรกิจบริการต้องใช้ ในแพลตฟอร์มเดียว" lead="ตั้งแต่ลูกค้าจองคิว จนถึงปิดงานและดูแลหลังการขาย ทุกขั้นตอนเชื่อมต่อกันโดยไม่ต้องกรอกข้อมูลซ้ำ" />
+  <section class="sec">
+    <div class="wrap">
+      {major.map((m) => (
+        <article class="detail" id={m.id}>
+          <div class="reveal">
+            <h2 class="h2" style="font-size:clamp(1.7rem, 1.3rem + 1.5vw, 2.5rem)">{m.title}</h2>
+            <p class="lead" style="margin-top:1.25rem">{m.summary}</p>
+            <ul class="points">{m.points.map((p) => <li>{p}</li>)}</ul>
+          </div>
+          <div class="reveal" style="--d:120ms"><Media id={moduleMedia[m.id]} /></div>
+        </article>
+      ))}
     </div>
   </section>
-  <section class="sec sec--alt">
-    <div class="container">
-      <div class="sec-head reveal">
-        <p class="kicker">Roadmap</p>
-        <h2>ส่วนเสริมที่จะเปิดตามลำดับความพร้อม</h2>
-        <p class="lead">โมดูลเหล่านี้ยังไม่อยู่ในรอบพัฒนาปัจจุบัน และจะเปิดหลังจากแกนหลักผ่านการทดสอบและการใช้งานจริงกับกิจการนำร่อง</p>
-      </div>
-      <div class="grid grid--3">
-        {later.map((m, i) => {
-          const st = statusMeta[statusOf(m.id)];
-          return (
-            <div class="panel reveal" style={`--d:${(i % 3) * 80}ms`}>
-              <div class="icon-tile"><Icon name={m.icon} /></div>
-              <h3>{m.title}</h3>
-              <p>{m.summary}</p>
-              <div style="margin-top:var(--s-4)"><span class={`chip ${st.chip}`}>{st.label}</span></div>
-            </div>
-          );
-        })}
+  <section class="sec sec--tint">
+    <div class="wrap">
+      <div class="head reveal" style="margin-bottom:3rem"><span class="eyebrow">และอีกมากมาย</span><h2 class="h2">ครบทุกรายละเอียดของงานบริการ</h2></div>
+      <div class="index reveal">
+        {more.map((m) => <div id={m.id}><Icon name={m.icon} class="ic" /><h3>{m.title}</h3><p>{m.summary}</p></div>)}
       </div>
     </div>
   </section>
-  <CtaBand title="อยากให้โมดูลไหนมาก่อน" text="บอกเราว่าธุรกิจของคุณติดขัดที่ขั้นตอนไหน ข้อมูลนี้ช่วยกำหนดลำดับการพัฒนา" secondary="how" />
+  <Cta />
 </Base>

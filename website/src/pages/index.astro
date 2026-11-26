@@ -1,173 +1,115 @@
 ---
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
-import ConnectedSystem from '../components/ConnectedSystem.astro';
-import Showcase from '../components/showcase/Showcase.astro';
-import Orbit from '../components/Orbit.astro';
-import Workflow from '../components/Workflow.astro';
+import Media from '../components/Media.astro';
 import Faq from '../components/Faq.astro';
-import CtaBand from '../components/CtaBand.astro';
-import StatusNote from '../components/StatusNote.astro';
-import { modules } from '../data/modules.mjs';
-import { statusOf, statusMeta, isCore } from '../data/availability.mjs';
-import { cta } from '../data/cta.mjs';
-import { painPoints, solutions, faqs } from '../data/site.mjs';
+import Cta from '../components/Cta.astro';
+import { home, steps, solutions, faqs } from '../content/site.mjs';
+import { byId } from '../content/modules.mjs';
+import { isVisible } from '../config/features.mjs';
+import { moduleMedia } from '../config/media.mjs';
+import { firstReady } from '../config/cta.mjs';
 
-// Layout only: how many of 12 columns a module takes in the bento. New modules default to 4 — nothing else to edit.
-const span = { booking: 7, field: 5 };
-const core = modules.filter((m) => isCore(m.id));
-const later = modules.filter((m) => !isCore(m.id));
-const primary = cta('explore');
-const secondary = cta('how');
-
-const faqLd = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.slice(0, 5).map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) };
+const chapters = home.chapters.filter((c) => isVisible(c.module)).map((c) => ({ ...c, m: byId[c.module], media: moduleMedia[c.module] }));
+const pair = home.pair.filter(isVisible).map((id) => ({ m: byId[id], media: moduleMedia[id] }));
+const visibleFaqs = faqs.filter((f) => !f.requires || f.requires.every(isVisible)).slice(0, 5);
+const primary = firstReady('demo', 'signup', 'contact', 'features');
+const secondary = firstReady('how');
+// keep each phrase unbroken; lines wrap only between phrases
+const nbs = (t) => t.split(' ').flatMap((w, i) => (i ? [' ', `<span class="nb">${w}</span>`] : [`<span class="nb">${w}</span>`])).join('');
+const faqLd = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: visibleFaqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) };
 const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'FindFix', inLanguage: 'th' };
 ---
-<Base
-  title="FindFix ระบบปฏิบัติการสำหรับธุรกิจบริการช่าง"
-  description="FindFix คือแพลตฟอร์มสำหรับเจ้าของกิจการบริการช่าง เชื่อมการจอง ปฏิทินทีม งานภาคสนาม ลูกค้า การเงิน และรับประกันไว้ในระบบเดียว ใช้ได้ครบโดยไม่ต้องพึ่ง Marketplace"
-  path="/"
-  jsonLd={[websiteLd, faqLd]}
->
-  <section class="hero theme-dark">
-    <div class="ambient"></div>
-    <div class="grid-bg"></div>
-    <div class="container hero-grid">
+<Base title={home.title} description={home.description} path="/" jsonLd={[websiteLd, faqLd]}>
+  <section class="hero">
+    <div class="wrap">
       <div class="hero-copy">
-        <p class="hero-eyebrow"><b>SaaS</b>ระบบปฏิบัติการสำหรับธุรกิจบริการช่าง</p>
-        <h1><span class="nb">ทุกงาน</span> <span class="nb">ทุกทีม</span> <span class="nb">ทุกบาท</span> <span class="grad nb">เชื่อมเป็นหนึ่งเดียว</span></h1>
-        <p class="hero-lead">FindFix รวมการจอง ปฏิทินทีม งานภาคสนาม ลูกค้า และการเงินของกิจการไว้ในแพลตฟอร์มเดียว ใช้ได้ครบด้วยตัวเอง โดยไม่ต้องพึ่ง Marketplace</p>
-        <div class="btn-row">
-          {primary && <a class="btn btn--primary" href={primary.href}>{primary.label}<Icon name="arrow" class="arrow" /></a>}
-          {secondary && <a class="btn btn--ghost" href={secondary.href}>{secondary.label}</a>}
+        <span class="eyebrow">{home.hero.eyebrow}</span>
+        <h1><span set:html={nbs(home.hero.line1)} /><span class="tone" set:html={nbs(home.hero.line2)} /></h1>
+        <p class="lead">{home.hero.lead}</p>
+        <div class="actions">
+          {primary && <a class="btn btn--primary" href={primary.href}>{primary.label}<Icon name="arrow" /></a>}
+          {secondary && <a class="arrow-link" href={secondary.href}>{secondary.label}<Icon name="arrow" /></a>}
         </div>
-        <p class="hero-meta"><span>SaaS-first</span><span>ปฏิทินเดียว</span><span>ข้อมูลแยกกิจการ</span><span>อยู่ระหว่างพัฒนา</span></p>
       </div>
-      <ConnectedSystem />
-    </div>
-  </section>
-
-  <section class="sec sec--grid-light">
-    <div class="container statement">
-      <h2 class="reveal">ธุรกิจช่างโตเร็วกว่าที่สมุดและแชตจะรับไหว</h2>
-      <div>
-        <ol class="problems">
-          {painPoints.map((p, i) => (
-            <li class="reveal" style={`--d:${i * 90}ms`}>
-              <span class="n">{String(i + 1).padStart(2, '0')}</span>
-              <div><h3>{p.title}</h3><p>{p.text}</p></div>
-            </li>
-          ))}
-        </ol>
-        <p class="bridge reveal">FindFix เชื่อมทั้งหมดเข้าด้วยกัน <span class="grad">เพื่อให้เจ้าของกลับมาคุมธุรกิจ</span></p>
+      <div class="hero-media"><Media id="platform" class="canvas--hero" eager /></div>
+      <h2 class="sr-only">ทำไมต้อง FindFix</h2>
+      <div class="pillars">
+        {home.pillars.map((p) => <div class="pillar"><h3>{p.title}</h3><p>{p.text}</p></div>)}
       </div>
     </div>
   </section>
 
-  <Showcase heading="เห็นทั้งธุรกิจ ตั้งแต่ลูกค้าจองจนปิดงาน" lead="เรื่องราวของหนึ่งงาน ผ่านสี่มุมมองในแพลตฟอร์มเดียว ภาพทั้งหมดเป็นภาพประกอบแนวคิด" />
-
-  <section class="sec sec--alt" id="modules">
-    <div class="container">
-      <div class="sec-head reveal">
-        <p class="kicker">Platform</p>
-        <h2>โมดูลที่ทำงานร่วมกันบนฐานข้อมูลเดียว</h2>
-        <p class="lead">ข้อมูลที่กรอกครั้งเดียวถูกใช้ต่อทั้งระบบ ไม่ต้องคัดลอกซ้ำระหว่างเครื่องมือ</p>
-      </div>
-      <div class="bento">
-        {core.map((m, i) => {
-          const st = statusMeta[statusOf(m.id)];
-          return (
-            <article class="bt reveal" style={`--c:${span[m.id] ?? 4};--d:${(i % 3) * 70}ms`}>
-              <div class="bt-top"><div class="icon-tile"><Icon name={m.icon} /></div><span class="idx">{String(i + 1).padStart(2, '0')}</span></div>
-              <h3>{m.title}</h3>
-              <p>{m.summary}</p>
-              <div class="bt-vz" aria-hidden="true">
-                {m.id === 'booking' && <div class="bt-viz"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>}
-                {m.id === 'field' && <div class="vz-list"><span class="ok"></span><span class="ok"></span><span></span></div>}
-                {m.id === 'customers' && <div class="vz-people"><span></span><span></span><span></span></div>}
-                {m.id === 'catalog' && <div class="vz-tags"><span>ระดับ A</span><span>ระดับ B</span><span>ระดับ C</span></div>}
-                {m.id === 'portal' && <div class="vz-track"><i class="on"></i><i class="on"></i><i class="now"></i><i></i></div>}
-                {m.id === 'finance' && <div class="vz-bars"><i style="--h:100%"></i><i style="--h:72%"></i><i style="--h:34%"></i><i class="g" style="--h:48%"></i></div>}
-                {m.id === 'warranty' && <div class="vz-ring"></div>}
-                {m.id === 'team' && <div class="vz-tags"><span>เจ้าของ</span><span>ผู้จัดคิว</span><span>ช่าง</span><span>บัญชี</span></div>}
-              </div>
-              <div class="bt-chips"><span class={`chip ${st.chip}`}><i></i>{st.label}</span></div>
-            </article>
-          );
-        })}
-      </div>
-      <div class="later reveal">
-        <h3>แผนระยะถัดไป</h3>
-        <ul>
-          {later.map((m) => <li><Icon name={m.icon} />{m.title}</li>)}
-        </ul>
-      </div>
+  <section class="sec" id="product">
+    <div class="wrap">
+      {chapters.map((c, i) => (
+        <article class:list={['chapter', { 'chapter--flip': i % 2 === 1 }]}>
+          <div class="chapter-copy reveal">
+            <span class="eyebrow">{c.kicker}</span>
+            <h2 class="h2">{c.m.title}</h2>
+            <p class="lead">{c.m.summary}</p>
+            <ul class="points">{c.m.points.map((p) => <li>{p}</li>)}</ul>
+          </div>
+          {c.media && <div class="reveal" style="--d:120ms"><Media id={c.media} /></div>}
+        </article>
+      ))}
     </div>
   </section>
 
-  <section class="sec theme-dark">
-    <div class="ambient"></div>
-    <div class="container saas">
-      <div class="reveal">
-        <p class="kicker">Principle</p>
-        <h2>SaaS ก่อน <span class="grad">Marketplace ทีหลัง</span></h2>
-        <p class="lead">ร้านของคุณต้องบริหารธุรกิจตัวเองได้ครบ โดยไม่ต้องพึ่งงานจากแพลตฟอร์มแม้แต่งานเดียว Marketplace เป็นเพียงวงนอกที่เปิดเมื่อคุณพร้อม</p>
-        <ul class="ticks">
-          <li>ใช้ได้ครบด้วยตัวเอง ตั้งแต่รับจองถึงเก็บเงิน</li>
-          <li>ไม่เก็บค่าธรรมเนียม Marketplace จากงานที่ร้านหาลูกค้าเอง</li>
-          <li>ปฏิทินเดียว งานจากทุกช่องทางไม่ซ้อนกัน</li>
-        </ul>
-        <div class="btn-row"><a class="btn btn--ghost" href="/about">อ่านแนวคิดของเรา<Icon name="arrow" class="arrow" /></a></div>
+  <section class="sec sec--tint">
+    <div class="wrap">
+      <div class="head reveal" style="margin-bottom:clamp(3rem, 2rem + 3vw, 4.5rem)">
+        <span class="eyebrow">ลูกค้าของคุณ</span>
+        <h2 class="h2">ดูแลลูกค้าได้ดีขึ้น ทุกครั้งที่ให้บริการ</h2>
       </div>
-      <div class="reveal" style="--d:120ms"><Orbit /></div>
+      <div class="pair">
+        {pair.map(({ m, media }, i) => (
+          <article class="reveal" style={`--d:${i * 100}ms`}>
+            {media && <Media id={media} />}
+            <h3>{m.title}</h3>
+            <p class="muted">{m.summary}</p>
+          </article>
+        ))}
+      </div>
     </div>
   </section>
 
   <section class="sec" id="how">
-    <div class="container">
-      <div class="sec-head reveal">
-        <p class="kicker">Workflow</p>
-        <h2>จากตั้งค่าร้าน ถึงปิดงานและดูแลลูกค้าต่อ</h2>
+    <div class="wrap">
+      <div class="head--split reveal" style="margin-bottom:clamp(3rem, 2rem + 3vw, 5rem)">
+        <div><span class="eyebrow">วิธีการทำงาน</span><h2 class="h2">เริ่มต้นง่าย ในไม่กี่ขั้นตอน</h2></div>
+        <p class="lead">ตั้งค่าตามวิธีที่ธุรกิจคุณทำงานอยู่แล้ว แล้วให้ระบบดูแลงานที่เหลือ</p>
       </div>
-      <Workflow />
+      <ol class="steps reveal">
+        {steps.map((s) => <li class="step"><span class="n">{s.n}</span><h3>{s.title}</h3><p>{s.text}</p></li>)}
+      </ol>
     </div>
   </section>
 
-  <section class="sec sec--alt">
-    <div class="container">
-      <div class="sec-head reveal">
-        <p class="kicker">Solutions</p>
-        <h2>ปรับให้เข้ากับวิธีทำงานของร้านคุณ</h2>
-        <p class="lead">ตั้งบริการ ราคา เวลาทำงาน และระยะเวลางานเองได้ ไม่ต้องปรับธุรกิจให้เข้ากับระบบ</p>
+  <section class="sec">
+    <div class="wrap">
+      <div class="head--split reveal" style="margin-bottom:clamp(2.5rem, 2rem + 2vw, 4rem)">
+        <div><span class="eyebrow">โซลูชัน</span><h2 class="h2">สร้างมาเพื่อธุรกิจบริการ</h2></div>
+        <p class="lead">ปรับบริการ ราคา และเวลาทำงานได้ตามธุรกิจของคุณ</p>
       </div>
       <div class="rows reveal">
-        {solutions.map((s, i) => (
-          <a class="row" href={`/solutions#${s.id}`}>
-            <span class="n">{String(i + 1).padStart(2, '0')}</span>
-            <div><h3>{s.title}</h3><p class="lead">{s.lead}</p></div>
-            <ul class="pts">{s.points.slice(0, 2).map((p) => <li>{p}</li>)}</ul>
-            <Icon name="arrow" class="go" />
-          </a>
+        {solutions.map((s) => (
+          <a class="row" href={`/solutions#${s.id}`}><h3>{s.title}</h3><p>{s.lead}</p><Icon name="arrow" /></a>
         ))}
       </div>
     </div>
   </section>
 
   <section class="sec">
-    <div class="container" style="max-width:960px">
-      <div class="sec-head reveal">
-        <p class="kicker">Status</p>
-        <h2>เราพูดเท่าที่ทำได้จริง</h2>
+    <div class="wrap faq-grid">
+      <div class="reveal">
+        <span class="eyebrow">คำถามที่พบบ่อย</span>
+        <h2 class="h2">มีคำถามก่อนเริ่มใช้งาน?</h2>
+        <p class="mt"><a class="arrow-link" href="/faq">ดูคำถามทั้งหมด<Icon name="arrow" /></a></p>
       </div>
-      <div class="reveal"><StatusNote /></div>
-      <div class="sec-head mt-7 reveal" style="margin-bottom:var(--s-5)">
-        <p class="kicker">FAQ</p>
-        <h2>ก่อนตัดสินใจ อยากรู้อะไรบ้าง</h2>
-      </div>
-      <div class="reveal"><Faq items={faqs.slice(0, 5)} /></div>
-      <div class="mt-6"><a class="link-arrow" href="/faq">ดูคำถามทั้งหมด<Icon name="arrow" /></a></div>
+      <div class="reveal"><Faq items={visibleFaqs} /></div>
     </div>
   </section>
 
-  <CtaBand />
+  <Cta />
 </Base>

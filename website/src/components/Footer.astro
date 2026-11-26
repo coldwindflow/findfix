@@ -1,40 +1,30 @@
 ---
-import { brand, status } from '../data/site.mjs';
+import { brand, nav } from '../content/site.mjs';
+import { legal } from '../config/release.mjs';
 const year = new Date().getFullYear();
 ---
 <footer class="site-footer">
-  <div class="container">
-    <div class="footer-grid">
+  <div class="wrap">
+    <div class="footer-top">
       <div class="footer-brand">
-        <a class="footer-logo" href="/" aria-label="FindFix หน้าแรก"><img src={brand.logo} alt="FindFix ทุกปัญหา หาช่างได้ที่นี่" width="150" height="76" loading="lazy" decoding="async" /></a>
-        <p>ซอฟต์แวร์บริหารธุรกิจบริการช่างสำหรับเจ้าของกิจการ ใช้ได้ครบด้วยตัวเอง โดยไม่ต้องพึ่ง Marketplace</p>
+        <a href="/" aria-label="FindFix หน้าแรก"><img src={brand.logo} alt="FindFix" width="127" height="64" loading="lazy" decoding="async" /></a>
+        <p>แพลตฟอร์มบริหารธุรกิจบริการ จองคิว จัดทีม ดูแลลูกค้า และติดตามรายได้ ในระบบเดียว</p>
       </div>
       <div>
         <h2>ผลิตภัณฑ์</h2>
-        <ul>
-          <li><a href="/features">ฟีเจอร์</a></li>
-          <li><a href="/solutions">โซลูชันตามธุรกิจ</a></li>
-          <li><a href="/how-it-works">วิธีการทำงาน</a></li>
-          <li><a href="/pricing">โครงสร้างราคา</a></li>
-        </ul>
+        <ul>{nav.slice(0, 4).map((n) => <li><a href={n.href}>{n.label}</a></li>)}</ul>
       </div>
       <div>
         <h2>บริษัท</h2>
         <ul>
-          <li><a href="/about">เกี่ยวกับ FindFix</a></li>
+          <li><a href="/about">เกี่ยวกับเรา</a></li>
           <li><a href="/faq">คำถามที่พบบ่อย</a></li>
           <li><a href="/contact">ติดต่อเรา</a></li>
+          {legal.approved && legal.privacyPath && <li><a href={legal.privacyPath}>นโยบายความเป็นส่วนตัว</a></li>}
+          {legal.approved && legal.termsPath && <li><a href={legal.termsPath}>ข้อกำหนดการใช้บริการ</a></li>}
         </ul>
       </div>
-      <div>
-        <h2>สถานะ</h2>
-        <p>{status.label}</p>
-        <p class="footer-status-sub">ยังไม่เปิดให้สมัครหรือเข้าสู่ระบบ</p>
-      </div>
     </div>
-    <div class="footer-note">
-      <span>© {year} FindFix สงวนลิขสิทธิ์</span>
-      <span>{status.note}</span>
-    </div>
+    <div class="footer-bottom"><span>© {year} FindFix</span><span>{brand.tagline}</span></div>
   </div>
 </footer>

@@ -1,13 +1,15 @@
 # Pending Founder decisions (website)
 
-| # | Decision | Blocks | Where it lands in code |
-|---|---|---|---|
-| 1 | **Public domain** (logo artwork shows `findfix.net`; unconfirmed) | Production build, canonical/sitemap/OG, indexing | `SITE_URL` env → `npm run build:production` |
-| 2 | **Official contact channels** (email, phone, LINE, address, hours) | Real contact page, any lead handling | `contact` in `src/data/site.mjs` |
-| 3 | **Pricing, trial terms, plan limits** | Pricing page amounts, Terms §4 | `pricingStages` in `site.mjs` (no amounts today) |
-| 4 | **Favicon / social image** asset (approved original artwork only) | Browser tab icon, richer share cards | `public/`, `Base.astro` |
-| 5 | **Legal approval** of Privacy Policy + Terms (and company details) | `/privacy` `/terms` pages, any form, any analytics | `docs/legal/*_DRAFT.md` |
-| 6 | **Core Platform confirmation** of signup / lead / login contracts | Enabling CTAs | `docs/INTEGRATION.md`, `src/data/cta.mjs` |
-| 7 | **Feature availability claims** (when a module is truly live/beta) | Status chips, honesty gate test | `src/data/availability.mjs`, `tests/config.test.mjs` |
-| 8 | **Real product screenshots** once Core App ships | Replace concept illustrations | `src/data/product.mjs`, `public/product/` |
-| 9 | Transparent-background logo variant (optional; original is JPEG on white) | Cleaner header on dark | `public/` |
+Run `npm run release:check` for the live list; production build refuses until it is empty.
+
+| # | Decision | Where it lands |
+|---|---|---|
+| 1 | **Design approval** of FF-WEB-003-R1 (not yet approved) | — |
+| 2 | **Public domain** (logo artwork shows `findfix.net`; unconfirmed) | `SITE_URL` → `npm run build:production` |
+| 3 | **Official contact channels** | `src/config/release.mjs` → `company` |
+| 4 | **Pricing** mode, plans and amounts | `src/config/pricing.mjs` |
+| 5 | **Legal approval** of `docs/legal/*_DRAFT.md`, then `/privacy` `/terms` pages | `src/config/release.mjs` → `legal` |
+| 6 | **Verify every product claim** against the live Core App, module by module | `src/config/features.mjs` (`status: 'live'`) |
+| 7 | Core Platform confirmation of lead/signup/login contracts | `src/config/integration.mjs`, `docs/INTEGRATION.md` |
+| 8 | Real product screenshots when Core App ships | `src/config/media.mjs`, `public/product/` |
+| 9 | Approved favicon / transparent logo variant (optional) | `public/`, `Base.astro` |

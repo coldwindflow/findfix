@@ -1,0 +1,13 @@
+---
+// Renders a product visual by id from src/config/media.mjs inside a canvas. Layout-agnostic.
+import Viz from './viz/Viz.astro';
+import { media } from '../config/media.mjs';
+const { id, class: cls = '', eager = false } = Astro.props;
+const m = media[id];
+if (!m) throw new Error(`Media: no entry "${id}" in src/config/media.mjs`);
+---
+<figure class:list={['canvas', cls]} data-media={id} data-kind={m.kind}>
+  {m.kind === 'screenshot'
+    ? <img src={m.src} alt={m.alt} width={m.width} height={m.height} loading={eager ? 'eager' : 'lazy'} decoding="async" />
+    : <div role="img" aria-label={m.alt} style="width:100%;height:100%"><Viz name={m.viz} /></div>}
+</figure>

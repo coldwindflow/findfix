@@ -1,39 +1,22 @@
 ---
 import Base from '../layouts/Base.astro';
-import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
-import CtaBand from '../components/CtaBand.astro';
-import { principles, brand } from '../data/site.mjs';
+import Cta from '../components/Cta.astro';
+import { about, brand } from '../content/site.mjs';
 ---
-<Base title="เกี่ยวกับ FindFix" description="FindFix คือซอฟต์แวร์แบบบริการสำหรับธุรกิจบริการช่าง ยึดแนวคิด SaaS ก่อน Marketplace ทีหลัง เพื่อให้เจ้าของกิจการบริหารธุรกิจของตัวเองได้เต็มที่" path="/about">
-  <PageHero eyebrow="About" title='เทคโนโลยีที่ช่วยให้เจ้าของกิจการ <span class="grad">กลับมาคุมธุรกิจ</span>' lead="เราสร้าง FindFix สำหรับธุรกิจบริการช่างที่อยากบริหารงานอย่างเป็นระบบ โดยไม่ต้องพึ่งพาแพลตฟอร์มใดเพื่อให้มีลูกค้า" />
+<Base title="เกี่ยวกับเรา" description="FindFix สร้างเครื่องมือบริหารงานระดับมืออาชีพสำหรับธุรกิจบริการทุกขนาด" path="/about">
+  <PageHero eyebrow="เกี่ยวกับเรา" title="เครื่องมือระดับมืออาชีพ สำหรับธุรกิจบริการทุกขนาด" lead={about.lead} />
   <section class="sec">
-    <div class="container about-grid">
-      <div class="stack reveal">
-        <p class="kicker">Philosophy</p>
-        <h2>SaaS ก่อน Marketplace ทีหลัง</h2>
-        <p class="muted">ธุรกิจช่างส่วนใหญ่โตจากลูกค้าประจำและการบอกต่อ สิ่งที่ขาดคือเครื่องมือจัดการงานที่เข้าใจหน้างานจริง FindFix จึงเริ่มจากระบบบริหารกิจการของร้าน ไม่ใช่ตลาดกลาง</p>
-        <p class="muted">เมื่อร้านพร้อม จึงเลือกเปิด Marketplace เพิ่มได้ งานทุกช่องทางอยู่ในปฏิทินเดียวกัน และไม่เก็บค่าธรรมเนียม Marketplace จากงานที่ร้านหาลูกค้าเอง</p>
-        <p class="muted">FindFix อยู่ระหว่างการพัฒนา เราจะประกาศว่าฟังก์ชันใดพร้อมใช้เมื่อผ่านการทดสอบและตรวจสอบแล้วเท่านั้น</p>
-      </div>
-      <div class="logo-plate reveal" style="--d:120ms">
-        <img src={brand.logo} alt="โลโก้ FindFix ทุกปัญหา หาช่างได้ที่นี่" width="1536" height="774" loading="lazy" decoding="async" />
-      </div>
+    <div class="wrap detail">
+      <div class="prose reveal">{about.paragraphs.map((p) => <p class="lead">{p}</p>)}</div>
+      <div class="reveal" style="--d:120ms"><img src={brand.logo} alt="โลโก้ FindFix ทุกปัญหา หาช่างได้ที่นี่" width="1536" height="774" loading="lazy" decoding="async" style="width:100%;height:auto" /></div>
     </div>
   </section>
-  <section class="sec sec--alt">
-    <div class="container">
-      <div class="sec-head reveal"><p class="kicker">Principles</p><h2>หลักการทำงานของเรา</h2></div>
-      <div class="grid grid--4">
-        {principles.map((p, i) => (
-          <div class="panel reveal" style={`--d:${i * 70}ms`}>
-            <div class="icon-tile"><Icon name={p.icon} /></div>
-            <h3>{p.title}</h3>
-            <p>{p.text}</p>
-          </div>
-        ))}
-      </div>
+  <section class="sec">
+    <div class="wrap">
+      <div class="head reveal" style="margin-bottom:3rem"><span class="eyebrow">สิ่งที่เรายึดถือ</span><h2 class="h2">หลักการในการสร้าง FindFix</h2></div>
+      <div class="values reveal">{about.values.map((v) => <div><h3>{v.title}</h3><p>{v.text}</p></div>)}</div>
     </div>
   </section>
-  <CtaBand secondary="how" />
+  <Cta />
 </Base>

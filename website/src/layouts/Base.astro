@@ -1,13 +1,11 @@
 ---
-import '../styles/base.css';
-import '../styles/sections.css';
+import '../styles/site.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
-import { brand } from '../data/site.mjs';
+import { brand } from '../content/site.mjs';
 import thai400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-400-normal.woff2?url';
-import thai700 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-700-normal.woff2?url';
+import thai600 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-600-normal.woff2?url';
 import latin400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-400-normal.woff2?url';
-import jakarta700 from '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-700-normal.woff2?url';
 
 const { title, description, path = Astro.url.pathname, jsonLd = [], noindex: pageNoindex = false } = Astro.props;
 // Only an explicit production release is indexable; preview/unreleased builds are always noindex.
@@ -34,8 +32,8 @@ const orgLd = {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#06234d" />
-    {[thai400, thai700, latin400, jakarta700].map((f) => <link rel="preload" as="font" type="font/woff2" href={f} crossorigin />)}
+    <meta name="theme-color" content="#ffffff" />
+    {[thai400, thai600, latin400].map((f) => <link rel="preload" as="font" type="font/woff2" href={f} crossorigin />)}
     <link rel="canonical" href={canonical} />
     <link rel="icon" href="data:," />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
@@ -84,28 +82,7 @@ const orgLd = {
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && btn?.getAttribute('aria-expanded') === 'true') { setOpen(false); btn.focus(); }
       });
-      window.matchMedia('(min-width: 1060px)').addEventListener('change', (m) => { if (m.matches) setOpen(false); });
-
-      // Showcase: mark the scene nearest the viewport centre
-      const scenes = document.querySelectorAll('[data-scene]');
-      if (scenes.length && 'IntersectionObserver' in window) {
-        const so = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('is-active', e.isIntersecting)), { rootMargin: '-35% 0px -35% 0px' });
-        scenes.forEach((s) => so.observe(s));
-      } else scenes.forEach((s) => s.classList.add('is-active'));
-
-      // Workflow line + bento spotlight (pointer devices only)
-      const wf = document.querySelectorAll('[data-workflow]');
-      if ('IntersectionObserver' in window) {
-        const wo = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); wo.unobserve(e.target); } }), { threshold: 0.3 });
-        wf.forEach((w) => wo.observe(w));
-      } else wf.forEach((w) => w.classList.add('in'));
-      if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-        document.querySelectorAll('.bt').forEach((el) => el.addEventListener('pointermove', (e) => {
-          const r = el.getBoundingClientRect();
-          el.style.setProperty('--mx', e.clientX - r.left + 'px');
-          el.style.setProperty('--my', e.clientY - r.top + 'px');
-        }, { passive: true }));
-      }
+      window.matchMedia('(min-width: 1000px)').addEventListener('change', (m) => { if (m.matches) setOpen(false); });
 
       const els = document.querySelectorAll('.reveal');
       if ('IntersectionObserver' in window) {

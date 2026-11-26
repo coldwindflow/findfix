@@ -1,6 +1,6 @@
 # Website ↔ Core Platform integration contract (PROPOSAL)
 
-> **Status: PROPOSED by the website team. Nothing here is implemented or confirmed by Core Platform (Codex).** The website is static and calls no backend. Do not enable a CTA before its endpoint is delivered and verified. CTA registry: `src/data/cta.mjs` (`enabled:false`, `requires:` names the endpoint).
+> **Status: PROPOSED by the website team. Nothing here is implemented or confirmed by Core Platform (Codex).** The website is static and calls no backend. Do not enable a CTA before its endpoint is delivered and verified. CTA registry: `src/config/cta.mjs` (`ready()`), endpoints: `src/config/integration.mjs`.
 
 ## Common rules (all public endpoints)
 - Base: `/v1/public/*`, JSON, UTF-8, `Content-Type: application/json`. CORS limited to the confirmed site origin (`SITE_URL`).
@@ -36,13 +36,13 @@ Response `202`: `{ "status": "verification_sent" }`. Tenant is created only afte
 Website renders a link to the Core sign-in URL (**to be provided by Core**). The website never receives, stores or posts credentials, and sets no session cookies.
 
 ## 4. Feature status feed (optional, later)
-`GET /v1/public/status` → `{ modules: { <moduleId>: "live|beta|building|planned" } }` could replace `availability.mjs` at build time. Until Core publishes it and the founder approves claims, `availability.mjs` stays the single manual source.
+`GET /v1/public/status` → `{ modules: { <moduleId>: "live|beta|building|planned" } }` could replace `features.mjs` statuses at build time. Until Core publishes it and the founder approves claims, `features.mjs` stays the single manual source.
 
 ## Open launch items (Founder / Core Platform)
 - Public domain (logo artwork shows `findfix.net`, unconfirmed) → `SITE_URL`; production build refuses to run without a valid https origin (`npm run build:production`).
-- Official contact channels → `contact` in `src/data/site.mjs`.
+- Official contact channels → `company` in `src/config/release.mjs`.
 - Pricing, trial terms, plan limits.
 - Favicon / social image: only the original logo exists; supply an approved asset.
 - Legal approval of `docs/legal/*` before any form collects personal data.
 - Core confirmation of the contracts above, and of token names (`docs/BRAND_TOKEN_MAPPING.md`).
-- Update feature chips only when Core releases a feature (`src/data/availability.mjs`).
+- Update feature chips only when Core releases a feature (`src/config/features.mjs`).

@@ -52,7 +52,7 @@ test('logo is the byte-identical original asset', () => {
 });
 
 before(() => {
-  const r = spawnSync('npx', ['astro', 'build'], { shell: true, encoding: 'utf8', env: { ...process.env, FINDFIX_RELEASE: 'production', PUBLIC_FINDFIX_RELEASE: 'production', SITE_URL: PROD_SITE, FINDFIX_OUT_DIR: 'dist-production' } });
+  const r = spawnSync('npx', ['astro', 'build'], { shell: true, encoding: 'utf8', env: { ...process.env, FINDFIX_RELEASE: 'production-dryrun', PUBLIC_FINDFIX_RELEASE: 'production', SITE_URL: PROD_SITE, FINDFIX_OUT_DIR: 'dist-production' } });
   assert.equal(r.status, 0, 'production build failed: ' + r.stdout + r.stderr);
 });
 
@@ -101,6 +101,21 @@ test('no placeholder links or dead buttons', () => {
     const h = html(f);
     assert.ok(!/href="#"|href=""|href="javascript:/.test(h), `${f} dead link`);
     for (const b of h.match(/<button[^>]*>/g) || []) assert.match(b, /id="menu-btn"/, `${f} unexpected button ${b}`);
+  }
+});
+
+// Customer-facing copy must read as a finished commercial product (FF-WEB-003-R1).
+const BANNED = [/อยู่ระหว่างพัฒนา/, /SaaS ก่อน/, /Marketplace ทีหลัง/, /ระบบยังไม่เสร็จ/, /รอ Backend/i, /รอ Integration/i, /ภาพประกอบแนวคิด/, /แผนระยะถัดไป/, /ยังไม่เปิด(ให้)?(สมัคร|ใช้งาน)/, /ยังไม่ประกาศ/, /development|milestone|backend/i];
+const visibleText = (h) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<div class="preview-slot"[\s\S]*?<\/div>/g, ' ').replace(/<[^>]+>/g, ' ');
+test('no development-status or internal-strategy wording in customer-facing pages', () => {
+  for (const f of [...Object.values(pages), '404.html']) for (const re of BANNED) assert.ok(!re.test(visibleText(html(f))), `${f} contains banned wording ${re}`);
+});
+
+test('production output contains no preview review slots and no banned wording', () => {
+  for (const f of [...Object.values(pages), '404.html']) {
+    const h = readFileSync(join(prodDir, f), 'utf8');
+    assert.ok(!h.includes('data-preview-slot'), `${f} leaks a preview slot into production`);
+    for (const re of BANNED) assert.ok(!re.test(visibleText(h)), `${f} ${re}`);
   }
 });
 

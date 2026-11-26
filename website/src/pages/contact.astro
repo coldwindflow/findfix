@@ -1,48 +1,26 @@
 ---
 import Base from '../layouts/Base.astro';
-import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
-import StatusNote from '../components/StatusNote.astro';
-import { contact } from '../data/site.mjs';
-// Only channels the founder has confirmed are rendered. Nothing is invented.
+import PreviewSlot from '../components/PreviewSlot.astro';
+import { company } from '../config/release.mjs';
+// Only founder-confirmed channels are rendered (src/config/release.mjs). Nothing is invented.
 const channels = [
-  contact.email && { icon: 'mail', label: 'อีเมล', value: contact.email, href: `mailto:${contact.email}` },
-  contact.phone && { icon: 'phone', label: 'โทรศัพท์', value: contact.phone, href: `tel:${contact.phone.replace(/[^\d+]/g, '')}` },
-  contact.lineId && { icon: 'chat', label: 'LINE', value: contact.lineId },
-  contact.address && { icon: 'pin', label: 'ที่อยู่', value: contact.address },
-  contact.hours && { icon: 'clock', label: 'เวลาทำการ', value: contact.hours },
+  company.email && { k: 'อีเมล', v: company.email, href: `mailto:${company.email}` },
+  company.phone && { k: 'โทรศัพท์', v: company.phone, href: `tel:${company.phone.replace(/[^\d+]/g, '')}` },
+  company.lineId && { k: 'LINE', v: company.lineId },
+  company.address && { k: 'ที่อยู่', v: company.address },
+  company.hours && { k: 'เวลาทำการ', v: company.hours },
 ].filter(Boolean);
 ---
-<Base title="ติดต่อเรา" description="ช่องทางติดต่อทีม FindFix สถานะการเปิดให้สมัครใช้งาน และสิ่งที่ควรรู้ก่อนติดต่อ" path="/contact">
-  <PageHero eyebrow="Contact" title='คุยกับทีม <span class="grad">FindFix</span>' lead="หน้านี้แสดงเฉพาะช่องทางติดต่อที่ยืนยันแล้ว เรายังไม่เปิดฟอร์มสมัครหรือฟอร์มขอเดโมบนเว็บไซต์" />
+<Base title="ติดต่อเรา" description="ติดต่อทีม FindFix เพื่อสอบถามการใช้งาน แพ็กเกจ และการเริ่มต้นใช้ FindFix กับธุรกิจบริการของคุณ" path="/contact">
+  <PageHero eyebrow="ติดต่อเรา" title="คุยกับทีม FindFix" lead="สอบถามการใช้งาน แพ็กเกจ หรือการเริ่มต้นใช้ FindFix กับธุรกิจของคุณ" />
   <section class="sec">
-    <div class="container contact-grid">
-      <div class="reveal">
-        {channels.length > 0 ? (
-          <ul class="contact-list">
-            {channels.map((c) => (
-              <li>
-                <div class="icon-tile" style="margin:0;flex:none"><Icon name={c.icon} /></div>
-                <div><div class="muted" style="font-size:var(--fs-sm)">{c.label}</div>{c.href ? <a href={c.href}>{c.value}</a> : <strong>{c.value}</strong>}</div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div class="contact-empty">
-            <div class="icon-tile"><Icon name="info" /></div>
-            <h2>ช่องทางติดต่ออย่างเป็นทางการจะประกาศที่นี่</h2>
-            <p class="muted">ทีม FindFix ยังไม่ได้ยืนยันอีเมล เบอร์โทรศัพท์ หรือช่องทางข้อความสำหรับสาธารณะ เพื่อไม่ให้คุณติดต่อผิดที่ เราจะแสดงช่องทางจริงเมื่อพร้อมเท่านั้น</p>
-          </div>
-        )}
-      </div>
-      <div class="stack reveal" style="--d:100ms">
-        <StatusNote />
-        <ul class="ticks">
-          <li>ยังไม่เปิดสมัครใช้งานหรือเข้าสู่ระบบ</li>
-          <li>ยังไม่ประกาศราคา ดูโครงสร้างได้ที่ <a href="/pricing">หน้าราคา</a></li>
-          <li>คำตอบเบื้องต้นอยู่ที่ <a href="/faq">คำถามที่พบบ่อย</a></li>
-        </ul>
-      </div>
+    <div class="wrap" style="max-width:900px">
+      {channels.length > 0 ? (
+        <ul class="channels">{channels.map((c) => <li><span class="k">{c.k}</span>{c.href ? <a class="v" href={c.href}>{c.v}</a> : <span class="v">{c.v}</span>}</li>)}</ul>
+      ) : (
+        <PreviewSlot label="ช่องทางติดต่อ" hint=" อีเมล เบอร์โทร LINE ที่อยู่ และเวลาทำการ กำหนดใน src/config/release.mjs → company (Founder ยืนยัน) — เว็บไซต์จริงจะไม่ build จนกว่าจะมีอย่างน้อยหนึ่งช่องทาง" />
+      )}
     </div>
   </section>
 </Base>

@@ -1,12 +1,12 @@
 ---
 const { eyebrow, title, lead } = Astro.props;
+// Thai wraps only between space-separated phrases on wider screens (no orphaned particles like "ใน").
+const html = title.split(' ').map((w) => `<span class="nbd">${w}</span>`).join(' ');
 ---
-<section class="page-hero theme-dark">
-  <div class="ambient"></div>
-  <div class="grid-bg"></div>
-  <div class="container">
-    <p class="kicker">{eyebrow}</p>
-    <h1 set:html={title} />
+<section class="page-hero">
+  <div class="wrap">
+    <span class="eyebrow">{eyebrow}</span>
+    <h1 set:html={html} />
     {lead && <p class="lead">{lead}</p>}
   </div>
 </section>

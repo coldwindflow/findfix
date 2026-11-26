@@ -1,30 +1,26 @@
 ---
 import Base from '../layouts/Base.astro';
-import Icon from '../components/Icon.astro';
+import Media from '../components/Media.astro';
 import PageHero from '../components/PageHero.astro';
-import CtaBand from '../components/CtaBand.astro';
-import Workflow from '../components/Workflow.astro';
-import { principles } from '../data/site.mjs';
+import Cta from '../components/Cta.astro';
+import { steps } from '../content/site.mjs';
+const visuals = ['platform', 'schedule', 'dispatch', 'revenue'];
 ---
-<Base title="FindFix ทำงานอย่างไร" description="ขั้นตอนการใช้ FindFix: ตั้งค่าธุรกิจ รับงานเข้าปฏิทินเดียว จัดทีมและติดตามหน้างาน ปิดงาน บันทึกเงิน และดูแลลูกค้าต่อ" path="/how-it-works">
-  <PageHero eyebrow="Workflow" title='จากตั้งค่าร้าน ถึง <span class="grad">ปิดงานและดูแลลูกค้า</span>' lead="สี่ขั้นตอนที่เชื่อมต่อกัน ข้อมูลที่กรอกครั้งเดียวถูกใช้ต่อทั้งระบบ" />
-  <section class="sec"><div class="container"><Workflow level={2} /></div></section>
-  <section class="sec sec--alt">
-    <div class="container">
-      <div class="sec-head reveal">
-        <p class="kicker">Principles</p>
-        <h2>ระบบที่เชื่อถือได้ ต้องเริ่มจากพื้นฐานที่ถูกต้อง</h2>
-      </div>
-      <div class="grid grid--4">
-        {principles.map((p, i) => (
-          <div class="panel reveal" style={`--d:${i * 70}ms`}>
-            <div class="icon-tile"><Icon name={p.icon} /></div>
-            <h3>{p.title}</h3>
-            <p>{p.text}</p>
+<Base title="วิธีการทำงาน" description="เริ่มใช้ FindFix ใน 4 ขั้นตอน ตั้งค่าธุรกิจ รับจองและจัดคิว ส่งงานและติดตาม ปิดงานและเติบโต" path="/how-it-works">
+  <PageHero eyebrow="วิธีการทำงาน" title="จากการจองครั้งแรก ถึงลูกค้าที่กลับมาใช้บริการ" lead="สี่ขั้นตอนที่เชื่อมต่อกัน ข้อมูลที่กรอกครั้งเดียวถูกใช้ต่อทั้งระบบ" />
+  <section class="sec">
+    <div class="wrap">
+      {steps.map((s, i) => (
+        <article class:list={['detail', 'reveal']}>
+          <div>
+            <span class="eyebrow" style="color:var(--ink-3)">ขั้นตอน {s.n}</span>
+            <h2 class="h2" style="font-size:clamp(1.7rem, 1.3rem + 1.5vw, 2.5rem)">{s.title}</h2>
+            <p class="lead" style="margin-top:1rem">{s.text}</p>
           </div>
-        ))}
-      </div>
+          <Media id={visuals[i]} />
+        </article>
+      ))}
     </div>
   </section>
-  <CtaBand secondary="explore" />
+  <Cta />
 </Base>

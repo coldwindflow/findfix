@@ -1,5 +1,6 @@
 // Real-browser checks against the running preview (default http://127.0.0.1:3001).
 import { chromium } from 'playwright';
+import { nav } from '../src/content/site.mjs';
 const base = process.env.BASE || 'http://127.0.0.1:3001';
 const paths = ['/', '/features', '/solutions', '/how-it-works', '/pricing', '/about', '/faq', '/contact'];
 const sizes = { desktop: [1440, 900], laptop: [1024, 768], tablet: [820, 1100], mobile: [390, 844], small: [320, 640] };
@@ -32,9 +33,9 @@ for (const [name, [width, height]] of Object.entries(sizes)) {
 
   // Navigation actually works
   await page.goto(base + '/', { waitUntil: 'networkidle' });
-  const desktopNav = width >= 1060;
-  const labels = ['ฟีเจอร์', 'โซลูชัน', 'วิธีการทำงาน', 'ราคา', 'เกี่ยวกับเรา', 'คำถามที่พบบ่อย'];
-  const urls = ['/features', '/solutions', '/how-it-works', '/pricing', '/about', '/faq'];
+  const desktopNav = width >= 1000;
+  const labels = nav.map((n) => n.label);
+  const urls = nav.map((n) => n.href);
   for (let i = 0; i < labels.length; i++) {
     await page.goto(base + '/', { waitUntil: 'networkidle' });
     if (!desktopNav) {

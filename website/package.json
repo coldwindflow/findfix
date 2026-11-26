@@ -13,13 +13,12 @@
     "screenshots": "node tests/shots.mjs",
     "build:production": "node scripts/build-production.mjs",
     "lighthouse": "node tests/lighthouse.mjs",
-    "test:a11y": "node tests/a11y.mjs"
+    "test:a11y": "node tests/a11y.mjs",
+    "release:check": "node scripts/release-check.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",
-    "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/ibm-plex-sans-thai": "^5.3.0",
-    "@fontsource/plus-jakarta-sans": "^5.3.0",
     "astro": "^7.4.13"
   },
   "devDependencies": {

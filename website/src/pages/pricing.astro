@@ -2,55 +2,46 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
-import CtaBand from '../components/CtaBand.astro';
-import { pricingStages, pricingPrinciples } from '../data/site.mjs';
-import { modules } from '../data/modules.mjs';
-import { isCore } from '../data/availability.mjs';
-const core = modules.filter((m) => isCore(m.id));
+import PreviewSlot from '../components/PreviewSlot.astro';
+import Cta from '../components/Cta.astro';
+import { pricing, formatTHB } from '../config/pricing.mjs';
+import { isVisible } from '../config/features.mjs';
+import { byId } from '../content/modules.mjs';
+import { firstReady } from '../config/cta.mjs';
+const included = pricing.core.filter(isVisible).map((id) => byId[id]);
+const contactCta = firstReady('demo', 'contact');
+const period = { month: 'ต่อเดือน', year: 'ต่อปี' };
 ---
-<Base title="โครงสร้างราคา" description="โครงสร้างค่าบริการของ FindFix: ทดลองใช้ ค่าบริการแบบสมาชิก และส่วนเสริมในอนาคต ราคายังไม่ประกาศ และจะประกาศก่อนเปิดให้สมัครใช้งานจริง" path="/pricing">
-  <PageHero eyebrow="Pricing" title='โครงสร้างค่าบริการที่ <span class="grad">ชัดเจนก่อนใช้งานจริง</span>' lead="ตอนนี้ FindFix ยังไม่ประกาศราคา เราแสดงเฉพาะโครงสร้างและหลักการ เพื่อให้คุณรู้ล่วงหน้าว่าค่าบริการจะประกอบด้วยอะไร" />
+<Base title="ราคา" description="แพ็กเกจของ FindFix และสิ่งที่รวมอยู่ในทุกแพ็กเกจ" path="/pricing">
+  <PageHero eyebrow="ราคา" title="แพ็กเกจที่เติบโตไปพร้อมธุรกิจของคุณ" lead="ทุกแพ็กเกจรวมเครื่องมือหลักสำหรับบริหารธุรกิจบริการ เลือกขนาดที่เหมาะกับทีมของคุณ" />
   <section class="sec">
-    <div class="container">
-      <div class="sec-head reveal"><p class="kicker">Structure</p><h2>สามส่วนที่จะประกาศพร้อมการเปิดตัว</h2></div>
-      <div class="stage">
-        {pricingStages.map((s, i) => (
-          <div class="panel reveal" style={`--d:${i * 90}ms`}>
-            <div class="icon-tile"><Icon name={s.icon} /></div>
-            <h3>{s.title}</h3>
-            <p>{s.text}</p>
-            <p class="tbd">ราคา: ประกาศก่อนเปิดตัวจริง</p>
-          </div>
-        ))}
-      </div>
+    <div class="wrap">
+      {pricing.mode === 'plans' && pricing.plans.length > 0 && (
+        <div class="plans">
+          {pricing.plans.map((p) => (
+            <article class:list={['plan', { 'plan--highlight': p.highlight }]}>
+              <h2 class="h3">{p.name}</h2>
+              <p class="price">{formatTHB(p.price.amountSatang)} <small>{period[p.price.period]}{p.price.vat === 'excl' ? ' ไม่รวม VAT' : ''}</small></p>
+              <p class="muted">{p.summary}</p>
+            </article>
+          ))}
+        </div>
+      )}
+      {pricing.mode === 'contact' && contactCta && (
+        <div class="head"><h2 class="h2">ราคาตามขนาดธุรกิจของคุณ</h2><p class="lead">พูดคุยกับทีมของเราเพื่อรับข้อเสนอที่เหมาะกับธุรกิจ</p><div class="actions" style="margin-top:2rem"><a class="btn btn--primary" href={contactCta.href}>{contactCta.label}<Icon name="arrow" /></a></div></div>
+      )}
+      {!(pricing.mode === 'plans' && pricing.plans.length) && pricing.mode !== 'contact' && (
+        <div class="plans">
+          {[1, 2, 3].map((n) => <PreviewSlot label={`แพ็กเกจที่ ${n}`} hint=" ชื่อแพ็กเกจ ราคา และรายละเอียด กำหนดใน src/config/pricing.mjs (Founder อนุมัติ) — ไม่แสดงในเว็บไซต์จริงจนกว่าจะตั้งค่า" />)}
+        </div>
+      )}
     </div>
   </section>
-  <section class="sec sec--alt">
-    <div class="container">
-      <div class="sec-head reveal"><p class="kicker">Core</p><h2>แกนหลักสำหรับบริหารกิจการ</h2><p class="lead">ขอบเขตของระบบหลักตามแผนพัฒนา การจัดแพ็กเกจและขีดจำกัดการใช้งานจะประกาศพร้อมราคา</p></div>
-      <ul class="grid grid--4">
-        {core.map((m, i) => (
-          <li class="panel reveal" style={`--d:${(i % 4) * 60}ms;padding:var(--s-5)`}>
-            <div class="icon-tile" style="width:40px;height:40px;margin-bottom:var(--s-3)"><Icon name={m.icon} /></div>
-            <h3 style="font-size:1.02rem">{m.title}</h3>
-          </li>
-        ))}
-      </ul>
-      <p class="mt-5"><a class="link-arrow" href="/features">ดูรายละเอียดฟีเจอร์<Icon name="arrow" /></a></p>
+  <section class="sec sec--tint">
+    <div class="wrap">
+      <div class="head reveal" style="margin-bottom:3rem"><span class="eyebrow">รวมในทุกแพ็กเกจ</span><h2 class="h2">เครื่องมือหลักครบตั้งแต่วันแรก</h2></div>
+      <ul class="included reveal">{included.map((m) => <li><Icon name={m.icon} />{m.title}</li>)}</ul>
     </div>
   </section>
-  <section class="sec">
-    <div class="container">
-      <div class="sec-head reveal"><p class="kicker">Principles</p><h2>สิ่งที่เรายึดไม่ว่าราคาจะเป็นเท่าไร</h2></div>
-      <div class="grid grid--2">
-        {pricingPrinciples.map((p, i) => (
-          <div class="panel reveal" style={`--d:${(i % 2) * 80}ms;display:flex;gap:var(--s-4)`}>
-            <div class="icon-tile" style="flex:none;margin:0"><Icon name={p.icon} /></div>
-            <div><h3>{p.title}</h3><p>{p.text}</p></div>
-          </div>
-        ))}
-      </div>
-    </div>
-  </section>
-  <CtaBand title="อยากรู้ราคาก่อนใคร" text="ช่องทางติดต่ออย่างเป็นทางการจะอยู่ที่หน้าติดต่อ เรายังไม่มีฟอร์มสมัครหรือรับชำระเงินบนเว็บไซต์นี้" secondary="how" />
+  <Cta />
 </Base>
