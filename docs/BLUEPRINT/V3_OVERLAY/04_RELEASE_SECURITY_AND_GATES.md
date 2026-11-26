@@ -15,3 +15,36 @@ G0: owner confirms positioning, budget, target segment, price experiment, contra
 | T11 | tenant tax/receipt config correct; refund reversal preserves audit |
 | T12 | CWF workflow end-to-end on mobile and desktop, including network retry |
 All tests NOT RUN. Evidence: commit, environment, fixtures, actual results, reviewer, date. Preserve all applicable V2 P0 tests. No gate bypass.
+
+## V3.1 additional acceptance (NOT RUN)
+T13: all four origins share resource capacity; concurrent exchange accept yields one winner; retry idempotent.
+T14: tenant admin cannot access platform or other tenant data; support access scoped/audited; private CRM not exposed to marketplace.
+T15: OWN/storefront no marketplace fee; transfer preserves provenance; duplicate/retry/refund reconciles platform and tenant ledgers.
+T16: referral/subcontract consent, minimum disclosure, contract/warranty responsibility, rejection/expiry/revocation tested.
+T17: fixed/diagnostic/survey templates share guards; multi-visit, quote change, cancellation and template version snapshots tested; no bypass via API.
+T18: managed job and marketplace attribution distinct; no double count GMV/revenue; legal/PSP/contract approval before activation. P0 test inactive channels are denied; execute channel-specific E2E before each later release.
+
+## V3.2 additional acceptance (NOT RUN)
+T19: independent onboarding without tenant/SaaS; explicit context switching; no unauthorized tenant/platform/provider reads including files/cache/events.
+T20: targeted assigned accept/decline/expiry; flash eligibility and simultaneous claim one winner, idempotency and shared calendar conflict across contexts; no PII before award.
+T21: tenant/team/person deny precedence, approval and work-hours checks at API; policy change blocks pending offers, internal dispatch unaffected, personal context not globally disabled.
+T22: authorized create/invite/reset/suspend/remove member; scoped token/session revocation, history preserved, active assignment safely reassigned, unrelated memberships unaffected.
+T23: multi-team assignment, labor cost allocation and restricted wage access; provider compensation/fee snapshot and payout/refund reconciliation; no double charge.
+T24: cancellation/no-show/expiry replacement preserves job provenance and responsibility; eligibility/trust/appeal and export access tests. External activation requires approved labor/contract/privacy/payment policies and applicable V2 gates. P0 inactive external paths denied; run external E2E before activation.
+
+## V3.3 additional acceptance (NOT RUN)
+T25: business accepts managed/flash offer; authorized tenant assigns/reassigns eligible team; atomic capacity hold conversion, expiry and concurrent conflict; no duplicate job or fee; unauthorized cross-tenant access denied.
+T26: internal assignment vs external transfer; unauthorized resale/multi-hop denied; return/replacement and approved transfer preserve provenance, consent, contract and audit.
+T27: contracting/provider/payee/warranty/liability snapshots survive team change; authorized amendment versioned; customer sees responsible party; scoped evidence access.
+T28: damage claim intake, evidence, investigation, review, resolution, appeal and audit; no automatic fault/wage deduction; job/payment state independent; safety escalation.
+T29: business payable vs employee cost, independent payable, compensation/refund reversals and idempotent reconciliation; unauthorized payouts denied.
+Before managed/exchange activation: approved contracts, consumer/labor/privacy/insurance and applicable legal/PSP gates; verify T25–T29 and applicable prior tests. No coverage claims without verified policy. P0 inactive external routes denied. All NOT RUN.
+
+## V3.4 acceptance (NOT RUN)
+T30: tenant CRM isolation; authorized minimal platform projection only; imported/legacy records without verified purpose-specific basis denied; no cross-tenant list leakage.
+T31: verified identity linking, ambiguous match review, correction/unlink, provenance and privacy access/export/deletion with audit; no history corruption.
+T32: transactional vs promotional classification, channel preferences, consent/basis, withdrawal and suppression checked at send (including queued/retried campaigns); unauthorized export denied.
+T33: real booking/status/completion/warranty notifications, service/asset due-date and original-shop rebook, reschedule/cancel, timezone, quiet hours, idempotency, retry and delivery/failure evidence; no fake success.
+T34: campaign scope, cross-service eligibility, attribution, OWN fee exemption, reward/reversal dedupe, tenant/platform reporting isolation and campaign kill switch.
+T35: branch/territory access, outage recovery/offline retry, B2B/quality/SLA and partner metrics for applicable approved slices.
+Before real customer import/projection or marketing activation: approved PDPA roles, purpose/legal basis, notices, agreements, retention and rights workflow, channel provider terms, security review and applicable Founder approval. Separate tenant transactional/retention and platform campaign gates; no production messaging or real data without approval. Existing T01–T29 and V2 gates remain; all new tests NOT RUN.

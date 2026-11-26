@@ -21,3 +21,11 @@ Claude Code review requested later by the Founder. Inspect authenticated context
 ## M01-R1 Phase A handoff (Claude Code → Codex independent review), 2026-11-27
 Ownership of Phase A transferred from Codex to Claude Code. Codex's uncommitted work was preserved verbatim as 5dac0fb before any change. Claude Code commits: e8647f3 (interval-based `fits()` + batched `prepare()`), e1d9401 (UI fixes, policy API/integration tests, browser workflow), followed by the docs checkpoint. Migration 017 has not been applied to `findfix_local`. Compatibility was verified on a disposable restore of it; apply with `scripts/migrate.js` + `scripts/grant-app.js` before running the dev server. The dev server on 3210 was stopped when the Codex process tree was terminated on 2026-11-27; restart it with `scripts/dev.ps1`.
 Review focus for Codex: `server/scheduling/policy.js` semantics (hard date rules vs overnight spill, technician fallback, OT conditions, approval-days), `core.prepare()` batching vs the previous per-slot queries (ignoreJob, ±2-day busy window, ranking + fee order), `settings.js` preview/receipt/save race with bookings, migration 017 RLS, and `hours.js` UX. Claude Code has not independently verified its own implementation.
+
+
+## DOC-002 V3.4 reconciliation (2026-11-27)
+- Starting point: `milestone/01-local` at 0bd8cd7, a checkpoint that closed M01-R1 phase 3 before any doc change.
+- DOC-002 had never been performed in this repo. The V3.4 kit was inspected in a scratch folder outside the repo; nothing was extracted over the live tree.
+- Planning files took the V3.4 versions; live status files received deltas only. See TASKS.md (DOC-002, DOC-002-F1).
+- Open conflict: implementation source REFERRAL vs the canonical JOB_EXCHANGE/FINDFIX_MANAGED (DOC-002-F1).
+- Next: resume the M01-R1 remediation phases. V3.4 features are not authorized for build by this update.

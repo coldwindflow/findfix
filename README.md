@@ -48,3 +48,6 @@ Integration/browser runners create uniquely named synthetic databases and remove
 - `public/`: shared responsive components/tokens and connected interfaces. CWF slot-normalization helpers are ported in `public/availability.js`; no unmerged CWF delta was copied.
 
 No PSP, real charges, custody, customer-data import, production deployment or CWF modifications. External identity verification, support/payment workflows and all pilot/business/legal gates remain outside this local authorization. The 45-file CWF parity claim remains open; see TEST_EVIDENCE.md and TASKS.md. Existing Blueprint documents and `.claude/` material remain preserved.
+
+
+V3.4 control kit reconciled into this live repository under DOC-002 (2026-11-27): planning documents only; live TASKS/HANDOFF/TEST_EVIDENCE and BASELINE_V2 preserved. FIRST_TASK.md is historical (discovery completed as FF-001).

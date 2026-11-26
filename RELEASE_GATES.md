@@ -8,3 +8,6 @@ M01-VERIFY | LOCAL EVIDENCE RECORDED, ACCEPTANCE PENDING | Unit, real PostgreSQL
 M01-VERIFY update 2026-11-26 | Local unit 5/5, PostgreSQL/API 20/20, migration/restore and both browser workflows PASS. Independent review pending. Historical CWF coverage and remaining differences are mapped in docs/FF004_REGRESSION_MAP.md. Production and business gates unchanged.
 
 M01-LOCAL delivery 2026-11-27 | Local verification PASS. Founder designated Claude Code for later independent review. Final acceptance PENDING. G0/G1 business validation UNVERIFIED and production remains unauthorized.
+
+
+DOC-002 V3.4 (2026-11-27): overlay 04 now carries T13–T35. T13–T35 are NOT RUN; documentation acceptance is not feature acceptance. Tenant transactional/retention gates and platform campaign/CDP activation gates are separate. Real customer data, projection, messaging channels and campaigns need privacy/legal/channel approval and actual delivery evidence. Existing T01–T12 wording is unchanged, and the V2 security/legal/PSP gates and M01 local authorization stay as recorded above.
