@@ -197,7 +197,7 @@ export function table(headers, rows) {
           el(
             "tr",
             {},
-            row.map((cell) => el("td", {}, cell)),
+            row.map((cell, i) => el("td", { "data-label": typeof headers[i] === "string" ? headers[i] : "" }, cell)),
           ),
         ),
       ),

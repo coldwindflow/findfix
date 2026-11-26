@@ -359,6 +359,13 @@ small,
 }
 .table-wrap {
   overflow-x: auto;
+  max-width: 100%;
+}
+/* Grid/flex children must be allowed to shrink below their content width. */
+.grid > *,
+.card,
+.stack > * {
+  min-width: 0;
 }
 table {
   border-collapse: collapse;
@@ -944,5 +951,51 @@ dialog .dialog-body {
   }
   .topbar > .row {
     padding-top: 8px;
+  }
+}
+
+/* Responsive data tables: stacked label/value rows on phones. */
+@media (max-width: 720px) {
+  .table-wrap table,
+  .table-wrap tbody,
+  .table-wrap tr,
+  .table-wrap td {
+    display: block;
+    width: 100%;
+  }
+  .table-wrap thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .table-wrap tr {
+    border-bottom: 1px solid #e8edf3;
+    padding: 8px 0;
+  }
+  .table-wrap tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .table-wrap td {
+    border-bottom: 0;
+    padding: 6px 4px;
+    display: grid;
+    grid-template-columns: minmax(84px, 34%) 1fr;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .table-wrap td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .table-wrap td[data-label=""]::before {
+    content: none;
+  }
+  .table-wrap td[data-label=""] {
+    grid-template-columns: 1fr;
   }
 }

@@ -41,6 +41,7 @@ async function run() {
     const customer = await h.invite(owner, "customer", "hours-customer");
     await must("POST", "/api/customer-profile", { name: "ลูกค้าทดสอบ" }, customer, 201);
     await must("POST", "/api/sites", { name: "บ้าน", address: "ที่อยู่สังเคราะห์" }, customer, 201);
+    await must("POST", "/api/sites", { name: "อาคารสำนักงานสังเคราะห์ชั้นสิบสอง", address: "ซอยทดสอบยาวมากเลขที่999999หมู่บ้านสังเคราะห์ถนนตัวอย่างแขวงทดลองเขตจำลองกรุงเทพมหานคร10999" }, customer, 201);
     const monday = nextWeekday(1), tuesday = nextWeekday(2), wednesday = shift(tuesday, 1);
 
     for (const [vp, size] of [["desktop", { width: 1440, height: 1000 }], ["mobile", { width: 390, height: 844 }]]) {
@@ -226,6 +227,11 @@ async function run() {
       } else {
         await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
         await page.screenshot({ path: path.join(dir, "hours-mobile.png"), fullPage: true });
+        // Responsive CRM tables (FF-REVIEW-001 P2-2): customers/locations must not overflow on a phone.
+        await page.locator('[data-nav="business"]').first().click();
+        await page.getByText("อาคารสำนักงานสังเคราะห์ชั้นสิบสอง").first().waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, "CRM view overflows on mobile");
+        await page.screenshot({ path: path.join(dir, "crm-mobile.png"), fullPage: true });
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
       assert.equal(overflow, false, vp + " horizontal overflow on hours page");
