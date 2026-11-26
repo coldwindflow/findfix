@@ -12,9 +12,13 @@ h1, .h2 { letter-spacing: -0.018em; }
 .site-header { background: rgba(255,255,255,.96); }
 .site-header.scrolled { background: rgba(255,255,255,.97); border-bottom-color: rgba(6,35,77,.08); }
 /* Frosted glass only where it is cheap (desktop-class devices); others get the same look, solid */
+/* The glass lives on a background layer (::after), NOT on the header itself: backdrop-filter on the
+   header would make it the containing block for the position:fixed mobile menu and clip the menu
+   to the 72px header (menu "won't open" with a mouse at mobile width). */
 @media (hover: hover) and (pointer: fine) {
-  .site-header { background: rgba(255,255,255,.78); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
-  .site-header.scrolled { background: rgba(255,255,255,.84); }
+  .site-header, .site-header.scrolled { background: transparent; }
+  .site-header::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: rgba(255,255,255,.78); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); transition: background .2s; }
+  .site-header.scrolled::after { background: rgba(255,255,255,.84); }
 }
 .site-header::before { height: 2px; }
 

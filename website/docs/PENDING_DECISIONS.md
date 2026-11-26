@@ -3,7 +3,7 @@
 Run `npm run release:check` for the live list; production build refuses until it is empty.
 
 ## Checkpoint — 2026-11-27 · status: PAUSED, waiting for Core Application integration
-- Branch `feat/commercial-website`, checkpoint commit **`ff200cd`** (FF-WEB-004 deferred). Not merged, pushed or deployed.
+- Branch `feat/commercial-website`, checkpoint commit **`ff200cd`** (FF-WEB-004 deferred), plus a mobile-menu bug fix after it (backdrop-filter clipped the menu on mouse devices). Not merged, pushed or deployed.
 - Design: R3 (brand-led, refined) is the current design; **founder design approval still pending** (#1).
 - Website work is stopped. Resume only with Core integration (#6–#8) or an explicit new task. No further performance or design changes in the meantime.
 - Resume steps: `npm install` → `npm test` (67/67 at checkpoint) → `npm run build && npm run preview` → `npm run test:browser`, `npm run test:a11y`.

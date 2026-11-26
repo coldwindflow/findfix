@@ -50,6 +50,24 @@ for (const [name, [width, height]] of Object.entries(sizes)) {
     ok((await page.locator('[aria-current="page"]').count()) >= 1, `${name}: no aria-current on ${urls[i]}`);
   }
   if (!desktopNav) {
+    // The open panel must actually be visible: fill the screen below the header and show every link
+    // (a backdrop-filter on the header once clipped it to 64px while aria-expanded was still "true").
+    for (const ctxOpts of [{ viewport: { width, height } }, { viewport: { width, height }, isMobile: true, hasTouch: true }]) {
+      const c2 = await browser.newContext(ctxOpts);
+      const p2 = await c2.newPage();
+      await p2.goto(base + '/', { waitUntil: 'networkidle' });
+      await p2.click('#menu-btn');
+      await p2.waitForTimeout(400);
+      const m = await p2.evaluate(() => {
+        const n = document.getElementById('mobile-nav').getBoundingClientRect();
+        const links = [...document.querySelectorAll('#mobile-nav a')].map((a) => a.getBoundingClientRect());
+        return { h: n.height, vh: innerHeight, linksInside: links.every((r) => r.height > 0 && r.bottom <= n.bottom + 1 && r.top >= n.top - 1) };
+      });
+      const kind = ctxOpts.hasTouch ? 'touch' : 'mouse';
+      ok(m.h >= m.vh - 80, `${name}/${kind}: open menu panel is ${Math.round(m.h)}px tall (viewport ${m.vh})`);
+      ok(m.linksInside, `${name}/${kind}: menu links are clipped`);
+      await c2.close();
+    }
     await page.goto(base + '/', { waitUntil: 'networkidle' });
     await page.click('#menu-btn');
     await page.keyboard.press('Escape');
