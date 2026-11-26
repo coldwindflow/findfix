@@ -10,11 +10,11 @@ body {
 img, svg { display: block; max-width: 100%; }
 a { color: var(--blue-600); text-underline-offset: 3px; }
 a:hover { color: var(--navy-800); }
-h1, h2, h3, h4 { font-family: var(--font-display); line-height: var(--lh-head); margin: 0; color: var(--navy-900); letter-spacing: -0.01em; text-wrap: balance; }
-h1 { font-size: var(--fs-hero); font-weight: 800; }
-h2 { font-size: var(--fs-2xl); font-weight: 800; }
+h1, h2, h3, h4 { font-family: var(--font-display); line-height: var(--lh-head); margin: 0; color: var(--navy-900); letter-spacing: -0.01em; }
+h1 { font-size: var(--fs-hero); font-weight: 700; }
+h2 { font-size: var(--fs-2xl); font-weight: 700; }
 h3 { font-size: var(--fs-xl); font-weight: 700; }
-p { margin: 0; text-wrap: pretty; }
+p { margin: 0; }
 ul { margin: 0; padding: 0; list-style: none; }
 :focus-visible { outline: 3px solid var(--blue-600); outline-offset: 3px; border-radius: 6px; }
 .on-navy :focus-visible, .section--navy :focus-visible { outline-color: var(--gold-500); }
@@ -106,14 +106,14 @@ ul { margin: 0; padding: 0; list-style: none; }
 }
 
 /* Header */
-.site-header { position: sticky; top: 0; z-index: 50; height: var(--header-h); background: rgba(255, 255, 255, 0.86); backdrop-filter: saturate(1.6) blur(14px); -webkit-backdrop-filter: saturate(1.6) blur(14px); border-bottom: 1px solid transparent; transition: border-color var(--t-med), box-shadow var(--t-med); }
+.site-header { position: sticky; top: 0; z-index: 50; height: var(--header-h); background: rgba(255, 255, 255, 0.97);  border-bottom: 1px solid transparent; transition: border-color var(--t-med), box-shadow var(--t-med); }
 .site-header.scrolled { border-color: var(--line); box-shadow: 0 6px 18px -12px rgba(6, 35, 77, 0.25); }
 .header-inner { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s-5); }
 .brand-link { display: block; height: 100%; padding-block: 6px; }
 .brand-link img { mix-blend-mode: multiply; height: 100%; width: auto; aspect-ratio: 1536 / 774; object-fit: contain; }
 .nav-desktop { display: none; }
 .nav-desktop ul { display: flex; gap: 2px; }
-.nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); color: var(--text); font-size: var(--fs-sm); font-weight: 500; text-decoration: none; position: relative; transition: background var(--t-fast), color var(--t-fast); }
+.nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); color: var(--text); font-size: var(--fs-sm); font-weight: 400; text-decoration: none; position: relative; transition: background var(--t-fast), color var(--t-fast); }
 .nav-link:hover { background: var(--blue-50); color: var(--blue-600); }
 .nav-link[aria-current='page'] { color: var(--blue-600); font-weight: 600; }
 .nav-link[aria-current='page']::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 6px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--green-600), var(--gold-500)); }
@@ -142,7 +142,7 @@ body.nav-open { overflow: hidden; }
 .footer-logo { display: inline-block; background: #fff; border-radius: var(--r-md); padding: 6px 14px; margin-bottom: var(--s-4); }
 .footer-logo img { height: 76px; width: auto; }
 .footer-brand p { max-width: 24rem; line-height: 1.7; }
-.site-footer h3 { font: 700 var(--fs-sm)/1.4 var(--font-sans); color: #fff; margin-bottom: var(--s-3); letter-spacing: 0.02em; }
+.site-footer h2 { font: 700 var(--fs-sm)/1.4 var(--font-sans); color: #fff; margin-bottom: var(--s-3); letter-spacing: 0.02em; }
 .site-footer li a { display: inline-block; padding-block: 6px; color: var(--on-navy-soft); text-decoration: none; }
 .site-footer li a:hover { color: var(--gold-400); text-decoration: underline; }
 .footer-note { margin-top: var(--s-7); padding-top: var(--s-5); border-top: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-6); justify-content: space-between; font-size: var(--fs-xs); color: #9fb4d6; }
@@ -181,3 +181,8 @@ body.nav-open { overflow: hidden; }
 .muted { color: var(--text-soft); }
 .center { text-align: center; }
 .mt-6 { margin-top: var(--s-6); } .mt-7 { margin-top: var(--s-7); } .mt-5 { margin-top: var(--s-5); }
+
+/* Skip layout/paint of off-screen sections until they approach the viewport (Thai text layout is costly). */
+main > .section, main > .section--tight { content-visibility: auto; contain-intrinsic-size: auto 700px; }
+/* Closed mobile menu and off-screen illustration: skip their layout until needed. */
+.mobile-nav:not(.open) { content-visibility: hidden; }

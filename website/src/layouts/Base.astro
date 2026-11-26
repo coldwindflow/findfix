@@ -4,6 +4,10 @@ import '../styles/home.css';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { brand } from '../data/site.mjs';
+import thai400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-400-normal.woff2?url';
+import thai700 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-700-normal.woff2?url';
+import latin400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-400-normal.woff2?url';
+import jakarta700 from '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-700-normal.woff2?url';
 
 const { title, description, path = Astro.url.pathname, jsonLd = [], noindex = false } = Astro.props;
 const site = Astro.site;
@@ -28,6 +32,7 @@ const orgLd = {
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <meta name="theme-color" content="#06234d" />
+    {[thai400, thai700, latin400, jakarta700].map((f) => <link rel="preload" as="font" type="font/woff2" href={f} crossorigin />)}
     <link rel="canonical" href={canonical} />
     <link rel="icon" href="data:," />
     {noindex && <meta name="robots" content="noindex" />}

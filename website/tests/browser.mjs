@@ -82,6 +82,24 @@ for (const [name, [width, height]] of Object.entries(sizes)) {
   for (const f of ['/robots.txt', '/sitemap-index.xml', '/sitemap-0.xml']) ok((await page.goto(base + f)).status() === 200, `${f} not served`);
   await ctx.close();
 }
+// Keyboard: every focus stop has a visible indicator (>=2px outline), on every page
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  for (const p of paths) {
+    await page.goto(base + p, { waitUntil: 'networkidle' });
+    let stops = 0;
+    for (let i = 0; i < 80; i++) {
+      await page.keyboard.press('Tab');
+      const r = await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return null; const s = getComputedStyle(e); return { tag: e.tagName, label: (e.textContent || e.className).trim().slice(0, 24), w: parseFloat(s.outlineWidth), st: s.outlineStyle }; });
+      if (!r) break;
+      stops++;
+      ok(r.st !== 'none' && r.w >= 2, `focus indicator missing on ${p}: ${r.tag} ${r.label}`);
+    }
+    ok(stops >= 8, `${p}: only ${stops} keyboard stops`);
+  }
+  await ctx.close();
+}
 // Reduced motion respected
 {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });

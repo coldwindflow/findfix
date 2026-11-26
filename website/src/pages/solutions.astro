@@ -15,7 +15,7 @@ const tones = ['', 'icon-tile--green', 'icon-tile--gold'];
           <article class="card card--hover reveal" id={s.id} style={`--d:${(i % 2) * 90}ms`}>
             <div class={`icon-tile ${tones[i % 3]}`}><Icon name={s.icon} /></div>
             <h2 style="font-size:var(--fs-xl)">{s.title}</h2>
-            <p class="mt-5" style="font-weight:500;color:var(--navy-800);font-size:var(--fs-base)">{s.lead}</p>
+            <p class="mt-5" style="font-weight:600;color:var(--navy-800);font-size:var(--fs-base)">{s.lead}</p>
             <ul class="ticks" style="margin-top:var(--s-3)">
               {s.points.map((p) => <li>{p}</li>)}
             </ul>
