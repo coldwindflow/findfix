@@ -38,10 +38,11 @@ function installScheduling(route){
  if(action==="preview"){
  const response={receipt,conflicts};
  if(req.body.date && req.body.service_id){
- const {quote,candidates,dateText,hhmm}=require("./core");const date=dateText(req.body.date);
+ const {quote,prepare,dateText,hhmm}=require("./core");const date=dateText(req.body.date);
  const q=await quote(db,ctx,[{service_id:uuid(req.body.service_id),quantity:1}]);const schedule=await environment(db,ctx,date,{policy,version});
  response.slots=[];
- for(let m=0;m<1440;m+=ctx.step_min)if((await candidates(db,ctx,date,m,q,{schedule})).length)response.slots.push(hhmm(m));
+ const day=await prepare(db,ctx,date,q,{schedule});
+ for(const m of day.grid)if(await day.first(m))response.slots.push(hhmm(m));
  }
  return response;
  }

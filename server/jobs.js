@@ -9,6 +9,7 @@ const {
   quote,
   instant,
   candidates,
+  prepare,
   allocate,
 } = require("./scheduling/core");
 const { validateLockedDaySafeEdit } = require("./scheduling/cwf/calendar");
@@ -145,15 +146,20 @@ function installJobs(route, { now = () => new Date() } = {}) {
         mode === "urgent"
           ? await dispatchZone(db, ctx, req.body.site_id)
           : null;
-      const schedule=await require("./scheduling/policy").environment(db,ctx,date);
-      for (let minute = 0; minute < 1440; minute += ctx.step_min) {
-        const eligible = await candidates(db, ctx, date, minute, q, {
-          urgent: mode === "urgent",
-          urgentGroup: group, schedule,
-          zone,
-        });
-        if (eligible.length)
-          slots.push({ minute, start: hhmm(minute), available: true, ...(eligible[0].after_hours_satang ? {after_hours_satang:eligible[0].after_hours_satang} : {}) });
+      const day = await prepare(db, ctx, date, q, {
+        urgent: mode === "urgent",
+        urgentGroup: group,
+        zone,
+      });
+      for (const minute of day.grid) {
+        const best = await day.first(minute);
+        if (best)
+          slots.push({
+            minute,
+            start: hhmm(minute),
+            available: true,
+            ...(best.after_hours_satang ? { after_hours_satang: best.after_hours_satang } : {}),
+          });
       }
       return {
         ...q,
