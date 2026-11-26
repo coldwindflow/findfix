@@ -11,3 +11,10 @@ This is limited local engineering authorization, NOT evidence that G0/G1 busines
 On 2026-11-26 the Founder selected “แอดมินคัดเลือก แล้วลูกค้ายืนยันก่อนจอง” for an alternative time offered by an unassigned technician. The owner/admin selects a proposal. Only the job's customer can confirm it. Confirmation must recheck availability and create the allocation atomically. A proposal or admin selection alone reserves no capacity.
 
 On 2026-11-27 the Founder designated Claude Code to review the local milestone after implementation. Independent review is pending. This decision sets the reviewer and timing only.
+
+## M01-R1 — Tenant-owned business hours (Founder, 2026-11-27)
+Founder mandate "Tenant-Owned Business Hours & Flexible Scheduling Engine": each business sets its own operating hours, working schedules and job-acceptance policy. FindFix reuses CWF scheduling algorithms and correctness rules, not CWF business restrictions. This overrides conflicting earlier scheduling statements and is part of M01-R1 (not a new milestone).
+- Platform rules (not configurable): no overlapping allocation of one person across all tenants, tenant isolation, server-side authorization, transaction re-validation, no duplicate bookings, auditability.
+- Tenant-configurable: weekday/date hours, overnight windows, 24h, breaks, holidays, branch/team/technician/service schedules, leave, overtime (finish-late, start-in-OT, emergency, maximum, approval, approver role, after-hours fee), IANA timezone, buffer and step.
+- Defaults: strict window fit, no overtime, no after-hours fee. A fee applies only when the tenant configures it.
+- Ownership: the Founder transferred M01-R1 Phase A implementation from Codex to Claude Code on 2026-11-27. Codex reviews it independently. Claude Code does not certify its own work.

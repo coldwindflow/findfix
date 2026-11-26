@@ -25,7 +25,7 @@ The original FF-002 runner output at CWF ab78cae recorded 45 files, 652 passes a
 | customerBookingRecovery.test.js | 7 | Replay after committed response loss and persistence after reload in browser-test.js. |
 | customerBookingTicketUi.test.js | 7 | Authenticated job detail on mobile. Public shareable ticket is absent. |
 | customerMultiServiceCalendar.test.js | 16 | Multiple items require one eligible technician and accumulated minutes, units and price. |
-| customerSameDayTiming.test.js | 8 | Tenant local time, grid, past rejection, late scheduled finish and buffer tests in scheduling/availability/workflow. |
+| customerSameDayTiming.test.js | 8 | Tenant local time, grid, past rejection and buffer tests in scheduling/availability/workflow. Window fit corrected in M01-R1: strict fit is the default (last 120-min start 16:00 in a 09:00–18:00 window); finishing after hours only under an explicit tenant overtime policy (scheduling-policy tests). |
 | customerScheduledCapacityFairness.test.js | 7 | Projected load, ranking and capacity tests in scheduling.test.js and workflow.test.js. |
 | customerScheduledLocationPin.test.js | 10 | Customer-supplied coordinate pair stored on the scoped site. UI and assigned-job detail round trip exercised. Device geolocation is disabled locally. |
 | customerScheduledRuntimeCapability.test.js | 3 | Authenticated role and booking controls. CWF client capability surface differs. |
@@ -49,3 +49,13 @@ The original FF-002 runner output at CWF ab78cae recorded 45 files, 652 passes a
 | urgentProductionHotfix.test.js | 4 | Persisted switches, retries, rebroadcast and fallback exercised by workflow and availability suites. |
 | urgentPublicAdapter.test.js | 10 | Authenticated customer booking interface, offer expiry and customer decision. Anonymous CWF adapter is not exposed. |
 | urgentZoneCandidateParity.test.js | 7 | Trusted tenant zone, secondary zone, published date and urgent-day checks in availability.test.js. Persisted synthetic coordinates resolve against tenant-defined envelopes in explicit priority order. Staff override and zone disable tested. CWF-specific district seeds and map parsing are not global FindFix defaults. |
+
+## M01-R1 correction: algorithm correctness vs tenant business policy
+
+| Concern | Classification | FindFix evidence |
+|---|---|---|
+| Strict window fit (service ends inside the working window) | CWF algorithm, preserved as the default | `test/scheduling-policy.test.js`, `test/integration/scheduling-policy.test.js` (16:00 last start, 16:30 → 409, exact 18:00 completion) |
+| Collision kernel, buffer, merged busy blocks | CWF algorithm, preserved | `buildStartIntervalsByCollision` on absolute epoch minutes in `core.prepare()`; cross-midnight and cross-tenant collision tests |
+| Duration stepping, daily caps, ranking | CWF algorithm, preserved | `test/scheduling.test.js` and the existing integration suites |
+| 09:00–18:00 hours, 30-minute buffer, Asia/Bangkok, no overtime | CWF tenant settings, not platform rules | Tenant-owned policy: weekday/date rules, overnight windows, 24h, breaks, branch/team/technician/service layers, overtime finish/start/emergency/max/approval/fee, IANA timezone |
+| Finishing after hours | Tenant overtime policy, off by default | `ot.finish` + overtime windows + maximum; overtime tests in the unit and integration suites |

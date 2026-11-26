@@ -2,6 +2,22 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+
+## M01-R1 Phase A — tenant-owned scheduling (2026-11-27) | implementer: Claude Code | independent reviewer: Codex (pending)
+Environment: Node 22.23.5 workspace runtime, project PostgreSQL 18.3 loopback cluster 55432; every run uses a fresh `findfix_test_<random>` database (dropped afterwards) and the restricted `findfix_app` role; synthetic data only.
+| Command | Result |
+|---|---|
+| `node --test test/*.test.js` | PASS 14/14, incl. `scheduling-policy.test.js` 9/9: named mandate cases and a 20,000-case equivalence test of the interval engine against the per-minute evaluator from 5dac0fb (Bangkok, New York, London, Lord Howe 30-min DST, Kathmandu; DST transition dates) |
+| `node --env-file=.env scripts/test-integration.js` | PASS 36/36 incl. subtests. New `scheduling-policy.test.js` covers strict fit/exact boundary, validation/authorization/foreign references, overnight + cross-midnight collision, 24h, breaks, branch/team/technician/service layers, holiday, leave, OT disabled/finish/start/emergency + fee integrity, approval roles, existing-booking protection + audit/outbox, save-vs-booking and save-vs-save races, cross-tenant shared technician across midnight, DST timezone, isolation, persistence after restart and auth throttling |
+| `node --env-file=.env scripts/browser-scheduling-test.js` | PASS (Chromium): owner sets hours + OT + baht fee, copies days, preview → save, technician overnight shift, validation error state; DB and customer availability verified; reload; desktop 1440 and mobile 390 without overflow; non-manager 403; no console errors |
+| `node --env-file=.env scripts/browser-test.js` (run from an evidence folder so tracked screenshots are untouched) | PASS both existing journeys (regression) |
+| FF-REVIEW-001 probe `review-probe.js` on the new code | 53/53 PASS (tenant isolation, role matrix, CSRF, races, idempotency, restart) |
+| FF-REVIEW-001 `window-fit-probe.js` | P1-1 fixed: 09:00–18:00 window and 120 min → last offered start 16:00; 17:30 → 409 CUSTOMER_SLOT_STALE |
+| Migration 017 compatibility (disposable restore of findfix_local, 016 → 017) | Tenants/jobs/allocations unchanged (MD5 identical), after_hours_satang 0, RLS forced on both new tables, all 6 future active jobs still fit the default schedule |
+| Availability benchmark, 120-min service, `perf-probe.js` | 82676da: 291/925/2311 ms single and 1854/1812/5154 ms for 10 parallel (1/5/20 technicians). Codex WIP 5dac0fb: 305/493/1594 ms and 1508/2251/9146 ms. After e8647f3: 24/35/68 ms and 335/201/443 ms |
+Changed tests: Codex's WIP updated the availability.test.js late-finish assertion to strict fit (intended P1 fix). No assertion was weakened. Throttling is reset only inside the new test file's disposable fixtures and is now asserted explicitly.
+Evidence files: `C:\Projects\FindFix-Review-Evidence\r1\` (logs, JSON results, screenshots). Remote CI NOT RUN. Independent review NOT RUN.
+
 ## M01 / FF-003–006 local checkpoint — 2026-11-26 | independent reviewer: pending
 Environment: Node 22.23.5 (workspace-local runtime), PostgreSQL 18.3 isolated loopback cluster 55432, synthetic fixtures; application uses non-superuser/non-bypassrls `findfix_app`. Local `.env` and cluster excluded from Git. No CWF writes or external integrations.
 - `node --env-file=.env scripts/migrate.js` + `scripts/grant-app.js`: PASS, migrations 001–003; explicit migration checksums and least-privilege runtime grants.
