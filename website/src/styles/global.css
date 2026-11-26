@@ -186,3 +186,6 @@ body.nav-open { overflow: hidden; }
 main > .section, main > .section--tight { content-visibility: auto; contain-intrinsic-size: auto 700px; }
 /* Closed mobile menu and off-screen illustration: skip their layout until needed. */
 .mobile-nav:not(.open) { content-visibility: hidden; }
+
+/* Balanced wrapping only for section titles (avoids one-word orphans; kept off the hero for layout cost). */
+.section-head h2, .page-hero h1, .cta-band h2 { text-wrap: balance; }

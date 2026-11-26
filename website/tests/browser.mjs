@@ -79,7 +79,8 @@ for (const [name, [width, height]] of Object.entries(sizes)) {
   const r = await page.goto(base + '/does-not-exist');
   ok(r.status() === 404, `unknown route status ${r.status()}`);
   // robots + sitemap reachable
-  for (const f of ['/robots.txt', '/sitemap-index.xml', '/sitemap-0.xml']) ok((await page.goto(base + f)).status() === 200, `${f} not served`);
+  ok((await page.goto(base + '/robots.txt')).status() === 200, 'robots.txt not served');
+  ok((await page.goto(base + '/sitemap-index.xml')).status() === 404, 'preview build must not serve a sitemap');
   await ctx.close();
 }
 // Keyboard: every focus stop has a visible indicator (>=2px outline), on every page

@@ -9,7 +9,10 @@ import thai700 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-tha
 import latin400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-400-normal.woff2?url';
 import jakarta700 from '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-700-normal.woff2?url';
 
-const { title, description, path = Astro.url.pathname, jsonLd = [], noindex = false } = Astro.props;
+const { title, description, path = Astro.url.pathname, jsonLd = [], noindex: pageNoindex = false } = Astro.props;
+// Only an explicit production release is indexable; preview/unreleased builds are always noindex.
+const isProduction = import.meta.env.PUBLIC_FINDFIX_RELEASE === 'production';
+const noindex = !isProduction || pageNoindex;
 const site = Astro.site;
 const clean = path === '/' ? '/' : path.replace(/\/$/, '');
 const canonical = new URL(clean, site).href;
@@ -35,7 +38,7 @@ const orgLd = {
     {[thai400, thai700, latin400, jakarta700].map((f) => <link rel="preload" as="font" type="font/woff2" href={f} crossorigin />)}
     <link rel="canonical" href={canonical} />
     <link rel="icon" href="data:," />
-    {noindex && <meta name="robots" content="noindex" />}
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="FindFix" />
     <meta property="og:locale" content="th_TH" />

@@ -1,4 +1,4 @@
 dist/
+dist-*/
 .astro/
 test-results/
-screenshots/tmp/

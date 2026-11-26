@@ -1,10 +1,14 @@
-import { test } from 'node:test';
+import { test, before } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { validateSiteUrl } from '../scripts/release.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
 const dist = new URL('../dist/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const prodDir = new URL('../dist-production/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const PROD_SITE = 'https://site.release-test.org';
 const pages = { '/': 'index.html', '/features': 'features.html', '/solutions': 'solutions.html', '/how-it-works': 'how-it-works.html', '/pricing': 'pricing.html', '/about': 'about.html', '/faq': 'faq.html', '/contact': 'contact.html' };
 const html = (f) => readFileSync(join(dist, f), 'utf8');
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
@@ -47,14 +51,39 @@ test('logo is the byte-identical original asset', () => {
   assert.equal(sha(join(dist, 'findfix-logo.jpeg')), sha(new URL('../../assets/findfix-logo.jpeg', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')));
 });
 
-test('sitemap and robots are generated', () => {
-  assert.ok(existsSync(join(dist, 'sitemap-index.xml')));
-  const sm = readFileSync(join(dist, 'sitemap-0.xml'), 'utf8');
-  for (const p of Object.keys(pages)) assert.ok(sm.includes(`<loc>`) && (p === '/' || sm.includes(p)), p);
+before(() => {
+  const r = spawnSync('npx', ['astro', 'build'], { shell: true, encoding: 'utf8', env: { ...process.env, FINDFIX_RELEASE: 'production', PUBLIC_FINDFIX_RELEASE: 'production', SITE_URL: PROD_SITE, FINDFIX_OUT_DIR: 'dist-production' } });
+  assert.equal(r.status, 0, 'production build failed: ' + r.stdout + r.stderr);
+});
+
+test('preview/unreleased build is noindex with Disallow robots and no sitemap', () => {
+  for (const f of Object.values(pages)) assert.match(html(f), /<meta name="robots" content="noindex, nofollow"/, f);
+  assert.match(readFileSync(join(dist, 'robots.txt'), 'utf8'), /Disallow: \//);
+  assert.ok(!existsSync(join(dist, 'sitemap-index.xml')) && !existsSync(join(dist, 'sitemap-0.xml')));
+});
+
+test('production gate rejects missing, non-https, local, placeholder and non-origin SITE_URL', () => {
+  for (const bad of [undefined, '', 'not a url', 'http://findfix.net', 'https://localhost:3001', 'https://127.0.0.1', 'https://192.168.1.5', 'https://intranet', 'https://x.example', 'https://findfix.net/app', 'https://findfix.net/?a=1'])
+    assert.ok(validateSiteUrl(bad), 'should reject ' + bad);
+  assert.equal(validateSiteUrl('https://findfix.net'), null);
+});
+
+test('production build: indexable, https canonicals/OG, no localhost anywhere, sitemap + robots', () => {
+  for (const [path, f] of Object.entries(pages)) {
+    const h = readFileSync(join(prodDir, f), 'utf8');
+    assert.ok(!/name="robots"/.test(h), path + ' must be indexable in production');
+    const canonical = h.match(/<link rel="canonical" href="([^"]+)"/)[1];
+    assert.equal(canonical, PROD_SITE + (path === '/' ? '/' : path), path);
+    assert.ok(h.includes('content="' + PROD_SITE + (path === '/' ? '/' : path) + '"'), path + ' og:url');
+  }
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  for (const file of walk(prodDir).filter((p) => /\.(html|xml|txt|js|css)$/.test(p))) {
+    assert.ok(!/(127\.0\.0\.1|localhost|:3001)/.test(readFileSync(file, 'utf8')), 'local URL leaked into ' + file);
+  }
+  const sm = readFileSync(join(prodDir, 'sitemap-0.xml'), 'utf8');
+  for (const p of Object.keys(pages)) assert.ok(sm.includes(PROD_SITE + (p === '/' ? '/' : p) + '</loc>'), 'sitemap missing ' + p);
   assert.ok(!sm.includes('404'));
-  const robots = readFileSync(join(dist, 'robots.txt'), 'utf8');
-  assert.match(robots, /User-agent: \*/);
-  assert.match(robots, /Sitemap: https?:\/\//);
+  assert.equal(readFileSync(join(prodDir, 'robots.txt'), 'utf8'), `User-agent: *\nAllow: /\n\nSitemap: ${PROD_SITE}/sitemap-index.xml\n`);
 });
 
 test('no invented claims: no prices, reviews, customer stats, or live signup/login controls', () => {
