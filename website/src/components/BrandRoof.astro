@@ -1,0 +1,13 @@
+---
+// Brand motif taken from the logo's roof: blue left slope, gold right slope, rounded ends.
+// A decorative graphic element — the logo itself is never redrawn or altered.
+const { class: cls = '' } = Astro.props;
+---
+<svg class:list={['brand-roof', cls]} viewBox="0 0 1200 230" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="roof-blue" x1="0" x2="1" y1="1" y2="0"><stop offset="0" stop-color="#0a3d91" /><stop offset="1" stop-color="#1f74e0" /></linearGradient>
+    <linearGradient id="roof-gold" x1="0" x2="1"><stop offset="0" stop-color="#ffd23f" /><stop offset="1" stop-color="#f5a700" /></linearGradient>
+  </defs>
+  <path d="M 34 206 L 600 28" stroke="url(#roof-blue)" stroke-width="44" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke" />
+  <path d="M 600 28 L 1166 206" stroke="url(#roof-gold)" stroke-width="44" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke" />
+</svg>

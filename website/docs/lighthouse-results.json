@@ -1,53 +1,29 @@
 {
-  "date": "2026-11-26T14:58:13.180Z",
+  "date": "2026-11-26T15:51:02.007Z",
   "lighthouse": "default settings, simulated throttling",
   "results": [
     {
       "form": "mobile",
       "path": "/",
-      "perf": 99,
+      "perf": 89,
       "a11y": 100,
       "bp": 100,
       "seo": 69,
       "fcp": 810,
       "lcp": 810,
-      "tbt": 0,
-      "cls": 0.066
-    },
-    {
-      "form": "mobile",
-      "path": "/features",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 760,
-      "lcp": 760,
-      "tbt": 3,
+      "tbt": 436,
       "cls": 0
     },
     {
       "form": "mobile",
-      "path": "/solutions",
+      "path": "/features",
       "perf": 100,
       "a11y": 100,
       "bp": 100,
       "seo": 69,
       "fcp": 759,
       "lcp": 759,
-      "tbt": 19,
-      "cls": 0
-    },
-    {
-      "form": "mobile",
-      "path": "/how-it-works",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 763,
-      "lcp": 763,
-      "tbt": 9,
+      "tbt": 47,
       "cls": 0
     },
     {
@@ -57,46 +33,10 @@
       "a11y": 100,
       "bp": 100,
       "seo": 69,
-      "fcp": 758,
-      "lcp": 758,
-      "tbt": 0,
-      "cls": 0
-    },
-    {
-      "form": "mobile",
-      "path": "/about",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 757,
-      "lcp": 757,
-      "tbt": 0,
-      "cls": 0
-    },
-    {
-      "form": "mobile",
-      "path": "/faq",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 756,
-      "lcp": 756,
-      "tbt": 0,
-      "cls": 0
-    },
-    {
-      "form": "mobile",
-      "path": "/contact",
-      "perf": 95,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 758,
-      "lcp": 758,
-      "tbt": 5,
-      "cls": 0.137
+      "fcp": 759,
+      "lcp": 759,
+      "tbt": 18,
+      "cls": 0.001
     },
     {
       "form": "desktop",
@@ -105,10 +45,10 @@
       "a11y": 100,
       "bp": 100,
       "seo": 69,
-      "fcp": 207,
-      "lcp": 207,
+      "fcp": 222,
+      "lcp": 222,
       "tbt": 0,
-      "cls": 0.006
+      "cls": 0.004
     },
     {
       "form": "desktop",
@@ -117,34 +57,10 @@
       "a11y": 100,
       "bp": 100,
       "seo": 69,
-      "fcp": 206,
-      "lcp": 206,
+      "fcp": 212,
+      "lcp": 212,
       "tbt": 0,
-      "cls": 0
-    },
-    {
-      "form": "desktop",
-      "path": "/solutions",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 208,
-      "lcp": 208,
-      "tbt": 0,
-      "cls": 0
-    },
-    {
-      "form": "desktop",
-      "path": "/how-it-works",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 216,
-      "lcp": 216,
-      "tbt": 0,
-      "cls": 0
+      "cls": 0.004
     },
     {
       "form": "desktop",
@@ -153,46 +69,10 @@
       "a11y": 100,
       "bp": 100,
       "seo": 69,
-      "fcp": 239,
-      "lcp": 239,
+      "fcp": 209,
+      "lcp": 209,
       "tbt": 0,
-      "cls": 0
-    },
-    {
-      "form": "desktop",
-      "path": "/about",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 225,
-      "lcp": 492,
-      "tbt": 0,
-      "cls": 0
-    },
-    {
-      "form": "desktop",
-      "path": "/faq",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 229,
-      "lcp": 229,
-      "tbt": 0,
-      "cls": 0
-    },
-    {
-      "form": "desktop",
-      "path": "/contact",
-      "perf": 100,
-      "a11y": 100,
-      "bp": 100,
-      "seo": 69,
-      "fcp": 221,
-      "lcp": 221,
-      "tbt": 0,
-      "cls": 0.058
+      "cls": 0.004
     }
   ]
 }

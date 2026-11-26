@@ -1,11 +1,17 @@
 ---
 // Abstract product visualizations. Shapes only: no words, numbers or data, so nothing here
 // can be mistaken for a working screen or a performance claim. Selected via src/config/media.mjs.
-const { name } = Astro.props;
-const C = { line: '#e5e8ed', sk: '#e8ebf0', sk2: '#dde2e9', tint: '#e3eefc', tint2: '#cfe1f9', blue: '#005bc5', ink: '#0a1628', green: '#169c46', gold: '#ffc107', white: '#ffffff' };
+const { name, tone = 'blue' } = Astro.props;
+// Each visual takes the colour of the logo element it belongs to: blue roof, green F, gold windows.
+const TONES = {
+  blue: { blue: '#005bc5', tint: '#dceafc', tint2: '#b9d5f7' },
+  green: { blue: '#169c46', tint: '#dcf2e3', tint2: '#b3e2c2' },
+  gold: { blue: '#e09e00', tint: '#ffefc2', tint2: '#ffdc7a' },
+};
+const C = { line: '#e3e7ee', sk: '#e8ebf0', sk2: '#d9dfe8', ink: '#06234d', green: '#169c46', gold: '#ffc107', white: '#ffffff', ...TONES[tone] };
 ---
 {name === 'platform' && (
-  <svg class="viz viz--platform" viewBox="0 0 1600 840" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+  <svg class="viz viz--platform" viewBox="70 20 1460 912" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
     <defs>
       <filter id="vz-sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#0a1628" flood-opacity=".10" /></filter>
       <pattern id="vz-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill={C.white} /><line x1="0" y1="0" x2="0" y2="10" stroke={C.sk2} stroke-width="3" /></pattern>

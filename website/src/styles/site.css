@@ -300,3 +300,106 @@ main > .sec:not(:first-child) { content-visibility: auto; contain-intrinsic-size
   @view-transition { navigation: none; }
 }
 .mt { margin-top: 1.5rem; }
+
+/* =========================================================================
+   R2 brand layer — the logo's own language: blue roof, green F, gold windows.
+   Colour is used as a system (each story owns one logo colour), not as decoration.
+   ========================================================================= */
+:root {
+  --blue-band: #0a4fb8;
+  --green-ink: #0e7a34;
+  --gold-ink: #8a5a00;
+  --tint-blue: #eef5ff;
+  --tint-green: #edf8f1;
+  --tint-gold: #fff8e3;
+}
+h1, .h2, .cta .h2, .page-hero h1 { font-weight: 700; }
+.accent { color: var(--ff-blue); }
+
+/* Brand stripe across the very top (logo colour proportions) */
+.site-header::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, var(--ff-navy) 0 34%, var(--ff-blue) 34% 66%, var(--ff-green) 66% 84%, var(--ff-gold) 84% 100%); }
+
+/* Buttons take the brand blue; navy on hover */
+.btn--primary { background: var(--ff-blue); color: #fff; box-shadow: 0 1px 0 rgba(255,255,255,.18) inset, 0 8px 20px -10px rgba(0, 91, 197, .8); }
+.btn--primary:hover { background: var(--ff-navy); color: #fff; }
+.btn--gold { background: var(--ff-gold); color: var(--ff-navy); }
+.btn--gold:hover { background: #ffd23f; color: var(--ff-navy); }
+
+/* Gold window motif */
+.windows { display: inline-grid; grid-template-columns: repeat(2, 7px); gap: 2px; vertical-align: middle; }
+.windows i { width: 7px; height: 7px; border-radius: 1.5px; background: var(--ff-gold); }
+.eyebrow--brand { display: inline-flex; align-items: center; gap: 0.7rem; color: var(--ff-navy); }
+
+/* Hero: product under the roof */
+.hero { background: linear-gradient(180deg, #fff 0%, #fff 55%, var(--tint-blue) 100%); }
+.hero h1 { color: var(--ff-navy); }
+.hero-media { position: relative; margin-top: clamp(3rem, 2rem + 4vw, 5rem); }
+.brand-roof { position: relative; z-index: 2; display: block; width: calc(100% + 2 * clamp(10px, 2vw, 28px)); margin: 0 calc(-1 * clamp(10px, 2vw, 28px)) calc(-1 * clamp(7px, 1.6vw, 22px)); height: clamp(64px, 13vw, 200px); }
+.brand-roof path { stroke-width: clamp(14px, 3.2vw, 44px); }
+.canvas--hero { background: linear-gradient(180deg, #f7faff, #edf3fc); border-color: #d9e5f7; border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.js .brand-roof path { stroke-dasharray: 1200; stroke-dashoffset: 1200; animation: roof 1.2s var(--ease) .15s forwards; }
+.js .brand-roof path + path { animation-delay: .45s; }
+@keyframes roof { to { stroke-dashoffset: 0; } }
+.pillars { border-top: 0; }
+.pillar .tile { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; margin-bottom: 1.1rem; color: #fff; }
+.pillar .tile svg { width: 22px; height: 22px; }
+
+/* Tone system */
+.tone-blue { --tone: var(--ff-blue); --tone-ink: var(--ff-blue); --tone-tint: var(--tint-blue); }
+.tone-green { --tone: var(--ff-green); --tone-ink: var(--green-ink); --tone-tint: var(--tint-green); }
+.tone-gold { --tone: var(--ff-gold); --tone-ink: var(--gold-ink); --tone-tint: var(--tint-gold); }
+.pillar[class*='tone-'] .tile { background: var(--tone); }
+.tone-gold .tile { color: var(--ff-navy) !important; }
+[class*='tone-'] .eyebrow { color: var(--tone-ink); }
+[class*='tone-'] .points li::before { background: var(--tone); width: 8px; height: 8px; border-radius: 2px; }
+.canvas--blue { background: var(--tint-blue); border-color: #d7e6fb; }
+.canvas--green { background: var(--tint-green); border-color: #cdebd8; }
+.canvas--gold { background: var(--tint-gold); border-color: #f6e3a6; }
+.chapter-copy .h2, .pair h3 { color: var(--ff-navy); }
+
+/* Blue band (how it works) — the roof colour */
+.band--blue { background: var(--blue-band); }
+.band--blue .h2, .band--blue h3 { color: #fff; }
+.band--blue .lead, .band--blue p { color: #d6e4fb; }
+.band--blue .eyebrow { color: var(--ff-gold); }
+.band--blue .step + .step { border-left-color: rgba(255,255,255,.22); }
+.band--blue .step .n { color: var(--ff-gold); font-weight: 600; font-size: 1rem; }
+@media (max-width: 600px) { .band--blue .step, .band--blue .step + .step { border-top-color: rgba(255,255,255,.22); } }
+.step-win { margin-left: 0.6rem; }
+
+/* Closing CTA on navy with gold button (echoes the logo's URL pill) */
+.cta.band { background: var(--ff-navy); position: relative; overflow: hidden; }
+.cta.band .wrap { position: relative; z-index: 1; }
+.cta.band .btn--primary { background: var(--ff-gold); color: var(--ff-navy); box-shadow: none; }
+.cta.band .btn--primary:hover { background: #ffd23f; color: var(--ff-navy); }
+
+/* Inner page hero: roof-tinted, gold window by the eyebrow */
+.page-hero { background: linear-gradient(180deg, #fff, var(--tint-blue)); }
+.page-hero h1 { color: var(--ff-navy); }
+.page-hero .eyebrow { color: var(--ff-navy); }
+.page-hero .eyebrow::before { content: ''; display: inline-block; width: 16px; height: 16px; margin-right: 0.6rem; vertical-align: -2px; background: conic-gradient(var(--ff-gold) 0 0) 0 0 / 7px 7px no-repeat, conic-gradient(var(--ff-gold) 0 0) 9px 0 / 7px 7px no-repeat, conic-gradient(var(--ff-gold) 0 0) 0 9px / 7px 7px no-repeat, conic-gradient(var(--ff-gold) 0 0) 9px 9px / 7px 7px no-repeat; border-radius: 2px; }
+
+/* Index + rows pick up the palette */
+.index > *:nth-child(3n + 1) .ic { color: var(--ff-blue); }
+.index > *:nth-child(3n + 2) .ic { color: var(--ff-green); }
+.index > *:nth-child(3n) .ic { color: var(--gold-ink); }
+.row::before { content: ''; }
+a.row:hover h3 { color: var(--ff-blue); }
+.faq summary:hover { color: var(--ff-blue); }
+.faq details[open] summary { color: var(--ff-blue); }
+@media (prefers-reduced-motion: reduce) { .js .brand-roof path { stroke-dashoffset: 0; animation: none; } }
+/* Hero: copy left, the "house" (roof + product) right — mirrors the logo's lockup */
+.hero-grid { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: clamp(2.5rem, 1rem + 4vw, 5rem); align-items: end; }
+.hero-grid .hero-media { margin-top: 0; }
+.hero-grid h1 { font-size: clamp(2.6rem, 1.2rem + 4vw, 4.6rem); }
+.hero-grid .canvas--hero { aspect-ratio: 16 / 12; }
+.hero-grid .brand-roof { height: clamp(56px, 9vw, 150px); }
+.hero-grid .brand-roof path { stroke-width: clamp(14px, 2.4vw, 36px); }
+@media (max-width: 1000px) { .hero-grid { grid-template-columns: minmax(0, 1fr); } .hero-grid .canvas--hero { aspect-ratio: 16 / 10.5; } .hero-grid .brand-roof { height: clamp(48px, 13vw, 130px); } }
+.hero .pillars { margin-top: clamp(3.5rem, 2rem + 4vw, 6rem); }
+.canvas [role='img'] > svg { width: 100%; height: 100%; }
+.hero-grid { align-items: center; }
+.hero-grid .canvas--hero { aspect-ratio: 16 / 10; }
+.cta-roof.brand-roof { position: absolute; z-index: 0; right: -4%; bottom: -2px; width: min(58%, 760px); height: clamp(90px, 16vw, 260px); margin: 0; opacity: .95; }
+.cta-roof.brand-roof path { stroke-width: clamp(14px, 2.6vw, 40px); }
+@media (max-width: 760px) { .cta-roof.brand-roof { width: 90%; right: -20%; opacity: .35; } }

@@ -1,11 +1,13 @@
 ---
 import Icon from './Icon.astro';
 import { firstReady } from '../config/cta.mjs';
+import BrandRoof from './BrandRoof.astro';
 const { title = 'พร้อมยกระดับธุรกิจบริการของคุณ', lead = 'ดูว่า FindFix ช่วยให้ทีมของคุณทำงานได้มากขึ้น ด้วยเวลาที่น้อยลงอย่างไร', dark = true } = Astro.props;
 const primary = firstReady('demo', 'signup', 'contact', 'features');
 const secondary = firstReady('pricing');
 ---
 <section class:list={['sec', 'cta', { band: dark }]}>
+  {dark && <BrandRoof class="cta-roof" />}
   <div class="wrap">
     <h2 class="h2 reveal">{title}</h2>
     <p class="lead reveal">{lead}</p>

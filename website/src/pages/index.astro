@@ -4,38 +4,46 @@ import Icon from '../components/Icon.astro';
 import Media from '../components/Media.astro';
 import Faq from '../components/Faq.astro';
 import Cta from '../components/Cta.astro';
+import BrandRoof from '../components/BrandRoof.astro';
+import Windows from '../components/Windows.astro';
 import { home, steps, solutions, faqs } from '../content/site.mjs';
 import { byId } from '../content/modules.mjs';
 import { isVisible } from '../config/features.mjs';
 import { moduleMedia } from '../config/media.mjs';
 import { firstReady } from '../config/cta.mjs';
 
+// Layout only: each story takes the colour of a logo element (blue roof · green F · gold windows).
+const toneOf = { booking: 'blue', field: 'green', finance: 'gold', customers: 'blue', portal: 'green' };
+const pillarTone = ['blue', 'green', 'gold'];
+const pillarIcon = ['calendar', 'chart', 'spark'];
 const chapters = home.chapters.filter((c) => isVisible(c.module)).map((c) => ({ ...c, m: byId[c.module], media: moduleMedia[c.module] }));
 const pair = home.pair.filter(isVisible).map((id) => ({ m: byId[id], media: moduleMedia[id] }));
 const visibleFaqs = faqs.filter((f) => !f.requires || f.requires.every(isVisible)).slice(0, 5);
 const primary = firstReady('demo', 'signup', 'contact', 'features');
 const secondary = firstReady('how');
-// keep each phrase unbroken; lines wrap only between phrases
-const nbs = (t) => t.split(' ').flatMap((w, i) => (i ? [' ', `<span class="nb">${w}</span>`] : [`<span class="nb">${w}</span>`])).join('');
+// keep each phrase unbroken; lines wrap only between phrases. `accentLast` colours the final phrase brand blue.
+const nbs = (t, accentLast = false) => { const w = t.split(' '); return w.map((p, i) => `<span class="nb${accentLast && i === w.length - 1 ? ' accent' : ''}">${p}</span>`).join(' '); };
 const faqLd = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: visibleFaqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) };
 const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'FindFix', inLanguage: 'th' };
 ---
 <Base title={home.title} description={home.description} path="/" jsonLd={[websiteLd, faqLd]}>
   <section class="hero">
     <div class="wrap">
+      <div class="hero-grid">
       <div class="hero-copy">
-        <span class="eyebrow">{home.hero.eyebrow}</span>
-        <h1><span set:html={nbs(home.hero.line1)} /><span class="tone" set:html={nbs(home.hero.line2)} /></h1>
+        <span class="eyebrow eyebrow--brand"><Windows />{home.hero.eyebrow}</span>
+        <h1><span set:html={nbs(home.hero.line1)} /><span set:html={nbs(home.hero.line2, true)} /></h1>
         <p class="lead">{home.hero.lead}</p>
         <div class="actions">
           {primary && <a class="btn btn--primary" href={primary.href}>{primary.label}<Icon name="arrow" /></a>}
           {secondary && <a class="arrow-link" href={secondary.href}>{secondary.label}<Icon name="arrow" /></a>}
         </div>
       </div>
-      <div class="hero-media"><Media id="platform" class="canvas--hero" eager /></div>
+      <div class="hero-media"><BrandRoof /><Media id="platform" class="canvas--hero" eager /></div>
+      </div>
       <h2 class="sr-only">ทำไมต้อง FindFix</h2>
       <div class="pillars">
-        {home.pillars.map((p) => <div class="pillar"><h3>{p.title}</h3><p>{p.text}</p></div>)}
+        {home.pillars.map((p, i) => <div class={`pillar tone-${pillarTone[i % 3]}`}><span class="tile"><Icon name={pillarIcon[i % 3]} /></span><h3>{p.title}</h3><p>{p.text}</p></div>)}
       </div>
     </div>
   </section>
@@ -43,14 +51,14 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
   <section class="sec" id="product">
     <div class="wrap">
       {chapters.map((c, i) => (
-        <article class:list={['chapter', { 'chapter--flip': i % 2 === 1 }]}>
+        <article class:list={['chapter', `tone-${toneOf[c.module] ?? 'blue'}`, { 'chapter--flip': i % 2 === 1 }]}>
           <div class="chapter-copy reveal">
             <span class="eyebrow">{c.kicker}</span>
             <h2 class="h2">{c.m.title}</h2>
             <p class="lead">{c.m.summary}</p>
             <ul class="points">{c.m.points.map((p) => <li>{p}</li>)}</ul>
           </div>
-          {c.media && <div class="reveal" style="--d:120ms"><Media id={c.media} /></div>}
+          {c.media && <div class="reveal" style="--d:120ms"><Media id={c.media} tone={toneOf[c.module] ?? 'blue'} /></div>}
         </article>
       ))}
     </div>
@@ -64,8 +72,8 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
       </div>
       <div class="pair">
         {pair.map(({ m, media }, i) => (
-          <article class="reveal" style={`--d:${i * 100}ms`}>
-            {media && <Media id={media} />}
+          <article class={`reveal tone-${toneOf[m.id] ?? 'blue'}`} style={`--d:${i * 100}ms`}>
+            {media && <Media id={media} tone={toneOf[m.id] ?? 'blue'} />}
             <h3>{m.title}</h3>
             <p class="muted">{m.summary}</p>
           </article>
@@ -74,7 +82,7 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
     </div>
   </section>
 
-  <section class="sec" id="how">
+  <section class="sec band band--blue" id="how">
     <div class="wrap">
       <div class="head--split reveal" style="margin-bottom:clamp(3rem, 2rem + 3vw, 5rem)">
         <div><span class="eyebrow">วิธีการทำงาน</span><h2 class="h2">เริ่มต้นง่าย ในไม่กี่ขั้นตอน</h2></div>
