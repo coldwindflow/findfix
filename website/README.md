@@ -1,7 +1,8 @@
 # FindFix commercial website
 
 Static Astro site. Local development only; not deployed. Touches nothing outside `website/`.
-Design (FF-WEB-003-R1, awaiting founder approval): light editorial system, one accent, abstract product visuals. Original logo only.
+Status: **paused at `ff200cd`, waiting for Core Application integration.** Performance gate not passed (needs isolated CI) — see `docs/PENDING_DECISIONS.md`.
+Design: brand-led R3 (awaiting founder approval). Original logo only.
 
 ```
 npm install
