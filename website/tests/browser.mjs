@@ -18,7 +18,14 @@ for (const [name, [width, height]] of Object.entries(sizes)) {
   page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
   for (const p of paths) {
     await page.goto(base + p, { waitUntil: 'networkidle' });
+    // Render every section so the layout checks below see real boxes (off-screen sections use content-visibility).
+    await page.addStyleTag({ content: '*{content-visibility:visible !important}' });
     const m = await page.evaluate(() => ({
+      // Text squeezed into a sliver (e.g. a grid item auto-placed into an icon column) — one word per line.
+      squeezed: [...document.querySelectorAll('main h1, main h2, main h3, main p, main li')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return e.offsetParent && !e.closest('.sr-only') && e.textContent.trim().length >= 6 && r.width > 0 && r.width < 60;
+      }).map((e) => `${e.tagName}:"${e.textContent.trim().slice(0, 16)}" ${Math.round(e.getBoundingClientRect().width)}px`),
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       h1: document.querySelectorAll('h1').length,
       fonts: [...document.fonts].filter((f) => f.status === 'loaded').length,
@@ -28,6 +35,7 @@ for (const [name, [width, height]] of Object.entries(sizes)) {
     ok(m.h1 === 1, `${name} ${p}: h1 count ${m.h1}`);
     ok(m.fonts > 0, `${name} ${p}: webfonts not loaded`);
     ok(m.smallTargets.length === 0, `${name} ${p}: small touch targets ${m.smallTargets}`);
+    ok(m.squeezed.length === 0, `${name} ${p}: squeezed text ${m.squeezed.slice(0, 4).join(' | ')}`);
   }
   ok(errors.length === 0, `${name}: console/network errors: ${errors.join(' | ')}`);
 

@@ -195,7 +195,16 @@ body.nav-open { overflow: hidden; }
 .row svg { width: 20px; height: 20px; color: var(--ink-3); align-self: center; transition: transform .25s var(--ease), color .2s; }
 a.row:hover { color: var(--ink); padding-left: 0.75rem; }
 a.row:hover svg { transform: translateX(4px); color: var(--accent); }
-@media (max-width: 760px) { .row { grid-template-columns: minmax(0, 1fr) 20px; } .row p { grid-column: 1; } }
+/* Mobile: title and description stack in column 1, arrow sits in column 2 beside both.
+   Every cell is placed explicitly — with only <p> pinned, auto-placement put the title into the
+   20px arrow column and the title rendered as a narrow vertical strip. */
+@media (max-width: 760px) {
+  .row { grid-template-columns: minmax(0, 1fr) 20px; gap: 0.5rem 1.25rem; padding: 1.6rem 0; }
+  .row h3 { grid-column: 1; grid-row: 1; }
+  .row p { grid-column: 1; grid-row: 2; }
+  .row svg { grid-column: 2; grid-row: 1 / span 2; }
+  a.row:hover { padding-left: 0; }
+}
 
 /* Dark statement band (used once per page at most) */
 .band { background: var(--ff-navy); color: #fff; }
@@ -383,7 +392,6 @@ h1, .h2, .cta .h2, .page-hero h1 { font-weight: 700; }
 .index > *:nth-child(3n + 1) .ic { color: var(--ff-blue); }
 .index > *:nth-child(3n + 2) .ic { color: var(--ff-green); }
 .index > *:nth-child(3n) .ic { color: var(--gold-ink); }
-.row::before { content: ''; }
 a.row:hover h3 { color: var(--ff-blue); }
 .faq summary:hover { color: var(--ff-blue); }
 .faq details[open] summary { color: var(--ff-blue); }
