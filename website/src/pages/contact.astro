@@ -1,0 +1,48 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import PageHero from '../components/PageHero.astro';
+import StatusNote from '../components/StatusNote.astro';
+import { contact, flags } from '../data/site.mjs';
+// Only channels the founder has confirmed are rendered. Nothing is invented.
+const channels = [
+  contact.email && { icon: 'mail', label: 'อีเมล', value: contact.email, href: `mailto:${contact.email}` },
+  contact.phone && { icon: 'phone', label: 'โทรศัพท์', value: contact.phone, href: `tel:${contact.phone.replace(/[^\d+]/g, '')}` },
+  contact.lineId && { icon: 'chat', label: 'LINE', value: contact.lineId },
+  contact.address && { icon: 'pin', label: 'ที่อยู่', value: contact.address },
+  contact.hours && { icon: 'clock', label: 'เวลาทำการ', value: contact.hours },
+].filter(Boolean);
+---
+<Base title="ติดต่อเรา" description="ช่องทางติดต่อทีม FindFix สถานะการเปิดให้สมัครใช้งาน และสิ่งที่ควรรู้ก่อนติดต่อ" path="/contact">
+  <PageHero eyebrow="ติดต่อเรา" title='คุยกับทีม <span class="hl">FindFix</span>' lead="หน้านี้แสดงเฉพาะช่องทางติดต่อที่ยืนยันแล้ว เรายังไม่เปิดฟอร์มสมัครหรือฟอร์มขอเดโมบนเว็บไซต์" />
+  <section class="section">
+    <div class="container contact-grid">
+      <div class="reveal">
+        {channels.length > 0 ? (
+          <ul class="contact-list">
+            {channels.map((c) => (
+              <li>
+                <div class="icon-tile" style="margin:0;flex:none"><Icon name={c.icon} /></div>
+                <div><div class="muted" style="font-size:var(--fs-sm)">{c.label}</div>{c.href ? <a href={c.href}>{c.value}</a> : <strong>{c.value}</strong>}</div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div class="contact-empty">
+            <div class="icon-tile icon-tile--gold"><Icon name="info" /></div>
+            <h3>ช่องทางติดต่ออย่างเป็นทางการจะประกาศที่นี่</h3>
+            <p class="muted">ทีม FindFix ยังไม่ได้ยืนยันอีเมล เบอร์โทรศัพท์ หรือช่องทางข้อความสำหรับสาธารณะ เพื่อไม่ให้คุณติดต่อผิดที่ เราจะแสดงช่องทางจริงเมื่อพร้อมเท่านั้น</p>
+          </div>
+        )}
+      </div>
+      <div class="stack reveal" style="--d:100ms">
+        <StatusNote />
+        <ul class="ticks">
+          <li>ยังไม่เปิดสมัครใช้งานหรือเข้าสู่ระบบ</li>
+          <li>ยังไม่ประกาศราคา ดูโครงสร้างได้ที่ <a href="/pricing">หน้าราคา</a></li>
+          <li>คำตอบเบื้องต้นอยู่ที่ <a href="/faq">คำถามที่พบบ่อย</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</Base>

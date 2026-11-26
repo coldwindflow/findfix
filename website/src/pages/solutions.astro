@@ -1,0 +1,30 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import PageHero from '../components/PageHero.astro';
+import CtaBand from '../components/CtaBand.astro';
+import { solutions } from '../data/site.mjs';
+const tones = ['', 'icon-tile--green', 'icon-tile--gold'];
+---
+<Base title="โซลูชันสำหรับธุรกิจบริการช่าง" description="FindFix ปรับใช้กับร้านล้างและซ่อมแอร์ ช่างไฟฟ้า ประปา ซ่อมบ้าน ธุรกิจหลายทีมหรือหลายสาขา และร้านที่ต้องการหน้าจองเป็นของตัวเอง" path="/solutions">
+  <PageHero eyebrow="โซลูชัน" title='ออกแบบให้ <span class="hl">ปรับตามร้านคุณ</span>' lead="บริการ ราคา เวลาทำงาน และระยะเวลางานของแต่ละร้านไม่เหมือนกัน FindFix จึงให้ร้านตั้งค่าเองแทนที่จะล็อกไว้ในระบบ" />
+  <section class="section">
+    <div class="container">
+      <div class="grid grid--2">
+        {solutions.map((s, i) => (
+          <article class="card card--hover reveal" id={s.id} style={`--d:${(i % 2) * 90}ms`}>
+            <div class={`icon-tile ${tones[i % 3]}`}><Icon name={s.icon} /></div>
+            <h2 style="font-size:var(--fs-xl)">{s.title}</h2>
+            <p class="mt-5" style="font-weight:500;color:var(--navy-800);font-size:var(--fs-base)">{s.lead}</p>
+            <ul class="ticks" style="margin-top:var(--s-3)">
+              {s.points.map((p) => <li>{p}</li>)}
+            </ul>
+            <div style="margin-top:var(--s-4)"><span class="chip chip--build"><i></i>อยู่ระหว่างพัฒนา</span></div>
+          </article>
+        ))}
+      </div>
+      <p class="muted mt-7 reveal" style="max-width:46rem">ไม่เห็นประเภทธุรกิจของคุณ? โครงสร้างบริการและปฏิทินของ FindFix ตั้งค่าได้ตามงานแต่ละแบบ ติดต่อทีมงานเพื่อสอบถามว่าเหมาะกับกิจการของคุณหรือไม่</p>
+    </div>
+  </section>
+  <CtaBand secondary={{ href: '/pricing', label: 'ดูโครงสร้างราคา' }} />
+</Base>

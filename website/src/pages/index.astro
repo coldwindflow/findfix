@@ -1,0 +1,185 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import HeroBoard from '../components/HeroBoard.astro';
+import Faq from '../components/Faq.astro';
+import CtaBand from '../components/CtaBand.astro';
+import StatusNote from '../components/StatusNote.astro';
+import { featureGroups, painPoints, steps, solutions, faqs } from '../data/site.mjs';
+
+const tones = ['', 'icon-tile--green', 'icon-tile--gold'];
+const faqLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqs.slice(0, 5).map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+};
+const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'FindFix', inLanguage: 'th' };
+---
+<Base
+  title="FindFix ระบบบริหารธุรกิจบริการช่าง จัดคิว คุมทีม ปิดงาน ดูกำไร"
+  description="FindFix คือซอฟต์แวร์สำหรับเจ้าของกิจการบริการช่าง จัดการการจอง ปฏิทินทีม งานภาคสนาม ลูกค้า การเงินระดับงาน และรับประกัน ในระบบเดียว ใช้ได้ครบโดยไม่ต้องพึ่ง Marketplace"
+  path="/"
+  jsonLd={[websiteLd, faqLd]}
+>
+  <section class="hero">
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <span class="chip chip--build"><i></i>{'SaaS สำหรับธุรกิจบริการช่าง · อยู่ระหว่างพัฒนา'}</span>
+        <h1><span class="nb">จัดคิว</span> <span class="nb">คุมทีม</span> <span class="nb">ปิดงาน</span> <span class="nb">และดูกำไร</span> <span class="hl nb">ในระบบเดียว</span></h1>
+        <p class="hero-lead">FindFix ช่วยเจ้าของกิจการช่างลดงานจัดการที่ซ้ำซ้อน ตั้งแต่รับจอง จัดทีม ติดตามหน้างาน ไปจนถึงการเงินและรับประกัน ใช้ได้ครบด้วยตัวเอง โดยไม่ต้องพึ่ง Marketplace</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="/features">ดูว่า FindFix ทำอะไรได้<Icon name="arrow" class="arrow" /></a>
+          <a class="btn btn--ghost" href="/how-it-works">ดูวิธีการทำงาน</a>
+        </div>
+        <ul class="hero-proof">
+          <li><Icon name="check" /><span><b>SaaS ก่อน Marketplace ทีหลัง</b> ร้านบริหารงานของตัวเองได้เต็มที่</span></li>
+          <li><Icon name="check" /><span><b>ปฏิทินกลางเดียว</b> งานทุกช่องทางไม่ซ้อนกัน</span></li>
+          <li><Icon name="check" /><span><b>ข้อมูลแต่ละร้านแยกกัน</b> ช่างเห็นเฉพาะงานของตัวเอง</span></li>
+        </ul>
+      </div>
+      <HeroBoard />
+    </div>
+  </section>
+
+  <section class="section section--soft pain">
+    <div class="container">
+      <div class="section-head reveal">
+        <p class="eyebrow">ปัญหาที่เจ้าของกิจการเจอ</p>
+        <h2>งานเยอะขึ้น แต่การจัดการยังอยู่ในแชตและความจำ</h2>
+        <p>ธุรกิจช่างโตได้ แต่ถ้าการจองและการติดตามงานยังกระจัดกระจาย เจ้าของจะกลายเป็นคอขวดของทุกงาน</p>
+      </div>
+      <div class="grid grid--3">
+        {painPoints.map((p, i) => (
+          <div class="card reveal" style={`--d:${i * 90}ms`}>
+            <div class={`icon-tile ${tones[i % 3]}`}><Icon name={p.icon} /></div>
+            <h3>{p.title}</h3>
+            <p>{p.text}</p>
+          </div>
+        ))}
+      </div>
+      <p class="pain-bridge reveal">FindFix รวมทั้งหมดไว้ที่เดียว <span>เพื่อให้คุณกลับมาคุมธุรกิจได้</span></p>
+    </div>
+  </section>
+
+  <section class="section" id="overview">
+    <div class="container">
+      <div class="section-head reveal">
+        <p class="eyebrow">ภาพรวมผลิตภัณฑ์</p>
+        <h2>ระบบเดียวตลอดเส้นทางของงานช่าง</h2>
+        <p>จากลูกค้าจองคิว จนถึงส่งมอบงาน บันทึกเงิน และดูแลหลังการขาย ทุกขั้นตอนเชื่อมถึงกัน ไม่ต้องคัดลอกข้อมูลซ้ำ</p>
+      </div>
+      <div class="bento">
+        {featureGroups.map((f, i) => (
+          <article class={`card card--hover reveal ${i < 2 ? 'wide' : ''}`} style={`--d:${(i % 3) * 80}ms`}>
+            <div class={`icon-tile ${tones[i % 3]}`}><Icon name={f.icon} /></div>
+            <h3>{f.title}</h3>
+            <p>{f.summary}</p>
+            {i === 0 && (
+              <div class="mini-vis" aria-hidden="true">
+                <div class="col"><i style="height:34px"></i><i class="g" style="height:20px"></i></div>
+                <div class="col"><i class="y" style="height:26px"></i><i style="height:40px"></i></div>
+                <div class="col"><i class="g" style="height:44px"></i><i style="height:22px"></i></div>
+                <div class="col"><i style="height:50px"></i></div>
+                <div class="col"><i class="y" style="height:30px"></i><i class="g" style="height:30px"></i></div>
+              </div>
+            )}
+            {i === 1 && (
+              <div class="mini-vis" aria-hidden="true">
+                <div class="stat"><span class="chip chip--ok"><i></i>ถึงหน้างาน</span><span class="chip chip--navy" style="background:var(--blue-50);color:var(--blue-600)">เช็กลิสต์ 2/3</span><span class="chip chip--build">รออนุมัติราคาเพิ่ม</span></div>
+              </div>
+            )}
+            <div class="more"><span class="chip chip--build"><i></i>อยู่ระหว่างพัฒนา</span></div>
+          </article>
+        ))}
+      </div>
+      <div class="center mt-7 reveal"><a class="btn btn--ghost" href="/features">ดูรายละเอียดฟีเจอร์ทั้งหมด<Icon name="arrow" class="arrow" /></a></div>
+    </div>
+  </section>
+
+  <section class="section section--navy roof-top">
+    <div class="container saas-grid">
+      <div class="reveal">
+        <p class="eyebrow">จุดยืนของ FindFix</p>
+        <h2>SaaS ก่อน <span class="hl">Marketplace ทีหลัง</span></h2>
+        <p class="mt-5" style="font-size:var(--fs-lg)">ร้านของคุณต้องบริหารธุรกิจตัวเองได้ครบ โดยไม่ต้องรอหรือพึ่งงานจากแพลตฟอร์มแม้แต่งานเดียว Marketplace เป็นเพียงทางเลือกเสริมที่เปิดเมื่อคุณพร้อม</p>
+        <ul class="saas-points">
+          <li><Icon name="check" /><span><b>ใช้ได้ครบด้วยตัวเอง</b> รับจอง จัดทีม เก็บเงิน และดูแลลูกค้าเดิมในระบบของร้าน</span></li>
+          <li><Icon name="check" /><span><b>ไม่เก็บค่าธรรมเนียม Marketplace</b> จากงานที่ร้านหาลูกค้าเอง</span></li>
+          <li><Icon name="check" /><span><b>ปฏิทินเดียว</b> ถ้าเปิดรับงานจาก Marketplace ภายหลัง งานจะไม่ซ้อนกับงานของร้าน</span></li>
+        </ul>
+        <div class="btn-row"><a class="btn btn--gold" href="/about">อ่านแนวคิดของเรา<Icon name="arrow" class="arrow" /></a></div>
+      </div>
+      <div class="flow reveal" style="--d:120ms" role="img" aria-label="แผนภาพ: ช่องทางของร้าน ได้แก่ หน้าจองของร้าน ลูกค้าเดิม และแอดมินสร้างงาน ไหลเข้าปฏิทินกลางของ FindFix ส่วน Marketplace เป็นช่องทางเสริมที่เปิดหรือไม่เปิดก็ได้">
+        <div class="flow-label">ช่องทางของร้านคุณ (ใช้ได้เสมอ)</div>
+        <div class="flow-row"><span class="flow-node">หน้าจองของร้าน</span><span class="flow-node">ลูกค้าเดิมจองซ้ำ</span><span class="flow-node">แอดมินสร้างงาน</span></div>
+        <div class="flow-arrow"><Icon name="arrow" /></div>
+        <div class="flow-core"><strong>ปฏิทินกลาง · ทีม · งานภาคสนาม · การเงิน</strong><span>ระบบบริหารกิจการของคุณ</span></div>
+        <div class="flow-arrow"><Icon name="arrow" /></div>
+        <div class="flow-label">ทางเลือกเสริม</div>
+        <div class="flow-row"><span class="flow-node flow-opt">Marketplace · การแนะนำงาน (เปิดเมื่อร้านต้องการ)</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="container">
+      <div class="section-head reveal">
+        <p class="eyebrow">วิธีการทำงาน</p>
+        <h2>จากตั้งค่าร้าน ถึงปิดงานและดูแลลูกค้าต่อ</h2>
+      </div>
+      <ol class="steps" style="list-style:none;padding:0">
+        {steps.map((s, i) => (
+          <li class="step reveal" style={`--d:${i * 90}ms`}>
+            <div class="n" aria-hidden="true">{s.n}</div>
+            <h3>{s.title}</h3>
+            <p>{s.text}</p>
+          </li>
+        ))}
+      </ol>
+      <div class="center mt-7 reveal"><a class="btn btn--ghost" href="/how-it-works">ดูรายละเอียดขั้นตอน<Icon name="arrow" class="arrow" /></a></div>
+    </div>
+  </section>
+
+  <section class="section section--soft">
+    <div class="container">
+      <div class="section-head reveal">
+        <p class="eyebrow">โซลูชันตามประเภทธุรกิจ</p>
+        <h2>ปรับให้เข้ากับวิธีทำงานของร้านคุณ</h2>
+        <p>ตั้งบริการ ราคา เวลาทำงาน และระยะเวลางานเองได้ ไม่ต้องปรับธุรกิจให้เข้ากับระบบ</p>
+      </div>
+      <div class="grid grid--4">
+        {solutions.map((s, i) => (
+          <a class="card card--hover sol reveal" href={`/solutions#${s.id}`} style={`--d:${i * 80}ms;text-decoration:none`}>
+            <div class={`icon-tile ${tones[i % 3]}`}><Icon name={s.icon} /></div>
+            <h3>{s.title}</h3>
+            <p>{s.lead}</p>
+            <span class="link-arrow">ดูโซลูชัน<Icon name="arrow" /></span>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="section-head reveal">
+        <p class="eyebrow">สถานะผลิตภัณฑ์</p>
+        <h2>เราพูดเท่าที่ทำได้จริง</h2>
+      </div>
+      <div class="reveal"><StatusNote /></div>
+    </div>
+  </section>
+
+  <section class="section section--soft">
+    <div class="container" style="max-width:960px">
+      <div class="section-head reveal">
+        <p class="eyebrow">คำถามที่พบบ่อย</p>
+        <h2>ก่อนตัดสินใจ อยากรู้อะไรบ้าง</h2>
+      </div>
+      <div class="reveal"><Faq items={faqs.slice(0, 5)} /></div>
+      <div class="mt-6"><a class="link-arrow" href="/faq">ดูคำถามทั้งหมด<Icon name="arrow" /></a></div>
+    </div>
+  </section>
+
+  <CtaBand />
+</Base>
