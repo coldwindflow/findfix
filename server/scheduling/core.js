@@ -296,11 +296,16 @@ async function candidates(db, ctx, date, minute, q, options = {}) {
   integer(minute, 0, 1439);
   return (await prepare(db, ctx, date, q, { ...options, minutes: [minute] })).at(minute);
 }
+// Effective-policy placement of an existing or prospective job for one technician (no write).
+async function placement(db, ctx, job, technicianId) {
+  const tech = (await db.query("SELECT * FROM technicians WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, technicianId])).rows[0];
+  if (!tech) return null;
+  const day = civil(+new Date(job.start_at), ctx.timezone).day;
+  const env = await environment(db, ctx, day);
+  return fits(env, ctx, tech, job.snapshot.lines.map((l) => l.service_id), new Date(job.start_at), job.duration_min, job.mode === "urgent", job.buffer_min);
+}
 async function allocate(db, ctx, job, technicianId) {
-  const tech=(await db.query("SELECT * FROM technicians WHERE tenant_id=$1 AND id=$2",[ctx.tenant_id,technicianId])).rows[0];
-  const day=civil(+new Date(job.start_at),ctx.timezone).day;
-  const env=await environment(db,ctx,day);
-  const fit=tech && fits(env,ctx,tech,job.snapshot.lines.map(l=>l.service_id),new Date(job.start_at),job.duration_min,job.mode==="urgent",job.buffer_min);
+  const fit = await placement(db, ctx, job, technicianId);
   if(!fit) fail(409,"CUSTOMER_SLOT_STALE");
   if(fit.fee!==(job.after_hours_satang||0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
   await db.query(
@@ -318,6 +323,7 @@ async function allocate(db, ctx, job, technicianId) {
 }
 module.exports = {
   prepare,
+  placement,
   durationPresets,
   duration,
   dateText,

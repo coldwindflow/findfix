@@ -12,6 +12,7 @@ const {
   candidates,
   prepare,
   allocate,
+  placement,
 } = require("./scheduling/core");
 const { validateLockedDaySafeEdit } = require("./scheduling/cwf/calendar");
 const { mergeMinIntervals } = require("./scheduling/cwf/intervals");
@@ -794,22 +795,35 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     "/api/jobs/:id/quotes",
     [...staff, "technician"],
     async (db, req, ctx) => {
+      await calendarLock(db, ctx);
       const job = await jobFor(db, ctx, req.params.id, { lock: true });
       return idempotent(db, req, ctx, async () => {
         if (job.state !== "IN_PROGRESS") fail(409, "INVALID_TRANSITION");
+        const delta = integer(req.body.delta_satang, 0, 100000000),
+          extra = integer(req.body.extra_min, 0, 720);
+        let afterHoursChange = 0;
+        if (extra) {
+          // The extended job must still fit the technician's effective schedule and calendar.
+          const extended = { ...job, duration_min: integer(job.duration_min + extra, 1, 1440) };
+          const fit = await placement(db, ctx, extended, job.technician_id);
+          if (!fit) fail(409, "QUOTE_OUTSIDE_SCHEDULE");
+          const free = (
+            await db.query(
+              "SELECT public.resource_available($1,$2,$2::timestamptz+$3*interval '1 minute',$4) AS ok",
+              [job.technician_id, job.start_at, extended.duration_min + job.buffer_min, job.id],
+            )
+          ).rows[0].ok;
+          if (!free) fail(409, "QUOTE_OUTSIDE_SCHEDULE");
+          afterHoursChange = Math.max(0, fit.fee - (job.after_hours_satang || 0));
+        }
+        integer(job.price_satang + delta + afterHoursChange, 0, 2147483647);
         await db.query(
           "UPDATE change_quotes SET status='SUPERSEDED' WHERE tenant_id=$1 AND job_id=$2 AND status='PROPOSED'",
           [ctx.tenant_id, job.id],
         );
         const r = await db.query(
-          "INSERT INTO change_quotes(tenant_id,job_id,reason,delta_satang,extra_min) VALUES($1,$2,$3,$4,$5) RETURNING *",
-          [
-            ctx.tenant_id,
-            job.id,
-            text(req.body.reason, 1000),
-            integer(req.body.delta_satang, 0, 100000000),
-            integer(req.body.extra_min, 0, 720),
-          ],
+          "INSERT INTO change_quotes(tenant_id,job_id,reason,delta_satang,extra_min,after_hours_change_satang) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+          [ctx.tenant_id, job.id, text(req.body.reason, 1000), delta, extra, afterHoursChange],
         );
         await audit(db, ctx, "quote.proposed", job.id, {
           quote_id: r.rows[0].id,
@@ -837,16 +851,22 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
           fail(400, "DECISION_REQUIRED");
         if (req.body.accept) {
           integer(job.duration_min + q.extra_min, 1, 1440);
-          integer(job.price_satang + q.delta_satang, 0, 2147483647);
-          await allocate(
+          integer(job.price_satang + q.delta_satang + q.after_hours_change_satang, 0, 2147483647);
+          // Extensions are re-validated in this transaction; a fee that differs from the quote is refused,
+          // never applied silently. A quote without extra time keeps the booked schedule and fee snapshot.
+          if (q.extra_min) await allocate(
             db,
             ctx,
-            { ...job, duration_min: job.duration_min + q.extra_min },
+            {
+              ...job,
+              duration_min: job.duration_min + q.extra_min,
+              after_hours_satang: (job.after_hours_satang || 0) + q.after_hours_change_satang,
+            },
             job.technician_id,
           );
           await db.query(
-            "UPDATE jobs SET duration_min=duration_min+$3,price_satang=price_satang+$4,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
-            [ctx.tenant_id, job.id, q.extra_min, q.delta_satang],
+            "UPDATE jobs SET duration_min=duration_min+$3,price_satang=price_satang+$4+$5,after_hours_satang=after_hours_satang+$5,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
+            [ctx.tenant_id, job.id, q.extra_min, q.delta_satang, q.after_hours_change_satang],
           );
         }
         const r = await db.query(

@@ -169,6 +169,45 @@ test("tenant-owned scheduling policy on real tenants: hours, overnight, OT, appr
       assert.ok(urgent.includes("18:00") && !urgent.includes("18:30"), "urgent OT start incl. buffer: " + urgent.slice(-4));
     });
 
+    await t.test("change quote into overtime states the fee explicitly; policy drift is refused, never silently charged", async () => {
+      const Q = await business("pq", { work_start: 540, work_end: 1200 });
+      const layers = { tenant: all({ regular: [[540, 1080]], overtime: [[1080, 1200]] }) };
+      await save(Q.owner, policy(layers, { finish: true, max: 120, fee: 30000 }));
+      const tech = Q.team[0];
+      const job = await book(Q, D, 960);
+      assert.equal(job.status, 201, JSON.stringify(job.data));
+      assert.equal(job.data.after_hours_satang, 0);
+      h.setTime(job.data.start_at);
+      for (const action of ["accept_assignment", "travel"]) await ok("POST", `/api/jobs/${job.data.id}/transition`, { action }, tech, 201, key());
+      await ok("POST", `/api/jobs/${job.data.id}/transition`, { action: "acknowledge_arrival" }, Q.customer, 201, key());
+      await ok("POST", `/api/jobs/${job.data.id}/transition`, { action: "checkin" }, tech, 201, key());
+      const beyond = await req("POST", `/api/jobs/${job.data.id}/quotes`, { reason: "too long", delta_satang: 1000, extra_min: 180 }, tech, key());
+      assert.equal(beyond.data.error, "QUOTE_OUTSIDE_SCHEDULE");
+      const quote = await ok("POST", `/api/jobs/${job.data.id}/quotes`, { reason: "extra part", delta_satang: 20000, extra_min: 60 }, tech, 201, key());
+      assert.equal(quote.after_hours_change_satang, 30000, "after-hours fee shown on the quote");
+      const view = await ok("GET", `/api/jobs/${job.data.id}`, undefined, Q.customer, 200);
+      assert.equal(view.quotes.at(-1).after_hours_change_satang, 30000);
+      const applied = await ok("POST", `/api/jobs/${job.data.id}/quotes/${quote.id}/decision`, { accept: true }, Q.customer, 201, key());
+      assert.equal(applied.status, "APPLIED");
+      let row = (await admin.query("SELECT price_satang,after_hours_satang,duration_min FROM jobs WHERE id=$1", [job.data.id])).rows[0];
+      assert.deepEqual(row, { price_satang: 100000 + 20000 + 30000, after_hours_satang: 30000, duration_min: 180 });
+      // A second extension proposed under the old fee, then the policy fee changes: acceptance is refused.
+      const q2 = await ok("POST", `/api/jobs/${job.data.id}/quotes`, { reason: "more", delta_satang: 5000, extra_min: 30 }, tech, 201, key());
+      assert.equal(q2.after_hours_change_satang, 0, "already in overtime at the booked fee");
+      await save(Q.owner, policy(layers, { finish: true, max: 120, fee: 45000 }));
+      const drift = await req("POST", `/api/jobs/${job.data.id}/quotes/${q2.id}/decision`, { accept: true }, Q.customer, key());
+      assert.equal(drift.data.error, "AFTER_HOURS_QUOTE_CHANGED");
+      row = (await admin.query("SELECT price_satang,after_hours_satang FROM jobs WHERE id=$1", [job.data.id])).rows[0];
+      assert.deepEqual(row, { price_satang: 150000, after_hours_satang: 30000 }, "price unchanged on refusal");
+      assert.equal((await ok("POST", `/api/jobs/${job.data.id}/quotes/${q2.id}/decision`, { accept: false }, Q.customer, 201, key())).status, "DECLINED");
+      // Parts-only quote: no schedule change, booked fee snapshot kept despite the new policy fee.
+      const q3 = await ok("POST", `/api/jobs/${job.data.id}/quotes`, { reason: "part", delta_satang: 7000, extra_min: 0 }, tech, 201, key());
+      await ok("POST", `/api/jobs/${job.data.id}/quotes/${q3.id}/decision`, { accept: true }, Q.customer, 201, key());
+      row = (await admin.query("SELECT price_satang,after_hours_satang,duration_min FROM jobs WHERE id=$1", [job.data.id])).rows[0];
+      assert.deepEqual(row, { price_satang: 157000, after_hours_satang: 30000, duration_min: 180 });
+      h.setTime(null);
+    });
+
     await t.test("overtime approval: only authorized roles, flag changes owner-only, approval enables the slot", async () => {
       const H = await business("ph", { work_start: 540, work_end: 1200 });
       const adminUser = await h.invite(H.owner, "admin", "ph-admin"), disp = await h.invite(H.owner, "dispatcher", "ph-disp");

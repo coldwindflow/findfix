@@ -14,7 +14,14 @@ export async function hours(ctx){
  function ctrl(label,name,opts,val,change){const w=select(label,name,opts,val);w.onchange=e=>change(e.target.value);return w}
  function scopeOptions(){return [option("tenant","ทั้งกิจการ"),...branches.map(x=>option("branch:"+x.id,"สาขา · "+x.name)),...Object.entries(p.teams).map(([id,x])=>option("team:"+id,"ทีม · "+x.name)),...techs.map(x=>option("tech:"+x.id,"ช่าง · "+x.name)),...services.map(x=>option("service:"+x.id,"บริการ · "+x.name))]}
  const scopeBox=el("div");
- function scopeSelector(){scopeBox.replaceChildren(ctrl("ตารางของ","scope",scopeOptions(),scope,v=>{scope=v;draw()}))}
+ const days=["อา","จ","อ","พ","พฤ","ศ","ส"];
+ function scopeNote(){
+  if(scope.startsWith("tech:")){const t=techs.find(x=>"tech:"+x.id===scope);if(!t)return el("span");
+   return el("p",{class:"hint"},"ตารางพื้นฐานจากโปรไฟล์ช่าง: "+t.work_days.map(d=>days[d]).join(" ")+" "+format(t.work_start)+"–"+format(t.work_end)+" (และวันทำงานรายวันที่ตั้งไว้). วันใดที่ตั้งในหน้านี้จะใช้แทนโปรไฟล์ในวันนั้น วันอื่นใช้โปรไฟล์ตามเดิม และต้องอยู่ในเวลาของกิจการ สาขา ทีม และบริการด้วย")}
+  if(scope==="tenant")return el("p",{class:"hint"},"เวลาทำการของกิจการ วันที่ไม่กำหนดถือว่าเปิดตลอด และจำกัดตามตารางของช่าง");
+  return el("p",{class:"hint"},"ตารางระดับนี้จำกัดเพิ่มเติมจากเวลาทำการของกิจการ ไม่สามารถขยายเกินระดับอื่นได้");
+ }
+ function scopeSelector(){scopeBox.replaceChildren(ctrl("ตารางของ","scope",scopeOptions(),scope,v=>{scope=v;scopeSelector();draw()}),scopeNote())}
  function draw(){
  const layer=p.layers[scope]??={},rule=layer[key],special=!key.startsWith("w");
  const mode=rule?(rule.regular.length===0&&rule.overtime.length===0?"closed":JSON.stringify(rule.regular)==="[[0,1440]]"?"all":"ranges"):"inherit";

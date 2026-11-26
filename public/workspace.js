@@ -617,11 +617,16 @@ export async function team(ctx) {
         el(
           "div",
           { class: "form-grid" },
-          field("เริ่มรับคิว", "work_start", { type: "time", value: "09:00" }),
-          field("เวลาสิ้นสุดการเริ่มงาน", "work_end", {
+          field("เวลาเริ่มงาน", "work_start", { type: "time", value: "09:00" }),
+          field("เวลาเลิกงาน (งานต้องเสร็จก่อนเวลานี้)", "work_end", {
             type: "time",
             value: "18:00",
           }),
+        ),
+        el(
+          "p",
+          { class: "hint" },
+          "เวลานี้เป็นตารางพื้นฐานของช่าง ปรับรายวันได้ที่วันทำงาน และกำหนดเวลาทำการของกิจการ สาขา ทีม กะกลางคืน หรือ OT ได้ที่ ตั้งค่ากิจการ › เวลาทำการและการจัดคิว ระบบรับงานเฉพาะช่วงที่ทุกตารางอนุญาตตรงกัน",
         ),
         field("วันทำงาน (0=อาทิตย์ ถึง 6=เสาร์)", "work_days", {
           value: "1,2,3,4,5",
@@ -749,8 +754,8 @@ export async function team(ctx) {
         el(
           "div",
           { class: "form-grid" },
-          field("เริ่มรับคิว", "start", { type: "time", value: "09:00" }),
-          field("เวลาสิ้นสุด", "end", { type: "time", value: "18:00" }),
+          field("เวลาเริ่มงาน", "start", { type: "time", value: "09:00" }),
+          field("เวลาเลิกงาน (งานต้องเสร็จก่อนเวลานี้)", "end", { type: "time", value: "18:00" }),
         ),
         field("งานสูงสุด", "max_jobs", {
           type: "number",

@@ -306,6 +306,15 @@ export async function booking(ctx) {
         sessionStorage.removeItem(storageKey);
         pending = null;
       }
+      // Price or slot changed after it was shown: return to time selection instead of retrying blindly.
+      if (["AFTER_HOURS_QUOTE_CHANGED", "CUSTOMER_SLOT_STALE", "QUOTE_CHANGED"].includes(e.code)) {
+        availability = null;
+        minute = null;
+        stage = 2;
+        render();
+        showError(e);
+        return;
+      }
       throw e;
     }
   }

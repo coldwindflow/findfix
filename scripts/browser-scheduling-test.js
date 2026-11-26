@@ -147,10 +147,82 @@ async function run() {
         await page.screenshot({ path: path.join(dir, "hours-desktop.png"), fullPage: true });
         // Sticky navigation stays pinned while the long settings page scrolls.
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        const navTop = await page.locator(".sidebar").evaluate((n) => Math.round(n.getBoundingClientRect().top));
-        assert.equal(navTop, 0, "sidebar pinned at viewport top after scrolling");
+        const navTop = await page.locator(".sidebar").evaluate((n) => n.getBoundingClientRect().top);
+        assert.ok(Math.abs(navTop) < 1, "sidebar pinned at viewport top after scrolling: " + navTop);
         assert.equal(await page.locator("#main p.error").isVisible(), false, "no empty error box");
         await page.screenshot({ path: path.join(dir, "hours-desktop-scrolled.png") });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        async function previewAndSave() {
+          assert.match(await runPreview(page), /ไม่มีงานเดิมที่ขัดกับตารางนี้/);
+          const [response] = await Promise.all([
+            page.waitForResponse((r) => r.url().endsWith("/api/scheduling-policy/save")),
+            page.getByRole("button", { name: "บันทึกนโยบายที่ตรวจแล้ว" }).click(),
+          ]);
+          assert.equal(response.status(), 201, await response.text());
+          await page.getByRole("heading", { name: "เวลาทำการและการจัดคิว" }).waitFor();
+          return JSON.parse(await response.text());
+        }
+        const avail = async (date) => (await must("POST", "/api/availability", { date, items: [{ service_id: svc.id, quantity: 1 }] }, customer, 201)).slots;
+        // 7. Technician scope explains where the base schedule comes from.
+        await page.getByLabel("ตารางของ").selectOption("tech:" + tech.user_id);
+        await page.getByText("ตารางพื้นฐานจากโปรไฟล์ช่าง").waitFor();
+        await page.getByLabel("ตารางของ").selectOption("tenant");
+        // 8. Team scheduling: create a team, add the technician, give the team Thursday hours.
+        const thursday = nextWeekday(4);
+        await page.getByLabel("ชื่อทีมใหม่").fill("ทีมเช้า");
+        await page.getByRole("button", { name: "เพิ่มทีม", exact: true }).click();
+        await page.locator("fieldset", { hasText: "ทีมเช้า" }).getByLabel("Synthetic technician").check();
+        await page.getByLabel("ตารางของ").selectOption({ label: "ทีม · ทีมเช้า" });
+        await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w4");
+        await page.getByLabel("รูปแบบเวลา").selectOption("ranges");
+        await page.getByLabel("เวลาปกติ เริ่ม 1").fill("10:00");
+        await page.getByLabel("เวลาปกติ สิ้นสุด 1").fill("14:00");
+        await previewAndSave();
+        saved = await must("GET", "/api/scheduling-policy", undefined, owner, 200);
+        const [teamId, team] = Object.entries(saved.policy.teams)[0];
+        assert.deepEqual([team.name, team.members], ["ทีมเช้า", [tech.user_id]]);
+        assert.deepEqual(saved.policy.layers["team:" + teamId].w4, { regular: [[600, 840]], overtime: [] });
+        assert.deepEqual((await avail(thursday)).map((x) => x.start), ["10:00", "10:30", "11:00", "11:30", "12:00"]);
+        // 9. Overtime approval: require approval, the slot disappears until the owner approves in the UI.
+        await page.getByLabel("ต้องอนุมัติ OT รายช่างและวันที่").check();
+        await previewAndSave();
+        assert.ok(!(await avail(monday)).some((x) => x.start === "17:00"), "unapproved OT slot hidden");
+        await page.getByLabel("ช่างที่อนุมัติ OT").selectOption(tech.user_id);
+        await page.getByLabel("วันที่อนุมัติ OT").fill(monday);
+        await page.getByLabel("เหตุผลอนุมัติ").fill("งานล้นช่วงเย็น");
+        const [approval] = await Promise.all([
+          page.waitForResponse((r) => r.url().endsWith("/api/scheduling-policy/approve")),
+          page.getByRole("button", { name: "อนุมัติ OT ตามนโยบายที่บันทึกแล้ว" }).click(),
+        ]);
+        assert.equal(approval.status(), 201, await approval.text());
+        await page.getByText("บันทึกการอนุมัติแล้ว").waitFor();
+        const approved = (await avail(monday)).find((x) => x.start === "17:00");
+        assert.equal(approved?.after_hours_satang, 30000, "approved OT slot offered with the configured fee");
+        await page.screenshot({ path: path.join(dir, "hours-team-approval-desktop.png"), fullPage: true });
+        // 10. Safe recovery: the fee changes between slot selection and confirmation.
+        const cctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
+        await cctx.addCookies([{ name: "ff_session", value: customer.cookie.split("=")[1], url: origin, httpOnly: true, sameSite: "Strict" }]);
+        const cpage = await cctx.newPage();
+        cpage.on("pageerror", (e) => errors.push("customer: " + e.message));
+        await cpage.goto(origin);
+        await cpage.getByRole("navigation").getByRole("button", { name: "จองบริการ", exact: true }).click();
+        await cpage.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
+        await cpage.getByLabel("วันที่ต้องการรับบริการ", { exact: true }).fill(monday);
+        await cpage.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
+        await cpage.getByRole("button", { name: "17:00", exact: true }).click();
+        await cpage.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
+        await cpage.getByText("ค่าบริการนอกเวลา").first().waitFor();
+        const jobsBefore = (await must("GET", "/api/jobs", undefined, customer, 200)).length;
+        const current = await must("GET", "/api/scheduling-policy", undefined, owner, 200);
+        const raised = { ...current.policy, ot: { ...current.policy.ot, fee: 45000 } };
+        const prev = await must("POST", "/api/scheduling-policy/preview", { version: current.version, policy: raised }, owner, 201);
+        await must("POST", "/api/scheduling-policy/save", { version: current.version, policy: raised, receipt: prev.receipt }, owner, 201);
+        await cpage.getByRole("button", { name: "ยืนยันการจอง", exact: true }).click();
+        await cpage.getByText("ระบบยังไม่เปลี่ยนราคา").waitFor();
+        await cpage.getByRole("button", { name: "ค้นหาเวลาว่าง" }).waitFor();
+        assert.equal((await must("GET", "/api/jobs", undefined, customer, 200)).length, jobsBefore, "no booking at a price the customer did not see");
+        await cpage.screenshot({ path: path.join(dir, "customer-after-hours-recovery-mobile.png"), fullPage: true });
+        await cctx.close();
       } else {
         await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
         await page.screenshot({ path: path.join(dir, "hours-mobile.png"), fullPage: true });

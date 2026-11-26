@@ -639,7 +639,9 @@ export async function showJob(id, ctx) {
                 el(
                   "p",
                   {},
-                  `เพิ่ม ${money(q.delta_satang)} · ${q.extra_min} นาที`,
+                  `เพิ่ม ${money(q.delta_satang)} · ${q.extra_min} นาที` +
+                    (q.after_hours_change_satang ? ` · ค่าบริการนอกเวลา ${money(q.after_hours_change_satang)}` : "") +
+                    ` · ราคารวมหลังอนุมัติ ${money(job.price_satang + q.delta_satang + q.after_hours_change_satang)}`,
                 ),
                 el(
                   "small",
@@ -713,8 +715,8 @@ export async function offers(ctx) {
         el(
           "div",
           { class: "form-grid" },
-          field("เริ่มรับคิว", "start", { type: "time", value: "09:00" }),
-          field("เวลาสิ้นสุด", "end", { type: "time", value: "18:00" }),
+          field("เวลาเริ่มงาน", "start", { type: "time", value: "09:00" }),
+          field("เวลาเลิกงาน (งานต้องเสร็จก่อนเวลานี้)", "end", { type: "time", value: "18:00" }),
         ),
         field("งานสูงสุดต่อวัน", "max_jobs", {
           type: "number",
