@@ -4,7 +4,9 @@
 // Swap one entry here when real screenshots exist; every page using it updates. Never use a mock as 'screenshot'.
 
 export const media = {
-  platform: { kind: 'abstract', viz: 'platform', alt: 'ภาพแสดงแนวคิดแพลตฟอร์ม FindFix' },
+  // render: 'image' → served as a static vector file (/media/<viz>-<tone>.svg) instead of inline SVG.
+  // Used for the hero so its ~150 shapes stay out of the first-frame layout (FF-WEB-004).
+  platform: { kind: 'abstract', viz: 'platform', render: 'image', tone: 'blue', width: 1460, height: 912, alt: 'ภาพแสดงแนวคิดแพลตฟอร์ม FindFix' },
   schedule: { kind: 'abstract', viz: 'schedule', alt: 'ภาพแสดงแนวคิดการจัดตารางงาน' },
   dispatch: { kind: 'abstract', viz: 'dispatch', alt: 'ภาพแสดงแนวคิดการส่งงานให้ทีมช่าง' },
   customers: { kind: 'abstract', viz: 'customers', alt: 'ภาพแสดงแนวคิดประวัติลูกค้า' },

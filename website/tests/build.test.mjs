@@ -122,3 +122,24 @@ test('production output contains no preview review slots and no banned wording',
 test('website assets only', () => {
   assert.ok(readdirSync(dist).includes('_astro'));
 });
+
+test('static visual files are valid standalone SVG (FF-WEB-004)', () => {
+  const dir = join(dist, 'media');
+  const files = readdirSync(dir).filter((f) => f.endsWith('.svg'));
+  assert.ok(files.length >= 1, 'no /media/*.svg emitted');
+  for (const f of files) {
+    const s = readFileSync(join(dir, f), 'utf8');
+    assert.match(s, /^<\?xml version="1.0" encoding="UTF-8"\?>\n<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/, f);
+    assert.ok(!/data-astro-cid/.test(s), `${f} contains Astro scoping attributes (invalid XML)`);
+    assert.ok(!/<script/i.test(s), `${f} must not contain script`);
+  }
+  assert.match(html('index.html'), /<img class="viz-img" src="\/media\/platform-blue\.svg"[^>]*width="1460" height="912"/);
+});
+
+test('startup script does not read layout synchronously (FF-WEB-004 root cause)', () => {
+  const src = readFileSync(new URL('../src/layouts/Base.astro', import.meta.url), 'utf8');
+  const script = src.slice(src.indexOf('<script>'), src.indexOf('</script>', src.indexOf('<script>')));
+  const code = script.replace(/\/\/[^\n]*/g, ''); // ignore comments
+  // Layout reads are only allowed inside event handlers (pointermove), never at startup.
+  assert.ok(!/scrollY|offsetHeight|offsetTop|getComputedStyle/.test(code), 'startup script forces layout');
+});

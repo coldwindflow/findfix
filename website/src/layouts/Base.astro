@@ -56,6 +56,7 @@ const orgLd = {
   </head>
   <body>
     <a class="skip-link" href="#main">ข้ามไปยังเนื้อหาหลัก</a>
+    <span id="top-sentinel" aria-hidden="true" style="position:absolute;top:0;left:0;width:1px;height:8px;pointer-events:none"></span>
     <Header path={clean} />
     <main id="main" tabindex="-1">
       <slot />
@@ -63,9 +64,12 @@ const orgLd = {
     <Footer />
     <script>
       const header = document.querySelector('.site-header');
-      const onScroll = () => header?.classList.toggle('scrolled', window.scrollY > 8);
-      onScroll();
-      window.addEventListener('scroll', onScroll, { passive: true });
+      // "Scrolled" state from an IntersectionObserver sentinel: no scroll listener and no layout read at
+      // startup (reading scrollY here forced the first full layout inside this script — FF-WEB-004).
+      const sentinel = document.getElementById('top-sentinel');
+      if (header && sentinel && 'IntersectionObserver' in window) {
+        new IntersectionObserver(([e]) => header.classList.toggle('scrolled', !e.isIntersecting)).observe(sentinel);
+      }
 
       const btn = document.getElementById('menu-btn');
       const panel = document.getElementById('mobile-nav');

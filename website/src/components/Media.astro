@@ -9,5 +9,7 @@ if (!m) throw new Error(`Media: no entry "${id}" in src/config/media.mjs`);
 <figure class:list={['canvas', `canvas--${tone}`, cls]} data-media={id} data-kind={m.kind}>
   {m.kind === 'screenshot'
     ? <img src={m.src} alt={m.alt} width={m.width} height={m.height} loading={eager ? 'eager' : 'lazy'} decoding="async" />
-    : <div role="img" aria-label={m.alt} style="width:100%;height:100%"><Viz name={m.viz} tone={tone} /></div>}
+    : m.render === 'image'
+      ? <img class="viz-img" src={`/media/${m.viz}-${m.tone ?? 'blue'}.svg`} alt={m.alt} width={m.width} height={m.height} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchpriority={eager ? 'high' : undefined} />
+      : <div role="img" aria-label={m.alt} style="width:100%;height:100%"><Viz name={m.viz} tone={tone} /></div>}
 </figure>

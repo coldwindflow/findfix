@@ -9,8 +9,13 @@ h1, .h2 { letter-spacing: -0.018em; }
 .eyebrow { font-size: 0.875rem; letter-spacing: 0.04em; font-weight: 500; }
 
 /* Frosted header */
-.site-header { background: rgba(255,255,255,.78); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
-.site-header.scrolled { background: rgba(255,255,255,.84); border-bottom-color: rgba(6,35,77,.08); }
+.site-header { background: rgba(255,255,255,.96); }
+.site-header.scrolled { background: rgba(255,255,255,.97); border-bottom-color: rgba(6,35,77,.08); }
+/* Frosted glass only where it is cheap (desktop-class devices); others get the same look, solid */
+@media (hover: hover) and (pointer: fine) {
+  .site-header { background: rgba(255,255,255,.78); -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
+  .site-header.scrolled { background: rgba(255,255,255,.84); }
+}
 .site-header::before { height: 2px; }
 
 /* Hero atmosphere: a whisper of light behind the house + fine dot grid */
@@ -18,11 +23,15 @@ h1, .h2 { letter-spacing: -0.018em; }
   radial-gradient(48% 60% at 78% 38%, rgba(0, 91, 197, .09), transparent 70%),
   radial-gradient(24% 30% at 92% 12%, rgba(255, 193, 7, .10), transparent 70%),
   linear-gradient(180deg, #fff 0%, #fbfcfe 60%, #f3f7fd 100%); }
-.hero::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(6,35,77,.10) 1px, transparent 1.2px); background-size: 22px 22px; mask-image: radial-gradient(55% 60% at 75% 40%, #000, transparent 75%); -webkit-mask-image: radial-gradient(55% 60% at 75% 40%, #000, transparent 75%); opacity: .55; }
+.hero::before { display: none; content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(6,35,77,.10) 1px, transparent 1.2px); background-size: 22px 22px; mask-image: radial-gradient(55% 60% at 75% 40%, #000, transparent 75%); -webkit-mask-image: radial-gradient(55% 60% at 75% 40%, #000, transparent 75%); opacity: .55; }
 .hero > .wrap { position: relative; }
+/* FF-WEB-004: the masked dot grid tripled raster work on load (45–74ms vs 14–26ms, traced);
+   it is drawn only on desktop-class devices, where it is visible and cheap. */
+@media (hover: hover) and (pointer: fine) { .hero::before { display: block; } }
 
 /* Headline: blur-in, phrase by phrase (transform/filter only — text is never hidden) */
-@keyframes blur-in { from { filter: blur(10px); transform: translateY(12px); } to { filter: none; transform: none; } }
+/* FF-WEB-004: transform-only (compositor) — a filter animation on large text repainted every frame during load */
+@keyframes blur-in { from { transform: translateY(14px); } to { transform: none; } }
 .hero h1 .nb { display: inline-block; animation: blur-in .9s var(--ease) both; }
 .hero h1 > span:first-child .nb:nth-child(2) { animation-delay: .08s; }
 .hero h1 > span:last-child .nb:nth-child(1) { animation-delay: .16s; }
@@ -77,3 +86,14 @@ a.row:hover { background: linear-gradient(90deg, rgba(0,91,197,.05), transparent
   .chapter .canvas, .pair .canvas, .detail .canvas { animation: none; }
   .hero-media .house { transform: none !important; }
 }
+
+/* FF-WEB-004: skip first-frame layout of content that starts off-screen */
+.site-footer { content-visibility: auto; contain-intrinsic-size: auto 420px; }
+
+/* FF-WEB-004: the roof is placed onto the house (transform/opacity on the element, composited)
+   instead of drawing its strokes (SVG stroke-dashoffset repainted the SVG on the main thread each frame). */
+.js .brand-roof path { stroke-dasharray: none; stroke-dashoffset: 0; animation: none; }
+@keyframes roof-drop { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: none; } }
+.hero .brand-roof { animation: roof-drop .8s var(--ease) .2s both; }
+@media (prefers-reduced-motion: reduce) { .hero .brand-roof { animation: none; } }
+.canvas .viz-img { width: 100%; height: 100%; object-fit: contain; }
