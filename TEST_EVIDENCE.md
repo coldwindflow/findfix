@@ -3,6 +3,22 @@ Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
 
+
+## M01-R1 remediation (2026-11-27) | implementer: Claude Code | independent reviewer: Codex (pending)
+Environment: Node 22.23.5; project PostgreSQL 18.3 cluster on 55432. Tests use disposable `findfix_test_*` databases with synthetic data and the restricted runtime role. Final run on ea21c06 (the app on 3210 was started afterwards).
+| Command | Result |
+|---|---|
+| `node --test test/*.test.js` | PASS 15/15 (incl. the heavy-route concurrency gate) |
+| `node --env-file=.env scripts/test-integration.js` | PASS 47/47 incl. subtests. Includes recovery.test.js (key rotation grace/expiry/unknown key/mismatch/privilege; verified backup + tampered-expectation failure), membership.test.js (deactivation block/offer release/history/race), quote-into-OT and the per-actor availability throttle. Mid-run, workflow.test.js failed 1 subtest because of the intentional early QUOTE_OUTSIDE_SCHEDULE; the test was restructured to keep acceptance-time atomicity (ea21c06), then the suite passed |
+| `scripts/browser-test.js` (FF_EVIDENCE_DIR/FF_FAILURE_DIR set) | PASS both journeys; tracked screenshots untouched |
+| `scripts/browser-scheduling-test.js` | PASS: hours/OT/fee/overnight/validation, team scheduling, OT approval in the UI, technician scope note, customer fee-change recovery without booking, CRM mobile without overflow, desktop + mobile, non-manager 403 |
+| FF-REVIEW-001 `review-probe.js` | 53/53 PASS |
+| `window-fit-probe.js` | Last start 16:00; 17:30 → 409 |
+| `perf-probe.js` (120 min) | Single call 52/49/88 ms (1/5/20 technicians). The 10-parallel bursts now include immediate 429 SCHEDULER_BUSY above the 6-slot gate (by design) |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+| Local DB (phase 9) | Identity verified: FindFix-only cluster `.local/postgres`, findfix_local, all 28 users @example.test, customer data synthetic. `scripts/backup.js` produced a verified backup (25 tables identical, 0 key rows, no unsafe definer owners) in git-ignored `.local/backups`. Migrations 017–019 and grants applied; 14 jobs intact; app health 200, unauthenticated session 401 |
+Remote CI NOT RUN. Independent review NOT RUN. G0/G1 unchanged.
+
 ## M01-R1 Phase A — tenant-owned scheduling (2026-11-27) | implementer: Claude Code | independent reviewer: Codex (pending)
 Environment: Node 22.23.5 workspace runtime, project PostgreSQL 18.3 loopback cluster 55432; every run uses a fresh `findfix_test_<random>` database (dropped afterwards) and the restricted `findfix_app` role; synthetic data only.
 | Command | Result |

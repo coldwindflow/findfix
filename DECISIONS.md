@@ -22,3 +22,14 @@ Founder mandate "Tenant-Owned Business Hours & Flexible Scheduling Engine": each
 ## V3.4 Founder product direction (DOC-002, 2026-11-27)
 Founder Master Directive V3.4 approves the product direction for Customer Growth & Retention and the prior business proposals (see overlay 05, ADR-V3-016–018 *proposed*). V3.4 supersedes conflicting earlier planning instructions; V3.1–V3.3 requirements and the applicable V2 gates remain. This is product direction only. It does not approve pricing, commissions, reward amounts, budget, new build scope, legal contracts or PDPA arrangements, customer data import or platform projection, channel provider activation, real marketing messages, PSP/payments/custody or production deployment.
 Terminology: canonical intake channels are OWN | MARKETPLACE | FINDFIX_MANAGED | JOB_EXCHANGE (logical contract). The M01 implementation stores `jobs.source` as OWN | MARKETPLACE | REFERRAL. Mapping legacy REFERRAL requires source inspection and a dedicated task (DOC-002-F1); no code changed under DOC-002.
+
+## PENDING FOUNDER — CWF feature-parity scope (recorded 2026-11-27, M01-R1 phase 7)
+These CWF ab78cae behaviours are not reproduced in M01. They are listed in docs/FF004_REGRESSION_MAP.md as intentional differences, but no Founder decision exists for any of them yet. Each needs an explicit accept/defer/build decision. No approval is implied.
+1. Public booking ticket and shareable tracking link/short code (CWF bookingTicket, customerBookingTicketUi, customerTrackingFullReadUi). M01 uses authenticated customer access only.
+2. Device GPS capture/retry at check-in and tracking (CWF trackingGpsRecovery, customerUrgentPreferredTimeGps). M01 disables geolocation (Permissions-Policy) and uses an explicit customer arrival acknowledgement plus stored site coordinates.
+3. CMS page/booking-lane flags (CWF customerAppPageAvailability). M01 uses persisted tenant booking controls only.
+4. External LINE/admin notifications (CWF customerBookingAdminNotifications). M01 writes audit/outbox only; channel activation follows the V3.4 notification gates.
+5. Prepaid, packages, promotions and store purchase (8 CWF files, 56 historical cases). Outside M01.
+6. CWF district zone seeds and map-link parsing (urgentZoneCandidateParity). M01 uses tenant-defined regions and staff classification.
+7. Daily caps for a technician shared by several tenants are counted per tenant, not combined (business rule).
+8. Customers may cancel while the technician is EN_ROUTE, with no cancellation fee (business rule; fees need pricing approval).

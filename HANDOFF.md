@@ -29,3 +29,22 @@ Review focus for Codex: `server/scheduling/policy.js` semantics (hard date rules
 - Planning files took the V3.4 versions; live status files received deltas only. See TASKS.md (DOC-002, DOC-002-F1).
 - Open conflict: implementation source REFERRAL vs the canonical JOB_EXCHANGE/FINDFIX_MANAGED (DOC-002-F1).
 - Next: resume the M01-R1 remediation phases. V3.4 features are not authorized for build by this update.
+
+
+## M01-R1 remediation handoff (Claude Code → Codex independent review), 2026-11-27
+- **State:** `milestone/01-local`. Codex was idle when work resumed (CPU 0, no writes) and the tree was clean.
+- **Local runtime:** findfix_local was backed up and verified, then migrated to 019 with grants applied. The app runs on 127.0.0.1:3210, started from this session (`.local/app-3210.log`). Stop it before running the test harness, which binds the same port from `.env`.
+- **Review in separate commits:**
+
+| Commit | What to check |
+|---|---|
+| d5f80f0 | Throttle and heavy gate placement vs pool exhaustion |
+| ee0f438 | Migration 018 definer functions, the grace window, rotation ordering and backup key exclusion. **Security-sensitive.** |
+| 280282a | Deactivation lock and race |
+| c834db5 + ea21c06 | Quote validation and fee arithmetic; the workflow test was restructured, not weakened |
+| 0bd8cd7 | Responsive CSS |
+| fef5920 | Browser test configuration |
+| 224c212 | DOC-002 (docs only) |
+
+- **Plus:** Phase A (e8647f3, e1d9401) and DOC-002-F1 (REFERRAL vs the canonical intake channels).
+- **Tests to rerun:** `npm test`, `node --env-file=.env scripts/test-integration.js`, `scripts/browser-test.js` and `scripts/browser-scheduling-test.js` with FF_EVIDENCE_DIR/FF_FAILURE_DIR set, and `C:\Projects\FindFix-Review-Evidence\probes\review-probe.js`.

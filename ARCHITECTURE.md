@@ -22,3 +22,11 @@ V3.4 (DOC-002, 2026-11-27): the canonical contracts now live in overlay 01 (V3.1
 - shared notification/retention infrastructure on the existing S02/S06/S10/S13;
 - finance and attribution in 03, and T13–T35 in 04.
 Repository evidence (2026-11-27): no CDP, notification, retention, campaign or attribution engine exists yet. Only audit/outbox rows (`server/lib.js` audit()) and the scheduling/booking core exist. Future work must extend those, not add parallel engines. No physical schema is approved.
+
+
+M01-R1 remediation (2026-11-27):
+- **Rate limits and compute gate.** `rateLimit()` limits availability to 60/min per actor and 600/min per tenant, and policy preview/save to 30/min per actor. Counters are hashed and kept outside the request transaction. Heavy scheduling routes take a per-process slot (6) before acquiring a DB connection; excess requests get 429 SCHEDULER_BUSY with Retry-After.
+- **Signing-key rotation.** Migration 018 adds `authz.signature_valid()`: the current key, or the previous key until `previous_valid_until`. Rotation runs through `scripts/rotate-context-key.js`.
+- **Backups.** `scripts/backup.js` excludes the key data, then verifies a disposable restore: content hashes, definer ownership, RLS without context and key unreadability.
+- **Technician deactivation** is refused while the technician holds assigned or future work; pending offers are released and jobs left without offers fall back to the admin queue.
+- **Quote extensions.** Proposals are validated against the effective schedule and calendar. Any after-hours fee change is stored on the quote (migration 019) and applied only when the customer accepts it explicitly.

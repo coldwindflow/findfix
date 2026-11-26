@@ -24,3 +24,22 @@ FINDFIX-DOC-002 | DONE 2026-11-27 (V3.4 reconciled directly; no intermediate V3.
 Every live V3.0 line was verified present in the V3.4 files, except the two intended amendments in overlay 01 (intake channels, ownership scope). README overlay hashes were verified. Live status files only received V3.4 deltas. BASELINE_V2 and TEST_EVIDENCE.md were unchanged. Overlay 04 now holds T01–T35; T13–T35 are NOT RUN. No application source or migration was changed by DOC-002.
 FINDFIX-DOC-002-F1 | OPEN (needs Founder/CTO assignment) | Map implementation `jobs.source` (OWN/MARKETPLACE/REFERRAL) to the V3.4 canonical intake channels (OWN/MARKETPLACE/FINDFIX_MANAGED/JOB_EXCHANGE). It must preserve immutable original acquisition plus the transfer chain and must not change fees retroactively. Requires a source inspection and a migration review; not started.
 V3.4 feature backlog (S02/S06/S10/S13/S01/S04/S05/S08/S15/S16 amendments in overlay 02) | NOT STARTED | Product direction approved; build scope, legal/PDPA, channels and sequencing need separate approval. Tenant transactional notifications and retention are core, but no task is authorized yet.
+
+M01-R1 remediation phases | IMPLEMENTED BY CLAUDE CODE 2026-11-27 / INDEPENDENT REVIEW PENDING CODEX | Commits:
+- d5f80f0: rate limits and compute gate (P2-1 rest).
+- c834db5 + ea21c06: OT approval/team browser tests, technician-hours clarity, AFTER_HOURS recovery, no silent price increase.
+- 0bd8cd7: responsive CRM tables (P2-2).
+- ee0f438: key rotation and verified backups (P2-3).
+- 280282a: deactivation protection (P2-4).
+- fef5920: browser URL/port/evidence configurable (P2-6).
+- DECISIONS.md: CWF parity decisions recorded as PENDING FOUNDER (P2-5).
+- Local DB and app (phase 9): verified backup, migrations 017–019 and grants applied to findfix_local, app on 127.0.0.1:3210.
+Evidence: TEST_EVIDENCE.md "M01-R1 remediation".
+Independent Scheduling Review (Phase A e8647f3/e1d9401) | PENDING CODEX | Claude Code implemented it and does not certify it.
+M01-R1 P3 dispositions | DONE (documented):
+- Register 409 email enumeration is accepted for signup UX and throttled (30/15 min per IP); revisit with an external identity provider.
+- POST 201 for commands is kept as the client/test contract.
+- LIMIT 200 lists are kept at M01 scale; pagination comes with S02/S13 scale work.
+- The tenant-wide calendar lock is kept for correctness (availability 49–88 ms measured); revisit at load testing.
+- The accountant role sees its account page only until S07 finance exists.
+- The date input follows the browser locale (native control).
