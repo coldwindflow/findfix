@@ -2,6 +2,7 @@
 const { fail, text, integer, uuid, hash, canonical, audit } = require("./lib");
 const { ownCustomer, staff } = require("./business");
 const { rateLimit } = require("./auth");
+const { CHANNELS, channelActive } = require("./channels");
 const {
   durationPresets,
   dateText,
@@ -298,8 +299,9 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
       eligible=eligible.filter(t=>t.after_hours_satang===fee);
       const tech = mode === "scheduled" ? eligible[0].id : null;
       const source = ctx.role === "customer" ? "OWN" : b.source || "OWN";
-      if (!["OWN", "MARKETPLACE", "REFERRAL"].includes(source))
-        fail(400, "INVALID_SOURCE");
+      if (!CHANNELS.includes(source)) fail(400, "INVALID_SOURCE");
+      if (source !== "OWN" && !(await channelActive(db, ctx, source)))
+        fail(403, "CHANNEL_INACTIVE");
       const job = (
         await db.query(
           `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang)

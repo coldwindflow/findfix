@@ -233,7 +233,7 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
       },
     );
     await t.test(
-      "one calendar prevents OWN/MARKETPLACE/REFERRAL races, caps apply, locked days cannot be closed",
+      "one calendar prevents races across all four intake channels, caps apply, locked days cannot be closed",
       async () => {
         const raced = {
           ...booking,
@@ -242,15 +242,21 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
           customer_id: crm.id,
           technician_id: tech.user_id,
         };
+        // Platform-side fixture: only the owner database role may activate channels.
+        for (const channel of ["MARKETPLACE", "FINDFIX_MANAGED", "JOB_EXCHANGE"])
+          await admin.query(
+            "INSERT INTO tenant_channels(tenant_id,channel,active,reason) VALUES($1,$2,true,'synthetic four-channel collision fixture')",
+            [a.tenant_id, channel],
+          );
         const results = await Promise.all(
-          ["OWN", "MARKETPLACE", "REFERRAL"].map((source) =>
+          ["OWN", "MARKETPLACE", "FINDFIX_MANAGED", "JOB_EXCHANGE"].map((source) =>
             h.request("POST", "/api/jobs", { ...raced, source }, a, {
               "Idempotency-Key": randomUUID(),
             }),
           ),
         );
         assert.equal(results.filter((r) => r.status === 201).length, 1);
-        assert.equal(results.filter((r) => r.status === 409).length, 2);
+        assert.equal(results.filter((r) => r.status === 409).length, 3);
         const reserved = results.find((r) => r.status === 201).data;
         await assert.rejects(
           h.tenantTx(a, (c) =>

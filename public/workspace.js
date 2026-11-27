@@ -21,6 +21,7 @@ import {
   badge,
   download,
   roleName,
+  channelLabel,
 } from "./ui.js";
 import { api, post, command } from "./api.js";
 import { showJob } from "./jobs.js";
@@ -249,7 +250,7 @@ export async function calendar(ctx) {
                     el(
                       "small",
                       {},
-                      `${j.duration_min} นาที + เวลาเดินทาง ${j.buffer_min} นาที · ${j.source}`,
+                      `${j.duration_min} นาที + เวลาเดินทาง ${j.buffer_min} นาที · ${channelLabel(j.source)}`,
                     ),
                   ),
                   el(

@@ -267,3 +267,6 @@ export function siteCoordinates(data) {
     ]),
   );
 }
+
+export const channelLabel = (source) =>
+  ({ OWN: "ร้านรับงานเอง", MARKETPLACE: "ตลาดกลาง FindFix", FINDFIX_MANAGED: "FindFix จัดการให้", JOB_EXCHANGE: "รับงานต่อจากเครือข่าย" })[source] || source;

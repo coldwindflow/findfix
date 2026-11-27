@@ -16,6 +16,7 @@ import {
   money,
   datetime,
   badge,
+  channelLabel,
 } from "./ui.js";
 import { api, post, command } from "./api.js";
 import { head, satang, jobTable } from "./workspace.js";
@@ -121,7 +122,7 @@ export async function showJob(id, ctx) {
         "div",
         { class: "row spread" },
         badge(job.state),
-        el("small", {}, job.source),
+        el("small", {}, channelLabel(job.source)),
       ),
       el(
         "div",

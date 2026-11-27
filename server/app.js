@@ -54,6 +54,7 @@ function createApp(db, config, dependencies = {}) {
   }
   installAuth(app, db, route, config.origin);
   installBusiness(route);
+  require("./channels").installChannels(route);
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
   installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });
   app.get("/api/health", async (req, res, next) => {
