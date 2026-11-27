@@ -59,6 +59,8 @@ async function audit(db, ctx, action, entityId, detail = {}) {
     "INSERT INTO outbox(tenant_id,event_type,entity_id) VALUES($1,$2,$3)",
     [ctx.tenant_id, action, entityId],
   );
+  // Same transaction as the business change: a notification is planned if and only if the change commits.
+  await require("./notify").planFor(db, ctx, action, entityId);
 }
 module.exports = {
   HttpError,

@@ -53,12 +53,13 @@ function startWorker(db) {
     running = true;
     try {
       await sweep(db);
+      await require("./notify").deliverDue(db);
     } catch (e) {
-      console.error("Offer expiry failed", { code: e.code || e.name });
+      console.error("Background work failed", { code: e.code || e.name });
     } finally {
       running = false;
     }
-  }, 60000);
+  }, Number(process.env.WORKER_INTERVAL_MS) >= 500 ? Number(process.env.WORKER_INTERVAL_MS) : 60000);
   timer.unref();
   return () => clearInterval(timer);
 }

@@ -36,6 +36,10 @@ async function grant() {
     await db.query("REVOKE UPDATE ON tenants FROM findfix_app");
     // DOC-002-F1: only the platform operator activates intake channels.
     await db.query("REVOKE INSERT,UPDATE,DELETE ON tenant_channels FROM findfix_app");
+    // M02 Phase B: delivery evidence is append-only; notifications are never deleted and only workflow columns change.
+    await db.query("REVOKE UPDATE,DELETE ON notification_attempts,notification_sandbox FROM findfix_app");
+    await db.query("REVOKE UPDATE,DELETE ON notifications FROM findfix_app");
+    await db.query("GRANT UPDATE(status,status_reason,attempts,next_attempt_at,provider,provider_ref,sent_at,delivered_at,read_at,updated_at) ON notifications TO findfix_app");
     await db.query(
       "GRANT UPDATE(name,timezone,buffer_min,step_min,version,scheduled_enabled,urgent_enabled,zone_filter,published_days_only) ON tenants TO findfix_app",
     );

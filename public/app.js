@@ -14,7 +14,8 @@ const root = document.querySelector("#app");
 let current = "dashboard";
 let renderVersion = 0;
 import {hours} from "./hours.js";
-const views = {hours,
+import {notifications} from "./notifications.js";
+const views = {hours,notifications,
   dashboard,
   calendar,
   jobs,
@@ -37,6 +38,7 @@ const labels = {
   booking: ["＋", "จองบริการ"],
   locations: ["⌂", "ข้อมูลและสถานที่"],
   offers: ["◷", "งานด่วนที่เสนอ"],
+  notifications: ["◔", "การแจ้งเตือน"],
 };
 const menus = {
   owner: [
@@ -47,6 +49,7 @@ const menus = {
     "catalog",
     "team",
     "settings",
+    "notifications",
   ],
   admin: [
     "dashboard",
@@ -56,10 +59,11 @@ const menus = {
     "catalog",
     "team",
     "settings",
+    "notifications",
   ],
-  dispatcher: ["dashboard", "calendar", "jobs", "business", "team"],
-  technician: ["jobs", "offers"],
-  customer: ["booking", "jobs", "locations"],
+  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "notifications"],
+  technician: ["jobs", "offers", "notifications"],
+  customer: ["booking", "jobs", "locations", "notifications"],
   accountant: ["dashboard"],
 };
 export async function navigate(view = current) {
