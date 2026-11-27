@@ -61,7 +61,7 @@ test("subscriptions are enforced server-side and the platform stays separate fro
       assert.equal((await h.request("GET", "/api/jobs", undefined, { cookie: P.cookie, csrf: P.csrf })).status, 401);
       assert.equal((await h.request("POST", "/api/platform/plans", { code: "x1" }, { cookie: P.cookie, csrf: "wrong" })).status, 403, "CSRF is enforced");
       assert.equal((await pok("GET", "/api/platform/session", undefined, P, 200)).role, "admin");
-      assert.equal((await pok("GET", "/api/platform/plans", undefined, S, 200)).plans.length, 0, "support may read");
+      assert.ok(Array.isArray((await pok("GET", "/api/platform/plans", undefined, S, 200)).plans), "support may read (plans are global, so other suites may have created some)");
       assert.equal((await h.request("POST", "/api/platform/plans", { code: "nope", name: "x" }, S)).status, 403, "support may not write");
       const extra = await login(root);
       await pok("POST", "/api/platform/logout", {}, extra, 201);

@@ -223,6 +223,7 @@ test("inventory: weighted-average valuation, concurrency, no duplicate deduction
       await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days')", [owner.tenant_id, plan]);
       for (const [m, p] of [["GET", "/api/inventory/items"], ["GET", "/api/purchases"], ["GET", "/api/suppliers"], ["POST", "/api/inventory/receipts"]]) assert.equal((await h.request(m, p, m === "POST" ? {} : undefined, accountant, { "Idempotency-Key": randomUUID() })).data.error, "PLAN_FEATURE_REQUIRED", p);
       await admin.query("DELETE FROM subscriptions WHERE tenant_id=$1", [owner.tenant_id]);
+      await admin.query("DELETE FROM plans WHERE id=$1", [plan]);
     });
   } finally {
     await h.close();
