@@ -241,8 +241,39 @@ export function parseExtraWindows(value) {
     return { startMin: toMinute(match[1]), endMin: toMinute(match[2]) };
   });
 }
+const mapLinkMessages = {
+  SHORT_LINK_NOT_SUPPORTED: "ลิงก์สั้นอ่านพิกัดไม่ได้ กรุณาเปิดลิงก์แล้วคัดลอกลิงก์เต็มจากแถบที่อยู่ หรือกรอกละติจูด/ลองจิจูดด้านล่างเอง",
+  UNSUPPORTED_MAP_PROVIDER: "รองรับเฉพาะลิงก์ Google Maps, Apple Maps และ OpenStreetMap หรือกรอกพิกัดเอง",
+  COORDINATES_NOT_FOUND: "ไม่พบพิกัดในลิงก์นี้ กรุณาเลือกหมุดบนแผนที่แล้วคัดลอกลิงก์ใหม่ หรือกรอกพิกัดเอง",
+  COORDINATES_OUT_OF_RANGE: "พิกัดในลิงก์ไม่ถูกต้อง",
+  INVALID_MAP_LINK: "ลิงก์ไม่ถูกต้อง ต้องเป็นลิงก์ https เท่านั้น",
+  TOO_MANY_REQUESTS: "ลองบ่อยเกินไป กรุณารอสักครู่",
+};
+function mapLinkField() {
+  const input = el("input", { type: "url", inputmode: "url", autocomplete: "off", "aria-label": "ลิงก์แผนที่", placeholder: "https://www.google.com/maps/..." });
+  const note = el("small", { class: "hint", role: "status" }, "วางลิงก์ Google Maps / Apple Maps / OpenStreetMap เพื่อกรอกพิกัดอัตโนมัติ หรือกรอกพิกัดเอง");
+  const run = async (trigger) => {
+    const form = input.closest("form");
+    if (!input.value.trim()) return;
+    trigger.disabled = true;
+    try {
+      const { api } = await import("./api.js");
+      const r = await api("/map-links/resolve", { method: "POST", body: { url: input.value } });
+      form.elements.latitude.value = r.lat;
+      form.elements.longitude.value = r.lng;
+      note.textContent = "อ่านพิกัดแล้ว: " + r.lat + ", " + r.lng + " (ตรวจสอบก่อนบันทึก)";
+    } catch (e) {
+      note.textContent = mapLinkMessages[e.code] || e.message;
+    } finally {
+      trigger.disabled = false;
+    }
+  };
+  const read = el("button", { type: "button", class: "btn small", onclick: (e) => run(e.currentTarget) }, "อ่านพิกัดจากลิงก์");
+  return el("div", { class: "field" }, el("span", {}, "ลิงก์แผนที่ (ถ้ามี)"), el("div", { class: "row" }, input, read), note);
+}
 export function coordinateFields() {
   return [
+    mapLinkField(),
     field("ละติจูด (ถ้ามี)", "latitude", {
       type: "number",
       step: "any",

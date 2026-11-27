@@ -118,6 +118,7 @@ export async function showJob(id, ctx) {
     ];
     const progressIndex = progress.indexOf(job.state);
     body.append(
+      ticketBlock(job, ctx),
       el(
         "div",
         { class: "row spread" },
@@ -822,4 +823,32 @@ export async function offers(ctx) {
       available,
     ),
   );
+}
+
+// M02: booking ticket with a shareable tracking link (customer for own jobs, staff for tenant jobs).
+function ticketBlock(job, ctx) {
+  const role = ctx.session.role;
+  if (!["owner", "admin", "dispatcher", "customer"].includes(role)) return null;
+  const box = el("section", { class: "card stack", "aria-label": "ตั๋วนัดหมาย", "data-ticket": job.id }, el("p", { role: "status" }, "กำลังโหลดตั๋วนัดหมาย…"));
+  const staff = role !== "customer";
+  async function draw() {
+    try {
+      const t = await api(`/jobs/${job.id}/ticket`);
+      const link = el("input", { readonly: true, value: t.tracking_url || "", "aria-label": "ลิงก์ติดตามงาน", class: "tracking-url" });
+      box.replaceChildren(
+        el("strong", {}, `ตั๋วนัดหมาย · หมายเลขอ้างอิง ${t.reference}`),
+        t.tracking_url
+          ? el("div", { class: "stack" }, link, el("div", { class: "row" },
+              button("คัดลอกลิงก์", async () => { try { await navigator.clipboard.writeText(t.tracking_url); toast("คัดลอกลิงก์แล้ว"); } catch { link.select(); toast("เลือกลิงก์แล้ว กด Ctrl+C เพื่อคัดลอก"); } }, "small"),
+              staff ? button("เพิกถอนลิงก์", async () => { await post(`/jobs/${job.id}/tracking-link`, { action: "revoke" }); toast("เพิกถอนลิงก์แล้ว"); await draw(); }, "ghost small") : null))
+          : el("p", { class: "hint" }, t.tracking_enabled ? "ลิงก์ติดตามถูกเพิกถอนหรือหมดอายุแล้ว" : "ยังไม่ได้เปิดใช้ลิงก์ติดตามงาน"),
+        staff && t.tracking_enabled ? button(t.tracking_url ? "ออกลิงก์ใหม่" : "ออกลิงก์ติดตามใหม่", async () => { await post(`/jobs/${job.id}/tracking-link`, { action: "issue" }); toast("ออกลิงก์ใหม่แล้ว ลิงก์เดิมใช้ไม่ได้"); await draw(); }, "small") : null,
+        button("พิมพ์ / บันทึกเป็น PDF", () => window.print(), "ghost small no-print"),
+      );
+    } catch (e) {
+      box.replaceChildren(el("p", { class: "error", role: "alert" }, e.message));
+    }
+  }
+  draw();
+  return box;
 }
