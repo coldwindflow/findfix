@@ -33,7 +33,7 @@ async function load() {
   const [title, hint] = labels[v.state] || [v.state, ""];
   const when = new Intl.DateTimeFormat("th-TH", { timeZone: v.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date(v.start_at));
   main.replaceChildren(
-    el("p", { class: "workspace-tag" }, v.tenant_name),
+    el("p", { class: "hint", "data-tenant": "" }, v.tenant_name),
     el("h1", {}, title),
     el("p", {}, hint),
     el("dl", { class: "ticket" },

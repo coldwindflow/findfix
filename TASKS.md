@@ -43,3 +43,16 @@ M01-R1 P3 dispositions | DONE (documented):
 - The tenant-wide calendar lock is kept for correctness (availability 49–88 ms measured); revisit at load testing.
 - The accountant role sees its account page only until S07 finance exists.
 - The date input follows the browser locale (native control).
+
+
+FINDFIX-M02 | IMPLEMENTED LOCALLY BY CLAUDE CODE 2026-11-28 / INDEPENDENT REVIEW PENDING | Branch milestone/02-business-operations (worktree C:\Projects\FindFix-M02) from f9478f4; milestone/01-local untouched for REVIEW-002. Local synthetic data only. Commits:
+- 1c81c27 DOC-002-F1 job-source integrity (migration 020) - DONE (supersedes the OPEN DOC-002-F1 entry above).
+- 982dce6 shared notification infrastructure (021).
+- b943ca9 public tracking links and map-link parsing (022).
+- 6ce982e quotations, invoices, receipts, manual payments (023).
+- 94c4eaf job costs, compensation records, profitability (024).
+- 41e0dec warranty (025). a7593ff retention and repeat booking (026).
+- 599787e finance/after-sales/retention UI and the M02 end-to-end journey.
+Migrations 020-026 each have a rollback script in migrations/rollback/. Independent review REQUIRED for: 020, 021 (authenticated_tenant scope and RLS), 022 (tokens, definer function), 023/024 (financial integrity), 025/026 (RLS and guard flags).
+Deferred by mandate (preserved in backlog): device GPS tracking, prepaid balances, package custody, cross-tenant workforce caps, cancellation fees, live marketplace, platform marketing campaigns, referral reward payouts, Supplier Network.
+Not done / blockers: external notification adapters (EMAIL/SMS/LINE/PUSH) need provider contracts, credentials and PDPA review; tax-document compliance needs accounting/legal review; server-side PDF; logo upload; credit notes; remote CI; real-device mobile; REVIEW-002 findings, if any, must be incorporated.

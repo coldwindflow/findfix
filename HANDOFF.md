@@ -48,3 +48,12 @@ Review focus for Codex: `server/scheduling/policy.js` semantics (hard date rules
 
 - **Plus:** Phase A (e8647f3, e1d9401) and DOC-002-F1 (REFERRAL vs the canonical intake channels).
 - **Tests to rerun:** `npm test`, `node --env-file=.env scripts/test-integration.js`, `scripts/browser-test.js` and `scripts/browser-scheduling-test.js` with FF_EVIDENCE_DIR/FF_FAILURE_DIR set, and `C:\Projects\FindFix-Review-Evidence\probes\review-probe.js`.
+
+
+## M02 handoff (Claude Code, 2026-11-28)
+- **State:** branch milestone/02-business-operations (worktree C:\Projects\FindFix-M02). milestone/01-local is untouched at f9478f4 for REVIEW-002. A clean CI worktree C:\Projects\FindFix-M02-ci runs regressions on port 3221 (ci.sh / ci-full.sh are local helpers, not committed).
+- **Local runtime:** dev database findfix_m02 (own signing and tracking keys in the ignored .env, port 3220). The M01 app on 3210 is unrelated.
+- **Resume:** run npm run test:integration, npm test, npm run test:browser, test:browser:scheduling and test:browser:m02 (set FF_EVIDENCE_DIR/FF_FAILURE_DIR). scripts/test-files.js runs selected integration files on a disposable database.
+- **Review these commits independently (highest risk first):** 022 (token model, definer projection), 023 and 024 (money, immutability, concurrency), 021 (RLS, worker scope in authenticated_tenant), 020 (migration and channel gate), 025/026 (RLS, schedule guard flag), notify/index.js planner inside audit().
+- **If REVIEW-002 reports defects affecting these areas,** merge the verified fixes before dependent acceptance.
+- **Next recommended milestone:** M03 - external channel adapter behind the existing boundary (needs provider/legal approval), server-side PDF, credit notes and VAT-exclusive option after accounting review, production-like deployment rehearsal and remote CI.

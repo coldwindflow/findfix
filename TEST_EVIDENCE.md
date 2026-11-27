@@ -113,3 +113,19 @@ Browser failure investigations found a confirmation toast cleared during same-pa
 | Independent review by Claude Code / remote CI | NOT RUN |
 
 Additional coverage includes multi-window days, preservation of breaks and committed appointments, atomic skill replacement and stale edits, overlapping geographic regions, role boundaries, tenant isolation, and the assigned-only site location projection. Published-day filtering is opt-in. Region overlap precedence is an explicit unique priority set by a tenant administrator. Local GPS fixtures are synthetic coordinate pairs. Device geolocation, public tracking links and all historical CWF UI cases remain outside these executed assertions. For per-file coverage see docs/FF004_REGRESSION_MAP.md.
+
+
+## M02 business operations (2026-11-28) | implementer: Claude Code | independent reviewer: PENDING
+Environment: Node 22.23.5; project PostgreSQL 18.3 cluster; clean CI worktree on port 3221; disposable synthetic databases; no external service contacted. Final run at commit 62500a1.
+| Command | Result |
+|---|---|
+| `node --test test/*.test.js` | PASS 19/19 (adds VAT-extraction and taxpayer-id fixtures, map-link parsing incl. SSRF refusals) |
+| `node --env-file=.env scripts/test-integration.js` | PASS 105/105 (job-source, notifications, tracking, map links, finance, costs, warranty, retention, rollback 026-020 and re-apply, pre-migration backup restore) |
+| `scripts/browser-test.js` (M01 journeys) | PASS |
+| `scripts/browser-scheduling-test.js` | PASS |
+| `scripts/browser-m02-test.js` | PASS: setup, booking, notification, public tracking, execution, completion, invoice, partial/full manual payments (over-collection refused), receipts, PDF (%PDF header, >4 KB), expense, profit, warranty request, service reminder, repeat booking; desktop and mobile, no overflow, no console errors |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+| Dev database findfix_m02 | verified backup (restore, table hashes, no key rows, no unsafe definer owners), migrated to 026, grants applied |
+Financial correctness: expected values were worked by hand before the assertions (VAT 123,400 incl. 7% = 8,073; net 115,327; margin 5,665 bp; discount, partial-payment, refund and receivable balances; period summary). Two hand calculations were wrong and corrected from a re-checked division; no production code was changed to satisfy a test.
+Intermediate CI heads: b943ca9 unit 19 / integration 72, 6ce982e 80, 94c4eaf 87, a7593ff 103.
+NOT RUN: remote CI, T13-T35 as formal gates (M02 tests are supporting evidence only), real-device mobile, any external channel delivery, notification settings/template screens in the browser journey. Independent review NOT RUN.

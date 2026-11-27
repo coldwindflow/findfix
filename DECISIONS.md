@@ -33,3 +33,21 @@ These CWF ab78cae behaviours are not reproduced in M01. They are listed in docs/
 6. CWF district zone seeds and map-link parsing (urgentZoneCandidateParity). M01 uses tenant-defined regions and staff classification.
 7. Daily caps for a technician shared by several tenants are counted per tenant, not combined (business rule).
 8. Customers may cancel while the technician is EN_ROUTE, with no cancellation fee (business rule; fees need pricing approval).
+
+## M02 Founder authorization and implementer design decisions (2026-11-28)
+Source: the FINDFIX-M02 mandate. Founder authorized local development and synthetic testing only (no production, real customer data, real messages, payments, pricing, legal contracts or external activation), accepted the eight CWF dispositions proposed by DOC-002-F1-PREP and authorized the bounded DOC-002-F1 implementation.
+
+Accepted CWF dispositions: (1) public ticket/tracking: IMPLEMENTED; (2) device GPS: DEFERRED; (3) CMS page flags: RETAINED persisted tenant controls; (4) LINE/admin notifications: transactional boundary IMPLEMENTED, channels inactive; (5) prepaid/packages: DEFERRED; (6) tenant service zones RETAINED, map-link parsing IMPLEMENTED; (7) per-tenant daily caps RETAINED; (8) no cancellation fee RETAINED, fees DEFERRED.
+
+Implementer decisions made inside that authorization (assumptions; none implies pricing, legal, PDPA or tax approval - each needs CTO/Founder awareness):
+1. **VAT:** only VAT-inclusive pricing is supported; VAT is extracted from the customer-approved total so approved prices never change. VAT-exclusive documents are deferred.
+2. **Tax documents:** TAX_INVOICE is issued only for a VAT-registered tenant with legal name, address and a valid 13-digit taxpayer id (check digit). The system does NOT claim Revenue Department compliance (mandatory fields, e-Tax, retention). Accounting/legal review is required before any real use.
+3. **PDF:** export uses the browser print stylesheet (Save as PDF). Server-side PDF is deferred to avoid a headless-browser runtime dependency; Playwright produced evidence PDFs.
+4. **No credit notes in M02:** refunds are explicit payment reversal records; an invoice can be voided only when net payments are zero.
+5. **Branding:** legal name, accent colour, footer, number prefixes. No logo upload.
+6. **Channels:** EMAIL/SMS/LINE/PUSH have declared boundaries and no adapter, so they stay inactive. The local sandbox captures messages for development only and is refused in production.
+7. **Public tracking** is read-only and exposes no contact data, address, price or internal ids. The token is HMAC-derived (TRACKING_LINK_KEY), only its hash is stored, and it travels in the URL fragment. Staff can see links through the ticket and in queued notification bodies.
+8. **Retention reminders** are classified transactional (purpose service_recurrence, legal basis contract performance). That classification is an implementer assumption pending PDPA/legal review; promotional delivery is hard-disabled in code.
+9. Quote follow-up defaults to 3 days after issue (tenant setting 0-30; 0 disables).
+10. **Compensation** records are manual entries; payee kind must match the technician employment type. No wage computation, deduction or commission rate exists.
+11. **Warranty issuance** happens when a job is accepted and a per-service policy is active; policy changes never alter issued warranties.

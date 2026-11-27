@@ -51,3 +51,6 @@ No PSP, real charges, custody, customer-data import, production deployment or CW
 
 
 V3.4 control kit reconciled into this live repository under DOC-002 (2026-11-27): planning documents only; live TASKS/HANDOFF/TEST_EVIDENCE and BASELINE_V2 preserved. FIRST_TASK.md is historical (discovery completed as FF-001).
+
+
+M02 business operations is implemented on branch milestone/02-business-operations (local, synthetic data). See TASKS.md, HANDOFF.md and TEST_EVIDENCE.md.

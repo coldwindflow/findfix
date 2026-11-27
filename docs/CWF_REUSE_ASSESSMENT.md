@@ -86,3 +86,10 @@ UI reuse (per component; no full rewrite approved):
 ## Blockers
 - Implementation remains BLOCKED pending G0/G1 founder approvals (TASKS.md, V3 04).
 - FF-002: CWF baseline executed (see TEST_EVIDENCE.md). The browser E2E scenarios (Playwright, scheduled-booking UI) are NOT RUN because Playwright is not a CWF dependency and installing it was outside the approved scope. FindFix parity cannot be claimed until the ported suite passes on FindFix.
+
+
+## M02 reuse record (2026-11-28, implementation-author note)
+- **Booking ticket / tracking:** CWF server/services/booking/bookingTicket.js builds a ticket containing the customer name, phone and exact total and is addressed by booking_code; server/services/public/trackingPrivacy.js adds signed selection references and phone lookup. M02 kept the idea of an HMAC-signed reference and constant-time handling but implemented an original design: a hashed capability token in the URL fragment, a fixed minimal projection with no contact data, address, price or ids, uniform 404s and throttling (anti-enumeration is a mandate requirement that booking-code plus phone lookup does not give). No CWF code was copied.
+- **Notifications:** CWF notification code is LINE-specific and coupled to CWF production flows (customerBookingAdminNotifications, prepaidLineNotification). M02 extended FindFix's own outbox/audit pattern with a provider boundary; nothing was copied and no CWF credential or channel was used.
+- **Scheduling, dispatch and lifecycle** continue to reuse the CWF algorithms recorded earlier; M02 did not change them.
+- CWF source was inspected read-only; CWF was not modified.

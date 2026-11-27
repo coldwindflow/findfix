@@ -30,3 +30,15 @@ M01-R1 remediation (2026-11-27):
 - **Backups.** `scripts/backup.js` excludes the key data, then verifies a disposable restore: content hashes, definer ownership, RLS without context and key unreadability.
 - **Technician deactivation** is refused while the technician holds assigned or future work; pending offers are released and jobs left without offers fall back to the admin queue.
 - **Quote extensions.** Proposals are validated against the effective schedule and calendar. Any after-hours fee change is stored on the quote (migration 019) and applied only when the customer accepts it explicitly.
+
+
+M02 business operations (2026-11-28, branch milestone/02-business-operations). Mapped to existing backlog, no new epics: DOC-002-F1 -> S04 channel contract; notifications -> V3.4 shared notification/retention on S10/S13; ticket/tracking -> S05; map links -> S04 intake; finance/costs -> S07 (S05-S08 reconciliation); warranty -> S08; retention -> S02/S06/S10/S13.
+- **Job source (migration 020):** canonical channels, immutable source, platform-controlled tenant_channels (runtime role SELECT-only), OWN fee zero by check.
+- **Notifications (021):** planning inside the business transaction via audit(); send-time eligibility; honest states (in-app delivered, sandbox sent, external inactive); append-only evidence; worker scope 'notify' in authenticated_tenant().
+- **Tracking (022):** capability token, hash stored, SECURITY DEFINER projection owned by findfix_authz with fixed minimal output.
+- **Finance (023):** immutable issued documents, DB-enforced arithmetic and payment limits, per-year gapless numbering, manual payments and refunds as records.
+- **Costs (024):** append-only costs/compensation with bounded reversals; profit from the live invoice net of VAT.
+- **Warranty (025):** policy snapshot at issuance, forward-only requests, bounded audited adjustments.
+- **Retention (026):** schedules per customer/asset/service, versioned reminder planning, OWN-only repeat bookings, quote follow-up.
+Invariants: money is integer satang; no secret in the database; no destructive edit of financial history; no external send without a configured adapter; the notification worker cannot read financial documents (follow-ups are cancelled at decision time).
+Known application-level (not RLS-hard) invariant: service_schedules updates by non-staff require the transaction-local flag app.schedule_event, set only by the job-event handlers.

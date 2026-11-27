@@ -11,3 +11,6 @@ M01-LOCAL delivery 2026-11-27 | Local verification PASS. Founder designated Clau
 
 
 DOC-002 V3.4 (2026-11-27): overlay 04 now carries T13–T35. T13–T35 are NOT RUN; documentation acceptance is not feature acceptance. Tenant transactional/retention gates and platform campaign/CDP activation gates are separate. Real customer data, projection, messaging channels and campaigns need privacy/legal/channel approval and actual delivery evidence. Existing T01–T12 wording is unchanged, and the V2 security/legal/PSP gates and M01 local authorization stay as recorded above.
+
+
+M02 (2026-11-28): local build and synthetic verification only. Gates still closed: independent review of migrations 020-026; legal/PDPA review (consent, retention, messaging basis); accounting/legal review of tax documents; provider contracts and credentials for any external channel; PSP/custody (not started); production deployment; real customer data. NOT RUN: remote CI, T13-T35, real-device mobile testing. Public tracking and notification privacy need focused independent review before any pilot use.
