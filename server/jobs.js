@@ -300,12 +300,15 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
       const tech = mode === "scheduled" ? eligible[0].id : null;
       const source = ctx.role === "customer" ? "OWN" : b.source || "OWN";
       if (!CHANNELS.includes(source)) fail(400, "INVALID_SOURCE");
+      // A repeat booking with the original business is always an OWN job (the database also enforces this).
+      const rebook_of = b.rebook_of ? uuid(b.rebook_of) : null;
+      if (rebook_of && source !== "OWN") fail(400, "REBOOK_MUST_BE_OWN");
       if (source !== "OWN" && !(await channelActive(db, ctx, source)))
         fail(403, "CHANNEL_INACTIVE");
       const job = (
         await db.query(
-          `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+          `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang,rebook_of)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
           [
             ctx.tenant_id,
             customer,
@@ -326,6 +329,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
             { lines: q.lines, timezone: ctx.timezone },
             group,
             mode === "urgent" && b.allow_time_proposal === true,fee,
+            rebook_of,
           ],
         )
       ).rows[0];

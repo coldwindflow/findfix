@@ -16,6 +16,7 @@ const EVENTS = {
   "job.completed": { ...tx, purpose: "booking_service", audience: "customer", subject: "งานบริการเสร็จสิ้น", body: "{{tenant_name}}: งาน {{service}} เสร็จสิ้นแล้ว ขอบคุณที่ใช้บริการ {{tracking_url}}" },
   "document.available": { ...tx, purpose: "billing_documents", audience: "customer", subject: "เอกสารพร้อมให้ดาวน์โหลด", body: "{{tenant_name}}: {{document_name}} ของคุณพร้อมแล้ว {{tracking_url}}" },
   "warranty.issued": { ...tx, purpose: "warranty_service", audience: "customer", subject: "ออกใบรับประกันแล้ว", body: "{{tenant_name}}: ออกใบรับประกัน {{service}} ถึงวันที่ {{warranty_until}} แล้ว" },
+  "quote.follow_up": { ...tx, purpose: "quotation_followup", audience: "customer", requiresCurrent: true, subject: "ใบเสนอราคายังรอการตอบรับ", body: "{{tenant_name}}: ใบเสนอราคา {{document_name}} ยังรอการอนุมัติจากคุณ {{tracking_url}}" },
   "service.reminder": { ...tx, purpose: "service_recurrence", audience: "customer", requiresCurrent: true, subject: "ถึงเวลาบริการครั้งต่อไป", body: "{{tenant_name}}: {{service}} ครบกำหนดบริการครั้งต่อไปวันที่ {{due_date}} จองได้ที่ {{tracking_url}}" },
 };
 function defaultTemplate(eventType, channel) {

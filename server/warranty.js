@@ -138,11 +138,12 @@ function installWarranty(route) {
   const customerHistory = async (db, ctx, customerId) => {
     const today = await localToday(db, ctx.tenant_id);
     const jobs = (await db.query(
-      "SELECT j.id,j.state,j.start_at,j.price_satang,j.source,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.customer_id=$2 ORDER BY j.start_at DESC LIMIT 100",
+      "SELECT j.id,j.state,j.start_at,j.price_satang,j.source,j.rebook_of,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.customer_id=$2 ORDER BY j.start_at DESC LIMIT 100",
       [ctx.tenant_id, customerId])).rows;
     const documents = (await db.query("SELECT id,kind,number,status,total_satang,issued_at FROM documents WHERE tenant_id=$1 AND customer_id=$2 ORDER BY issued_at DESC LIMIT 100", [ctx.tenant_id, customerId])).rows;
     const warranties = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.customer_id=$2 ORDER BY w.issued_at DESC", [ctx.tenant_id, customerId])).rows.map((w) => shape(w, today));
-    return { jobs, documents, warranties };
+    const schedules = (await db.query("SELECT s.id,s.service_id,s.status,s.last_service_on::text AS last_service_on,s.next_due_on::text AS next_due_on FROM service_schedules s WHERE s.tenant_id=$1 AND s.customer_id=$2 ORDER BY s.next_due_on", [ctx.tenant_id, customerId])).rows;
+    return { jobs, documents, warranties, schedules };
   };
   route("get", "/api/customers/:id/history", readers, async (db, req, ctx) => customerHistory(db, ctx, uuid(req.params.id)));
   route("get", "/api/my/history", ["customer"], async (db, req, ctx) => {
@@ -156,10 +157,11 @@ function installWarranty(route) {
     if (ctx.role === "customer" && (await db.query("SELECT 1 FROM customers WHERE tenant_id=$1 AND id=$2 AND user_id=$3", [ctx.tenant_id, asset.customer_id, ctx.user_id])).rowCount === 0) fail(404, "NOT_FOUND");
     const today = await localToday(db, ctx.tenant_id);
     const jobs = (await db.query(
-      "SELECT j.id,j.state,j.start_at,j.price_satang,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.snapshot->'lines' @> $2::jsonb ORDER BY j.start_at DESC LIMIT 100",
+      "SELECT j.id,j.state,j.start_at,j.price_satang,j.rebook_of,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.snapshot->'lines' @> $2::jsonb ORDER BY j.start_at DESC LIMIT 100",
       [ctx.tenant_id, JSON.stringify([{ asset_id: asset.id }])])).rows;
     const warranties = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.asset_id=$2 ORDER BY w.issued_at DESC", [ctx.tenant_id, asset.id])).rows.map((w) => shape(w, today));
-    return { asset_id: asset.id, jobs, warranties };
+    const schedules = (await db.query("SELECT id,service_id,status,interval_days,last_service_on::text AS last_service_on,next_due_on::text AS next_due_on FROM service_schedules WHERE tenant_id=$1 AND asset_id=$2 ORDER BY next_due_on", [ctx.tenant_id, asset.id])).rows;
+    return { asset_id: asset.id, jobs, warranties, schedules };
   });
 }
 module.exports = { installWarranty, issueForJob };

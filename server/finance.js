@@ -20,7 +20,7 @@ function validTaxId(id) {
   return (11 - (sum % 11)) % 10 === Number(id[12]);
 }
 const vatOf = (total, rateBp) => Math.floor((2 * total * rateBp + (10000 + rateBp)) / (2 * (10000 + rateBp)));
-const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", vat_registered: false, vat_rate_bp: 700, accent_color: "#06234D", footer_note: "", prefixes: { QUOTATION: "QT", INVOICE: "INV", TAX_INVOICE: "TAX", RECEIPT: "RC" }, version: 0 };
+const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", vat_registered: false, vat_rate_bp: 700, accent_color: "#06234D", footer_note: "", prefixes: { QUOTATION: "QT", INVOICE: "INV", TAX_INVOICE: "TAX", RECEIPT: "RC" }, quote_follow_up_days: 3, version: 0 };
 async function settingsOf(db, ctx) {
   const row = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
   return row || { ...DEFAULTS, tenant_id: ctx.tenant_id };
@@ -41,6 +41,10 @@ async function nextNumber(db, ctx, kind, settings, now = new Date()) {
 async function event(db, ctx, documentId, action, detail = {}) {
   // seq is a database identity: callers (e.g. customers) cannot read earlier events, so they must not compute it.
   await db.query("INSERT INTO document_events(tenant_id,document_id,actor_id,action,detail) VALUES($1,$2,$3,$4,$5)", [ctx.tenant_id, documentId, ctx.user_id, action, detail]);
+}
+// Queued follow-ups are cancelled the moment a quotation is decided, revised or voided (the notification worker cannot read documents).
+async function cancelFollowUps(db, ctx, documentId, reason) {
+  await db.query("UPDATE notifications SET status='cancelled',status_reason=$3,updated_at=now() WHERE tenant_id=$1 AND entity_id=$2 AND event_type='quote.follow_up' AND status='queued'", [ctx.tenant_id, documentId, reason]);
 }
 async function customerOf(db, ctx, id) {
   const c = (await db.query("SELECT c.*,t.name AS tenant_name FROM customers c JOIN tenants t ON t.id=c.tenant_id WHERE c.tenant_id=$1 AND c.id=$2", [ctx.tenant_id, id])).rows[0];
@@ -87,6 +91,7 @@ async function issue(db, ctx, settings, tenantName, customer, d) {
     vars: { customer_name: customer.name, tenant_name: tenantName, document_name: number, tracking_url: "" },
     key: `document.available:${row.id}`,
   });
+  if (d.kind === "QUOTATION") await require("./retention").planQuoteFollowUp(db, ctx, row, customer, tenantName, settings.quote_follow_up_days);
   return row;
 }
 const balanceSql = `COALESCE((SELECT sum(CASE p.kind WHEN 'PAYMENT' THEN p.amount_satang ELSE -p.amount_satang END) FROM payments p WHERE p.tenant_id=d.tenant_id AND p.invoice_id=d.id),0)::int`;
@@ -104,6 +109,7 @@ function installFinance(route) {
       legal_name: opt(b.legal_name, 200), tax_id: String(b.tax_id ?? "").trim(), branch_code: String(b.branch_code ?? "00000"),
       address: opt(b.address, 500), phone: opt(b.phone, 50), vat_registered: b.vat_registered === true,
       vat_rate_bp: integer(b.vat_rate_bp ?? 700, 0, 3000), accent_color: String(b.accent_color ?? "#06234D"), footer_note: opt(b.footer_note, 500),
+      quote_follow_up_days: integer(b.quote_follow_up_days ?? current.quote_follow_up_days ?? 3, 0, 30),
     };
     if (b.vat_registered !== undefined && typeof b.vat_registered !== "boolean") fail(400, "INVALID_FINANCE_SETTINGS");
     if (next.tax_id && !validTaxId(next.tax_id)) fail(400, "INVALID_TAX_ID");
@@ -112,9 +118,9 @@ function installFinance(route) {
     const prefixes = { ...DEFAULTS.prefixes, ...(current.prefixes || {}) };
     for (const [k, v] of Object.entries(b.prefixes || {})) if (KINDS.includes(k) && /^[A-Za-z0-9]{1,8}$/.test(String(v))) prefixes[k] = String(v).toUpperCase();
     const r = await db.query(
-      `INSERT INTO finance_settings(tenant_id,legal_name,tax_id,branch_code,address,phone,vat_registered,vat_rate_bp,accent_color,footer_note,prefixes,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-       ON CONFLICT(tenant_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,tax_id=EXCLUDED.tax_id,branch_code=EXCLUDED.branch_code,address=EXCLUDED.address,phone=EXCLUDED.phone,vat_registered=EXCLUDED.vat_registered,vat_rate_bp=EXCLUDED.vat_rate_bp,accent_color=EXCLUDED.accent_color,footer_note=EXCLUDED.footer_note,prefixes=EXCLUDED.prefixes,updated_by=EXCLUDED.updated_by,version=finance_settings.version+1,updated_at=now() RETURNING *`,
-      [ctx.tenant_id, next.legal_name, next.tax_id, next.branch_code, next.address, next.phone, next.vat_registered, next.vat_rate_bp, next.accent_color, next.footer_note, prefixes, ctx.user_id],
+      `INSERT INTO finance_settings(tenant_id,legal_name,tax_id,branch_code,address,phone,vat_registered,vat_rate_bp,accent_color,footer_note,prefixes,updated_by,quote_follow_up_days) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       ON CONFLICT(tenant_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,tax_id=EXCLUDED.tax_id,branch_code=EXCLUDED.branch_code,address=EXCLUDED.address,phone=EXCLUDED.phone,vat_registered=EXCLUDED.vat_registered,vat_rate_bp=EXCLUDED.vat_rate_bp,accent_color=EXCLUDED.accent_color,footer_note=EXCLUDED.footer_note,prefixes=EXCLUDED.prefixes,updated_by=EXCLUDED.updated_by,quote_follow_up_days=EXCLUDED.quote_follow_up_days,version=finance_settings.version+1,updated_at=now() RETURNING *`,
+      [ctx.tenant_id, next.legal_name, next.tax_id, next.branch_code, next.address, next.phone, next.vat_registered, next.vat_rate_bp, next.accent_color, next.footer_note, prefixes, ctx.user_id, next.quote_follow_up_days],
     );
     await audit(db, ctx, "finance.settings_saved", ctx.tenant_id, { vat_registered: next.vat_registered });
     return { ...r.rows[0], tax_ready: taxReady(r.rows[0]) };
@@ -149,6 +155,7 @@ function installFinance(route) {
       if (parent?.status === "ISSUED") {
         await db.query("UPDATE documents SET status='SUPERSEDED' WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, parent.id]);
         await event(db, ctx, parent.id, "quotation.superseded", { by: doc.id });
+        await cancelFollowUps(db, ctx, parent.id, "QUOTATION_REVISED");
       } else if (parent) await event(db, ctx, parent.id, "quotation.revision_issued", { revision: doc.id, note: "approved amount stays in force until the revision is approved" });
       return doc;
     });
@@ -169,6 +176,7 @@ function installFinance(route) {
         if (expired) fail(409, "QUOTATION_EXPIRED");
       }
       const r = await db.query("UPDATE documents SET status=$3,decided_at=now(),decided_by=$4,decision_note=$5 WHERE tenant_id=$1 AND id=$2 RETURNING *", [ctx.tenant_id, doc.id, decision, ctx.user_id, note || null]);
+      await cancelFollowUps(db, ctx, doc.id, "QUOTATION_DECIDED");
       await event(db, ctx, doc.id, onBehalf ? `quotation.${decision.toLowerCase()}_on_behalf` : `quotation.${decision.toLowerCase()}`, { note });
       if (decision === "APPROVED" && doc.parent_id) {
         const parent = (await db.query("UPDATE documents SET status='SUPERSEDED' WHERE tenant_id=$1 AND id=$2 AND status='APPROVED' RETURNING id", [ctx.tenant_id, doc.parent_id])).rows[0];
@@ -228,6 +236,7 @@ function installFinance(route) {
         if (net !== 0) fail(409, "REFUND_BEFORE_VOID");
       }
       const r = await db.query("UPDATE documents SET status='VOID',decided_at=now(),decided_by=$3,decision_note=$4 WHERE tenant_id=$1 AND id=$2 RETURNING *", [ctx.tenant_id, doc.id, ctx.user_id, reason]);
+      await cancelFollowUps(db, ctx, doc.id, "QUOTATION_DECIDED");
       await event(db, ctx, doc.id, "document.voided", { reason });
       await audit(db, ctx, "document.voided", doc.id, { reason });
       return r.rows[0];

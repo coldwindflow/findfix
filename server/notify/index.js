@@ -43,7 +43,7 @@ function variables(job, extra = {}) {
   };
 }
 // One notification per (recipient, channel). Disabled channels create nothing; enabled-but-not-sendable channels are recorded as inactive, never as sent.
-async function enqueue(db, ctx, { type, job, vars, entityId = job.id, key, notBefore = null, stale = false }) {
+async function enqueue(db, ctx, { type, job, vars, entityId = job.id, key, notBefore = null, stale = false, fp = null }) {
   const def = EVENTS[type];
   const settings = await settingsMap(db, ctx.tenant_id);
   const targets = [];
@@ -67,7 +67,7 @@ async function enqueue(db, ctx, { type, job, vars, entityId = job.id, key, notBe
       `INSERT INTO notifications(tenant_id,event_type,entity_id,entity_fingerprint,requires_current,recipient_kind,customer_id,user_id,address,channel,classification,purpose,legal_basis,subject,body,status,status_reason,idempotency_key,next_attempt_at)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,COALESCE($19,now()))`,
       [
-        ctx.tenant_id, type, entityId, stale ? fingerprint(job) : null, !!def.requiresCurrent || stale,
+        ctx.tenant_id, type, entityId, fp ?? (stale ? fingerprint(job) : null), !!def.requiresCurrent || stale || fp !== null,
         customerAudience ? "customer" : "user", customerAudience ? job.customer_id : null, target.user_id || null, target.address || null,
         target.channel, def.classification, def.purpose, def.legal_basis,
         render(template.subject, vars), render(template.body, vars),
@@ -107,6 +107,9 @@ async function planFor(db, ctx, action, entityId) {
   if (!known.includes(action)) return;
   const job = await loadJob(db, ctx.tenant_id, entityId);
   if (!job) return;
+  const retention = require("../retention");
+  if (action === "booking.created") await retention.onBooked(db, ctx, job);
+  else if (action === "job.cancel") await retention.onCancelled(db, ctx, job);
   const tracking = await hooks.trackingUrl(db, ctx, job);
   const base = (type, extra = {}) => enqueue(db, ctx, { type, job, vars: variables(job, { tracking_url: tracking, ...extra }), key: `${action}:${job.id}:${fingerprint(job)}:${job.state}:${type}` });
   if (action === "booking.created") {
@@ -122,6 +125,7 @@ async function planFor(db, ctx, action, entityId) {
   } else if (action === "job.approve") {
     await base("job.completed");
     await require("../warranty").issueForJob(db, ctx, job);
+    await retention.onAccepted(db, ctx, job);
   }
   else await base("job.status", { status_text: STATUS[action] });
   if (["booking.created", "job.assigned", "reschedule.applied", "job.cancel"].includes(action)) await planReminder(db, ctx, job, tracking);
@@ -141,8 +145,15 @@ async function settle(db, ctx, n, status, reason, extra = {}) {
 async function ineligible(db, ctx, n, setting) {
   if (n.classification === "promotional") return ["suppressed", "PROMOTIONAL_INACTIVE"];
   if (n.requires_current) {
-    const job = (await db.query("SELECT state,start_at,technician_id FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, n.entity_id])).rows[0];
-    if (!job || job.state !== "CONFIRMED" || (n.entity_fingerprint && n.entity_fingerprint !== fingerprint(job))) return ["cancelled", "JOB_CHANGED"];
+    if (n.event_type === "service.reminder") {
+      const s = (await db.query("SELECT id,next_due_on::text AS due,status FROM service_schedules WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, n.entity_id])).rows[0];
+      if (!s || s.status !== "ACTIVE" || n.entity_fingerprint !== `${s.id}|${s.due}`) return ["cancelled", "SCHEDULE_CHANGED"];
+    } else if (n.event_type === "quote.follow_up") {
+      // The worker has no read access to financial documents: decisions, revisions and voids cancel queued follow-ups when they happen (finance.js).
+    } else {
+      const job = (await db.query("SELECT state,start_at,technician_id FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, n.entity_id])).rows[0];
+      if (!job || job.state !== "CONFIRMED" || (n.entity_fingerprint && n.entity_fingerprint !== fingerprint(job))) return ["cancelled", "JOB_CHANGED"];
+    }
   }
   if (n.channel !== "IN_APP") {
     if (!sendable(channelState(n.channel, setting))) return ["inactive", `CHANNEL_${channelState(n.channel, setting).toUpperCase()}`];
