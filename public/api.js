@@ -86,6 +86,16 @@ Object.assign(messages, {
   BRANCH_SCOPE_FORBIDDEN: "บัญชีนี้ถูกจำกัดสิทธิ์เฉพาะสาขาอื่น",
   INVALID_LEAVE_KIND: "ประเภทการลาไม่ถูกต้อง",
 });
+Object.assign(messages, {
+  INSUFFICIENT_STOCK: "สต็อกไม่พอ",
+  INVALID_QUANTITY: "จำนวนไม่ถูกต้อง (ทศนิยมได้ไม่เกิน 3 ตำแหน่ง)",
+  OVER_RECEIPT: "รับของเกินจำนวนที่สั่งซื้อ",
+  OVER_RETURN: "คืนเกินจำนวนที่เบิก",
+  PURCHASE_CLOSED: "ใบสั่งซื้อนี้ปิดแล้ว",
+  JOB_NOT_ACTIVE: "งานนี้ไม่อยู่ในสถานะที่เบิกวัสดุได้",
+  STOCK_FORBIDDEN: "ไม่มีสิทธิ์ทำรายการสต็อกนี้",
+  ITEM_OR_LOCATION_INACTIVE: "สินค้าหรือคลังนี้ปิดใช้งานอยู่",
+});
 messages.BOOKING_CLOSED = "กิจการปิดรับการจองรูปแบบนี้ชั่วคราว กรุณาติดต่อผู้ดูแล";
 messages.QUOTE_CHANGED =
   "ราคา / ระยะเวลาบริการเปลี่ยนแล้ว กรุณาค้นหาเวลาและตรวจสอบรายการใหม่";

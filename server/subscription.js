@@ -11,7 +11,7 @@ const FEATURE_ROUTES = [
   [/^\/api\/(warranties|warranty-policies|warranty-requests)(\/|$)/, "warranty"],
   [/^\/api\/(recurrence-rules|service-schedules|retention)(\/|$)/, "retention"],
   [/^\/api\/(notification-channels|notification-templates)(\/|$)/, "notification_settings"],
-  [/^\/api\/(inventory)(\/|$)/, "inventory"],
+  [/^\/api\/(inventory|purchases|suppliers)(\/|$)/, "inventory"],
   [/^\/api\/(workforce|leave|holidays)(\/|$)/, "multi_branch"],
   [/^\/api\/storefront\/domain(\/|$)/, "custom_domain"],
   [/^\/api\/(storefront)(\/|$)/, "storefront"],

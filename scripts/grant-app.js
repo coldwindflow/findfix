@@ -53,6 +53,10 @@ async function grant() {
       ["billing_invoices", "REVOKE DELETE ON billing_invoices FROM findfix_app"],
       ["platform_settings", "REVOKE INSERT,DELETE ON platform_settings FROM findfix_app"],
       ["plans", "REVOKE DELETE ON plans FROM findfix_app"],
+      // M03 Phase F: stock history is append-only; purchases and balances are never deleted.
+      ["stock_movements", "REVOKE UPDATE,DELETE ON stock_movements FROM findfix_app"],
+      ["stock_balances", "REVOKE DELETE ON stock_balances FROM findfix_app"],
+      ["purchases", "REVOKE DELETE ON purchases,purchase_lines FROM findfix_app"],
       ["subscriptions", "REVOKE DELETE ON subscriptions FROM findfix_app"],
     ];
     for (const signature of ["platform_actor()", "platform_role()", "platform_set_tenant_status(uuid,text,text)", "platform_set_tax_approval(uuid,boolean,text)", "platform_set_channel(uuid,text,boolean,text)", "platform_tenant_stats()", "platform_tenant_usage(uuid)", "platform_notification_stats()", "storefront_public(text)", "storefront_logo(text)", "storefront_signup_target(text)", "storefront_open(uuid)", "platform_read_tenant_audit(uuid,integer)"])
