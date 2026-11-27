@@ -161,8 +161,13 @@ async function prepare(
      LEFT JOIN work_days w ON w.tenant_id=t.tenant_id AND w.technician_id=t.id AND w.date=$2::date
      WHERE t.tenant_id=$1 AND m.active AND m.role='technician' AND (NOT $3 OR t.visible)
      AND (NOT $4 OR t.urgent_ready_until>now())
-     AND NOT EXISTS(SELECT 1 FROM unnest($5::uuid[]) needed(id) WHERE NOT EXISTS(SELECT 1 FROM technician_services s WHERE s.tenant_id=t.tenant_id AND s.technician_id=t.id AND s.service_id=needed.id))`,
-      [ctx.tenant_id, date, publicOnly, urgent, serviceIds],
+     AND NOT EXISTS(SELECT 1 FROM unnest($5::uuid[]) needed(id) WHERE NOT EXISTS(SELECT 1 FROM technician_services s WHERE s.tenant_id=t.tenant_id AND s.technician_id=t.id AND s.service_id=needed.id))
+     AND (t.branch_id IS NULL OR EXISTS(SELECT 1 FROM branches b WHERE b.tenant_id=t.tenant_id AND b.id=t.branch_id AND b.active))
+     AND (t.branch_id IS NULL OR NOT EXISTS(SELECT 1 FROM unnest($5::uuid[]) needed(id) WHERE EXISTS(SELECT 1 FROM branch_services bs WHERE bs.tenant_id=t.tenant_id AND bs.branch_id=t.branch_id)
+          AND NOT EXISTS(SELECT 1 FROM branch_services bs WHERE bs.tenant_id=t.tenant_id AND bs.branch_id=t.branch_id AND bs.service_id=needed.id)))
+     AND (t.branch_id IS NULL OR $6::text IS NULL OR NOT EXISTS(SELECT 1 FROM branch_regions br WHERE br.tenant_id=t.tenant_id AND br.branch_id=t.branch_id)
+          OR EXISTS(SELECT 1 FROM branch_regions br WHERE br.tenant_id=t.tenant_id AND br.branch_id=t.branch_id AND br.region_code=$6))`,
+      [ctx.tenant_id, date, publicOnly, urgent, serviceIds, zone],
     )
   ).rows.filter(
     (t) =>

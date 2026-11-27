@@ -81,7 +81,18 @@ function civil(ms, tz) {
 }
 // Loads the policy plus technician day overrides and overtime approvals around one civil date.
 async function environment(db, ctx, date, override) {
-  const state = override || (await current(db, ctx));
+  const loaded = override || (await current(db, ctx));
+  // Holidays (tenant-wide or per branch) close those days in the same policy layers the owner configures.
+  const holidays = (await db.query("SELECT branch_id,date::text AS day FROM holidays WHERE tenant_id=$1 AND date BETWEEN $2::date-1 AND $2::date+2", [ctx.tenant_id, date])).rows;
+  let state = loaded;
+  if (holidays.length) {
+    const layers = { ...loaded.policy.layers };
+    for (const h of holidays) {
+      const scope = h.branch_id ? "branch:" + h.branch_id : "tenant";
+      layers[scope] = { ...(layers[scope] || {}), [h.day]: { regular: [], overtime: [] } };
+    }
+    state = { ...loaded, policy: { ...loaded.policy, layers } };
+  }
   const rows = (await db.query("SELECT w.*,date::text AS day FROM work_days w WHERE tenant_id=$1 AND date BETWEEN $2::date-1 AND $2::date+2", [ctx.tenant_id, date])).rows;
   const approvals = (await db.query("SELECT technician_id,work_date::text AS day FROM overtime_approvals WHERE tenant_id=$1 AND work_date BETWEEN $2::date AND $2::date+2", [ctx.tenant_id, date])).rows;
   return {

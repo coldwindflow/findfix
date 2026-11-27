@@ -19,7 +19,9 @@ const { validateLockedDaySafeEdit } = require("./scheduling/cwf/calendar");
 const { mergeMinIntervals } = require("./scheduling/cwf/intervals");
 const { normalizeUrgentTechType } = require("./scheduling/cwf/urgent");
 async function dispatchZone(db, ctx, siteId) {
-  if (!ctx.zone_filter || !siteId) return null;
+  if (!siteId) return null;
+  // The zone is also needed when any branch is restricted to territories, regardless of the tenant's urgent zone filter.
+  if (!ctx.zone_filter && !(await db.query("SELECT 1 FROM branch_regions WHERE tenant_id=$1 LIMIT 1", [ctx.tenant_id])).rowCount) return null;
   const customer =
     ctx.role === "customer" ? (await ownCustomer(db, ctx)).id : null;
   const result = await db.query(
@@ -104,6 +106,9 @@ async function jobFor(db, ctx, id, { lock = false, offer = false } = {}) {
       fail(404, "NOT_FOUND");
   }
   if (ctx.role === "accountant") fail(403, "ROLE_FORBIDDEN");
+  // Branch-scoped staff only see jobs of their branches (unassigned jobs stay visible to dispatch).
+  const scope = await require("./branches").branchScope(db, ctx);
+  if (scope && job.branch_id && !scope.includes(job.branch_id)) fail(404, "NOT_FOUND");
   return job;
 }
 async function dateMinute(db, ctx, job) {
@@ -154,10 +159,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
       const date = dateText(req.body.date),
         q = await quote(db, ctx, req.body.items),
         slots = [];
-      const zone =
-        mode === "urgent"
-          ? await dispatchZone(db, ctx, req.body.site_id)
-          : null;
+      const zone = await dispatchZone(db, ctx, req.body.site_id);
       const day = await prepare(db, ctx, date, q, {
         urgent: mode === "urgent",
         urgentGroup: group,
@@ -193,11 +195,13 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
         await db.query(
           `SELECT j.*,c.name AS customer_name,s.name AS site_name,s.address,u.name AS technician_name
     FROM jobs j JOIN customers c ON c.tenant_id=j.tenant_id AND c.id=j.customer_id JOIN sites s ON s.tenant_id=j.tenant_id AND s.id=j.site_id LEFT JOIN users u ON u.id=j.technician_id
-    WHERE j.tenant_id=$1 AND ($2::uuid IS NULL OR j.customer_id=$2) AND ($3::uuid IS NULL OR j.technician_id=$3) ORDER BY j.start_at DESC LIMIT 200`,
+    WHERE j.tenant_id=$1 AND ($2::uuid IS NULL OR j.customer_id=$2) AND ($3::uuid IS NULL OR j.technician_id=$3)
+      AND ($4::uuid[] IS NULL OR j.branch_id IS NULL OR j.branch_id=ANY($4)) ORDER BY j.start_at DESC LIMIT 200`,
           [
             ctx.tenant_id,
             customer,
             ctx.role === "technician" ? ctx.user_id : null,
+            await require("./branches").branchScope(db, ctx),
           ],
         )
       ).rows;
@@ -288,7 +292,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
       let eligible = await candidates(db, ctx, date, minute, q, {
         urgent: mode === "urgent",
         urgentGroup: group,
-        zone: mode === "urgent" ? await dispatchZone(db, ctx, site) : null,
+        zone: await dispatchZone(db, ctx, site),
       });
       if (b.technician_id && ctx.role !== "customer")
         eligible = eligible.filter((t) => t.id === uuid(b.technician_id));
@@ -370,6 +374,9 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
         { ignoreJob: job.id, publicOnly: false, urgent:job.mode==="urgent",urgentGroup:job.urgent_group,zone:await dispatchZone(db,ctx,job.site_id) },
       );
       if (!eligible.some((t) => t.id === id)) fail(409, "CUSTOMER_SLOT_STALE");
+      const scope = await require("./branches").branchScope(db, ctx);
+      if (scope && !eligible.find((t) => t.id === id)?.branch_id) fail(403, "BRANCH_SCOPE_FORBIDDEN");
+      if (scope && !scope.includes(eligible.find((t) => t.id === id).branch_id)) fail(403, "BRANCH_SCOPE_FORBIDDEN");
       await allocate(db, ctx, job, id);
       const r = await db.query(
         "UPDATE jobs SET technician_id=$3,state='CONFIRMED',technician_accepted=false,auto_assigned=false,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",

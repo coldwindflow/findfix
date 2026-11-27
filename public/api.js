@@ -79,6 +79,13 @@ Object.assign(messages, {
   INVALID_COLOR: "สีต้องอยู่ในรูปแบบ #RRGGBB",
   INVALID_DOMAIN: "ชื่อโดเมนไม่ถูกต้อง",
 });
+Object.assign(messages, {
+  LEAVE_CONFLICT: "ช่างมีงานในช่วงนี้ ต้องย้ายหรือยกเลิกงานก่อน",
+  HOLIDAY_CONFLICT: "วันนี้มีงานที่จองไว้แล้ว ต้องย้ายหรือยกเลิกงานก่อน",
+  BRANCH_HAS_ACTIVE_JOBS: "สาขานี้ยังมีงานที่ต้องทำ ปิดสาขาไม่ได้",
+  BRANCH_SCOPE_FORBIDDEN: "บัญชีนี้ถูกจำกัดสิทธิ์เฉพาะสาขาอื่น",
+  INVALID_LEAVE_KIND: "ประเภทการลาไม่ถูกต้อง",
+});
 messages.BOOKING_CLOSED = "กิจการปิดรับการจองรูปแบบนี้ชั่วคราว กรุณาติดต่อผู้ดูแล";
 messages.QUOTE_CHANGED =
   "ราคา / ระยะเวลาบริการเปลี่ยนแล้ว กรุณาค้นหาเวลาและตรวจสอบรายการใหม่";

@@ -417,8 +417,8 @@ function installBusiness(route) {
     async (db, req, ctx) =>
       (
         await db.query(
-          `SELECT t.*,u.name,COALESCE((SELECT json_agg(service_id) FROM technician_services s WHERE s.tenant_id=t.tenant_id AND s.technician_id=t.id),'[]') AS service_ids FROM technicians t JOIN users u ON u.id=t.id WHERE t.tenant_id=$1 ORDER BY u.name`,
-          [ctx.tenant_id],
+          `SELECT t.*,u.name,COALESCE((SELECT json_agg(service_id) FROM technician_services s WHERE s.tenant_id=t.tenant_id AND s.technician_id=t.id),'[]') AS service_ids FROM technicians t JOIN users u ON u.id=t.id WHERE t.tenant_id=$1 AND ($2::uuid[] IS NULL OR t.branch_id IS NULL OR t.branch_id=ANY($2)) ORDER BY u.name`,
+          [ctx.tenant_id, await require("./branches").branchScope(db, ctx)],
         )
       ).rows,
   );

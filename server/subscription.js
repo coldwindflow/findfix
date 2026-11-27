@@ -4,7 +4,7 @@
 // Nothing here invents a price, trial length or grace period: they come from plans and platform settings.
 const { fail, integer, text, uuid } = require("./lib");
 
-const FEATURES = ["finance", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics", "custom_domain"];
+const FEATURES = ["multi_branch", "finance", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics", "custom_domain"];
 const LIMITS = ["max_technicians", "max_branches", "max_jobs_per_month", "max_storage_mb"];
 const FEATURE_ROUTES = [
   [/^\/api\/(quotations|invoices|credit-notes|payments|documents|finance|finance-settings|job-costs|compensation-records)(\/|$)/, "finance"],
@@ -12,6 +12,7 @@ const FEATURE_ROUTES = [
   [/^\/api\/(recurrence-rules|service-schedules|retention)(\/|$)/, "retention"],
   [/^\/api\/(notification-channels|notification-templates)(\/|$)/, "notification_settings"],
   [/^\/api\/(inventory)(\/|$)/, "inventory"],
+  [/^\/api\/(workforce|leave|holidays)(\/|$)/, "multi_branch"],
   [/^\/api\/storefront\/domain(\/|$)/, "custom_domain"],
   [/^\/api\/(storefront)(\/|$)/, "storefront"],
   [/^\/api\/(branding)(\/|$)/, "branding"],

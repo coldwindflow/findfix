@@ -19,7 +19,8 @@ import {financeView, documentsView} from "./finance.js";
 import {serviceView} from "./service.js";
 import {subscriptionView} from "./subscription.js";
 import {storefrontView} from "./storefront.js";
-const views = {storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+import {branchesView, leaveView} from "./branches.js";
+const views = {branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -48,6 +49,8 @@ const labels = {
   service: ["✓", "หลังการขาย"],
   subscription: ["★", "แพ็กเกจและบิล"],
   storefront: ["⌂", "หน้าร้านและแบรนด์"],
+  branches: ["⌘", "สาขาและกำลังคน"],
+  leave: ["☾", "การลา"],
 };
 const menus = {
   owner: [
@@ -62,6 +65,7 @@ const menus = {
     "service",
     "subscription",
     "storefront",
+    "branches",
     "notifications",
   ],
   admin: [
@@ -76,10 +80,11 @@ const menus = {
     "service",
     "subscription",
     "storefront",
+    "branches",
     "notifications",
   ],
-  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "notifications"],
-  technician: ["jobs", "offers", "notifications"],
+  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "branches", "notifications"],
+  technician: ["jobs", "offers", "leave", "notifications"],
   customer: ["booking", "jobs", "documents", "service", "locations", "notifications"],
   accountant: ["dashboard", "finance", "subscription", "notifications"],
 };
