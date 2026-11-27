@@ -55,7 +55,7 @@ async function grant() {
       ["plans", "REVOKE DELETE ON plans FROM findfix_app"],
       ["subscriptions", "REVOKE DELETE ON subscriptions FROM findfix_app"],
     ];
-    for (const signature of ["platform_actor()", "platform_role()", "platform_set_tenant_status(uuid,text,text)", "platform_set_tax_approval(uuid,boolean,text)", "platform_set_channel(uuid,text,boolean,text)", "platform_tenant_stats()", "platform_tenant_usage(uuid)", "platform_notification_stats()", "platform_read_tenant_audit(uuid,integer)"])
+    for (const signature of ["platform_actor()", "platform_role()", "platform_set_tenant_status(uuid,text,text)", "platform_set_tax_approval(uuid,boolean,text)", "platform_set_channel(uuid,text,boolean,text)", "platform_tenant_stats()", "platform_tenant_usage(uuid)", "platform_notification_stats()", "storefront_public(text)", "storefront_logo(text)", "storefront_signup_target(text)", "storefront_open(uuid)", "platform_read_tenant_audit(uuid,integer)"])
       if ((await db.query("SELECT to_regprocedure($1) AS p", ["public." + signature])).rows[0].p) await db.query("GRANT EXECUTE ON FUNCTION public." + signature + " TO findfix_app");
     for (const [table, sql] of hardening)
       if ((await db.query("SELECT to_regclass($1) AS t", ["public." + table])).rows[0].t) await db.query(sql);

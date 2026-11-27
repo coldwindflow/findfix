@@ -51,7 +51,7 @@ function createApp(db, config, dependencies = {}) {
         if (res.locals.clearCookie) cookie(res, "", 0);
         if (result && result.__raw) {
           // Binary downloads (e.g. PDF): never cached, never sniffed, always an attachment.
-          res.set({ "Content-Type": result.__raw.type, "Content-Disposition": `attachment; filename="${result.__raw.filename}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+          res.set({ "Content-Type": result.__raw.type, "Content-Disposition": `${result.__raw.inline ? "inline" : "attachment"}; filename="${result.__raw.filename}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
           return res.status(200).send(result.__raw.buffer);
         }
         res.status(method === "post" ? 201 : 200).json(result);
@@ -74,6 +74,7 @@ function createApp(db, config, dependencies = {}) {
   require("./subscription").installSubscription(route);
   require("./platform").installSupportGrants(route);
   require("./platform").installPlatform(app, db);
+  require("./storefront").installStorefront(app, db, route, config);
   require("./maplinks").installMapLinks(route, { pool: db.pool });
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
   installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });

@@ -18,7 +18,8 @@ import {notifications} from "./notifications.js";
 import {financeView, documentsView} from "./finance.js";
 import {serviceView} from "./service.js";
 import {subscriptionView} from "./subscription.js";
-const views = {subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+import {storefrontView} from "./storefront.js";
+const views = {storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -46,6 +47,7 @@ const labels = {
   documents: ["▣", "เอกสารของฉัน"],
   service: ["✓", "หลังการขาย"],
   subscription: ["★", "แพ็กเกจและบิล"],
+  storefront: ["⌂", "หน้าร้านและแบรนด์"],
 };
 const menus = {
   owner: [
@@ -59,6 +61,7 @@ const menus = {
     "finance",
     "service",
     "subscription",
+    "storefront",
     "notifications",
   ],
   admin: [
@@ -72,6 +75,7 @@ const menus = {
     "finance",
     "service",
     "subscription",
+    "storefront",
     "notifications",
   ],
   dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "notifications"],
@@ -204,7 +208,26 @@ function shell() {
     ),
   );
   current = menu.includes(current) ? current : menu[0];
+  // A customer arriving from a storefront (?store=slug) lands directly in the booking flow.
+  if (session.role === "customer" && new URLSearchParams(location.search).get("store") && menu.includes("booking")) current = "booking";
   navigate(current);
+  applyTheme();
+}
+// Tenant branding for the signed-in portal: colours, business name and logo. The FindFix logo and platform branding stay as they are.
+async function applyTheme() {
+  try {
+    const theme = await api("/portal-theme");
+    if (/^#[0-9A-Fa-f]{6}$/.test(theme.accent_color || "")) document.documentElement.style.setProperty("--blue", theme.accent_color);
+    const name = document.querySelector(".tenant-name");
+    if (name && theme.display_name) name.textContent = theme.display_name;
+    if (name && theme.has_logo && !document.querySelector(".tenant-mark")) {
+      const response = await fetch("/api/branding/logo", { credentials: "same-origin" });
+      if (response.ok) {
+        const img = el("img", { alt: "โลโก้ของกิจการ", src: URL.createObjectURL(await response.blob()), class: "tenant-logo" });
+        name.replaceChildren(el("span", { class: "tenant-mark" }, img, theme.display_name || session.tenant_name));
+      }
+    }
+  } catch { /* the default platform look stays */ }
 }
 function auth(mode = "login", inviteToken = null) {
   const heading =
@@ -243,7 +266,7 @@ function auth(mode = "login", inviteToken = null) {
     ];
   else
     items = [
-      field("รหัสกิจการ", "slug", { autocomplete: "organization" }),
+      field("รหัสกิจการ", "slug", { autocomplete: "organization", value: new URLSearchParams(location.search).get("store") || "" }),
       field("อีเมล", "email", { type: "email", autocomplete: "username" }),
       field("รหัสผ่าน", "password", {
         type: "password",

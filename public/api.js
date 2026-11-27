@@ -70,6 +70,15 @@ Object.assign(messages, {
   PLAN_LIMIT_REACHED: "ถึงขีดจำกัดของแพ็กเกจแล้ว",
   USAGE_EXCEEDS_PLAN: "การใช้งานปัจจุบันเกินขีดจำกัดของแพ็กเกจที่เลือก",
 });
+Object.assign(messages, {
+  INVALID_IMAGE: "ไฟล์รูปภาพไม่ถูกต้อง",
+  IMAGE_SIZE_INVALID: "ขนาดไฟล์ต้องไม่เกิน 512 KB",
+  UNSUPPORTED_IMAGE_TYPE: "รองรับเฉพาะไฟล์ PNG, JPEG และ WebP",
+  IMAGE_TYPE_MISMATCH: "ประเภทไฟล์ไม่ตรงกับเนื้อหาของรูป",
+  IMAGE_DIMENSIONS_INVALID: "ขนาดรูปต้องอยู่ระหว่าง 16 ถึง 4096 พิกเซล",
+  INVALID_COLOR: "สีต้องอยู่ในรูปแบบ #RRGGBB",
+  INVALID_DOMAIN: "ชื่อโดเมนไม่ถูกต้อง",
+});
 messages.BOOKING_CLOSED = "กิจการปิดรับการจองรูปแบบนี้ชั่วคราว กรุณาติดต่อผู้ดูแล";
 messages.QUOTE_CHANGED =
   "ราคา / ระยะเวลาบริการเปลี่ยนแล้ว กรุณาค้นหาเวลาและตรวจสอบรายการใหม่";

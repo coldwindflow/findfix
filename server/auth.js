@@ -363,4 +363,5 @@ module.exports = {
   cookie,
   passwordHash,
   passwordMatches,
+  newSession,
 };

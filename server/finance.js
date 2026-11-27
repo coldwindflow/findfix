@@ -24,8 +24,10 @@ const vatAddedOn = (base, rateBp) => Math.floor((2 * base * rateBp + 10000) / 20
 const vatOf = (total, rateBp) => Math.floor((2 * total * rateBp + (10000 + rateBp)) / (2 * (10000 + rateBp)));
 const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", vat_registered: false, vat_rate_bp: 700, accent_color: "#06234D", footer_note: "", prefixes: { QUOTATION: "QT", INVOICE: "INV", TAX_INVOICE: "TAX", RECEIPT: "RC", CREDIT_NOTE: "CN" }, quote_follow_up_days: 3, prices_include_vat: true, tax_documents_approved: false, version: 0 };
 async function settingsOf(db, ctx) {
-  const row = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
-  return row || { ...DEFAULTS, tenant_id: ctx.tenant_id };
+  const row = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || { ...DEFAULTS, tenant_id: ctx.tenant_id };
+  // Tenant branding (M03 Phase D) supplies the look and fallback contact details for documents.
+  const b = (await db.query("SELECT display_name,accent_color,contact_phone,address FROM tenant_branding WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
+  return b ? { ...row, accent_color: b.accent_color || row.accent_color, brand_name: b.display_name, address: row.address || b.address, phone: row.phone || b.contact_phone } : row;
 }
 // Tax documents (tax invoices and their credit notes) stay blocked until accounting/legal approval is recorded by the platform.
 function taxGate(s) {
@@ -59,7 +61,7 @@ async function customerOf(db, ctx, id) {
   if (!c) fail(404, "NOT_FOUND");
   return c;
 }
-const sellerOf = (s, tenantName) => ({ name: s.legal_name || tenantName, tax_id: s.tax_id, branch_code: s.branch_code, address: s.address, phone: s.phone, vat_registered: s.vat_registered, accent_color: s.accent_color, footer_note: s.footer_note });
+const sellerOf = (s, tenantName) => ({ name: s.legal_name || s.brand_name || tenantName, tax_id: s.tax_id, branch_code: s.branch_code, address: s.address, phone: s.phone, vat_registered: s.vat_registered, accent_color: s.accent_color, footer_note: s.footer_note });
 const buyerOf = (c) => ({ name: c.name, phone: c.phone, email: c.email });
 function money(v, max = MAX_SATANG) {
   return integer(v, 0, max);

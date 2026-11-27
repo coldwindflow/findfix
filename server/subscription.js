@@ -12,6 +12,7 @@ const FEATURE_ROUTES = [
   [/^\/api\/(recurrence-rules|service-schedules|retention)(\/|$)/, "retention"],
   [/^\/api\/(notification-channels|notification-templates)(\/|$)/, "notification_settings"],
   [/^\/api\/(inventory)(\/|$)/, "inventory"],
+  [/^\/api\/storefront\/domain(\/|$)/, "custom_domain"],
   [/^\/api\/(storefront)(\/|$)/, "storefront"],
   [/^\/api\/(branding)(\/|$)/, "branding"],
   [/^\/api\/(analytics)(\/|$)/, "analytics"],
@@ -58,6 +59,7 @@ async function entitlements(db, ctx, now = new Date()) {
   };
 }
 const featureOn = (e, feature) => !e.managed || e.features?.[feature] === true;
+const featureOnPublic = featureOn;
 // Called by the route wrapper for every authenticated tenant request.
 async function enforce(db, ctx, req) {
   if (ALWAYS.some((r) => r.test(req.path))) return;
@@ -115,4 +117,4 @@ function installSubscription(route) {
     return { requested: plan.code };
   });
 }
-module.exports = { FEATURES, LIMITS, entitlements, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };
+module.exports = { featureOnPublic, featureOn, FEATURES, LIMITS, entitlements, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };
