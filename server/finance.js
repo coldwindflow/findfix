@@ -1,0 +1,308 @@
+"use strict";
+// M02 Phase E: quotations, invoices, receipts, manual payments, refunds and document history.
+// Money is integer satang. Approved prices are snapshots: invoices are built from the job's stored approved price, never recomputed.
+const { fail, text, integer, uuid, audit } = require("./lib");
+const { idempotent } = require("./jobs");
+const notify = require("./notify");
+
+const finance = ["owner", "admin", "accountant"];
+const readers = [...finance, "dispatcher"];
+const KINDS = ["QUOTATION", "INVOICE", "TAX_INVOICE", "RECEIPT"];
+const METHODS = ["CASH", "BANK_TRANSFER", "PROMPTPAY_MANUAL", "CARD_MANUAL", "OTHER"];
+const MAX_SATANG = 2147483647;
+const opt = (value, max) => (value === undefined || value === null || value === "" ? "" : text(value, max));
+
+// Thai taxpayer ID: 13 digits, last digit is a mod-11 check digit over the first 12.
+function validTaxId(id) {
+  if (!/^\d{13}$/.test(id)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(id[i]) * (13 - i);
+  return (11 - (sum % 11)) % 10 === Number(id[12]);
+}
+const vatOf = (total, rateBp) => Math.floor((2 * total * rateBp + (10000 + rateBp)) / (2 * (10000 + rateBp)));
+const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", vat_registered: false, vat_rate_bp: 700, accent_color: "#06234D", footer_note: "", prefixes: { QUOTATION: "QT", INVOICE: "INV", TAX_INVOICE: "TAX", RECEIPT: "RC" }, version: 0 };
+async function settingsOf(db, ctx) {
+  const row = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
+  return row || { ...DEFAULTS, tenant_id: ctx.tenant_id };
+}
+function taxReady(s) {
+  return !s.vat_registered || (validTaxId(s.tax_id) && s.legal_name.trim() !== "" && s.address.trim() !== "");
+}
+async function nextNumber(db, ctx, kind, settings, now = new Date()) {
+  const period = now.getUTCFullYear();
+  const r = await db.query(
+    `INSERT INTO document_sequences(tenant_id,kind,period,last_value) VALUES($1,$2,$3,1)
+     ON CONFLICT(tenant_id,kind,period) DO UPDATE SET last_value=document_sequences.last_value+1 RETURNING last_value`,
+    [ctx.tenant_id, kind, period],
+  );
+  const prefix = (settings.prefixes?.[kind] || kind.slice(0, 3)).replace(/[^A-Za-z0-9]/g, "").slice(0, 8) || kind.slice(0, 3);
+  return `${prefix}${period}-${String(r.rows[0].last_value).padStart(6, "0")}`;
+}
+async function event(db, ctx, documentId, action, detail = {}) {
+  // seq is a database identity: callers (e.g. customers) cannot read earlier events, so they must not compute it.
+  await db.query("INSERT INTO document_events(tenant_id,document_id,actor_id,action,detail) VALUES($1,$2,$3,$4,$5)", [ctx.tenant_id, documentId, ctx.user_id, action, detail]);
+}
+async function customerOf(db, ctx, id) {
+  const c = (await db.query("SELECT c.*,t.name AS tenant_name FROM customers c JOIN tenants t ON t.id=c.tenant_id WHERE c.tenant_id=$1 AND c.id=$2", [ctx.tenant_id, id])).rows[0];
+  if (!c) fail(404, "NOT_FOUND");
+  return c;
+}
+const sellerOf = (s, tenantName) => ({ name: s.legal_name || tenantName, tax_id: s.tax_id, branch_code: s.branch_code, address: s.address, phone: s.phone, vat_registered: s.vat_registered, accent_color: s.accent_color, footer_note: s.footer_note });
+const buyerOf = (c) => ({ name: c.name, phone: c.phone, email: c.email });
+function money(v, max = MAX_SATANG) {
+  return integer(v, 0, max);
+}
+function parseLines(raw) {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 100) fail(400, "INVALID_LINES");
+  return raw.map((l) => {
+    const qty = integer(l.qty, 1, 100000), unit = money(l.unit_satang);
+    return { description: text(l.description, 300), qty, unit_satang: unit, amount_satang: integer(qty * unit, 0, MAX_SATANG) };
+  });
+}
+// Builds and inserts an immutable document; totals are also verified by the database.
+async function issue(db, ctx, settings, tenantName, customer, d) {
+  const subtotal = d.lines.reduce((s, l) => s + l.amount_satang, 0);
+  const discount = d.discount_satang || 0, adjustment = d.adjustment_satang || 0;
+  if (discount > subtotal) fail(400, "DISCOUNT_EXCEEDS_SUBTOTAL");
+  const total = integer(subtotal - discount + adjustment, 0, MAX_SATANG);
+  const inclusive = d.vat !== false && settings.vat_registered;
+  const number = await nextNumber(db, ctx, d.kind, settings);
+  const row = (
+    await db.query(
+      `INSERT INTO documents(tenant_id,kind,number,status,revision,parent_id,job_id,customer_id,related_document_id,source_quotation_id,payment_id,seller,buyer,lines,subtotal_satang,discount_satang,adjustment_satang,vat_satang,total_satang,vat_mode,vat_rate_bp,discount_reason,notes,valid_until,due_date,issued_by)
+       VALUES($1,$2,$3,'ISSUED',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING *`,
+      [
+        ctx.tenant_id, d.kind, number, d.revision || 1, d.parent_id || null, d.job_id || null, customer.id, d.related_document_id || null, d.source_quotation_id || null, d.payment_id || null,
+        sellerOf(settings, tenantName), buyerOf(customer), JSON.stringify(d.lines), subtotal, discount, adjustment,
+        inclusive ? vatOf(total, settings.vat_rate_bp) : 0, total, inclusive ? "INCLUSIVE" : "NONE", inclusive ? settings.vat_rate_bp : 0,
+        d.discount_reason || null, d.notes || "", d.valid_until || null, d.due_date || null, ctx.user_id,
+      ],
+    )
+  ).rows[0];
+  await event(db, ctx, row.id, `${d.kind.toLowerCase()}.issued`, { number, total_satang: total });
+  await audit(db, ctx, `document.${d.kind.toLowerCase()}_issued`, row.id, { number, total_satang: total });
+  await notify.enqueue(db, ctx, {
+    type: "document.available",
+    job: { id: row.id, customer_id: customer.id, customer_user: customer.user_id, email: customer.email, phone: customer.phone, technician_id: null },
+    vars: { customer_name: customer.name, tenant_name: tenantName, document_name: number, tracking_url: "" },
+    key: `document.available:${row.id}`,
+  });
+  return row;
+}
+const balanceSql = `COALESCE((SELECT sum(CASE p.kind WHEN 'PAYMENT' THEN p.amount_satang ELSE -p.amount_satang END) FROM payments p WHERE p.tenant_id=d.tenant_id AND p.invoice_id=d.id),0)::int`;
+const view = (r) => r;
+
+function installFinance(route) {
+  route("get", "/api/finance-settings", [...readers, "customer"], async (db, req, ctx) => {
+    const s = await settingsOf(db, ctx);
+    if (ctx.role === "customer") return { accent_color: s.accent_color };
+    return { ...s, tax_ready: taxReady(s) };
+  });
+  route("put", "/api/finance-settings", ["owner", "admin"], async (db, req, ctx) => {
+    const b = req.body, current = await settingsOf(db, ctx);
+    const next = {
+      legal_name: opt(b.legal_name, 200), tax_id: String(b.tax_id ?? "").trim(), branch_code: String(b.branch_code ?? "00000"),
+      address: opt(b.address, 500), phone: opt(b.phone, 50), vat_registered: b.vat_registered === true,
+      vat_rate_bp: integer(b.vat_rate_bp ?? 700, 0, 3000), accent_color: String(b.accent_color ?? "#06234D"), footer_note: opt(b.footer_note, 500),
+    };
+    if (b.vat_registered !== undefined && typeof b.vat_registered !== "boolean") fail(400, "INVALID_FINANCE_SETTINGS");
+    if (next.tax_id && !validTaxId(next.tax_id)) fail(400, "INVALID_TAX_ID");
+    if (!/^[0-9]{5}$/.test(next.branch_code) || !/^#[0-9A-Fa-f]{6}$/.test(next.accent_color)) fail(400, "INVALID_FINANCE_SETTINGS");
+    if (next.vat_registered && !taxReady(next)) fail(409, "TAX_PROFILE_INCOMPLETE");
+    const prefixes = { ...DEFAULTS.prefixes, ...(current.prefixes || {}) };
+    for (const [k, v] of Object.entries(b.prefixes || {})) if (KINDS.includes(k) && /^[A-Za-z0-9]{1,8}$/.test(String(v))) prefixes[k] = String(v).toUpperCase();
+    const r = await db.query(
+      `INSERT INTO finance_settings(tenant_id,legal_name,tax_id,branch_code,address,phone,vat_registered,vat_rate_bp,accent_color,footer_note,prefixes,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       ON CONFLICT(tenant_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,tax_id=EXCLUDED.tax_id,branch_code=EXCLUDED.branch_code,address=EXCLUDED.address,phone=EXCLUDED.phone,vat_registered=EXCLUDED.vat_registered,vat_rate_bp=EXCLUDED.vat_rate_bp,accent_color=EXCLUDED.accent_color,footer_note=EXCLUDED.footer_note,prefixes=EXCLUDED.prefixes,updated_by=EXCLUDED.updated_by,version=finance_settings.version+1,updated_at=now() RETURNING *`,
+      [ctx.tenant_id, next.legal_name, next.tax_id, next.branch_code, next.address, next.phone, next.vat_registered, next.vat_rate_bp, next.accent_color, next.footer_note, prefixes, ctx.user_id],
+    );
+    await audit(db, ctx, "finance.settings_saved", ctx.tenant_id, { vat_registered: next.vat_registered });
+    return { ...r.rows[0], tax_ready: taxReady(r.rows[0]) };
+  });
+
+  // Quotation (optionally a revision of an earlier one).
+  route("post", "/api/quotations", finance, async (db, req, ctx) => {
+    return idempotent(db, req, ctx, async () => {
+      const b = req.body, settings = await settingsOf(db, ctx);
+      if (settings.vat_registered && !taxReady(settings)) fail(409, "TAX_PROFILE_INCOMPLETE");
+      let parent = null;
+      if (b.supersedes) {
+        parent = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(b.supersedes)])).rows[0];
+        if (!parent || parent.kind !== "QUOTATION") fail(404, "NOT_FOUND");
+        if (!["ISSUED", "APPROVED"].includes(parent.status)) fail(409, "QUOTATION_NOT_REVISABLE");
+      }
+      const customerId = parent ? parent.customer_id : uuid(b.customer_id);
+      if (parent && b.customer_id && uuid(b.customer_id) !== parent.customer_id) fail(400, "CUSTOMER_MISMATCH");
+      const customer = await customerOf(db, ctx, customerId);
+      const tenantName = customer.tenant_name;
+      let valid = null;
+      if (b.valid_until) {
+        valid = String(b.valid_until);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(valid) || Number.isNaN(Date.parse(valid))) fail(400, "INVALID_DATE");
+      }
+      const discount = b.discount_satang ? money(b.discount_satang) : 0;
+      if (discount && !opt(b.discount_reason, 300)) fail(400, "DISCOUNT_REASON_REQUIRED");
+      const doc = await issue(db, ctx, settings, tenantName, customer, {
+        kind: "QUOTATION", lines: parseLines(b.lines), discount_satang: discount, discount_reason: discount ? opt(b.discount_reason, 300) : null, notes: opt(b.notes, 1000),
+        valid_until: valid, job_id: b.job_id ? uuid(b.job_id) : parent?.job_id || null, revision: parent ? parent.revision + 1 : 1, parent_id: parent?.id || null,
+      });
+      if (parent?.status === "ISSUED") {
+        await db.query("UPDATE documents SET status='SUPERSEDED' WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, parent.id]);
+        await event(db, ctx, parent.id, "quotation.superseded", { by: doc.id });
+      } else if (parent) await event(db, ctx, parent.id, "quotation.revision_issued", { revision: doc.id, note: "approved amount stays in force until the revision is approved" });
+      return doc;
+    });
+  });
+  route("post", "/api/documents/:id/decision", [...finance, "customer"], async (db, req, ctx) => {
+    return idempotent(db, req, ctx, async () => {
+      const doc = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+      if (!doc || doc.kind !== "QUOTATION") fail(404, "NOT_FOUND");
+      const decision = req.body.decision;
+      if (!["APPROVED", "REJECTED"].includes(decision)) fail(400, "INVALID_DECISION");
+      if (doc.status !== "ISSUED") fail(409, "DOCUMENT_NOT_PENDING");
+      const onBehalf = ctx.role !== "customer";
+      const note = opt(req.body.note, 500);
+      if (onBehalf && note.length < 3) fail(400, "DECISION_NOTE_REQUIRED");
+      if (doc.valid_until && decision === "APPROVED") {
+        // Compared in SQL against the business-local date; JS Date parsing of a DATE column would shift the day.
+        const expired = (await db.query("SELECT d.valid_until < (now() AT TIME ZONE t.timezone)::date AS expired FROM documents d JOIN tenants t ON t.id=d.tenant_id WHERE d.tenant_id=$1 AND d.id=$2", [ctx.tenant_id, doc.id])).rows[0].expired;
+        if (expired) fail(409, "QUOTATION_EXPIRED");
+      }
+      const r = await db.query("UPDATE documents SET status=$3,decided_at=now(),decided_by=$4,decision_note=$5 WHERE tenant_id=$1 AND id=$2 RETURNING *", [ctx.tenant_id, doc.id, decision, ctx.user_id, note || null]);
+      await event(db, ctx, doc.id, onBehalf ? `quotation.${decision.toLowerCase()}_on_behalf` : `quotation.${decision.toLowerCase()}`, { note });
+      if (decision === "APPROVED" && doc.parent_id) {
+        const parent = (await db.query("UPDATE documents SET status='SUPERSEDED' WHERE tenant_id=$1 AND id=$2 AND status='APPROVED' RETURNING id", [ctx.tenant_id, doc.parent_id])).rows[0];
+        if (parent) await event(db, ctx, parent.id, "quotation.superseded", { by: doc.id });
+      }
+      await audit(db, ctx, `quotation.${decision.toLowerCase()}`, doc.id, { on_behalf: onBehalf });
+      return r.rows[0];
+    });
+  });
+
+  // Invoice from the job's approved price snapshot.
+  route("post", "/api/invoices", finance, async (db, req, ctx) => {
+    return idempotent(db, req, ctx, async () => {
+      const b = req.body, settings = await settingsOf(db, ctx);
+      const job = (await db.query("SELECT * FROM jobs WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(b.job_id)])).rows[0];
+      if (!job) fail(404, "NOT_FOUND");
+      if (!["COMPLETION_SUBMITTED", "ACCEPTED"].includes(job.state)) fail(409, "JOB_NOT_BILLABLE");
+      if (b.kind === "TAX_INVOICE" && !settings.vat_registered) fail(409, "TAX_DOCUMENT_NOT_AUTHORIZED");
+      if (settings.vat_registered && !taxReady(settings)) fail(409, "TAX_PROFILE_INCOMPLETE");
+      const customer = await customerOf(db, ctx, job.customer_id);
+      const lines = (job.snapshot?.lines || []).map((l) => {
+        const qty = integer(l.quantity, 1, 100000), unit = integer(l.unit_price_satang, 0, MAX_SATANG);
+        return { description: String(l.name).slice(0, 300), qty, unit_satang: unit, amount_satang: qty * unit };
+      });
+      const afterHours = job.after_hours_satang || 0;
+      if (afterHours) lines.push({ description: "ค่าบริการนอกเวลาทำการ", qty: 1, unit_satang: afterHours, amount_satang: afterHours });
+      const base = lines.reduce((s, l) => s + l.amount_satang, 0);
+      const rest = job.price_satang - base;
+      if (rest < 0) fail(409, "PRICE_SNAPSHOT_MISMATCH");
+      if (rest > 0) lines.push({ description: "ส่วนที่ลูกค้าอนุมัติเพิ่มระหว่างให้บริการ", qty: 1, unit_satang: rest, amount_satang: rest });
+      const discount = b.discount_satang ? money(b.discount_satang) : 0;
+      if (discount && !opt(b.discount_reason, 300)) fail(400, "DISCOUNT_REASON_REQUIRED");
+      let adjustment = 0, quotation = null;
+      if (b.adjustment) {
+        quotation = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(b.adjustment.quotation_id)])).rows[0];
+        // Anything above the approved price needs the customer's own approved quotation; it can be consumed once.
+        if (!quotation || quotation.kind !== "QUOTATION" || quotation.status !== "APPROVED" || quotation.customer_id !== job.customer_id) fail(409, "ADJUSTMENT_NOT_APPROVED");
+        adjustment = money(b.adjustment.amount_satang, quotation.total_satang);
+        if (!adjustment) fail(400, "INVALID_ADJUSTMENT");
+      }
+      const dueDate = b.due_date && /^\d{4}-\d{2}-\d{2}$/.test(String(b.due_date)) ? b.due_date : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+      const doc = await issue(db, ctx, settings, customer.tenant_name, customer, {
+        kind: settings.vat_registered ? "TAX_INVOICE" : "INVOICE", job_id: job.id, lines, discount_satang: discount, discount_reason: discount ? opt(b.discount_reason, 300) : null,
+        adjustment_satang: adjustment, source_quotation_id: quotation?.id || null, notes: opt(b.notes, 1000), due_date: dueDate,
+      });
+      return doc;
+    });
+  });
+  route("post", "/api/documents/:id/void", finance, async (db, req, ctx) => {
+    return idempotent(db, req, ctx, async () => {
+      const doc = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+      if (!doc) fail(404, "NOT_FOUND");
+      if (!["INVOICE", "TAX_INVOICE", "QUOTATION"].includes(doc.kind)) fail(409, "DOCUMENT_NOT_VOIDABLE");
+      const reason = text(req.body.reason, 500);
+      if (doc.kind !== "QUOTATION") {
+        const net = (await db.query("SELECT COALESCE(sum(CASE kind WHEN 'PAYMENT' THEN amount_satang ELSE -amount_satang END),0)::int AS n FROM payments WHERE tenant_id=$1 AND invoice_id=$2", [ctx.tenant_id, doc.id])).rows[0].n;
+        if (net !== 0) fail(409, "REFUND_BEFORE_VOID");
+      }
+      const r = await db.query("UPDATE documents SET status='VOID',decided_at=now(),decided_by=$3,decision_note=$4 WHERE tenant_id=$1 AND id=$2 RETURNING *", [ctx.tenant_id, doc.id, ctx.user_id, reason]);
+      await event(db, ctx, doc.id, "document.voided", { reason });
+      await audit(db, ctx, "document.voided", doc.id, { reason });
+      return r.rows[0];
+    });
+  });
+
+  // Manual payments: a record of money received outside the system. A receipt is issued for each payment.
+  route("post", "/api/payments", finance, async (db, req, ctx) => {
+    return idempotent(db, req, ctx, async () => {
+      const b = req.body, settings = await settingsOf(db, ctx);
+      const invoice = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 AND kind IN ('INVOICE','TAX_INVOICE') FOR UPDATE", [ctx.tenant_id, uuid(b.invoice_id)])).rows[0];
+      if (!invoice) fail(404, "NOT_FOUND");
+      const amount = integer(b.amount_satang, 1, MAX_SATANG);
+      if (!METHODS.includes(b.method)) fail(400, "INVALID_PAYMENT_METHOD");
+      const received = b.received_at ? new Date(b.received_at) : new Date();
+      if (Number.isNaN(received.getTime()) || received.getTime() > Date.now() + 86400000) fail(400, "INVALID_RECEIVED_AT");
+      const payment = (
+        await db.query(
+          "INSERT INTO payments(tenant_id,invoice_id,customer_id,kind,amount_satang,method,reference,received_at,recorded_by) VALUES($1,$2,$3,'PAYMENT',$4,$5,$6,$7,$8) RETURNING *",
+          [ctx.tenant_id, invoice.id, invoice.customer_id, amount, b.method, opt(b.reference, 200), received, ctx.user_id],
+        )
+      ).rows[0];
+      const customer = await customerOf(db, ctx, invoice.customer_id);
+      const receipt = await issue(db, ctx, settings, customer.tenant_name, customer, {
+        kind: "RECEIPT", vat: false, job_id: invoice.job_id, related_document_id: invoice.id, payment_id: payment.id,
+        lines: [{ description: `ชำระค่าบริการตามเอกสาร ${invoice.number}`, qty: 1, unit_satang: amount, amount_satang: amount }],
+      });
+      await event(db, ctx, invoice.id, "payment.recorded", { payment_id: payment.id, amount_satang: amount, method: b.method, receipt: receipt.number });
+      await audit(db, ctx, "payment.recorded", payment.id, { invoice_id: invoice.id, amount_satang: amount });
+      return { payment, receipt };
+    });
+  });
+  route("post", "/api/payments/:id/refund", finance, async (db, req, ctx) => {
+    return idempotent(db, req, ctx, async () => {
+      const original = (await db.query("SELECT * FROM payments WHERE tenant_id=$1 AND id=$2 AND kind='PAYMENT'", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+      if (!original) fail(404, "NOT_FOUND");
+      const amount = integer(req.body.amount_satang, 1, MAX_SATANG), reason = text(req.body.reason, 500);
+      const refund = (
+        await db.query(
+          "INSERT INTO payments(tenant_id,invoice_id,customer_id,kind,amount_satang,method,reference,received_at,reverses_id,reason,recorded_by) VALUES($1,$2,$3,'REFUND',$4,$5,$6,now(),$7,$8,$9) RETURNING *",
+          [ctx.tenant_id, original.invoice_id, original.customer_id, amount, original.method, opt(req.body.reference, 200), original.id, reason, ctx.user_id],
+        )
+      ).rows[0];
+      await event(db, ctx, original.invoice_id, "payment.refunded", { payment_id: original.id, refund_id: refund.id, amount_satang: amount, reason });
+      await audit(db, ctx, "payment.refunded", refund.id, { payment_id: original.id, amount_satang: amount });
+      return refund;
+    });
+  });
+
+  const listSql = `SELECT d.id,d.kind,d.number,d.status,d.revision,d.job_id,d.customer_id,d.buyer->>'name' AS customer_name,d.total_satang,d.vat_satang,d.issued_at,d.due_date,d.valid_until,
+    CASE WHEN d.kind IN ('INVOICE','TAX_INVOICE') THEN ${balanceSql} END AS paid_satang FROM documents d`;
+  route("get", "/api/documents", [...readers, "customer"], async (db, req, ctx) => {
+    const where = ["d.tenant_id=$1"], args = [ctx.tenant_id];
+    for (const [key, col] of [["kind", "d.kind"], ["status", "d.status"], ["job_id", "d.job_id"], ["customer_id", "d.customer_id"]]) {
+      if (req.query[key] === undefined) continue;
+      args.push(key.endsWith("_id") ? uuid(req.query[key]) : String(req.query[key]));
+      where.push(`${col}=$${args.length}`);
+    }
+    return (await db.query(`${listSql} WHERE ${where.join(" AND ")} ORDER BY d.issued_at DESC LIMIT 200`, args)).rows.map((r) => ({ ...r, balance_satang: r.paid_satang === null ? null : r.total_satang - r.paid_satang }));
+  });
+  route("get", "/api/documents/:id", [...readers, "customer"], async (db, req, ctx) => {
+    const doc = (await db.query(`SELECT d.*,${balanceSql} AS paid_satang FROM documents d WHERE d.tenant_id=$1 AND d.id=$2`, [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+    if (!doc) fail(404, "NOT_FOUND");
+    const payments = (await db.query("SELECT id,kind,amount_satang,method,reference,received_at,reverses_id,reason FROM payments WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY created_at", [ctx.tenant_id, doc.id])).rows;
+    const events = ctx.role === "customer" ? [] : (await db.query("SELECT seq,at,action,detail FROM document_events WHERE tenant_id=$1 AND document_id=$2 ORDER BY seq", [ctx.tenant_id, doc.id])).rows;
+    const branding = await settingsOf(db, ctx);
+    return { ...doc, balance_satang: ["INVOICE", "TAX_INVOICE"].includes(doc.kind) ? doc.total_satang - doc.paid_satang : null, payments, events, tax_ready: taxReady(branding), accent_color: doc.seller?.accent_color || branding.accent_color };
+  });
+  // Customer receivables: open invoices and what each customer still owes.
+  route("get", "/api/finance/receivables", readers, async (db, req, ctx) => {
+    const rows = (await db.query(`SELECT d.id,d.number,d.customer_id,d.buyer->>'name' AS customer_name,d.total_satang,d.due_date,${balanceSql} AS paid_satang FROM documents d WHERE d.tenant_id=$1 AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID' ORDER BY d.due_date NULLS LAST,d.issued_at`, [ctx.tenant_id])).rows;
+    const open = rows.map((r) => ({ ...r, balance_satang: r.total_satang - r.paid_satang })).filter((r) => r.balance_satang > 0);
+    const byCustomer = {};
+    for (const r of open) (byCustomer[r.customer_id] ||= { customer_id: r.customer_id, customer_name: r.customer_name, balance_satang: 0 }).balance_satang += r.balance_satang;
+    return { invoices: open, customers: Object.values(byCustomer), total_outstanding_satang: open.reduce((s, r) => s + r.balance_satang, 0) };
+  });
+}
+module.exports = { installFinance, validTaxId, vatOf, settingsOf, taxReady, view };

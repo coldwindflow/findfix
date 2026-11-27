@@ -4,6 +4,7 @@ const path = require("node:path");
 const { context, roles, cookie, installAuth } = require("./auth");
 const { installBusiness } = require("./business");
 const { installJobs } = require("./jobs");
+const DOMAIN_ERRORS = new Set(["PAYMENT_EXCEEDS_BALANCE", "REFUND_EXCEEDS_PAYMENT", "REFUND_TARGET_INVALID", "PAYMENT_INVOICE_INVALID", "DOCUMENT_STATE_FINAL", "DOCUMENT_STATE_FORBIDDEN", "DOCUMENT_IMMUTABLE", "DOCUMENT_TOTALS_INCONSISTENT", "NOTIFICATION_STATE_FINAL", "NOTIFICATION_STATE_FORBIDDEN", "NOTIFICATION_CONTENT_IMMUTABLE", "JOB_SOURCE_IMMUTABLE", "CHANNEL_INACTIVE"]);
 function createApp(db, config, dependencies = {}) {
   const app = express();
   app.disable("x-powered-by");
@@ -57,6 +58,7 @@ function createApp(db, config, dependencies = {}) {
   require("./channels").installChannels(route);
   require("./notify").installNotifications(route);
   require("./tracking").installTracking(app, db, route, config);
+  require("./finance").installFinance(route);
   require("./maplinks").installMapLinks(route, { pool: db.pool });
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
   installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });
@@ -86,6 +88,11 @@ function createApp(db, config, dependencies = {}) {
     if (["23503", "23514", "22P02", "22007", "22008"].includes(err.code)) {
       status = 400;
       code = "INVALID_REFERENCE_OR_VALUE";
+    }
+    // Domain rules enforced by database triggers raise a stable code as the message; surface it as a conflict.
+    if (err.code === "23514" && DOMAIN_ERRORS.has(err.message)) {
+      status = 409;
+      code = err.message;
     }
     if (err.code === "23P01") {
       status = 409;
