@@ -1,0 +1,76 @@
+"use strict";
+// M02: every migration 020-026 has a tested rollback; the schema can be rolled back to 019 and rolled forward again.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { Client } = require("pg");
+const { migrate } = require("../../scripts/migrate");
+
+test("migrations 026 to 020 roll back in reverse order and re-apply cleanly", async () => {
+  const ownerUrl = new URL(process.env.MIGRATION_DATABASE_URL);
+  const name = `findfix_test_${crypto.randomBytes(8).toString("hex")}`;
+  const admin = new Client({ connectionString: ownerUrl.href });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE "${name}"`);
+  ownerUrl.pathname = "/" + name;
+  const db = new Client({ connectionString: ownerUrl.href });
+  const live = path.resolve("migrations");
+  const down = (n) => fs.readFileSync(path.join(live, "rollback", fs.readdirSync(path.join(live, "rollback")).find((f) => f.startsWith(n))), "utf8");
+  const exists = async (t) => (await db.query("SELECT to_regclass($1) AS t", [t])).rows[0].t !== null;
+  try {
+    await migrate(ownerUrl.href, live);
+    await db.connect();
+    const tables = { "026": ["service_schedules", "service_recurrence_rules"], "025": ["warranties", "warranty_requests", "warranty_events", "warranty_policies"], "024": ["job_costs", "compensation_records"], "023": ["documents", "payments", "document_events", "document_sequences", "finance_settings"], "022": ["tracking_links"], "021": ["notifications", "notification_attempts", "notification_sandbox", "notification_templates", "notification_channel_settings", "contact_preferences"], "020": ["tenant_channels"] };
+    for (const t of Object.values(tables).flat()) assert.ok(await exists(t), `${t} exists after migrating`);
+    for (const n of ["026", "025", "024", "023", "022", "021", "020"]) {
+      await db.query(down(n));
+      for (const t of tables[n]) assert.equal(await exists(t), false, `${t} dropped by rollback ${n}`);
+      assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations WHERE name LIKE $1", [n + "%"])).rows[0].n, 0, `rollback ${n} forgets the migration`);
+    }
+    assert.deepEqual((await db.query("SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1")).rows, [{ name: "019_quote_after_hours.sql" }]);
+    for (const [table, column] of [["jobs", "rebook_of"], ["jobs", "legacy_source"], ["finance_settings", "quote_follow_up_days"]])
+      assert.equal((await db.query("SELECT 1 FROM information_schema.columns WHERE table_name=$1 AND column_name=$2", [table, column])).rowCount, 0, `${table}.${column} removed`);
+    assert.match((await db.query("SELECT pg_get_functiondef('public.authenticated_tenant()'::regprocedure) d")).rows[0].d, /scope'<>'offer-expiry'/, "authenticated_tenant is restored to the M01 definition");
+    await migrate(ownerUrl.href, live);
+    for (const t of Object.values(tables).flat()) assert.ok(await exists(t), `${t} exists after rolling forward again`);
+    assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations")).rows[0].n, fs.readdirSync(live).filter((f) => f.endsWith(".sql")).length);
+  } finally {
+    await db.end().catch(() => {});
+    if (/^findfix_test_[0-9a-f]{16}$/.test(name)) await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+    await admin.end();
+  }
+});
+
+test("a backup taken before the M02 migrations still restores and verifies (grants tolerate an older schema)", async () => {
+  const { grant } = require("../../scripts/grant-app");
+  const { backup } = require("../../scripts/backup");
+  const os = require("node:os");
+  const owner0 = new URL(process.env.MIGRATION_DATABASE_URL), app0 = new URL(process.env.DATABASE_URL);
+  const name = `findfix_test_${crypto.randomBytes(8).toString("hex")}`;
+  const admin = new Client({ connectionString: owner0.href });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE "${name}"`);
+  const ownerUrl = new URL(owner0.href), appUrl = new URL(app0.href);
+  ownerUrl.pathname = appUrl.pathname = "/" + name;
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), "ff-old-"));
+  for (const f of fs.readdirSync(path.resolve("migrations")).filter((n) => n.endsWith(".sql") && n < "020")) fs.copyFileSync(path.join("migrations", f), path.join(old, f));
+  const saved = { d: process.env.DATABASE_URL, m: process.env.MIGRATION_DATABASE_URL };
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "ff-backup-"));
+  try {
+    await migrate(ownerUrl.href, old);
+    process.env.DATABASE_URL = appUrl.href;
+    process.env.MIGRATION_DATABASE_URL = ownerUrl.href;
+    await grant();
+    const { manifest } = await backup({ ownerUrl: ownerUrl.href, appUrl: appUrl.href, outDir: out });
+    assert.ok(manifest, "backup verified by a disposable restore at schema 019");
+  } finally {
+    process.env.DATABASE_URL = saved.d;
+    process.env.MIGRATION_DATABASE_URL = saved.m;
+    fs.rmSync(out, { recursive: true, force: true });
+    fs.rmSync(old, { recursive: true, force: true });
+    if (/^findfix_test_[0-9a-f]{16}$/.test(name)) await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+    await admin.end();
+  }
+});

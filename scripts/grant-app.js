@@ -34,24 +34,24 @@ async function grant() {
     await db.query("REVOKE ALL ON schema_migrations FROM findfix_app");
     await db.query("REVOKE UPDATE,DELETE ON audit_log,outbox FROM findfix_app");
     await db.query("REVOKE UPDATE ON tenants FROM findfix_app");
-    // DOC-002-F1: only the platform operator activates intake channels.
-    await db.query("REVOKE INSERT,UPDATE,DELETE ON tenant_channels FROM findfix_app");
-    // M02 Phase B: delivery evidence is append-only; notifications are never deleted and only workflow columns change.
-    await db.query("REVOKE UPDATE,DELETE ON notification_attempts,notification_sandbox FROM findfix_app");
-    await db.query("REVOKE UPDATE,DELETE ON notifications FROM findfix_app");
-    // M02 Phase C: the public tracking projection is the only thing a link can read.
-    await db.query("GRANT EXECUTE ON FUNCTION public.tracking_view(text) TO findfix_app");
-    // M02 Phase E: financial records are never deleted; payments and document history are append-only.
-    await db.query("REVOKE DELETE ON documents FROM findfix_app");
-    await db.query("REVOKE UPDATE,DELETE ON payments,document_events FROM findfix_app");
-    // M02 Phase F: cost and compensation history is append-only (corrections are reversal rows).
-    await db.query("REVOKE UPDATE,DELETE ON job_costs,compensation_records FROM findfix_app");
-    // M02 Phase G: warranties and requests are never deleted; their history is append-only.
-    await db.query("REVOKE DELETE ON warranties,warranty_requests FROM findfix_app");
-    await db.query("REVOKE UPDATE,DELETE ON warranty_events FROM findfix_app");
-    // M02 Phase H: schedules keep their history.
-    await db.query("REVOKE DELETE ON service_schedules FROM findfix_app");
-    await db.query("GRANT UPDATE(status,status_reason,attempts,next_attempt_at,provider,provider_ref,sent_at,delivered_at,read_at,updated_at) ON notifications TO findfix_app");
+    // Hardening that applies only when the table exists, so a restore of a backup taken before a migration can still be verified.
+    const hardening = [
+      ["tenant_channels", "REVOKE INSERT,UPDATE,DELETE ON tenant_channels FROM findfix_app"], // DOC-002-F1: only the platform activates channels
+      ["notification_attempts", "REVOKE UPDATE,DELETE ON notification_attempts,notification_sandbox FROM findfix_app"], // append-only delivery evidence
+      ["notifications", "REVOKE UPDATE,DELETE ON notifications FROM findfix_app"],
+      ["notifications", "GRANT UPDATE(status,status_reason,attempts,next_attempt_at,provider,provider_ref,sent_at,delivered_at,read_at,updated_at) ON notifications TO findfix_app"],
+      ["documents", "REVOKE DELETE ON documents FROM findfix_app"], // financial records are never deleted
+      ["payments", "REVOKE UPDATE,DELETE ON payments,document_events FROM findfix_app"],
+      ["job_costs", "REVOKE UPDATE,DELETE ON job_costs,compensation_records FROM findfix_app"], // corrections are reversal rows
+      ["warranties", "REVOKE DELETE ON warranties,warranty_requests FROM findfix_app"],
+      ["warranty_events", "REVOKE UPDATE,DELETE ON warranty_events FROM findfix_app"],
+      ["service_schedules", "REVOKE DELETE ON service_schedules FROM findfix_app"],
+    ];
+    for (const [table, sql] of hardening)
+      if ((await db.query("SELECT to_regclass($1) AS t", ["public." + table])).rows[0].t) await db.query(sql);
+    // The public tracking projection is the only thing a link can read.
+    if ((await db.query("SELECT to_regprocedure('public.tracking_view(text)') AS p")).rows[0].p)
+      await db.query("GRANT EXECUTE ON FUNCTION public.tracking_view(text) TO findfix_app");
     await db.query(
       "GRANT UPDATE(name,timezone,buffer_min,step_min,version,scheduled_enabled,urgent_enabled,zone_filter,published_days_only) ON tenants TO findfix_app",
     );
