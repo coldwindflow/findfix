@@ -1014,3 +1014,17 @@ dialog .dialog-body {
   .card { box-shadow: none; border: 0; padding: 0; }
   @page { size: A4; margin: 16mm; }
 }
+
+.doc-sheet { background: #fff; border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; display: grid; gap: 16px; min-width: 0; }
+.doc-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 3px solid var(--accent, var(--navy)); padding-bottom: 12px; }
+.doc-head h1, .doc-head h2 { margin: 0 0 4px; color: var(--accent, var(--navy)); }
+.doc-head p { margin: 2px 0; color: var(--muted); overflow-wrap: anywhere; }
+.doc-title { text-align: right; }
+.totals { display: grid; gap: 6px; justify-items: end; }
+.total-row { display: flex; gap: 24px; justify-content: space-between; min-width: 260px; }
+.total-row.grand { border-top: 2px solid var(--accent, var(--navy)); padding-top: 6px; font-size: 1.1em; }
+.doc-lines td, .doc-lines th { padding: 6px 8px; text-align: left; }
+dialog:has(.doc-sheet) { max-width: min(860px, 100vw); width: 100%; }
+@media print { dialog { position: static; max-width: none; box-shadow: none; border: 0; } body > :not(dialog) { display: none !important; } .dialog-head { display: none; } }
+.plain-list li, .plain-list li p, .tracking-url { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+.tracking-url { width: 100%; }

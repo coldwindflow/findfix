@@ -14,7 +14,8 @@
     "test:browser": "node --env-file=.env scripts/browser-test.js",
     "test:browser:scheduling": "node --env-file=.env scripts/browser-scheduling-test.js",
     "backup": "node --env-file=.env scripts/backup.js",
-    "rotate-key": "node --env-file=.env scripts/rotate-context-key.js"
+    "rotate-key": "node --env-file=.env scripts/rotate-context-key.js",
+    "test:browser:m02": "node --env-file=.env scripts/browser-m02-test.js"
   },
   "dependencies": {
     "express": "4.22.3",

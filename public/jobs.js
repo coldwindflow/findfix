@@ -19,6 +19,7 @@ import {
   channelLabel,
 } from "./ui.js";
 import { api, post, command } from "./api.js";
+import { financeActions } from "./finance.js";
 import { head, satang, jobTable } from "./workspace.js";
 const staff = (role) => ["owner", "admin", "dispatcher"].includes(role);
 export async function jobs(ctx) {
@@ -119,6 +120,8 @@ export async function showJob(id, ctx) {
     const progressIndex = progress.indexOf(job.state);
     body.append(
       ticketBlock(job, ctx),
+      rebookButton(job, ctx),
+      financeActions(job, ctx),
       el(
         "div",
         { class: "row spread" },
@@ -851,4 +854,21 @@ function ticketBlock(job, ctx) {
   }
   draw();
   return box;
+}
+
+// M02: repeat booking from an accepted job (OWN, with the original business). Prefills the normal booking flow.
+function rebookButton(job, ctx) {
+  if (ctx.session.role !== "customer" || job.state !== "ACCEPTED") return null;
+  return button("จองซ้ำบริการเดิม", async () => {
+    const key = `ff-booking:${ctx.session.tenant_id}:${ctx.session.user_id}`;
+    const items = (job.snapshot?.lines || []).filter((l) => l.service_id).map((l) => ({ service_id: l.service_id, quantity: l.quantity, ...(l.asset_id ? { asset_id: l.asset_id } : {}) }));
+    const date = new Date(Date.now() + 86400000).toLocaleDateString("en-CA", { timeZone: ctx.session.timezone });
+    sessionStorage.setItem(key + ":draft", JSON.stringify({ siteId: job.site_id, items, date, mode: "scheduled", urgentGroup: "all", allowTimeProposal: false, stage: 1 }));
+    sessionStorage.setItem(key + ":rebook", job.id);
+    sessionStorage.removeItem(key);
+    // Closing the job dialog navigates back to the list; let that finish so it cannot override the booking page.
+    document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await ctx.navigate("booking");
+  }, "primary small");
 }

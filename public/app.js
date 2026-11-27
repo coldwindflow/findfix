@@ -15,7 +15,9 @@ let current = "dashboard";
 let renderVersion = 0;
 import {hours} from "./hours.js";
 import {notifications} from "./notifications.js";
-const views = {hours,notifications,
+import {financeView, documentsView} from "./finance.js";
+import {serviceView} from "./service.js";
+const views = {hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -39,6 +41,9 @@ const labels = {
   locations: ["⌂", "ข้อมูลและสถานที่"],
   offers: ["◷", "งานด่วนที่เสนอ"],
   notifications: ["◔", "การแจ้งเตือน"],
+  finance: ["฿", "การเงินและเอกสาร"],
+  documents: ["▣", "เอกสารของฉัน"],
+  service: ["✓", "หลังการขาย"],
 };
 const menus = {
   owner: [
@@ -49,6 +54,8 @@ const menus = {
     "catalog",
     "team",
     "settings",
+    "finance",
+    "service",
     "notifications",
   ],
   admin: [
@@ -59,12 +66,14 @@ const menus = {
     "catalog",
     "team",
     "settings",
+    "finance",
+    "service",
     "notifications",
   ],
-  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "notifications"],
+  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "notifications"],
   technician: ["jobs", "offers", "notifications"],
-  customer: ["booking", "jobs", "locations", "notifications"],
-  accountant: ["dashboard"],
+  customer: ["booking", "jobs", "documents", "service", "locations", "notifications"],
+  accountant: ["dashboard", "finance", "notifications"],
 };
 export async function navigate(view = current) {
   if (view !== current) document.querySelector("#toast").textContent = "";

@@ -207,6 +207,9 @@ export async function booking(ctx) {
     allowTimeProposal = false;
   const storageKey = `ff-booking:${ctx.session.tenant_id}:${ctx.session.user_id}`;
   const draftKey = storageKey + ":draft";
+  // M02: a repeat booking carries the previous job id; the server keeps it OWN and links it for repeat-booking history.
+  const rebookKey = storageKey + ":rebook";
+  const rebookOf = sessionStorage.getItem(rebookKey);
   try {
     const saved = JSON.parse(sessionStorage.getItem(draftKey));
     if (
@@ -271,6 +274,7 @@ export async function booking(ctx) {
     sessionStorage.removeItem(storageKey);
     pending = null;
     sessionStorage.removeItem(draftKey);
+    sessionStorage.removeItem(rebookKey);
     await ctx.navigate("jobs");
     toast("บันทึกงานแล้ว");
     showJob(result.id, ctx);
@@ -286,6 +290,7 @@ export async function booking(ctx) {
       items,
       after_hours_satang: availability?.slots.find(s=>s.minute===minute)?.after_hours_satang || 0,
       quote_fingerprint: availability?.quote_fingerprint,
+      ...(rebookOf ? { rebook_of: rebookOf } : {}),
       ...(!customer
         ? { customer_id: sites.find((s) => s.id === siteId).customer_id }
         : {}),
