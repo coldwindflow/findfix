@@ -46,7 +46,17 @@ async function grant() {
       ["warranties", "REVOKE DELETE ON warranties,warranty_requests FROM findfix_app"],
       ["warranty_events", "REVOKE UPDATE,DELETE ON warranty_events FROM findfix_app"],
       ["service_schedules", "REVOKE DELETE ON service_schedules FROM findfix_app"],
+      // M03: platform administration and billing history are append-only for the runtime role; platform admins are managed outside the API.
+      ["platform_admins", "REVOKE INSERT,UPDATE,DELETE ON platform_admins FROM findfix_app"],
+      ["platform_audit", "REVOKE UPDATE,DELETE ON platform_audit FROM findfix_app"],
+      ["subscription_events", "REVOKE UPDATE,DELETE ON subscription_events FROM findfix_app"],
+      ["billing_invoices", "REVOKE DELETE ON billing_invoices FROM findfix_app"],
+      ["platform_settings", "REVOKE INSERT,DELETE ON platform_settings FROM findfix_app"],
+      ["plans", "REVOKE DELETE ON plans FROM findfix_app"],
+      ["subscriptions", "REVOKE DELETE ON subscriptions FROM findfix_app"],
     ];
+    for (const signature of ["platform_actor()", "platform_role()", "platform_set_tenant_status(uuid,text,text)", "platform_set_tax_approval(uuid,boolean,text)", "platform_set_channel(uuid,text,boolean,text)", "platform_tenant_stats()", "platform_tenant_usage(uuid)", "platform_notification_stats()", "platform_read_tenant_audit(uuid,integer)"])
+      if ((await db.query("SELECT to_regprocedure($1) AS p", ["public." + signature])).rows[0].p) await db.query("GRANT EXECUTE ON FUNCTION public." + signature + " TO findfix_app");
     for (const [table, sql] of hardening)
       if ((await db.query("SELECT to_regclass($1) AS t", ["public." + table])).rows[0].t) await db.query(sql);
     // Tax-document approval stands in for accounting/legal sign-off: only the platform may set it, never the tenant's runtime role.
@@ -56,6 +66,7 @@ async function grant() {
       await db.query("REVOKE INSERT,UPDATE ON finance_settings FROM findfix_app");
       await db.query("GRANT INSERT(" + allowed + "),UPDATE(" + allowed + ") ON finance_settings TO findfix_app");
     }
+    if ((await db.query("SELECT to_regclass('public.billing_number_seq') AS s")).rows[0].s) await db.query("GRANT USAGE ON SEQUENCE billing_number_seq TO findfix_app");
     // The public tracking projection is the only thing a link can read.
     if ((await db.query("SELECT to_regprocedure('public.tracking_view(text)') AS p")).rows[0].p)
       await db.query("GRANT EXECUTE ON FUNCTION public.tracking_view(text) TO findfix_app");

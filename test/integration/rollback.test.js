@@ -22,9 +22,9 @@ test("migrations 026 to 020 roll back in reverse order and re-apply cleanly", as
   try {
     await migrate(ownerUrl.href, live);
     await db.connect();
-    const tables = { "027": [], "026": ["service_schedules", "service_recurrence_rules"], "025": ["warranties", "warranty_requests", "warranty_events", "warranty_policies"], "024": ["job_costs", "compensation_records"], "023": ["documents", "payments", "document_events", "document_sequences", "finance_settings"], "022": ["tracking_links"], "021": ["notifications", "notification_attempts", "notification_sandbox", "notification_templates", "notification_channel_settings", "contact_preferences"], "020": ["tenant_channels"] };
+    const tables = { "028": ["plans", "subscriptions", "platform_admins", "platform_audit", "billing_invoices", "support_grants"], "027": [], "026": ["service_schedules", "service_recurrence_rules"], "025": ["warranties", "warranty_requests", "warranty_events", "warranty_policies"], "024": ["job_costs", "compensation_records"], "023": ["documents", "payments", "document_events", "document_sequences", "finance_settings"], "022": ["tracking_links"], "021": ["notifications", "notification_attempts", "notification_sandbox", "notification_templates", "notification_channel_settings", "contact_preferences"], "020": ["tenant_channels"] };
     for (const t of Object.values(tables).flat()) assert.ok(await exists(t), `${t} exists after migrating`);
-    for (const n of ["027", "026", "025", "024", "023", "022", "021", "020"]) {
+    for (const n of ["028", "027", "026", "025", "024", "023", "022", "021", "020"]) {
       await db.query(down(n));
       for (const t of tables[n]) assert.equal(await exists(t), false, `${t} dropped by rollback ${n}`);
       assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations WHERE name LIKE $1", [n + "%"])).rows[0].n, 0, `rollback ${n} forgets the migration`);

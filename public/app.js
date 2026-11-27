@@ -17,7 +17,8 @@ import {hours} from "./hours.js";
 import {notifications} from "./notifications.js";
 import {financeView, documentsView} from "./finance.js";
 import {serviceView} from "./service.js";
-const views = {hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+import {subscriptionView} from "./subscription.js";
+const views = {subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -44,6 +45,7 @@ const labels = {
   finance: ["฿", "การเงินและเอกสาร"],
   documents: ["▣", "เอกสารของฉัน"],
   service: ["✓", "หลังการขาย"],
+  subscription: ["★", "แพ็กเกจและบิล"],
 };
 const menus = {
   owner: [
@@ -56,6 +58,7 @@ const menus = {
     "settings",
     "finance",
     "service",
+    "subscription",
     "notifications",
   ],
   admin: [
@@ -68,12 +71,13 @@ const menus = {
     "settings",
     "finance",
     "service",
+    "subscription",
     "notifications",
   ],
   dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "notifications"],
   technician: ["jobs", "offers", "notifications"],
   customer: ["booking", "jobs", "documents", "service", "locations", "notifications"],
-  accountant: ["dashboard", "finance", "notifications"],
+  accountant: ["dashboard", "finance", "subscription", "notifications"],
 };
 export async function navigate(view = current) {
   if (view !== current) document.querySelector("#toast").textContent = "";

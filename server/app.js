@@ -4,10 +4,12 @@ const path = require("node:path");
 const { context, roles, cookie, installAuth } = require("./auth");
 const { installBusiness } = require("./business");
 const { installJobs } = require("./jobs");
-const DOMAIN_ERRORS = new Set(["PAYMENT_EXCEEDS_BALANCE", "REFUND_EXCEEDS_PAYMENT", "REFUND_TARGET_INVALID", "PAYMENT_INVOICE_INVALID", "DOCUMENT_STATE_FINAL", "DOCUMENT_STATE_FORBIDDEN", "DOCUMENT_IMMUTABLE", "DOCUMENT_TOTALS_INCONSISTENT", "NOTIFICATION_STATE_FINAL", "NOTIFICATION_STATE_FORBIDDEN", "NOTIFICATION_CONTENT_IMMUTABLE", "JOB_SOURCE_IMMUTABLE", "CHANNEL_INACTIVE", "REVERSAL_TARGET_INVALID", "REVERSAL_EXCEEDS_ORIGINAL", "WARRANTY_NOT_ELIGIBLE", "WARRANTY_SNAPSHOT_IMMUTABLE", "WARRANTY_PERIOD_INVALID", "WARRANTY_REQUEST_IMMUTABLE", "WARRANTY_REQUEST_STATE_INVALID", "REBOOK_MUST_BE_OWN", "REBOOK_SOURCE_INVALID", "REBOOK_IMMUTABLE", "SCHEDULE_CUSTOMER_FORBIDDEN", "CREDIT_NOTE_INVOICE_INVALID", "CREDIT_EXCEEDS_INVOICE"]);
+const DOMAIN_ERRORS = new Set(["PAYMENT_EXCEEDS_BALANCE", "REFUND_EXCEEDS_PAYMENT", "REFUND_TARGET_INVALID", "PAYMENT_INVOICE_INVALID", "DOCUMENT_STATE_FINAL", "DOCUMENT_STATE_FORBIDDEN", "DOCUMENT_IMMUTABLE", "DOCUMENT_TOTALS_INCONSISTENT", "NOTIFICATION_STATE_FINAL", "NOTIFICATION_STATE_FORBIDDEN", "NOTIFICATION_CONTENT_IMMUTABLE", "JOB_SOURCE_IMMUTABLE", "CHANNEL_INACTIVE", "REVERSAL_TARGET_INVALID", "REVERSAL_EXCEEDS_ORIGINAL", "WARRANTY_NOT_ELIGIBLE", "WARRANTY_SNAPSHOT_IMMUTABLE", "WARRANTY_PERIOD_INVALID", "WARRANTY_REQUEST_IMMUTABLE", "WARRANTY_REQUEST_STATE_INVALID", "REBOOK_MUST_BE_OWN", "REBOOK_SOURCE_INVALID", "REBOOK_IMMUTABLE", "SCHEDULE_CUSTOMER_FORBIDDEN", "CREDIT_NOTE_INVOICE_INVALID", "CREDIT_EXCEEDS_INVOICE", "BILLING_INVOICE_FINAL", "BILLING_INVOICE_IMMUTABLE"]);
 function createApp(db, config, dependencies = {}) {
   const app = express();
   app.disable("x-powered-by");
+  app.enable("case sensitive routing");
+  app.enable("strict routing");
   app.use((req, res, next) => {
     res.set({
       "Content-Security-Policy":
@@ -42,6 +44,8 @@ function createApp(db, config, dependencies = {}) {
         const result = await db.tx(null, async (client) => {
           const ctx = await context(client, req);
           if (allowed) roles(ctx, allowed);
+          // Plan entitlements and subscription state are enforced here, on the backend, for every tenant request.
+          await require("./subscription").enforce(client, ctx, req);
           return handler(client, req, ctx, res);
         });
         if (res.locals.clearCookie) cookie(res, "", 0);
@@ -67,6 +71,9 @@ function createApp(db, config, dependencies = {}) {
   require("./costs").installCosts(route);
   require("./warranty").installWarranty(route);
   require("./retention").installRetention(route);
+  require("./subscription").installSubscription(route);
+  require("./platform").installSupportGrants(route);
+  require("./platform").installPlatform(app, db);
   require("./maplinks").installMapLinks(route, { pool: db.pool });
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
   installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });
@@ -99,6 +106,15 @@ function createApp(db, config, dependencies = {}) {
     }
     // Domain rules enforced by database triggers raise a stable code as the message; surface it as a conflict.
     if (err.code === "23514" && DOMAIN_ERRORS.has(err.message)) {
+      status = 409;
+      code = err.message;
+    }
+    // Platform definer functions raise stable codes: 42501 = forbidden, 22023 = rejected request.
+    if (err.code === "42501" && ["PLATFORM_FORBIDDEN", "SUPPORT_GRANT_REQUIRED"].includes(err.message)) {
+      status = 403;
+      code = err.message;
+    }
+    if (err.code === "22023" && /^[A-Z_]{4,60}$/.test(err.message)) {
       status = 409;
       code = err.message;
     }
