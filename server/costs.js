@@ -1,0 +1,167 @@
+"use strict";
+// M02 Phase F: job expenses, manual compensation records, job profitability, period summaries and exports.
+// Separates four things that are never netted silently: customer receivables, provider payables, internal workforce cost and marketplace commission.
+const { fail, text, integer, uuid, audit } = require("./lib");
+const { idempotent } = require("./jobs");
+
+const finance = ["owner", "admin", "accountant"];
+const CATEGORIES = ["MATERIAL", "PART", "TRAVEL", "OTHER"];
+const BASES = ["PER_JOB", "HOURLY", "SALARY_ALLOCATION", "AGREED_AMOUNT", "OTHER"];
+const MAX = 2147483647;
+const opt = (v, max) => (v === undefined || v === null || v === "" ? "" : text(v, max));
+const date = (v) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(Date.parse(v))) fail(400, "INVALID_DATE");
+  return v;
+};
+const marginBp = (gross, net) => (net > 0 ? Math.round((gross * 10000) / net) : null);
+
+// All figures for one job, in integer satang. Revenue is the live invoice only (no estimate for unbilled jobs).
+async function jobProfit(db, tenantId, jobId) {
+  const job = (await db.query("SELECT id,price_satang,marketplace_fee_satang,source FROM jobs WHERE tenant_id=$1 AND id=$2", [tenantId, jobId])).rows[0];
+  if (!job) fail(404, "NOT_FOUND");
+  const invoice = (
+    await db.query(
+      `SELECT d.id,d.number,d.kind,d.total_satang,d.vat_satang,d.discount_satang,d.adjustment_satang,
+         COALESCE((SELECT sum(CASE p.kind WHEN 'PAYMENT' THEN p.amount_satang ELSE -p.amount_satang END) FROM payments p WHERE p.tenant_id=d.tenant_id AND p.invoice_id=d.id),0)::int AS paid_satang
+         FROM documents d WHERE d.tenant_id=$1 AND d.job_id=$2 AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID'`,
+      [tenantId, jobId],
+    )
+  ).rows[0];
+  const direct = Object.fromEntries(CATEGORIES.map((c) => [c, 0]));
+  for (const r of (await db.query("SELECT category,sum(CASE kind WHEN 'COST' THEN amount_satang ELSE -amount_satang END)::int AS n FROM job_costs WHERE tenant_id=$1 AND job_id=$2 GROUP BY category", [tenantId, jobId])).rows) direct[r.category] = r.n;
+  const comp = Object.fromEntries((await db.query("SELECT payee_kind,sum(CASE kind WHEN 'RECORD' THEN amount_satang ELSE -amount_satang END)::int AS n FROM compensation_records WHERE tenant_id=$1 AND job_id=$2 GROUP BY payee_kind", [tenantId, jobId])).rows.map((r) => [r.payee_kind, r.n]));
+  const revenueNet = invoice ? invoice.total_satang - invoice.vat_satang : 0;
+  const directTotal = Object.values(direct).reduce((a, b) => a + b, 0);
+  const workforce = comp.EMPLOYEE || 0, providerPayable = comp.PARTNER_PROVIDER || 0, commission = job.marketplace_fee_satang;
+  const gross = revenueNet - directTotal - workforce - providerPayable - commission;
+  return {
+    job_id: jobId, source: job.source, billed: !!invoice, invoice_number: invoice?.number || null,
+    revenue: { invoice_total_satang: invoice?.total_satang || 0, vat_satang: invoice?.vat_satang || 0, net_revenue_satang: revenueNet },
+    direct_costs: { by_category: direct, total_satang: directTotal },
+    workforce_cost_satang: workforce, provider_payable_satang: providerPayable, marketplace_commission_satang: commission,
+    gross_profit_satang: gross, margin_bp: marginBp(gross, revenueNet),
+    receivable_satang: invoice ? invoice.total_satang - invoice.paid_satang : 0,
+  };
+}
+const csvCell = (v) => {
+  let s = v === null || v === undefined ? "" : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // spreadsheet formula injection
+  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+};
+async function summary(db, ctx, from, to) {
+  const jobs = (
+    await db.query(
+      `SELECT DISTINCT d.job_id FROM documents d JOIN tenants t ON t.id=d.tenant_id WHERE d.tenant_id=$1 AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID' AND d.job_id IS NOT NULL
+         AND (d.issued_at AT TIME ZONE t.timezone)::date BETWEEN $2 AND $3`,
+      [ctx.tenant_id, from, to],
+    )
+  ).rows.map((r) => r.job_id);
+  const rows = [];
+  for (const id of jobs) rows.push(await jobProfit(db, ctx.tenant_id, id));
+  const sum = (f) => rows.reduce((s, r) => s + f(r), 0);
+  const cash = (
+    await db.query(
+      `SELECT COALESCE(sum(CASE kind WHEN 'PAYMENT' THEN amount_satang ELSE -amount_satang END),0)::int AS n FROM payments p JOIN tenants t ON t.id=p.tenant_id
+        WHERE p.tenant_id=$1 AND (p.received_at AT TIME ZONE t.timezone)::date BETWEEN $2 AND $3`,
+      [ctx.tenant_id, from, to],
+    )
+  ).rows[0].n;
+  const unallocated = (
+    await db.query("SELECT COALESCE(sum(CASE kind WHEN 'RECORD' THEN amount_satang ELSE -amount_satang END),0)::int AS n FROM compensation_records WHERE tenant_id=$1 AND job_id IS NULL AND incurred_on BETWEEN $2 AND $3", [ctx.tenant_id, from, to])
+  ).rows[0].n;
+  const net = sum((r) => r.revenue.net_revenue_satang), gross = sum((r) => r.gross_profit_satang);
+  return {
+    from, to, jobs: rows,
+    totals: {
+      invoiced_total_satang: sum((r) => r.revenue.invoice_total_satang), vat_satang: sum((r) => r.revenue.vat_satang), net_revenue_satang: net,
+      direct_costs_satang: sum((r) => r.direct_costs.total_satang), workforce_cost_satang: sum((r) => r.workforce_cost_satang), provider_payable_satang: sum((r) => r.provider_payable_satang),
+      marketplace_commission_satang: sum((r) => r.marketplace_commission_satang), gross_profit_satang: gross, margin_bp: marginBp(gross, net),
+      receivable_satang: sum((r) => r.receivable_satang), cash_received_net_satang: cash, unallocated_workforce_cost_satang: unallocated,
+    },
+  };
+}
+function installCosts(route) {
+  const periodOf = (q) => {
+    const to = q.to ? date(q.to) : new Date().toISOString().slice(0, 10);
+    const from = q.from ? date(q.from) : new Date(Date.parse(to) - 29 * 86400000).toISOString().slice(0, 10);
+    if (from > to || Date.parse(to) - Date.parse(from) > 366 * 86400000) fail(400, "INVALID_PERIOD");
+    return { from, to };
+  };
+  route("post", "/api/job-costs", finance, async (db, req, ctx) =>
+    idempotent(db, req, ctx, async () => {
+      const b = req.body;
+      if (!CATEGORIES.includes(b.category)) fail(400, "INVALID_CATEGORY");
+      const job = uuid(b.job_id);
+      if (!(await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, job])).rowCount) fail(404, "NOT_FOUND");
+      const r = await db.query(
+        "INSERT INTO job_costs(tenant_id,job_id,category,description,amount_satang,incurred_on,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",
+        [ctx.tenant_id, job, b.category, text(b.description, 300), integer(b.amount_satang, 1, MAX), date(b.incurred_on), ctx.user_id],
+      );
+      await audit(db, ctx, "job_cost.recorded", r.rows[0].id, { job_id: job, category: b.category, amount_satang: b.amount_satang });
+      return r.rows[0];
+    }),
+  );
+  route("post", "/api/job-costs/:id/reverse", finance, async (db, req, ctx) =>
+    idempotent(db, req, ctx, async () => {
+      const o = (await db.query("SELECT * FROM job_costs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+      if (!o) fail(404, "NOT_FOUND");
+      const r = await db.query(
+        "INSERT INTO job_costs(tenant_id,job_id,category,kind,description,amount_satang,reverses_id,reason,incurred_on,recorded_by) VALUES($1,$2,$3,'REVERSAL',$4,$5,$6,$7,CURRENT_DATE,$8) RETURNING *",
+        [ctx.tenant_id, o.job_id, o.category, `ยกเลิก: ${o.description}`.slice(0, 300), integer(req.body.amount_satang, 1, MAX), o.id, text(req.body.reason, 500), ctx.user_id],
+      );
+      await audit(db, ctx, "job_cost.reversed", r.rows[0].id, { reverses: o.id, amount_satang: req.body.amount_satang });
+      return r.rows[0];
+    }),
+  );
+  route("get", "/api/job-costs", finance, async (db, req, ctx) =>
+    (await db.query("SELECT * FROM job_costs WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at", [ctx.tenant_id, uuid(req.query.job_id)])).rows,
+  );
+  // Compensation is a manual record. The system neither computes wages nor deducts them from anyone.
+  route("post", "/api/compensation-records", finance, async (db, req, ctx) =>
+    idempotent(db, req, ctx, async () => {
+      const b = req.body;
+      if (!["EMPLOYEE", "PARTNER_PROVIDER"].includes(b.payee_kind) || !BASES.includes(b.basis)) fail(400, "INVALID_COMPENSATION");
+      const tech = (await db.query("SELECT employment_type FROM technicians WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(b.technician_id)])).rows[0];
+      if (!tech) fail(404, "NOT_FOUND");
+      if ((b.payee_kind === "PARTNER_PROVIDER") !== (tech.employment_type === "partner")) fail(409, "PAYEE_KIND_MISMATCH");
+      const job = b.job_id ? uuid(b.job_id) : null;
+      const r = await db.query(
+        "INSERT INTO compensation_records(tenant_id,job_id,technician_id,payee_kind,basis,amount_satang,note,incurred_on,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
+        [ctx.tenant_id, job, b.technician_id, b.payee_kind, b.basis, integer(b.amount_satang, 1, MAX), opt(b.note, 500), date(b.incurred_on), ctx.user_id],
+      );
+      await audit(db, ctx, "compensation.recorded", r.rows[0].id, { payee_kind: b.payee_kind, amount_satang: b.amount_satang });
+      return r.rows[0];
+    }),
+  );
+  route("post", "/api/compensation-records/:id/reverse", finance, async (db, req, ctx) =>
+    idempotent(db, req, ctx, async () => {
+      const o = (await db.query("SELECT * FROM compensation_records WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+      if (!o) fail(404, "NOT_FOUND");
+      const r = await db.query(
+        "INSERT INTO compensation_records(tenant_id,job_id,technician_id,payee_kind,basis,kind,amount_satang,reverses_id,reason,incurred_on,recorded_by) VALUES($1,$2,$3,$4,$5,'REVERSAL',$6,$7,$8,CURRENT_DATE,$9) RETURNING *",
+        [ctx.tenant_id, o.job_id, o.technician_id, o.payee_kind, o.basis, integer(req.body.amount_satang, 1, MAX), o.id, text(req.body.reason, 500), ctx.user_id],
+      );
+      await audit(db, ctx, "compensation.reversed", r.rows[0].id, { reverses: o.id, amount_satang: req.body.amount_satang });
+      return r.rows[0];
+    }),
+  );
+  route("get", "/api/compensation-records", finance, async (db, req, ctx) =>
+    (await db.query("SELECT * FROM compensation_records WHERE tenant_id=$1 AND ($2::uuid IS NULL OR job_id=$2) AND ($3::uuid IS NULL OR technician_id=$3) ORDER BY created_at DESC LIMIT 200", [ctx.tenant_id, req.query.job_id ? uuid(req.query.job_id) : null, req.query.technician_id ? uuid(req.query.technician_id) : null])).rows,
+  );
+  route("get", "/api/finance/jobs/:id/profit", finance, async (db, req, ctx) => jobProfit(db, ctx.tenant_id, uuid(req.params.id)));
+  route("get", "/api/finance/summary", finance, async (db, req, ctx) => {
+    const { from, to } = periodOf(req.query);
+    return summary(db, ctx, from, to);
+  });
+  route("get", "/api/finance/export", finance, async (db, req, ctx) => {
+    const { from, to } = periodOf(req.query);
+    const s = await summary(db, ctx, from, to);
+    const header = ["job_id", "source", "invoice", "net_revenue_satang", "vat_satang", "direct_costs_satang", "workforce_cost_satang", "provider_payable_satang", "marketplace_commission_satang", "gross_profit_satang", "margin_bp", "receivable_satang"];
+    const lines = [header.join(",")].concat(
+      s.jobs.map((r) => [r.job_id, r.source, r.invoice_number, r.revenue.net_revenue_satang, r.revenue.vat_satang, r.direct_costs.total_satang, r.workforce_cost_satang, r.provider_payable_satang, r.marketplace_commission_satang, r.gross_profit_satang, r.margin_bp, r.receivable_satang].map(csvCell).join(",")),
+    );
+    await audit(db, ctx, "finance.exported", ctx.tenant_id, { from, to, rows: s.jobs.length });
+    return { filename: `findfix-finance-${from}_${to}.csv`, csv: lines.join("\r\n") + "\r\n", totals: s.totals };
+  });
+}
+module.exports = { installCosts, jobProfit, csvCell, marginBp };
