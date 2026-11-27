@@ -19,7 +19,7 @@ M01-R1 / Phase A — Tenant-owned business hours & flexible scheduling | IMPLEME
 
 FINDFIX-DOC-002 | DONE 2026-11-27 (V3.4 reconciled directly; no intermediate V3.1–V3.3 passes) | Planning docs adopted from the V3.4 kit only where the repo file was unmodified since the initial commit:
 - AGENTS.md, CLAUDE.md, PROJECT_INSTRUCTIONS.txt, docs/BLUEPRINT/README.md and V3_OVERLAY 01–05;
-- the quality-review, release-gate and saas-build skills (untracked `.claude/`).
+- the quality-review, release-gate and saas-build skills (`.claude/skills/`, tracked since the DOC-002 follow-up commit).
 
 Every live V3.0 line was verified present in the V3.4 files, except the two intended amendments in overlay 01 (intake channels, ownership scope). README overlay hashes were verified. Live status files only received V3.4 deltas. BASELINE_V2 and TEST_EVIDENCE.md were unchanged. Overlay 04 now holds T01–T35; T13–T35 are NOT RUN. No application source or migration was changed by DOC-002.
 FINDFIX-DOC-002-F1 | OPEN (needs Founder/CTO assignment) | Map implementation `jobs.source` (OWN/MARKETPLACE/REFERRAL) to the V3.4 canonical intake channels (OWN/MARKETPLACE/FINDFIX_MANAGED/JOB_EXCHANGE). It must preserve immutable original acquisition plus the transfer chain and must not change fees retroactively. Requires a source inspection and a migration review; not started.
