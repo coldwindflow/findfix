@@ -46,6 +46,9 @@ async function grant() {
     await db.query("REVOKE UPDATE,DELETE ON payments,document_events FROM findfix_app");
     // M02 Phase F: cost and compensation history is append-only (corrections are reversal rows).
     await db.query("REVOKE UPDATE,DELETE ON job_costs,compensation_records FROM findfix_app");
+    // M02 Phase G: warranties and requests are never deleted; their history is append-only.
+    await db.query("REVOKE DELETE ON warranties,warranty_requests FROM findfix_app");
+    await db.query("REVOKE UPDATE,DELETE ON warranty_events FROM findfix_app");
     await db.query("GRANT UPDATE(status,status_reason,attempts,next_attempt_at,provider,provider_ref,sent_at,delivered_at,read_at,updated_at) ON notifications TO findfix_app");
     await db.query(
       "GRANT UPDATE(name,timezone,buffer_min,step_min,version,scheduled_enabled,urgent_enabled,zone_filter,published_days_only) ON tenants TO findfix_app",

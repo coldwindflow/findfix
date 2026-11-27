@@ -119,7 +119,10 @@ async function planFor(db, ctx, action, entityId) {
   else if (action === "job.cancel") {
     await base("job.cancelled");
     if (job.technician_id) await base("job.cancelled_technician");
-  } else if (action === "job.approve") await base("job.completed");
+  } else if (action === "job.approve") {
+    await base("job.completed");
+    await require("../warranty").issueForJob(db, ctx, job);
+  }
   else await base("job.status", { status_text: STATUS[action] });
   if (["booking.created", "job.assigned", "reschedule.applied", "job.cancel"].includes(action)) await planReminder(db, ctx, job, tracking);
 }
