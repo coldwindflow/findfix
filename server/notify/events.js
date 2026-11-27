@@ -4,6 +4,8 @@
 const CHANNELS = ["IN_APP", "EMAIL", "SMS", "LINE", "PUSH"];
 const VARIABLES = ["customer_name", "tenant_name", "service", "when", "status_text", "tracking_url", "document_name", "warranty_until", "due_date", "technician_name"];
 const tx = { classification: "transactional", legal_basis: "contract_performance" };
+// Reminders are a separate purpose, not automatically transactional: external delivery needs the customer's recorded consent (legal review pending).
+const reminder = { classification: "service_reminder", legal_basis: "consent" };
 const EVENTS = {
   "booking.confirmation": { ...tx, purpose: "booking_service", audience: "customer", subject: "ยืนยันการจอง {{service}}", body: "{{tenant_name}}: ได้รับการจอง {{service}} ของคุณ {{customer_name}} แล้ว ({{status_text}}) เวลา {{when}} {{tracking_url}}" },
   "appointment.reminder": { ...tx, purpose: "booking_service", audience: "customer", requiresCurrent: true, subject: "เตือนนัดหมาย {{service}}", body: "{{tenant_name}}: เตือนนัดหมาย {{service}} เวลา {{when}} {{tracking_url}}" },
@@ -16,8 +18,8 @@ const EVENTS = {
   "job.completed": { ...tx, purpose: "booking_service", audience: "customer", subject: "งานบริการเสร็จสิ้น", body: "{{tenant_name}}: งาน {{service}} เสร็จสิ้นแล้ว ขอบคุณที่ใช้บริการ {{tracking_url}}" },
   "document.available": { ...tx, purpose: "billing_documents", audience: "customer", subject: "เอกสารพร้อมให้ดาวน์โหลด", body: "{{tenant_name}}: {{document_name}} ของคุณพร้อมแล้ว {{tracking_url}}" },
   "warranty.issued": { ...tx, purpose: "warranty_service", audience: "customer", subject: "ออกใบรับประกันแล้ว", body: "{{tenant_name}}: ออกใบรับประกัน {{service}} ถึงวันที่ {{warranty_until}} แล้ว" },
-  "quote.follow_up": { ...tx, purpose: "quotation_followup", audience: "customer", requiresCurrent: true, subject: "ใบเสนอราคายังรอการตอบรับ", body: "{{tenant_name}}: ใบเสนอราคา {{document_name}} ยังรอการอนุมัติจากคุณ {{tracking_url}}" },
-  "service.reminder": { ...tx, purpose: "service_recurrence", audience: "customer", requiresCurrent: true, subject: "ถึงเวลาบริการครั้งต่อไป", body: "{{tenant_name}}: {{service}} ครบกำหนดบริการครั้งต่อไปวันที่ {{due_date}} จองได้ที่ {{tracking_url}}" },
+  "quote.follow_up": { ...reminder, purpose: "quotation_followup", audience: "customer", requiresCurrent: true, subject: "ใบเสนอราคายังรอการตอบรับ", body: "{{tenant_name}}: ใบเสนอราคา {{document_name}} ยังรอการอนุมัติจากคุณ {{tracking_url}}" },
+  "service.reminder": { ...reminder, purpose: "service_recurrence", audience: "customer", requiresCurrent: true, subject: "ถึงเวลาบริการครั้งต่อไป", body: "{{tenant_name}}: {{service}} ครบกำหนดบริการครั้งต่อไปวันที่ {{due_date}} จองได้ที่ {{tracking_url}}" },
 };
 function defaultTemplate(eventType, channel) {
   const e = EVENTS[eventType];

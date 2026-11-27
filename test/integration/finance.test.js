@@ -119,6 +119,10 @@ test("finance documents: integer satang, approved snapshots, VAT rules, manual p
       assert.equal((await put({ legal_name: "x", vat_registered: false }, accountant)).status, 403);
       const saved = await put({ legal_name: "บริษัท ทดสอบ จำกัด", address: "1 ถนนทดสอบ", tax_id: "1101700230708", vat_registered: true, prefixes: { TAX_INVOICE: "tx" } });
       assert.deepEqual([saved.status, saved.data.vat_registered, saved.data.tax_ready], [200, true, true], JSON.stringify(saved.data));
+      // Tax documents stay blocked until the platform records accounting/legal approval (the runtime role cannot set it).
+      assert.equal((await invoiceFor(await billableJob())).data.error, "TAX_DOCUMENTS_NOT_APPROVED");
+      await assert.rejects(h.tenantTx(owner, (c) => c.query("UPDATE finance_settings SET tax_documents_approved=true")), { code: "42501" });
+      await admin.query("UPDATE finance_settings SET tax_documents_approved=true WHERE tenant_id=$1", [owner.tenant_id]); // platform-side fixture
       const job = await billableJob();
       await admin.query("UPDATE jobs SET price_satang=123400, snapshot=jsonb_set(snapshot,'{lines,0,unit_price_satang}','123400') WHERE id=$1", [job.id]);
       const r = await invoiceFor(job);

@@ -160,6 +160,8 @@ async function ineligible(db, ctx, n, setting) {
     const pref = n.customer_id && (await db.query("SELECT * FROM contact_preferences WHERE tenant_id=$1 AND customer_id=$2 AND channel=$3", [ctx.tenant_id, n.customer_id, n.channel])).rows[0];
     if (pref?.withdrawn_at || pref?.suppressed_reason) return ["suppressed", "RECIPIENT_WITHDRAWN"];
     if (pref && !pref.transactional_allowed) return ["suppressed", "CHANNEL_OPT_OUT"];
+    // Reminders are not transactional: without an explicit, recorded opt-in they stay inactive on every external channel.
+    if (n.classification === "service_reminder" && !pref?.reminders_allowed) return ["suppressed", "REMINDER_CONSENT_REQUIRED"];
     if (!n.address) return ["suppressed", "NO_ADDRESS"];
   } else if (setting && setting.enabled === false) return ["inactive", "CHANNEL_DISABLED"];
   return null;
@@ -191,7 +193,7 @@ async function deliverTenant(db, tenantId, limit) {
         } catch (e) {
           await client.query("ROLLBACK TO SAVEPOINT delivery");
           const code = String(e.code || "DELIVERY_ERROR").slice(0, 60);
-          if (e.permanent) await settle(client, ctx, n, "inactive", code);
+          if (e.permanent) await settle(client, ctx, n, e.code === "CHANNEL_NOT_ACTIVE" ? "inactive" : "failed", code);
           else if (n.attempts + 1 >= MAX_ATTEMPTS) await settle(client, ctx, n, "failed", code);
           else await settle(client, ctx, n, "queued", code, { next: new Date(Date.now() + Math.min(2 ** (n.attempts + 1), 60) * 60e3) });
           outcome = e.permanent ? "inactive" : n.attempts + 1 >= MAX_ATTEMPTS ? "failed" : "retry";
@@ -288,7 +290,7 @@ function installNotifications(route) {
   );
   // Contact preferences: staff on behalf of a customer (recorded with its source), or the customer for their own profile.
   const prefs = async (db, ctx, customerId) =>
-    (await db.query("SELECT channel,transactional_allowed,promotional_allowed,withdrawn_at,suppressed_reason,source,updated_at FROM contact_preferences WHERE tenant_id=$1 AND customer_id=$2 ORDER BY channel", [ctx.tenant_id, customerId])).rows;
+    (await db.query("SELECT channel,transactional_allowed,promotional_allowed,reminders_allowed,withdrawn_at,suppressed_reason,source,updated_at FROM contact_preferences WHERE tenant_id=$1 AND customer_id=$2 ORDER BY channel", [ctx.tenant_id, customerId])).rows;
   const ownCustomerId = async (db, ctx) => {
     const r = await db.query("SELECT id FROM customers WHERE tenant_id=$1 AND user_id=$2", [ctx.tenant_id, ctx.user_id]);
     if (!r.rowCount) fail(409, "CUSTOMER_PROFILE_REQUIRED");
@@ -297,12 +299,12 @@ function installNotifications(route) {
   const savePref = async (db, ctx, customerId, b, source) => {
     const channel = text(b.channel, 10).toUpperCase();
     if (!CHANNELS.includes(channel) || channel === "IN_APP") fail(400, "INVALID_CHANNEL");
-    for (const k of ["transactional_allowed", "promotional_allowed", "withdrawn"]) if (k in b && typeof b[k] !== "boolean") fail(400, "INVALID_PREFERENCE");
+    for (const k of ["transactional_allowed", "promotional_allowed", "withdrawn", "reminders_allowed"]) if (k in b && typeof b[k] !== "boolean") fail(400, "INVALID_PREFERENCE");
     const r = await db.query(
-      `INSERT INTO contact_preferences(tenant_id,customer_id,channel,transactional_allowed,promotional_allowed,withdrawn_at,source) VALUES($1,$2,$3,COALESCE($4,true),COALESCE($5,false),CASE WHEN $6 THEN now() END,$7)
+      `INSERT INTO contact_preferences(tenant_id,customer_id,channel,transactional_allowed,promotional_allowed,withdrawn_at,source,reminders_allowed,reminders_source,reminders_at) VALUES($1,$2,$3,COALESCE($4,true),COALESCE($5,false),CASE WHEN $6 THEN now() END,$7,COALESCE($8,false),CASE WHEN $8 IS NOT NULL THEN $7 END,CASE WHEN $8 IS NOT NULL THEN now() END)
        ON CONFLICT(tenant_id,customer_id,channel) DO UPDATE SET transactional_allowed=COALESCE($4,contact_preferences.transactional_allowed),promotional_allowed=COALESCE($5,contact_preferences.promotional_allowed),
-         withdrawn_at=CASE WHEN $6 IS TRUE THEN COALESCE(contact_preferences.withdrawn_at,now()) WHEN $6 IS FALSE THEN NULL ELSE contact_preferences.withdrawn_at END,source=$7,updated_at=now() RETURNING channel,transactional_allowed,promotional_allowed,withdrawn_at`,
-      [ctx.tenant_id, customerId, channel, b.transactional_allowed ?? null, b.promotional_allowed ?? null, b.withdrawn ?? null, source],
+         withdrawn_at=CASE WHEN $6 IS TRUE THEN COALESCE(contact_preferences.withdrawn_at,now()) WHEN $6 IS FALSE THEN NULL ELSE contact_preferences.withdrawn_at END,source=$7,reminders_allowed=COALESCE($8,contact_preferences.reminders_allowed),reminders_source=CASE WHEN $8 IS NOT NULL THEN $7 ELSE contact_preferences.reminders_source END,reminders_at=CASE WHEN $8 IS NOT NULL THEN now() ELSE contact_preferences.reminders_at END,updated_at=now() RETURNING channel,transactional_allowed,promotional_allowed,withdrawn_at,reminders_allowed`,
+      [ctx.tenant_id, customerId, channel, b.transactional_allowed ?? null, b.promotional_allowed ?? null, b.withdrawn ?? null, source, b.reminders_allowed ?? null],
     );
     await audit(db, ctx, "contact_preference.saved", customerId, { channel, source });
     return r.rows[0];

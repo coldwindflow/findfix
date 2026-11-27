@@ -22,15 +22,15 @@ test("migrations 026 to 020 roll back in reverse order and re-apply cleanly", as
   try {
     await migrate(ownerUrl.href, live);
     await db.connect();
-    const tables = { "026": ["service_schedules", "service_recurrence_rules"], "025": ["warranties", "warranty_requests", "warranty_events", "warranty_policies"], "024": ["job_costs", "compensation_records"], "023": ["documents", "payments", "document_events", "document_sequences", "finance_settings"], "022": ["tracking_links"], "021": ["notifications", "notification_attempts", "notification_sandbox", "notification_templates", "notification_channel_settings", "contact_preferences"], "020": ["tenant_channels"] };
+    const tables = { "027": [], "026": ["service_schedules", "service_recurrence_rules"], "025": ["warranties", "warranty_requests", "warranty_events", "warranty_policies"], "024": ["job_costs", "compensation_records"], "023": ["documents", "payments", "document_events", "document_sequences", "finance_settings"], "022": ["tracking_links"], "021": ["notifications", "notification_attempts", "notification_sandbox", "notification_templates", "notification_channel_settings", "contact_preferences"], "020": ["tenant_channels"] };
     for (const t of Object.values(tables).flat()) assert.ok(await exists(t), `${t} exists after migrating`);
-    for (const n of ["026", "025", "024", "023", "022", "021", "020"]) {
+    for (const n of ["027", "026", "025", "024", "023", "022", "021", "020"]) {
       await db.query(down(n));
       for (const t of tables[n]) assert.equal(await exists(t), false, `${t} dropped by rollback ${n}`);
       assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations WHERE name LIKE $1", [n + "%"])).rows[0].n, 0, `rollback ${n} forgets the migration`);
     }
     assert.deepEqual((await db.query("SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1")).rows, [{ name: "019_quote_after_hours.sql" }]);
-    for (const [table, column] of [["jobs", "rebook_of"], ["jobs", "legacy_source"], ["finance_settings", "quote_follow_up_days"]])
+    for (const [table, column] of [["jobs", "rebook_of"], ["jobs", "legacy_source"], ["finance_settings", "quote_follow_up_days"], ["finance_settings", "tax_documents_approved"], ["documents", "credit_reason"]])
       assert.equal((await db.query("SELECT 1 FROM information_schema.columns WHERE table_name=$1 AND column_name=$2", [table, column])).rowCount, 0, `${table}.${column} removed`);
     assert.match((await db.query("SELECT pg_get_functiondef('public.authenticated_tenant()'::regprocedure) d")).rows[0].d, /scope'<>'offer-expiry'/, "authenticated_tenant is restored to the M01 definition");
     await migrate(ownerUrl.href, live);

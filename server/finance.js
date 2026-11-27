@@ -7,7 +7,7 @@ const notify = require("./notify");
 
 const finance = ["owner", "admin", "accountant"];
 const readers = [...finance, "dispatcher"];
-const KINDS = ["QUOTATION", "INVOICE", "TAX_INVOICE", "RECEIPT"];
+const KINDS = ["QUOTATION", "INVOICE", "TAX_INVOICE", "RECEIPT", "CREDIT_NOTE"];
 const METHODS = ["CASH", "BANK_TRANSFER", "PROMPTPAY_MANUAL", "CARD_MANUAL", "OTHER"];
 const MAX_SATANG = 2147483647;
 const opt = (value, max) => (value === undefined || value === null || value === "" ? "" : text(value, max));
@@ -19,11 +19,19 @@ function validTaxId(id) {
   for (let i = 0; i < 12; i++) sum += Number(id[i]) * (13 - i);
   return (11 - (sum % 11)) % 10 === Number(id[12]);
 }
+// VAT added on top of an ex-VAT base, rounded half up: floor((2*base*rate + 10000) / 20000).
+const vatAddedOn = (base, rateBp) => Math.floor((2 * base * rateBp + 10000) / 20000);
 const vatOf = (total, rateBp) => Math.floor((2 * total * rateBp + (10000 + rateBp)) / (2 * (10000 + rateBp)));
-const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", vat_registered: false, vat_rate_bp: 700, accent_color: "#06234D", footer_note: "", prefixes: { QUOTATION: "QT", INVOICE: "INV", TAX_INVOICE: "TAX", RECEIPT: "RC" }, quote_follow_up_days: 3, version: 0 };
+const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", vat_registered: false, vat_rate_bp: 700, accent_color: "#06234D", footer_note: "", prefixes: { QUOTATION: "QT", INVOICE: "INV", TAX_INVOICE: "TAX", RECEIPT: "RC", CREDIT_NOTE: "CN" }, quote_follow_up_days: 3, prices_include_vat: true, tax_documents_approved: false, version: 0 };
 async function settingsOf(db, ctx) {
   const row = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
   return row || { ...DEFAULTS, tenant_id: ctx.tenant_id };
+}
+// Tax documents (tax invoices and their credit notes) stay blocked until accounting/legal approval is recorded by the platform.
+function taxGate(s) {
+  if (!s.vat_registered) return;
+  if (!taxReady(s)) fail(409, "TAX_PROFILE_INCOMPLETE");
+  if (!s.tax_documents_approved) fail(409, "TAX_DOCUMENTS_NOT_APPROVED");
 }
 function taxReady(s) {
   return !s.vat_registered || (validTaxId(s.tax_id) && s.legal_name.trim() !== "" && s.address.trim() !== "");
@@ -68,18 +76,20 @@ async function issue(db, ctx, settings, tenantName, customer, d) {
   const subtotal = d.lines.reduce((s, l) => s + l.amount_satang, 0);
   const discount = d.discount_satang || 0, adjustment = d.adjustment_satang || 0;
   if (discount > subtotal) fail(400, "DISCOUNT_EXCEEDS_SUBTOTAL");
-  const total = integer(subtotal - discount + adjustment, 0, MAX_SATANG);
-  const inclusive = d.vat !== false && settings.vat_registered;
+  const base = integer(subtotal - discount + adjustment, 0, MAX_SATANG);
+  const mode = d.vat === false || !settings.vat_registered ? "NONE" : d.vatMode || (settings.prices_include_vat === false ? "EXCLUSIVE" : "INCLUSIVE");
+  const vat = mode === "INCLUSIVE" ? vatOf(base, settings.vat_rate_bp) : mode === "EXCLUSIVE" ? vatAddedOn(base, settings.vat_rate_bp) : 0;
+  const total = integer(mode === "EXCLUSIVE" ? base + vat : base, 0, MAX_SATANG);
   const number = await nextNumber(db, ctx, d.kind, settings);
   const row = (
     await db.query(
-      `INSERT INTO documents(tenant_id,kind,number,status,revision,parent_id,job_id,customer_id,related_document_id,source_quotation_id,payment_id,seller,buyer,lines,subtotal_satang,discount_satang,adjustment_satang,vat_satang,total_satang,vat_mode,vat_rate_bp,discount_reason,notes,valid_until,due_date,issued_by)
-       VALUES($1,$2,$3,'ISSUED',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25) RETURNING *`,
+      `INSERT INTO documents(tenant_id,kind,number,status,revision,parent_id,job_id,customer_id,related_document_id,source_quotation_id,payment_id,seller,buyer,lines,subtotal_satang,discount_satang,adjustment_satang,vat_satang,total_satang,vat_mode,vat_rate_bp,discount_reason,notes,valid_until,due_date,issued_by,credit_reason)
+       VALUES($1,$2,$3,'ISSUED',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING *`,
       [
         ctx.tenant_id, d.kind, number, d.revision || 1, d.parent_id || null, d.job_id || null, customer.id, d.related_document_id || null, d.source_quotation_id || null, d.payment_id || null,
         sellerOf(settings, tenantName), buyerOf(customer), JSON.stringify(d.lines), subtotal, discount, adjustment,
-        inclusive ? vatOf(total, settings.vat_rate_bp) : 0, total, inclusive ? "INCLUSIVE" : "NONE", inclusive ? settings.vat_rate_bp : 0,
-        d.discount_reason || null, d.notes || "", d.valid_until || null, d.due_date || null, ctx.user_id,
+        vat, total, mode, mode === "NONE" ? 0 : settings.vat_rate_bp,
+        d.discount_reason || null, d.notes || "", d.valid_until || null, d.due_date || null, ctx.user_id, d.credit_reason || null,
       ],
     )
   ).rows[0];
@@ -94,8 +104,12 @@ async function issue(db, ctx, settings, tenantName, customer, d) {
   if (d.kind === "QUOTATION") await require("./retention").planQuoteFollowUp(db, ctx, row, customer, tenantName, settings.quote_follow_up_days);
   return row;
 }
+const creditedSql = `COALESCE((SELECT sum(c.total_satang) FROM documents c WHERE c.tenant_id=d.tenant_id AND c.related_document_id=d.id AND c.kind='CREDIT_NOTE' AND c.status<>'VOID'),0)::int`;
 const balanceSql = `COALESCE((SELECT sum(CASE p.kind WHEN 'PAYMENT' THEN p.amount_satang ELSE -p.amount_satang END) FROM payments p WHERE p.tenant_id=d.tenant_id AND p.invoice_id=d.id),0)::int`;
 const view = (r) => r;
+// Tenant logo for documents (Phase D replaces this with the tenant-scoped asset store).
+let brandingLogo = async () => null;
+const setBrandingLogo = (fn) => { brandingLogo = fn; };
 
 function installFinance(route) {
   route("get", "/api/finance-settings", [...readers, "customer"], async (db, req, ctx) => {
@@ -110,7 +124,9 @@ function installFinance(route) {
       address: opt(b.address, 500), phone: opt(b.phone, 50), vat_registered: b.vat_registered === true,
       vat_rate_bp: integer(b.vat_rate_bp ?? 700, 0, 3000), accent_color: String(b.accent_color ?? "#06234D"), footer_note: opt(b.footer_note, 500),
       quote_follow_up_days: integer(b.quote_follow_up_days ?? current.quote_follow_up_days ?? 3, 0, 30),
+      prices_include_vat: b.prices_include_vat === undefined ? current.prices_include_vat !== false : b.prices_include_vat,
     };
+    if (typeof next.prices_include_vat !== "boolean") fail(400, "INVALID_FINANCE_SETTINGS");
     if (b.vat_registered !== undefined && typeof b.vat_registered !== "boolean") fail(400, "INVALID_FINANCE_SETTINGS");
     if (next.tax_id && !validTaxId(next.tax_id)) fail(400, "INVALID_TAX_ID");
     if (!/^[0-9]{5}$/.test(next.branch_code) || !/^#[0-9A-Fa-f]{6}$/.test(next.accent_color)) fail(400, "INVALID_FINANCE_SETTINGS");
@@ -118,9 +134,9 @@ function installFinance(route) {
     const prefixes = { ...DEFAULTS.prefixes, ...(current.prefixes || {}) };
     for (const [k, v] of Object.entries(b.prefixes || {})) if (KINDS.includes(k) && /^[A-Za-z0-9]{1,8}$/.test(String(v))) prefixes[k] = String(v).toUpperCase();
     const r = await db.query(
-      `INSERT INTO finance_settings(tenant_id,legal_name,tax_id,branch_code,address,phone,vat_registered,vat_rate_bp,accent_color,footer_note,prefixes,updated_by,quote_follow_up_days) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-       ON CONFLICT(tenant_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,tax_id=EXCLUDED.tax_id,branch_code=EXCLUDED.branch_code,address=EXCLUDED.address,phone=EXCLUDED.phone,vat_registered=EXCLUDED.vat_registered,vat_rate_bp=EXCLUDED.vat_rate_bp,accent_color=EXCLUDED.accent_color,footer_note=EXCLUDED.footer_note,prefixes=EXCLUDED.prefixes,updated_by=EXCLUDED.updated_by,quote_follow_up_days=EXCLUDED.quote_follow_up_days,version=finance_settings.version+1,updated_at=now() RETURNING *`,
-      [ctx.tenant_id, next.legal_name, next.tax_id, next.branch_code, next.address, next.phone, next.vat_registered, next.vat_rate_bp, next.accent_color, next.footer_note, prefixes, ctx.user_id, next.quote_follow_up_days],
+      `INSERT INTO finance_settings(tenant_id,legal_name,tax_id,branch_code,address,phone,vat_registered,vat_rate_bp,accent_color,footer_note,prefixes,updated_by,quote_follow_up_days,prices_include_vat) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+       ON CONFLICT(tenant_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,tax_id=EXCLUDED.tax_id,branch_code=EXCLUDED.branch_code,address=EXCLUDED.address,phone=EXCLUDED.phone,vat_registered=EXCLUDED.vat_registered,vat_rate_bp=EXCLUDED.vat_rate_bp,accent_color=EXCLUDED.accent_color,footer_note=EXCLUDED.footer_note,prefixes=EXCLUDED.prefixes,updated_by=EXCLUDED.updated_by,quote_follow_up_days=EXCLUDED.quote_follow_up_days,prices_include_vat=EXCLUDED.prices_include_vat,version=finance_settings.version+1,updated_at=now() RETURNING *`,
+      [ctx.tenant_id, next.legal_name, next.tax_id, next.branch_code, next.address, next.phone, next.vat_registered, next.vat_rate_bp, next.accent_color, next.footer_note, prefixes, ctx.user_id, next.quote_follow_up_days, next.prices_include_vat],
     );
     await audit(db, ctx, "finance.settings_saved", ctx.tenant_id, { vat_registered: next.vat_registered });
     return { ...r.rows[0], tax_ready: taxReady(r.rows[0]) };
@@ -195,7 +211,9 @@ function installFinance(route) {
       if (!job) fail(404, "NOT_FOUND");
       if (!["COMPLETION_SUBMITTED", "ACCEPTED"].includes(job.state)) fail(409, "JOB_NOT_BILLABLE");
       if (b.kind === "TAX_INVOICE" && !settings.vat_registered) fail(409, "TAX_DOCUMENT_NOT_AUTHORIZED");
-      if (settings.vat_registered && !taxReady(settings)) fail(409, "TAX_PROFILE_INCOMPLETE");
+      taxGate(settings);
+      // A VAT-exclusive total would add VAT on top of the price the customer approved at booking; that is not supported for job invoices.
+      if (settings.vat_registered && settings.prices_include_vat === false) fail(409, "VAT_EXCLUSIVE_JOB_PRICING_UNSUPPORTED");
       const customer = await customerOf(db, ctx, job.customer_id);
       const lines = (job.snapshot?.lines || []).map((l) => {
         const qty = integer(l.quantity, 1, 100000), unit = integer(l.unit_price_satang, 0, MAX_SATANG);
@@ -234,6 +252,7 @@ function installFinance(route) {
       if (doc.kind !== "QUOTATION") {
         const net = (await db.query("SELECT COALESCE(sum(CASE kind WHEN 'PAYMENT' THEN amount_satang ELSE -amount_satang END),0)::int AS n FROM payments WHERE tenant_id=$1 AND invoice_id=$2", [ctx.tenant_id, doc.id])).rows[0].n;
         if (net !== 0) fail(409, "REFUND_BEFORE_VOID");
+        if ((await db.query("SELECT 1 FROM documents WHERE tenant_id=$1 AND related_document_id=$2 AND kind='CREDIT_NOTE' AND status<>'VOID'", [ctx.tenant_id, doc.id])).rowCount) fail(409, "CREDIT_NOTES_EXIST");
       }
       const r = await db.query("UPDATE documents SET status='VOID',decided_at=now(),decided_by=$3,decision_note=$4 WHERE tenant_id=$1 AND id=$2 RETURNING *", [ctx.tenant_id, doc.id, ctx.user_id, reason]);
       await cancelFollowUps(db, ctx, doc.id, "QUOTATION_DECIDED");
@@ -286,8 +305,26 @@ function installFinance(route) {
     });
   });
 
+  // Credit note: reduces what the customer owes on an invoice; never edits the invoice. Money already received is returned through a refund.
+  route("post", "/api/credit-notes", finance, async (db, req, ctx) =>
+    idempotent(db, req, ctx, async () => {
+      const b = req.body, settings = await settingsOf(db, ctx);
+      const invoice = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 AND kind IN ('INVOICE','TAX_INVOICE') FOR UPDATE", [ctx.tenant_id, uuid(b.invoice_id)])).rows[0];
+      if (!invoice) fail(404, "NOT_FOUND");
+      if (invoice.status === "VOID") fail(409, "CREDIT_NOTE_INVOICE_INVALID");
+      if (invoice.kind === "TAX_INVOICE") taxGate(settings);
+      const customer = await customerOf(db, ctx, invoice.customer_id);
+      const doc = await issue(db, ctx, { ...settings, vat_registered: invoice.vat_mode !== "NONE", vat_rate_bp: invoice.vat_rate_bp }, customer.tenant_name, customer, {
+        kind: "CREDIT_NOTE", vatMode: invoice.vat_mode === "NONE" ? undefined : invoice.vat_mode, job_id: invoice.job_id, related_document_id: invoice.id,
+        lines: parseLines(b.lines), credit_reason: text(b.reason, 500),
+      });
+      await event(db, ctx, invoice.id, "credit_note.issued", { credit_note: doc.number, total_satang: doc.total_satang });
+      return doc;
+    }),
+  );
   const listSql = `SELECT d.id,d.kind,d.number,d.status,d.revision,d.job_id,d.customer_id,d.buyer->>'name' AS customer_name,d.total_satang,d.vat_satang,d.issued_at,d.due_date,d.valid_until,
-    CASE WHEN d.kind IN ('INVOICE','TAX_INVOICE') THEN ${balanceSql} END AS paid_satang FROM documents d`;
+    CASE WHEN d.kind IN ('INVOICE','TAX_INVOICE') THEN ${balanceSql} END AS paid_satang,
+    CASE WHEN d.kind IN ('INVOICE','TAX_INVOICE') THEN ${creditedSql} END AS credited_satang FROM documents d`;
   route("get", "/api/documents", [...readers, "customer"], async (db, req, ctx) => {
     const where = ["d.tenant_id=$1"], args = [ctx.tenant_id];
     for (const [key, col] of [["kind", "d.kind"], ["status", "d.status"], ["job_id", "d.job_id"], ["customer_id", "d.customer_id"]]) {
@@ -295,23 +332,33 @@ function installFinance(route) {
       args.push(key.endsWith("_id") ? uuid(req.query[key]) : String(req.query[key]));
       where.push(`${col}=$${args.length}`);
     }
-    return (await db.query(`${listSql} WHERE ${where.join(" AND ")} ORDER BY d.issued_at DESC LIMIT 200`, args)).rows.map((r) => ({ ...r, balance_satang: r.paid_satang === null ? null : r.total_satang - r.paid_satang }));
+    return (await db.query(`${listSql} WHERE ${where.join(" AND ")} ORDER BY d.issued_at DESC LIMIT 200`, args)).rows.map((r) => ({ ...r, balance_satang: r.paid_satang === null ? null : r.total_satang - r.credited_satang - r.paid_satang }));
+  });
+  // Secure download: same authorization as viewing the document (tenant RLS, customers only their own), audited, never cached.
+  route("get", "/api/documents/:id/pdf", [...readers, "customer"], async (db, req, ctx) => {
+    const doc = (await db.query(`SELECT d.*,${balanceSql} AS paid_satang,${creditedSql} AS credited_satang FROM documents d WHERE d.tenant_id=$1 AND d.id=$2`, [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+    if (!doc) fail(404, "NOT_FOUND");
+    const invoice = ["INVOICE", "TAX_INVOICE"].includes(doc.kind);
+    const related = doc.related_document_id ? (await db.query("SELECT number FROM documents WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, doc.related_document_id])).rows[0]?.number : null;
+    const buffer = await require("./pdf").renderDocumentPdf({ ...doc, balance_satang: invoice ? doc.total_satang - doc.credited_satang - doc.paid_satang : null }, { logo: await brandingLogo(db, ctx), relatedNumber: related });
+    await audit(db, ctx, "document.downloaded", doc.id, { kind: doc.kind, number: doc.number });
+    return { __raw: { buffer, type: "application/pdf", filename: `${doc.number}.pdf` } };
   });
   route("get", "/api/documents/:id", [...readers, "customer"], async (db, req, ctx) => {
-    const doc = (await db.query(`SELECT d.*,${balanceSql} AS paid_satang FROM documents d WHERE d.tenant_id=$1 AND d.id=$2`, [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+    const doc = (await db.query(`SELECT d.*,${balanceSql} AS paid_satang,${creditedSql} AS credited_satang FROM documents d WHERE d.tenant_id=$1 AND d.id=$2`, [ctx.tenant_id, uuid(req.params.id)])).rows[0];
     if (!doc) fail(404, "NOT_FOUND");
     const payments = (await db.query("SELECT id,kind,amount_satang,method,reference,received_at,reverses_id,reason FROM payments WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY created_at", [ctx.tenant_id, doc.id])).rows;
     const events = ctx.role === "customer" ? [] : (await db.query("SELECT seq,at,action,detail FROM document_events WHERE tenant_id=$1 AND document_id=$2 ORDER BY seq", [ctx.tenant_id, doc.id])).rows;
     const branding = await settingsOf(db, ctx);
-    return { ...doc, balance_satang: ["INVOICE", "TAX_INVOICE"].includes(doc.kind) ? doc.total_satang - doc.paid_satang : null, payments, events, tax_ready: taxReady(branding), accent_color: doc.seller?.accent_color || branding.accent_color };
+    return { ...doc, balance_satang: ["INVOICE", "TAX_INVOICE"].includes(doc.kind) ? doc.total_satang - doc.credited_satang - doc.paid_satang : null, credit_notes: ["INVOICE", "TAX_INVOICE"].includes(doc.kind) ? (await db.query("SELECT id,number,total_satang,issued_at FROM documents WHERE tenant_id=$1 AND related_document_id=$2 AND kind='CREDIT_NOTE' ORDER BY issued_at", [ctx.tenant_id, doc.id])).rows : [], payments, events, tax_ready: taxReady(branding), accent_color: doc.seller?.accent_color || branding.accent_color };
   });
   // Customer receivables: open invoices and what each customer still owes.
   route("get", "/api/finance/receivables", readers, async (db, req, ctx) => {
-    const rows = (await db.query(`SELECT d.id,d.number,d.customer_id,d.buyer->>'name' AS customer_name,d.total_satang,d.due_date,${balanceSql} AS paid_satang FROM documents d WHERE d.tenant_id=$1 AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID' ORDER BY d.due_date NULLS LAST,d.issued_at`, [ctx.tenant_id])).rows;
-    const open = rows.map((r) => ({ ...r, balance_satang: r.total_satang - r.paid_satang })).filter((r) => r.balance_satang > 0);
+    const rows = (await db.query(`SELECT d.id,d.number,d.customer_id,d.buyer->>'name' AS customer_name,d.total_satang,d.due_date,${balanceSql} AS paid_satang,${creditedSql} AS credited_satang FROM documents d WHERE d.tenant_id=$1 AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID' ORDER BY d.due_date NULLS LAST,d.issued_at`, [ctx.tenant_id])).rows;
+    const open = rows.map((r) => ({ ...r, balance_satang: r.total_satang - r.credited_satang - r.paid_satang })).filter((r) => r.balance_satang > 0);
     const byCustomer = {};
     for (const r of open) (byCustomer[r.customer_id] ||= { customer_id: r.customer_id, customer_name: r.customer_name, balance_satang: 0 }).balance_satang += r.balance_satang;
     return { invoices: open, customers: Object.values(byCustomer), total_outstanding_satang: open.reduce((s, r) => s + r.balance_satang, 0) };
   });
 }
-module.exports = { installFinance, validTaxId, vatOf, settingsOf, taxReady, view };
+module.exports = { vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };

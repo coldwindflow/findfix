@@ -112,7 +112,11 @@ async function preferencesCard() {
     on.querySelector("input").onchange = async (e) => {
       try { await send("/contact-preferences", "PUT", { channel, transactional_allowed: e.target.checked, withdrawn: !e.target.checked }); toast("บันทึกการตั้งค่าแล้ว"); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
     };
-    return el("div", { class: "card stack" }, el("strong", {}, channelNames[channel]), on);
+    const remind = check("รับการเตือนบริการครั้งถัดไปและการตามใบเสนอราคาทางช่องทางนี้ (ต้องยินยอมก่อน ถอนได้ทุกเมื่อ)", "reminders", !!p.reminders_allowed);
+    remind.querySelector("input").onchange = async (e) => {
+      try { await send("/contact-preferences", "PUT", { channel, reminders_allowed: e.target.checked }); toast("บันทึกความยินยอมแล้ว"); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
+    };
+    return el("div", { class: "card stack", "data-pref-channel": channel }, el("strong", {}, channelNames[channel]), on, remind);
   });
   return card("การตั้งค่าการรับข้อความ", el("div", { class: "stack" }, el("p", { class: "hint" }, "ปิดช่องทางใดก็ได้ ระบบจะตรวจสิทธิ์นี้ทุกครั้งก่อนส่งข้อความ"), rows));
 }

@@ -1,15 +1,32 @@
 "use strict";
-// Channel provider boundaries. Only IN_APP (the persisted inbox) and the local sandbox can actually handle a message.
-// EMAIL, SMS, LINE and PUSH are declared boundaries: until an adapter is implemented AND its credentials exist they stay inactive.
+// Channel provider boundaries. Only IN_APP (the persisted inbox) and the local sandbox can handle a message by themselves.
+// EMAIL, SMS, LINE and PUSH go through an adapter that is present only when the operator configures a gateway endpoint
+// (FINDFIX_<CHANNEL>_GATEWAY_URL) AND the credentials exist; otherwise they stay inactive and report that state truthfully.
 // Credentials are read from the environment by NAME (settings.secret_ref) and never stored or logged.
+const { createHttpGatewayAdapter, validEndpoint } = require("./adapters/http-gateway");
+
 const BOUNDARIES = {
   EMAIL: { name: "email", defaultSecret: "FINDFIX_EMAIL_API_KEY" },
   SMS: { name: "sms", defaultSecret: "FINDFIX_SMS_API_KEY" },
   LINE: { name: "line-oa", defaultSecret: "FINDFIX_LINE_CHANNEL_TOKEN" },
   PUSH: { name: "push", defaultSecret: "FINDFIX_PUSH_SERVER_KEY" },
 };
-// No external adapter is implemented in M02. Adding one means adding an entry here with a real send(); nothing else changes.
-const ADAPTERS = {};
+const registered = {};
+// Contract tests (and a future dedicated provider) register an adapter: { name, channel, send({secret, config, notification}) -> {providerRef} }.
+function registerAdapter(channel, adapter) {
+  if (!BOUNDARIES[channel] || typeof adapter?.send !== "function") throw new Error("Invalid adapter");
+  registered[channel] = adapter;
+}
+function unregisterAdapter(channel) {
+  delete registered[channel];
+}
+function adapterFor(channel, env = process.env) {
+  if (registered[channel]) return registered[channel];
+  // Like CWF's prepaid LINE sender, a real gateway also needs an explicit operator confirmation flag (approval gate), not just a URL.
+  const url = env[`FINDFIX_${channel}_GATEWAY_URL`];
+  if (env[`FINDFIX_${channel}_PROVIDER_CONFIRMED`] !== "true") return null;
+  return url && validEndpoint(url, env) ? createHttpGatewayAdapter({ channel, endpoint: url, timeoutMs: Number(env.FINDFIX_GATEWAY_TIMEOUT_MS) >= 100 ? Number(env.FINDFIX_GATEWAY_TIMEOUT_MS) : 5000 }) : null;
+}
 function sandboxAllowed(env = process.env) {
   return env.NODE_ENV !== "production";
 }
@@ -20,7 +37,7 @@ function channelState(channel, setting, env = process.env) {
   if (setting.mode === "sandbox") return sandboxAllowed(env) ? "sandbox" : "not_configured";
   const secret = env[setting.secret_ref || BOUNDARIES[channel]?.defaultSecret];
   if (!secret) return "not_configured";
-  return ADAPTERS[channel] ? "ready" : "provider_not_implemented";
+  return adapterFor(channel, env) ? "ready" : "provider_not_implemented";
 }
 const sendable = (state) => state === "ready" || state === "sandbox";
 async function deliver(db, ctx, channel, setting, notification, env = process.env) {
@@ -33,10 +50,12 @@ async function deliver(db, ctx, channel, setting, notification, env = process.en
     );
     return { provider: "local-sandbox", providerRef: notification.id, delivered: false, reason: "CAPTURED_LOCALLY" };
   }
-  if (state === "ready" && ADAPTERS[channel]) {
+  const adapter = state === "ready" ? adapterFor(channel, env) : null;
+  if (adapter) {
     const secret = env[setting.secret_ref || BOUNDARIES[channel].defaultSecret];
-    const result = await ADAPTERS[channel].send({ secret, config: setting.config, notification });
-    return { provider: BOUNDARIES[channel].name, providerRef: result.providerRef, delivered: false };
+    const result = await adapter.send({ secret, config: setting.config, notification });
+    // "sent" means the provider accepted it; delivery is only claimed when a provider receipt says so (none is implemented).
+    return { provider: adapter.name || BOUNDARIES[channel].name, providerRef: String(result.providerRef), delivered: false };
   }
   const error = new Error("CHANNEL_NOT_ACTIVE");
   error.code = "CHANNEL_NOT_ACTIVE";
@@ -44,4 +63,4 @@ async function deliver(db, ctx, channel, setting, notification, env = process.en
   error.state = state;
   throw error;
 }
-module.exports = { BOUNDARIES, channelState, sendable, deliver, sandboxAllowed };
+module.exports = { BOUNDARIES, channelState, sendable, deliver, sandboxAllowed, registerAdapter, unregisterAdapter, adapterFor };

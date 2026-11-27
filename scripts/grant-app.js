@@ -49,6 +49,13 @@ async function grant() {
     ];
     for (const [table, sql] of hardening)
       if ((await db.query("SELECT to_regclass($1) AS t", ["public." + table])).rows[0].t) await db.query(sql);
+    // Tax-document approval stands in for accounting/legal sign-off: only the platform may set it, never the tenant's runtime role.
+    const cols = (await db.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='finance_settings'")).rows.map((r) => r.column_name);
+    if (cols.includes("tax_documents_approved")) {
+      const allowed = cols.filter((c) => c !== "tax_documents_approved").map((c) => '"' + c + '"').join(",");
+      await db.query("REVOKE INSERT,UPDATE ON finance_settings FROM findfix_app");
+      await db.query("GRANT INSERT(" + allowed + "),UPDATE(" + allowed + ") ON finance_settings TO findfix_app");
+    }
     // The public tracking projection is the only thing a link can read.
     if ((await db.query("SELECT to_regprocedure('public.tracking_view(text)') AS p")).rows[0].p)
       await db.query("GRANT EXECUTE ON FUNCTION public.tracking_view(text) TO findfix_app");

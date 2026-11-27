@@ -54,6 +54,15 @@ export async function api(path, { method = "GET", body, key } = {}) {
 }
 export const post = (path, body, key) =>
   api(path, { method: "POST", body, key });
+Object.assign(messages, {
+  TAX_DOCUMENTS_NOT_APPROVED: "ยังไม่ได้รับอนุมัติให้ออกเอกสารภาษี กรุณาติดต่อผู้ดูแลแพลตฟอร์ม",
+  TAX_PROFILE_INCOMPLETE: "ข้อมูลภาษีของกิจการยังไม่ครบถ้วน",
+  CREDIT_EXCEEDS_INVOICE: "ยอดใบลดหนี้เกินยอดใบแจ้งหนี้ที่เหลือ",
+  PAYMENT_EXCEEDS_BALANCE: "ยอดชำระเกินยอดคงค้าง (PAYMENT_EXCEEDS_BALANCE)",
+  VAT_EXCLUSIVE_JOB_PRICING_UNSUPPORTED: "ใบแจ้งหนี้จากงานยังไม่รองรับราคาที่ยังไม่รวม VAT",
+  CREDIT_NOTES_EXIST: "เอกสารนี้มีใบลดหนี้แล้ว ยกเลิกไม่ได้",
+  REMINDER_CONSENT_REQUIRED: "ต้องได้รับความยินยอมก่อนส่งการเตือน",
+});
 messages.BOOKING_CLOSED = "กิจการปิดรับการจองรูปแบบนี้ชั่วคราว กรุณาติดต่อผู้ดูแล";
 messages.QUOTE_CHANGED =
   "ราคา / ระยะเวลาบริการเปลี่ยนแล้ว กรุณาค้นหาเวลาและตรวจสอบรายการใหม่";

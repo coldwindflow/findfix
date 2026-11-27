@@ -22,6 +22,8 @@ async function jobProfit(db, tenantId, jobId) {
   const invoice = (
     await db.query(
       `SELECT d.id,d.number,d.kind,d.total_satang,d.vat_satang,d.discount_satang,d.adjustment_satang,
+         COALESCE((SELECT sum(c.total_satang) FROM documents c WHERE c.tenant_id=d.tenant_id AND c.related_document_id=d.id AND c.kind='CREDIT_NOTE' AND c.status<>'VOID'),0)::int AS credited_satang,
+         COALESCE((SELECT sum(c.vat_satang) FROM documents c WHERE c.tenant_id=d.tenant_id AND c.related_document_id=d.id AND c.kind='CREDIT_NOTE' AND c.status<>'VOID'),0)::int AS credited_vat,
          COALESCE((SELECT sum(CASE p.kind WHEN 'PAYMENT' THEN p.amount_satang ELSE -p.amount_satang END) FROM payments p WHERE p.tenant_id=d.tenant_id AND p.invoice_id=d.id),0)::int AS paid_satang
          FROM documents d WHERE d.tenant_id=$1 AND d.job_id=$2 AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID'`,
       [tenantId, jobId],
@@ -30,17 +32,18 @@ async function jobProfit(db, tenantId, jobId) {
   const direct = Object.fromEntries(CATEGORIES.map((c) => [c, 0]));
   for (const r of (await db.query("SELECT category,sum(CASE kind WHEN 'COST' THEN amount_satang ELSE -amount_satang END)::int AS n FROM job_costs WHERE tenant_id=$1 AND job_id=$2 GROUP BY category", [tenantId, jobId])).rows) direct[r.category] = r.n;
   const comp = Object.fromEntries((await db.query("SELECT payee_kind,sum(CASE kind WHEN 'RECORD' THEN amount_satang ELSE -amount_satang END)::int AS n FROM compensation_records WHERE tenant_id=$1 AND job_id=$2 GROUP BY payee_kind", [tenantId, jobId])).rows.map((r) => [r.payee_kind, r.n]));
-  const revenueNet = invoice ? invoice.total_satang - invoice.vat_satang : 0;
+  // Credit notes reduce revenue and VAT; they never edit the invoice.
+  const revenueNet = invoice ? invoice.total_satang - invoice.vat_satang - (invoice.credited_satang - invoice.credited_vat) : 0;
   const directTotal = Object.values(direct).reduce((a, b) => a + b, 0);
   const workforce = comp.EMPLOYEE || 0, providerPayable = comp.PARTNER_PROVIDER || 0, commission = job.marketplace_fee_satang;
   const gross = revenueNet - directTotal - workforce - providerPayable - commission;
   return {
     job_id: jobId, source: job.source, billed: !!invoice, invoice_number: invoice?.number || null,
-    revenue: { invoice_total_satang: invoice?.total_satang || 0, vat_satang: invoice?.vat_satang || 0, net_revenue_satang: revenueNet },
+    revenue: { invoice_total_satang: (invoice?.total_satang || 0) - (invoice?.credited_satang || 0), vat_satang: (invoice?.vat_satang || 0) - (invoice?.credited_vat || 0), credited_satang: invoice?.credited_satang || 0, net_revenue_satang: revenueNet },
     direct_costs: { by_category: direct, total_satang: directTotal },
     workforce_cost_satang: workforce, provider_payable_satang: providerPayable, marketplace_commission_satang: commission,
     gross_profit_satang: gross, margin_bp: marginBp(gross, revenueNet),
-    receivable_satang: invoice ? invoice.total_satang - invoice.paid_satang : 0,
+    receivable_satang: invoice ? invoice.total_satang - invoice.credited_satang - invoice.paid_satang : 0,
   };
 }
 const csvCell = (v) => {

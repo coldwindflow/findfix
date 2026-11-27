@@ -18,7 +18,9 @@
     "test:browser:m02": "node --env-file=.env scripts/browser-m02-test.js"
   },
   "dependencies": {
+    "@fontsource/noto-sans-thai": "5.2.8",
     "express": "4.22.3",
+    "pdfkit": "0.17.2",
     "pg": "8.23.1"
   },
   "devDependencies": {

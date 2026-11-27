@@ -1,7 +1,7 @@
 import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal, money } from "./ui.js";
 import { api, post, command } from "./api.js";
 
-const kindName = { QUOTATION: "ใบเสนอราคา", INVOICE: "ใบแจ้งหนี้", TAX_INVOICE: "ใบกำกับภาษี", RECEIPT: "ใบเสร็จรับเงิน" };
+const kindName = { QUOTATION: "ใบเสนอราคา", INVOICE: "ใบแจ้งหนี้", TAX_INVOICE: "ใบกำกับภาษี", RECEIPT: "ใบเสร็จรับเงิน", CREDIT_NOTE: "ใบลดหนี้" };
 const statusName = { ISSUED: "ออกแล้ว", APPROVED: "อนุมัติแล้ว", REJECTED: "ปฏิเสธ", SUPERSEDED: "ถูกแทนที่", VOID: "ยกเลิก" };
 const methodName = { CASH: "เงินสด", BANK_TRANSFER: "โอนเงิน", PROMPTPAY_MANUAL: "พร้อมเพย์ (บันทึกเอง)", CARD_MANUAL: "บัตร (บันทึกเอง)", OTHER: "อื่น ๆ" };
 const finance = ["owner", "admin", "accountant"];
@@ -33,7 +33,8 @@ function sheet(d) {
       d.adjustment_satang ? row("เพิ่มเติมตามใบเสนอราคาที่อนุมัติ", money(d.adjustment_satang)) : null,
       d.vat_mode === "INCLUSIVE" ? row(`ภาษีมูลค่าเพิ่ม ${d.vat_rate_bp / 100}% (รวมอยู่ในราคา)`, money(d.vat_satang)) : null,
       row("จำนวนเงินรวมทั้งสิ้น", money(d.total_satang), "grand")),
-    d.balance_satang !== null && d.balance_satang !== undefined ? el("p", { "data-balance": d.balance_satang }, `ชำระแล้ว ${money(d.paid_satang)} · คงค้าง ${money(d.balance_satang)}`) : null,
+    d.balance_satang !== null && d.balance_satang !== undefined ? el("p", { "data-balance": d.balance_satang }, `ชำระแล้ว ${money(d.paid_satang)}${d.credited_satang ? ` · หักใบลดหนี้ ${money(d.credited_satang)}` : ""} · คงค้าง ${money(d.balance_satang)}`) : null,
+    d.credit_reason ? el("p", {}, "เหตุผลการลดหนี้: " + d.credit_reason) : null,
     d.valid_until ? el("p", {}, "ใช้ได้ถึง " + dayOf(d.valid_until)) : null,
     d.due_date ? el("p", {}, "ครบกำหนดชำระ " + dayOf(d.due_date)) : null,
     d.notes ? el("p", {}, d.notes) : null,
@@ -49,7 +50,7 @@ export async function showDocument(id, ctx, onChange = () => {}) {
   const body = el("div", { class: "stack" });
   const dialog = modal(`${kindName[d.kind]} ${d.number}`, body);
   const reload = async () => { dialog.close(); await onChange(); await showDocument(id, ctx, onChange); };
-  const actions = el("div", { class: "row no-print" }, button("พิมพ์ / บันทึกเป็น PDF", () => window.print(), "primary small"));
+  const actions = el("div", { class: "row no-print" }, button("ดาวน์โหลด PDF", async () => { try { await downloadPdf(d); } catch (e) { toast(e.message); } }, "primary small"), button("พิมพ์", () => window.print(), "small"));
   const invoice = ["INVOICE", "TAX_INVOICE"].includes(d.kind) && d.status !== "VOID";
   if (customer && d.kind === "QUOTATION" && d.status === "ISSUED") {
     actions.append(
@@ -66,7 +67,8 @@ export async function showDocument(id, ctx, onChange = () => {}) {
     if (d.kind === "QUOTATION" && ["ISSUED", "APPROVED"].includes(d.status)) actions.append(button("ออกฉบับแก้ไข", () => quotationForm(ctx, { revise: d }, reload), "small"));
     if (invoice) {
       if (d.balance_satang > 0) actions.append(button("บันทึกการชำระเงิน", () => paymentForm(d, reload), "primary small"));
-      if (d.paid_satang === 0) actions.append(button("ยกเลิกเอกสาร", () => {
+      if (d.balance_satang !== null && d.status !== "VOID") actions.append(button("ออกใบลดหนี้", () => creditForm(d, reload), "small"));
+      if (d.paid_satang === 0 && !d.credit_notes?.length) actions.append(button("ยกเลิกเอกสาร", () => {
         let m;
         m = modal("ยกเลิกเอกสาร", form([field("เหตุผล", "reason")], async (data) => { await command(`/documents/${d.id}/void`, data); m.close(); await reload(); }, "ยืนยันยกเลิก"));
       }, "ghost small"));
@@ -77,9 +79,28 @@ export async function showDocument(id, ctx, onChange = () => {}) {
     if (d.payments.length)
       body.append(el("section", { class: "card" }, el("h3", {}, "การชำระเงิน"), table(["วันที่", "ประเภท", "วิธี", "จำนวน", ""], d.payments.map((p) => [dateOf(p.received_at), p.kind === "PAYMENT" ? "ชำระ" : "คืนเงิน", methodName[p.method], money(p.amount_satang), canFinance && p.kind === "PAYMENT" ? button("คืนเงิน", () => refundForm(p, reload), "ghost small") : ""]))));
   }
+  if (d.credit_notes?.length) body.append(el("section", { class: "card" }, el("h3", {}, "ใบลดหนี้"), table(["เลขที่", "ยอด", ""], d.credit_notes.map((c) => [c.number, money(c.total_satang), button("เปิด", async () => { dialog.close(); await showDocument(c.id, ctx, onChange); }, "small")]))));
   if (!customer && d.events?.length)
     body.append(el("details", { class: "no-print" }, el("summary", {}, "ประวัติเอกสาร"), el("ul", {}, d.events.map((e) => el("li", {}, `${datetime(e.at)} · ${e.action}`)))));
   return dialog;
+}
+async function downloadPdf(d) {
+  const response = await fetch(`/api/documents/${d.id}/pdf`, { credentials: "same-origin" });
+  if (!response.ok) throw new Error("ดาวน์โหลดเอกสารไม่สำเร็จ");
+  const url = URL.createObjectURL(await response.blob());
+  const a = el("a", { href: url, download: `${d.number}.pdf` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function creditForm(d, done) {
+  let m;
+  m = modal("ออกใบลดหนี้", form([
+    el("p", { class: "hint" }, `ใบลดหนี้ลดยอดที่ลูกค้าต้องชำระ ไม่แก้ไขใบแจ้งหนี้เดิม ยอดคงค้างปัจจุบัน ${money(d.balance_satang)}`),
+    field("รายการที่ลดหนี้", "description"), field("จำนวนเงิน (บาท)", "amount"), field("เหตุผล", "reason"),
+  ], async (data) => {
+    await command("/credit-notes", { invoice_id: d.id, lines: [{ description: data.description, qty: 1, unit_satang: toSatang(data.amount) }], reason: data.reason });
+    m.close(); toast("ออกใบลดหนี้แล้ว"); await done();
+  }, "ออกใบลดหนี้"));
 }
 function paymentForm(d, done) {
   let m;
@@ -223,11 +244,13 @@ export async function financeView(ctx) {
     async settings() {
       const s = await api("/finance-settings");
       const vat = check("จดทะเบียนภาษีมูลค่าเพิ่ม (ออกใบกำกับภาษี)", "vat_registered", s.vat_registered);
+      const inclusive = check("ราคาของกิจการรวม VAT แล้ว (ถ้าไม่เลือก ใบเสนอราคาจะบวก VAT เพิ่ม; ใบแจ้งหนี้จากงานยังไม่รองรับกรณีนี้)", "prices_include_vat", s.prices_include_vat !== false);
+      const approval = el("p", { class: "hint", "data-tax-approval": String(!!s.tax_documents_approved) }, s.vat_registered ? (s.tax_documents_approved ? "แพลตฟอร์มบันทึกการอนุมัติให้ออกเอกสารภาษีแล้ว" : "ยังไม่ได้รับอนุมัติให้ออกเอกสารภาษี รอการตรวจสอบด้านบัญชีและกฎหมายจากผู้ดูแลแพลตฟอร์ม ระบบไม่รับรองว่าเอกสารตรงตามข้อกำหนดของกรมสรรพากร") : "ธุรกิจที่ไม่ได้จดทะเบียน VAT ไม่ออกเอกสารภาษี");
       const err = el("p", { class: "error", role: "alert" });
       return card("ตั้งค่าเอกสาร", el("div", { class: "stack" }, el("p", { class: "hint" }, "ธุรกิจที่ไม่ได้จดทะเบียน VAT จะออกใบแจ้งหนี้และใบเสร็จธรรมดา ไม่ออกใบกำกับภาษี ราคาที่ลูกค้าอนุมัติเป็นราคารวม VAT เสมอ ระบบแยก VAT ออกจากยอดโดยไม่เปลี่ยนราคา"),
-        form([field("ชื่อนิติบุคคล / ชื่อที่ใช้ออกเอกสาร", "legal_name", { value: s.legal_name, required: false }), field("เลขประจำตัวผู้เสียภาษี (13 หลัก)", "tax_id", { value: s.tax_id, required: false }), field("รหัสสาขา", "branch_code", { value: s.branch_code }), field("ที่อยู่", "address", { value: s.address, required: false }), field("โทรศัพท์", "phone", { value: s.phone, required: false }), vat,
+        form([field("ชื่อนิติบุคคล / ชื่อที่ใช้ออกเอกสาร", "legal_name", { value: s.legal_name, required: false }), field("เลขประจำตัวผู้เสียภาษี (13 หลัก)", "tax_id", { value: s.tax_id, required: false }), field("รหัสสาขา", "branch_code", { value: s.branch_code }), field("ที่อยู่", "address", { value: s.address, required: false }), field("โทรศัพท์", "phone", { value: s.phone, required: false }), vat, inclusive, approval,
           field("สีหลักของเอกสาร", "accent_color", { value: s.accent_color }), field("ข้อความท้ายเอกสาร", "footer_note", { value: s.footer_note, required: false }), field("ติดตามใบเสนอราคาหลัง (วัน, 0 = ปิด)", "quote_follow_up_days", { type: "number", min: 0, max: 30, value: s.quote_follow_up_days }), err],
-          async (data, node) => { err.textContent = ""; try { await api("/finance-settings", { method: "PUT", body: { ...data, vat_registered: node.elements.vat_registered.checked, quote_follow_up_days: Number(data.quote_follow_up_days) } }); toast("บันทึกการตั้งค่าเอกสารแล้ว"); } catch (e) { err.textContent = e.code === "TAX_PROFILE_INCOMPLETE" ? "ต้องกรอกชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีให้ครบก่อนเปิดใช้ VAT" : e.code === "INVALID_TAX_ID" ? "เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง" : e.message; throw e; } })));
+          async (data, node) => { err.textContent = ""; try { await api("/finance-settings", { method: "PUT", body: { ...data, vat_registered: node.elements.vat_registered.checked, prices_include_vat: node.elements.prices_include_vat.checked, quote_follow_up_days: Number(data.quote_follow_up_days) } }); toast("บันทึกการตั้งค่าเอกสารแล้ว"); } catch (e) { err.textContent = e.code === "TAX_PROFILE_INCOMPLETE" ? "ต้องกรอกชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีให้ครบก่อนเปิดใช้ VAT" : e.code === "INVALID_TAX_ID" ? "เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง" : e.message; throw e; } })));
     },
   };
   root.append(el("h1", {}, canManage ? "การเงินและเอกสาร" : "เอกสาร"), bar, panel);

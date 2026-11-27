@@ -96,6 +96,7 @@ test("cost and profit: separated receivables, payables, workforce cost and commi
 
     await t.test("VAT-registered job: revenue is net of VAT; marketplace commission stays a separate line", async () => {
       await ok("PUT", "/api/finance-settings", { legal_name: "บริษัท ทดสอบ จำกัด", address: "1 ถนนทดสอบ", tax_id: "1101700230708", vat_registered: true }, owner, 200);
+      await admin.query("UPDATE finance_settings SET tax_documents_approved=true WHERE tenant_id=$1", [owner.tenant_id]); // platform-side fixture
       const job = await jobFor(partner);
       await admin.query("UPDATE jobs SET price_satang=123400, snapshot=jsonb_set(snapshot,'{lines,0,unit_price_satang}','123400') WHERE id=$1", [job.id]);
       const invoice = await ok("POST", "/api/invoices", { job_id: job.id }, accountant);

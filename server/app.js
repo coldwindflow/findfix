@@ -4,7 +4,7 @@ const path = require("node:path");
 const { context, roles, cookie, installAuth } = require("./auth");
 const { installBusiness } = require("./business");
 const { installJobs } = require("./jobs");
-const DOMAIN_ERRORS = new Set(["PAYMENT_EXCEEDS_BALANCE", "REFUND_EXCEEDS_PAYMENT", "REFUND_TARGET_INVALID", "PAYMENT_INVOICE_INVALID", "DOCUMENT_STATE_FINAL", "DOCUMENT_STATE_FORBIDDEN", "DOCUMENT_IMMUTABLE", "DOCUMENT_TOTALS_INCONSISTENT", "NOTIFICATION_STATE_FINAL", "NOTIFICATION_STATE_FORBIDDEN", "NOTIFICATION_CONTENT_IMMUTABLE", "JOB_SOURCE_IMMUTABLE", "CHANNEL_INACTIVE", "REVERSAL_TARGET_INVALID", "REVERSAL_EXCEEDS_ORIGINAL", "WARRANTY_NOT_ELIGIBLE", "WARRANTY_SNAPSHOT_IMMUTABLE", "WARRANTY_PERIOD_INVALID", "WARRANTY_REQUEST_IMMUTABLE", "WARRANTY_REQUEST_STATE_INVALID", "REBOOK_MUST_BE_OWN", "REBOOK_SOURCE_INVALID", "REBOOK_IMMUTABLE", "SCHEDULE_CUSTOMER_FORBIDDEN"]);
+const DOMAIN_ERRORS = new Set(["PAYMENT_EXCEEDS_BALANCE", "REFUND_EXCEEDS_PAYMENT", "REFUND_TARGET_INVALID", "PAYMENT_INVOICE_INVALID", "DOCUMENT_STATE_FINAL", "DOCUMENT_STATE_FORBIDDEN", "DOCUMENT_IMMUTABLE", "DOCUMENT_TOTALS_INCONSISTENT", "NOTIFICATION_STATE_FINAL", "NOTIFICATION_STATE_FORBIDDEN", "NOTIFICATION_CONTENT_IMMUTABLE", "JOB_SOURCE_IMMUTABLE", "CHANNEL_INACTIVE", "REVERSAL_TARGET_INVALID", "REVERSAL_EXCEEDS_ORIGINAL", "WARRANTY_NOT_ELIGIBLE", "WARRANTY_SNAPSHOT_IMMUTABLE", "WARRANTY_PERIOD_INVALID", "WARRANTY_REQUEST_IMMUTABLE", "WARRANTY_REQUEST_STATE_INVALID", "REBOOK_MUST_BE_OWN", "REBOOK_SOURCE_INVALID", "REBOOK_IMMUTABLE", "SCHEDULE_CUSTOMER_FORBIDDEN", "CREDIT_NOTE_INVOICE_INVALID", "CREDIT_EXCEEDS_INVOICE"]);
 function createApp(db, config, dependencies = {}) {
   const app = express();
   app.disable("x-powered-by");
@@ -45,6 +45,11 @@ function createApp(db, config, dependencies = {}) {
           return handler(client, req, ctx, res);
         });
         if (res.locals.clearCookie) cookie(res, "", 0);
+        if (result && result.__raw) {
+          // Binary downloads (e.g. PDF): never cached, never sniffed, always an attachment.
+          res.set({ "Content-Type": result.__raw.type, "Content-Disposition": `attachment; filename="${result.__raw.filename}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+          return res.status(200).send(result.__raw.buffer);
+        }
         res.status(method === "post" ? 201 : 200).json(result);
       } catch (e) {
         next(e);
