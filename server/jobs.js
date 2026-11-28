@@ -280,6 +280,7 @@ async function createBooking(db, ctx, b, extra = {}) {
    [ctx.tenant_id, job.id],
       );
     if (extra.afterInsert) await extra.afterInsert(job);
+    await db.query("SELECT public.record_usage('jobs',$1,1)", [job.id]); // idempotent per job: a retried command cannot consume twice
     await audit(db, ctx, "booking.created", job.id, { source, mode });
     job.auto_assigned = autoAssigned;
     return job;

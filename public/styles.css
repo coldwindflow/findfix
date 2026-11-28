@@ -1095,3 +1095,31 @@ dialog:has(.doc-sheet) { max-width: min(860px, 100vw); width: 100%; }
     order: 3;
   }
 }
+
+/* M06 landing page (public/join.html). No inline styles: the strict CSP forbids them. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lp { background: var(--bg); }
+.lp-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px clamp(16px, 5vw, 56px); background: var(--surface); border-bottom: 1px solid var(--border); }
+.lp-logo { height: 44px; width: auto; }
+.lp-nav { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.lp-nav a { color: var(--navy); font-weight: 600; text-decoration: none; padding: 8px 4px; }
+.lp-nav a:hover { text-decoration: underline; }
+.lp main { max-width: 1040px; margin: 0 auto; padding: 0 clamp(16px, 5vw, 40px) 48px; }
+.lp-hero { padding: clamp(32px, 8vw, 72px) 0 24px; display: grid; gap: 14px; }
+.lp-eyebrow { color: var(--blue); font-weight: 700; letter-spacing: 0.02em; }
+.lp-lead { font-size: clamp(16px, 2.4vw, 20px); color: var(--muted); max-width: 64ch; }
+.lp-note { color: var(--muted); font-size: 14px; }
+.lp-section { padding: 28px 0; display: grid; gap: 14px; border-top: 1px solid var(--border); }
+.lp-grid { list-style: none; padding: 0; margin: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.lp-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); display: grid; gap: 8px; align-content: start; }
+.lp-card h3 { color: var(--navy); }
+.lp-form-wrap .form { max-width: 560px; }
+.lp-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 14px; min-width: 0; }
+.lp-fieldset:disabled { opacity: 0.6; }
+.lp-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.lp-notice { background: var(--blue-soft); border-radius: 12px; padding: 10px 14px; }
+.lp-notice summary { cursor: pointer; font-weight: 600; color: var(--navy); }
+.lp-done { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; max-width: 560px; display: grid; gap: 10px; }
+.lp-code { font-family: ui-monospace, Consolas, monospace; background: var(--blue-soft); padding: 2px 8px; border-radius: 8px; overflow-wrap: anywhere; }
+.lp-footer { text-align: center; color: var(--muted); padding: 24px 16px 40px; font-size: 14px; }
+#manage-result { min-height: 1.5em; color: var(--text); }

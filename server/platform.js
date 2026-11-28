@@ -111,6 +111,8 @@ function installPlatform(app, db) {
     if (!cur) fail(404, "NOT_FOUND");
     if (req.body.expected_version !== cur.version) fail(409, "VERSION_CONFLICT");
     const p = validatePlan(req.body, cur);
+    // M06: once policy governance is active, plan TERMS (features, limits, price, trial, grace, period) change only through versioned policies.
+    if ((await require("./monetization").governance(client)) && ["features", "limits", "price_satang", "trial_days", "grace_days", "billing_period"].some((k) => req.body[k] !== undefined && JSON.stringify(req.body[k]) !== JSON.stringify(cur[k]))) fail(409, "POLICY_GOVERNANCE_ACTIVE");
     const r = await client.query("UPDATE plans SET name=$2,description=$3,features=$4,limits=$5,billing_period=$6,price_satang=$7,trial_days=$8,grace_days=$9,self_service=$10,active=$11,version=version+1 WHERE id=$1 RETURNING *", [cur.id, p.name, p.description, p.features, p.limits, p.billing_period, p.price_satang, p.trial_days, p.grace_days, p.self_service, p.active]);
     await audit(client, ctx, "plan.updated", null, { code: cur.code, version: r.rows[0].version });
     return r.rows[0];
@@ -155,6 +157,7 @@ function installPlatform(app, db) {
       const why = trial ? null : reason();
       const end = trial ? (await client.query("SELECT now()+($1::int||' days')::interval AS t", [plan.trial_days])).rows[0].t : await addPeriod(client, new Date(), plan.billing_period);
       await client.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,trial_ends_at,activation_basis,activation_reason,activated_by,activated_at) VALUES($1,$2,$3,now(),$4,$5,$6,$7,$8,now())", [tenant, plan.id, trial ? "TRIAL" : "ACTIVE", end, trial ? end : null, trial ? "TRIAL_APPROVED" : "GRANT", why, ctx.user_id]);
+      await require("./monetization").recordTerms(client, tenant, plan.code, "PINNED"); // the terms in force are snapshotted when the subscription starts
       await event(trial ? "trial_started" : "subscription_started", { plan: plan.code, basis: trial ? "TRIAL_APPROVED" : "GRANT", reason: why });
     } else {
       if (!cur) fail(409, "NO_SUBSCRIPTION");
@@ -204,6 +207,15 @@ function installPlatform(app, db) {
       if (!plan.active) fail(409, "PLAN_INACTIVE");
       const cur = (await client.query("SELECT * FROM subscriptions WHERE tenant_id=$1 FOR UPDATE", [r.tenant_id])).rows[0];
       if (!cur) fail(409, "NO_SUBSCRIPTION");
+      const mon = require("./monetization");
+      const gov = await mon.governance(client);
+      const inForce = gov ? (await client.query("SELECT id,body FROM policy_versions WHERE id=public.plan_version_in_force($1)", [plan.code])).rows[0] : null;
+      let upgradeConsent = null;
+      if (inForce && inForce.body.price_satang > 0) {
+        upgradeConsent = (await client.query("SELECT id FROM terms_consents WHERE tenant_id=$1 AND kind='UPGRADE' AND to_policy_version_id=$2 AND at>=$3 ORDER BY at DESC LIMIT 1", [r.tenant_id, inForce.id, r.requested_at])).rows[0]?.id ?? null;
+        if (!upgradeConsent) fail(409, "UPGRADE_CONSENT_REQUIRED"); // paid terms need the tenant's explicit consent to exactly these terms
+      }
+      const before = (await client.query("SELECT pv.body FROM subscriptions s LEFT JOIN policy_versions pv ON pv.id=s.plan_policy_version_id WHERE s.tenant_id=$1", [r.tenant_id])).rows[0]?.body ?? null;
       const u = (await client.query("SELECT * FROM public.platform_tenant_usage($1)", [r.tenant_id])).rows[0];
       if (sub.exceeded({ technicians: u.technicians, branches: u.branches, jobs_this_month: u.jobs_this_month, storage_mb: u.storage_mb }, plan).length) fail(409, "USAGE_EXCEEDS_PLAN");
       if (decision === "TRIAL") {
@@ -214,6 +226,8 @@ function installPlatform(app, db) {
       } else {
         await client.query("UPDATE subscriptions SET plan_id=$2,activation_basis='GRANT',activation_ref=NULL,activation_reason=$3,activated_by=$4,activated_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1", [r.tenant_id, plan.id, why, ctx.user_id]);
       }
+      const down = inForce && before && before.price_satang > 0 && inForce.body.price_satang < before.price_satang;
+      await mon.recordTerms(client, r.tenant_id, plan.code, upgradeConsent ? "UPGRADE_CONSENT" : down ? "DOWNGRADE" : "PINNED", upgradeConsent);
       await client.query("UPDATE plan_change_requests SET status='FULFILLED',fulfilled_basis=$2,decided_by=$3,decided_at=now(),decision_note=$4 WHERE id=$1", [r.id, decision === "TRIAL" ? "TRIAL_APPROVED" : "GRANT", ctx.user_id, why]);
       await client.query("INSERT INTO subscription_events(tenant_id,actor_kind,actor_id,action,detail) VALUES($1,'platform',$2,'plan_changed',$3)", [r.tenant_id, ctx.user_id, { to: plan.code, basis: decision, reason: why }]);
     } else fail(400, "INVALID_DECISION");

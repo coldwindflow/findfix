@@ -4,8 +4,8 @@
 // Nothing here invents a price, trial length or grace period: they come from plans and platform settings.
 const { fail, integer, text, uuid } = require("./lib");
 
-const FEATURES = ["multi_branch", "finance", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics", "custom_domain", "b2b_contracts", "workforce_skills", "provider_network", "claims", "growth"];
-const LIMITS = ["max_technicians", "max_branches", "max_jobs_per_month", "max_storage_mb"];
+const FEATURES = ["multi_branch", "finance", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics", "custom_domain", "b2b_contracts", "workforce_skills", "provider_network", "claims", "growth", "booking_link", "public_profile"];
+const LIMITS = ["max_technicians", "max_branches", "max_jobs_per_month", "max_storage_mb", "max_customers"];
 const FEATURE_ROUTES = [
   [/^\/api\/(quotations|invoices|credit-notes|payments|documents|finance|finance-settings|job-costs|compensation-records)(\/|$)/, "finance"],
   [/^\/api\/(warranties|warranty-policies|warranty-requests)(\/|$)/, "warranty"],
@@ -57,11 +57,16 @@ async function entitlements(db, ctx, now = new Date()) {
   const mode = await platformSetting(db, "expired_mode", "READ_ONLY");
   if (!row) return { managed: false, required, state: required ? "NONE" : "UNMANAGED", writes: !required, reads: true, features: null, limits: {}, mode };
   const { state, graceEnds } = effectiveState(row, { grace_days: row.plan_grace }, await platformSetting(db, "default_grace_days", null), now);
+  // M06: a pinned plan version (grandfathered terms) governs features and limits; founding benefits can add to them. Legacy plans (no pin) use the plan row as before.
+  const { termsFor, applyOverlay } = require("./monetization");
+  const terms = await termsFor(db, ctx);
+  const base = terms.pinned ? { features: terms.pinned.body.features || {}, limits: terms.pinned.body.limits || {}, price: terms.pinned.body.price_satang ?? null } : { features: row.features, limits: row.limits, price: row.price_satang };
+  const merged = applyOverlay(base.features, base.limits, terms.overlay);
   const writes = ["TRIAL", "ACTIVE", "PAST_DUE"].includes(state);
   return {
     managed: true, required, state, graceEnds, writes, reads: writes || mode !== "BLOCKED", mode,
-    plan: { code: row.plan_code, name: row.plan_name, billing_period: row.billing_period, price_satang: row.price_satang },
-    features: row.features, limits: row.limits, period_start: row.period_start, period_end: row.period_end, trial_ends_at: row.trial_ends_at, cancel_at_period_end: row.cancel_at_period_end, version: row.version,
+    plan: { code: row.plan_code, name: row.plan_name, billing_period: row.billing_period, price_satang: base.price },
+    features: merged.features, limits: merged.limits, terms_version: terms.pinned?.version ?? null, period_start: row.period_start, period_end: row.period_end, trial_ends_at: row.trial_ends_at, cancel_at_period_end: row.cancel_at_period_end, version: row.version,
   };
 }
 const featureOn = (e, feature) => !e.managed || e.features?.[feature] === true;
@@ -78,12 +83,15 @@ async function enforce(db, ctx, req) {
   if (needed && !featureOn(e, needed)) fail(402, "PLAN_FEATURE_REQUIRED");
   if (!e.managed || req.method !== "POST") return;
   for (const [pattern, key, countSql] of [
+    [new RegExp("^/api/customers$"), "max_customers", "SELECT count(*)::int n FROM customers WHERE tenant_id=$1"],
     [/^\/api\/technicians$/, "max_technicians", "SELECT count(*)::int n FROM technicians WHERE tenant_id=$1"],
     [/^\/api\/branches$/, "max_branches", "SELECT count(*)::int n FROM branches WHERE tenant_id=$1"],
     [/^\/api\/jobs$/, "max_jobs_per_month", "SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)"],
   ]) {
     if (!pattern.test(req.path)) continue;
     const limit = limitFor({ limits: e.limits }, key);
+    // Concurrency: the lock is held until this transaction commits, so a second request for the same tenant and quota counts AFTER the first one is visible.
+    if (limit !== null) await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`quota:${ctx.tenant_id}:${key}`]);
     if (limit !== null && (await db.query(countSql, [ctx.tenant_id])).rows[0].n >= limit) fail(402, "PLAN_LIMIT_REACHED");
   }
 }
@@ -107,12 +115,13 @@ function installSubscription(route) {
   });
   // M04: a tenant only SELECTS (requests) a plan. Entitlements change when the platform activates it: verified manual payment, approved trial
   // or an explicit authorized grant. Nothing in the tenant API changes plan_id, status or period.
-  async function request(db, ctx, target, note) {
+  async function request(db, ctx, target, note, body) {
     const sub = (await db.query("SELECT * FROM subscriptions WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
     if (!sub) fail(409, "NO_SUBSCRIPTION");
     if (sub.plan_id === target.id) fail(409, "ALREADY_ON_PLAN");
     const over = exceeded(await usage(db, ctx.tenant_id), target);
     if (over.length) fail(409, "USAGE_EXCEEDS_PLAN");
+    const consentId = await require("./monetization").captureUpgradeConsent(db, ctx, target, body || {});
     const r = (await db.query("INSERT INTO plan_change_requests(tenant_id,from_plan_id,to_plan_id,note,requested_by) VALUES($1,$2,$3,$4,$5) RETURNING id,status", [ctx.tenant_id, sub.plan_id, target.id, String(note || "").slice(0, 500), ctx.user_id])).rows[0];
     await db.query("INSERT INTO subscription_events(tenant_id,actor_kind,actor_id,action,detail) VALUES($1,'tenant',$2,'plan_change_requested',$3)", [ctx.tenant_id, ctx.user_id, { to: target.code }]);
     return { id: r.id, requested: target.code, status: r.status, activation: "PLATFORM_ACTIVATION_REQUIRED" };
@@ -120,12 +129,12 @@ function installSubscription(route) {
   route("post", "/api/subscription/change", ["owner", "admin"], async (db, req, ctx) => {
     const target = (await db.query("SELECT * FROM plans WHERE code=$1 AND active AND self_service", [text(req.body.plan_code, 40)])).rows[0];
     if (!target) fail(404, "NOT_FOUND");
-    return request(db, ctx, target, req.body.note);
+    return request(db, ctx, target, req.body.note, req.body);
   });
   route("post", "/api/subscription/requests", ["owner", "admin"], async (db, req, ctx) => {
     const target = (await db.query("SELECT * FROM plans WHERE code=$1 AND active", [text(req.body.plan_code, 40)])).rows[0];
     if (!target) fail(404, "NOT_FOUND");
-    return request(db, ctx, target, req.body.note);
+    return request(db, ctx, target, req.body.note, req.body);
   });
   route("post", "/api/subscription/requests/:id/cancel", ["owner", "admin"], async (db, req, ctx) => {
     const r = await db.query("UPDATE plan_change_requests SET status='CANCELLED' WHERE tenant_id=$1 AND id=$2 AND status='PENDING' RETURNING id", [ctx.tenant_id, uuid(req.params.id)]);
