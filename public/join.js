@@ -115,4 +115,46 @@ async function run(code, action) {
 }
 $("#delete-no").addEventListener("click", () => { $("#delete-confirm").hidden = true; show("ยกเลิกการลบแล้ว ข้อมูลของคุณยังอยู่"); });
 $("#delete-yes").addEventListener("click", async () => { $("#delete-confirm").hidden = true; await run($("#manage-form [name=manage_code]").value.trim(), "delete"); });
+// Public directory: only what the server's projection returns. Nothing is invented: no ratings or counts unless real, "verified" only when the server says so.
+const card = (p) => {
+  const li = document.createElement("li");
+  li.className = "lp-card";
+  const h = document.createElement("h3"); h.textContent = p.name;
+  const lead = document.createElement("p"); lead.textContent = p.headline || "";
+  const meta = document.createElement("p"); meta.className = "lp-note";
+  meta.textContent = [p.kind === "BUSINESS" ? "ร้านบริการ" : "ช่างอิสระ", p.verified ? "ยืนยันแล้วโดยการตรวจสอบจริง" : "ยังไม่ยืนยัน", p.categories.join(", "), p.regions.join(", "), p.reviews ? `รีวิว ${p.reviews.average} (${p.reviews.count})` : ""].filter(Boolean).join(" · ");
+  const more = document.createElement("button"); more.type = "button"; more.className = "btn small"; more.textContent = "ดูรายละเอียดและรายงาน"; more.addEventListener("click", () => showDetail(p.slug, more));
+  li.append(h, lead, meta, more);
+  return li;
+};
+async function loadDirectory(query = "") {
+  const status = $("#directory-status"), list = $("#directory-list");
+  try {
+    const r = await call("/api/public/providers" + query);
+    list.replaceChildren();
+    if (!r.open) { status.textContent = "ยังไม่เปิดให้ค้นหารายชื่อช่าง"; $("#directory-filters").hidden = true; return; }
+    $("#directory-filters").hidden = false;
+    status.textContent = r.items.length ? `พบ ${r.items.length} รายการ` : "ยังไม่มีผู้ให้บริการที่เผยแพร่ตรงกับเงื่อนไข";
+    list.append(...r.items.map(card));
+  } catch { status.textContent = "โหลดรายชื่อไม่สำเร็จ กรุณาลองใหม่ภายหลัง"; }
+}
+async function showDetail(slug, opener) {
+  try {
+    const d = await call("/api/public/providers/" + encodeURIComponent(slug));
+    const dlg = document.createElement("dialog");
+    const h = document.createElement("h2"); h.textContent = d.name;
+    const about = document.createElement("p"); about.textContent = d.about;
+    const q = document.createElement("p"); q.textContent = d.qualifications.length ? "คุณวุฒิที่ตรวจสอบแล้ว: " + d.qualifications.map((x) => x.name).join(", ") : "ยังไม่มีคุณวุฒิที่ตรวจสอบแล้ว";
+    const works = document.createElement("ul"); for (const w of d.portfolio) { const li = document.createElement("li"); li.textContent = w.title + (w.description ? " — " + w.description : ""); works.append(li); }
+    const report = document.createElement("button"); report.type = "button"; report.className = "btn small danger"; report.textContent = "รายงานข้อมูลที่ไม่ถูกต้อง";
+    const note = document.createElement("p"); note.setAttribute("role", "status");
+    report.addEventListener("click", async () => { try { await call("/api/public/providers/" + encodeURIComponent(slug) + "/report", { method: "POST", body: { reason: "INACCURATE" } }); note.textContent = "ส่งรายงานให้ผู้ดูแลแล้ว ขอบคุณ"; } catch (e) { note.textContent = e.message; } });
+    const close = document.createElement("button"); close.type = "button"; close.className = "btn small"; close.textContent = "ปิด"; close.addEventListener("click", () => dlg.close());
+    dlg.append(h, about, q, works, report, close, note);
+    dlg.addEventListener("close", () => { dlg.remove(); opener.focus(); });
+    document.body.append(dlg); dlg.showModal();
+  } catch (e) { $("#directory-status").textContent = e.message; }
+}
+$("#directory-filters").addEventListener("submit", (e) => { e.preventDefault(); const d = new FormData(e.target), p = new URLSearchParams(); if (d.get("q")) p.set("q", d.get("q")); if (d.get("region")) p.set("region", d.get("region")); if (d.get("verified")) p.set("verified", "true"); loadDirectory(p.toString() ? "?" + p : ""); });
+loadDirectory();
 init();

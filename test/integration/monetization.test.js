@@ -229,7 +229,7 @@ test("monetization: scoped admin, two-person approval, effective dates, rollback
       assert.equal(g.real_billing_enabled, false);
       assert.equal((await p(AP, "PATCH", "/api/platform/settings", { real_billing_enabled: true })).data.real_billing_enabled, undefined);
       assert.equal((await admin.query("SELECT value FROM platform_settings WHERE key='real_billing_enabled'")).rows[0].value, false);
-      assert.equal((await admin.query("SELECT count(*)::int n FROM billing_invoices bi JOIN subscription_terms_history h ON h.tenant_id=bi.tenant_id")).rows[0].n, 0, "policy and consent activity never produced an invoice");
+      assert.equal((await admin.query("SELECT count(*)::int n FROM billing_invoices WHERE tenant_id=ANY($1)", [[T1.tenant_id, t.T2.tenant_id, t.T3.tenant_id, t.T4.tenant_id]])).rows[0].n, 0, "policy and consent activity never produced an invoice for these tenants");
     });
   } finally {
     await admin.query("UPDATE platform_settings SET value='false' WHERE key IN ('policy_governance_active','real_billing_enabled')").catch(() => {});

@@ -15,6 +15,7 @@
       <img src="/assets/findfix-logo.jpeg" alt="FindFix" class="lp-logo" />
       <nav aria-label="เมนูหน้าแรก" class="lp-nav">
         <a href="#benefits">สิ่งที่เรากำลังเตรียม</a>
+        <a href="#directory">ช่างในเครือข่าย</a>
         <a href="#founding">Founding Technician</a>
         <a href="#join">ลงทะเบียนความสนใจ</a>
         <a href="#privacy-rights">จัดการข้อมูลของฉัน</a>
@@ -22,7 +23,7 @@
     </header>
     <main id="main" tabindex="-1">
       <section class="lp-hero" aria-labelledby="hero-title">
-        <p class="lp-eyebrow">เปิดรับความสนใจล่วงหน้า</p>
+        <p class="lp-eyebrow">ระยะเตรียมเปิดตัว</p>
         <h1 id="hero-title">เครือข่ายช่างที่เติบโตไปพร้อมกัน</h1>
         <p class="lp-lead">FindFix กำลังเตรียมพื้นที่ให้ช่างและร้านบริการมีโปรไฟล์ที่ตรวจสอบได้ หน้าร้านออนไลน์ และลิงก์จองงานของตัวเอง โดยร้านยังเป็นเจ้าของลูกค้าและคิวงานของตนเอง</p>
         <p><a class="btn primary" href="#join">ลงทะเบียนความสนใจ</a></p>
@@ -39,6 +40,18 @@
           <li class="lp-card"><h3>งานที่ร้านหาเองไม่เสียค่านายหน้า</h3><p>ลูกค้าที่จองผ่านหน้าร้านหรือลิงก์ของร้านไม่มีค่านายหน้าจากแพลตฟอร์ม</p></li>
           <li class="lp-card"><h3>ต่อยอดเป็นระบบบริหารเมื่อพร้อมโต</h3><p>FindFix Business เป็นทางเลือกสำหรับการเงิน คลังสินค้า สาขา และรายงาน โดยข้อมูลลูกค้าและประวัติงานย้ายตามไปด้วย</p></li>
         </ul>
+      </section>
+
+      <section id="directory" class="lp-section" aria-labelledby="directory-title">
+        <h2 id="directory-title">ช่างในเครือข่าย</h2>
+        <p id="directory-status" class="lp-note" role="status">กำลังโหลดรายชื่อ…</p>
+        <form id="directory-filters" class="row lp-filters" hidden>
+          <label class="field">ค้นหาชื่อหรือหัวข้อ<input name="q" maxlength="80" /></label>
+          <label class="field">พื้นที่ให้บริการ (รหัส)<input name="region" maxlength="40" /></label>
+          <label class="check"><input type="checkbox" name="verified" /> เฉพาะที่ยืนยันแล้ว</label>
+          <button class="btn small primary" type="submit">ค้นหา</button>
+        </form>
+        <ul id="directory-list" class="lp-grid"></ul>
       </section>
 
       <section id="founding" class="lp-section" aria-labelledby="founding-title">

@@ -6,7 +6,7 @@ const tile = (label, value, hint) => el("div", { class: "stat" }, el("span", { c
 const flagText = (v) => (v ? "เปิด" : "ปิด");
 const kindName = { TECHNICIAN: "ช่างอิสระ", BUSINESS: "ร้าน/ธุรกิจ" };
 const wlStatus = { NEW: "ใหม่", CONTACTED: "ติดต่อแล้ว", INVITED: "เชิญแล้ว", CLOSED: "ปิด" };
-const polStatus = { DRAFT: "ร่าง", APPROVED: "อนุมัติแล้ว (ยังไม่เปิดใช้)", ACTIVE: "ใช้งาน/มีผลตามวันที่", ROLLED_BACK: "ถูกย้อนกลับ", REJECTED: "ไม่อนุมัติ" };
+const polStatus = { DRAFT: "ร่าง", APPROVED: "อนุมัติแล้ว (ยังไม่เปิดใช้)", ACTIVE: "ใช้งาน", ROLLED_BACK: "ถูกย้อนกลับ", REJECTED: "ไม่อนุมัติ" };
 const polKind = { PLAN: "แพ็กเกจ", MARKETPLACE_FEE: "ค่าธรรมเนียมตลาดกลาง", PROMOTION: "โปรโมชัน", FOUNDING_BENEFIT: "สิทธิ์ Founding", USAGE_PRICE: "ราคาตามการใช้งาน", PARTNER_REWARD: "รางวัลพาร์ทเนอร์" };
 const modStatus = { PENDING_REVIEW: "รอตรวจ", PUBLISHED: "เผยแพร่", UNPUBLISHED: "ยกเลิกเผยแพร่", REJECTED: "ไม่ผ่าน", TAKEN_DOWN: "ถอดแล้ว", DRAFT: "ร่าง" };
 const appStatus = { SUBMITTED: "ส่งแล้ว", UNDER_REVIEW: "กำลังพิจารณา", APPROVED: "อนุมัติ", REJECTED: "ไม่ผ่าน", WITHDRAWN: "ถอน" };
@@ -65,7 +65,7 @@ export function platformM06Tabs(api, writable) {
       async policies(draw) {
         const [g, rows, redemptions, usage] = await Promise.all([api("/policy-governance"), api("/policies"), api("/promotions/redemptions"), api("/usage-overview")]);
         const root = el("div", { class: "stack" });
-        root.append(card("การกำกับนโยบาย", el("div", { class: "stack" }, el("p", {}, `สวิตช์กำกับนโยบาย (ของเจ้าของระบบ): ${flagText(g.policy_governance_active)} · เรียกเก็บเงินจริง: ${flagText(g.real_billing_enabled)}`), el("p", { class: "hint" }, g.note), el("p", { class: "hint" }, "ค่าทุกค่า (ราคา โควตา ส่วนลด ค่าธรรมเนียม) เป็นข้อมูลที่ผู้ดูแลกำหนดและต้องผ่านผู้อนุมัติคนละคนกับผู้ร่าง ระบบไม่มีค่าเริ่มต้นหรือค่าที่ตั้งไว้ให้"))));
+        root.append(card("การกำกับนโยบาย", el("div", { class: "stack" }, el("p", {}, `สวิตช์กำกับนโยบาย (ของเจ้าของระบบ): ${flagText(g.policy_governance_active)} · เรียกเก็บเงินจริง: ${flagText(g.real_billing_enabled)}`), el("p", { class: "hint" }, "สวิตช์ทั้งสองเป็นของเจ้าของระบบและไม่มี API ใดเปลี่ยนได้ ขณะที่การกำกับนโยบายปิดอยู่ นโยบายเป็นได้เพียงฉบับร่างและการแก้แพ็กเกจแบบเดิมยังใช้ได้ ระบบนี้ไม่เรียกเก็บเงินจริง"), el("p", { class: "hint" }, "ค่าทุกค่า (ราคา โควตา ส่วนลด ค่าธรรมเนียม) เป็นข้อมูลที่ผู้ดูแลกำหนดและต้องผ่านผู้อนุมัติคนละคนกับผู้ร่าง ระบบไม่มีค่าเริ่มต้นหรือค่าที่ตั้งไว้ให้"))));
         const act = (id, action, label, kind = "") => small(label, async () => { try { await post(`/policies/${id}/${action}`, {}); toast("บันทึกแล้ว"); await draw(); } catch (e) { toast(e.message); } }, kind);
         root.append(list("เวอร์ชันนโยบาย", ["ประเภท", "รหัส", "เวอร์ชัน", "สถานะ", "มีผลตั้งแต่", "สิ้นสุด", "เนื้อหา", ""], rows.map((r) => [labelOf(polKind, r.kind), r.policy_key, r.version, labelOf(polStatus, r.status), r.effective_from ? when(r.effective_from) : "-", r.effective_to ? when(r.effective_to) : "-", el("code", {}, JSON.stringify(r.body).slice(0, 140)),
           writable() ? row(r.status === "DRAFT" ? act(r.id, "approve", "อนุมัติ", "primary") : null, r.status === "DRAFT" ? act(r.id, "reject", "ไม่อนุมัติ") : null,
