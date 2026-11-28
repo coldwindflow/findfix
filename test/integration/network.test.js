@@ -376,7 +376,7 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       assert.deepEqual((await admin.query("SELECT contracting_party,payee_kind,warranty_party FROM responsibility_snapshots WHERE engagement_id=$1", [aw.engagement_id])).rows[0], { contracting_party: "ORIGIN_BUSINESS", payee_kind: "ORIGIN_BUSINESS", warranty_party: "ORIGIN_BUSINESS" }, "a subcontract keeps the original business responsible");
       await admin.query("UPDATE engagement_awards SET accept_by=now()-interval '1 minute' WHERE id=$1", [aw.award_id]);
       assert.equal((await req("POST", `/api/network/awards/${aw.award_id}/respond`, { accept: true }, B.owner)).data.error, "AWARD_EXPIRED");
-      await ok("POST", "/api/exchange/sweep", {}, A.owner);
+      await require("../../server/worker").runOnce(h.db); // the background worker applies the same expiry rules as the explicit sweep
       assert.deepEqual((await admin.query("SELECT j.status,(SELECT status FROM engagement_awards WHERE id=$2) AS award FROM job_transfers j WHERE j.id=$1", [tr.id, aw.award_id])).rows[0], { status: "OPEN", award: "EXPIRED" });
       await ok("POST", `/api/exchange/transfers/${tr.id}/cancel`, {}, A.owner);
       assert.equal((await admin.query("SELECT status FROM job_transfers WHERE id=$1", [tr.id])).rows[0].status, "CANCELLED");

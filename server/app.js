@@ -86,6 +86,7 @@ function createApp(db, config, dependencies = {}) {
   require("./exchange").installExchange(route);
   require("./claims").installClaims(route, app, db);
   require("./cdp").installCdp(route, app, db);
+  require("./automation").installAutomation(route);
   require("./analytics").installAnalytics(route);
   require("./maplinks").installMapLinks(route, { pool: db.pool });
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
