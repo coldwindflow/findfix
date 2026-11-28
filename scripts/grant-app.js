@@ -61,6 +61,8 @@ async function grant() {
       // M04: SLA evidence, escalations and billing statements are append-only; agreements are never deleted.
       ["sla_escalations", "REVOKE UPDATE,DELETE ON sla_escalations,billing_statements,billing_statement_lines FROM findfix_app"],
       ["sla_breaches", "REVOKE DELETE ON sla_breaches,service_agreements,agreement_templates FROM findfix_app"],
+      ["membership_events", "REVOKE UPDATE,DELETE ON membership_events FROM findfix_app"],
+      ["technician_certifications", "REVOKE DELETE ON technician_certifications FROM findfix_app"],
     ];
     for (const signature of ["platform_actor()", "platform_role()", "platform_set_tenant_status(uuid,text,text)", "platform_set_tax_approval(uuid,boolean,text)", "platform_set_channel(uuid,text,boolean,text)", "platform_tenant_stats()", "platform_tenant_usage(uuid)", "platform_notification_stats()", "storefront_public(text)", "storefront_logo(text)", "storefront_signup_target(text)", "storefront_open(uuid)", "platform_read_tenant_audit(uuid,integer)"])
       if ((await db.query("SELECT to_regprocedure($1) AS p", ["public." + signature])).rows[0].p) await db.query("GRANT EXECUTE ON FUNCTION public." + signature + " TO findfix_app");

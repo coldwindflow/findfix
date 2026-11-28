@@ -95,8 +95,21 @@ async function environment(db, ctx, date, override) {
   }
   const rows = (await db.query("SELECT w.*,date::text AS day FROM work_days w WHERE tenant_id=$1 AND date BETWEEN $2::date-1 AND $2::date+2", [ctx.tenant_id, date])).rows;
   const approvals = (await db.query("SELECT technician_id,work_date::text AS day FROM overtime_approvals WHERE tenant_id=$1 AND work_date BETWEEN $2::date AND $2::date+2", [ctx.tenant_id, date])).rows;
+  // M04: skill requirements. A service with requirements is offered only by technicians whose verified, unexpired skills meet them.
+  const reqRows = (await db.query("SELECT service_id,skill_id,min_level,require_certified FROM service_skill_requirements WHERE tenant_id=$1", [ctx.tenant_id])).rows;
+  const skillReqs = new Map();
+  for (const r of reqRows) skillReqs.set(r.service_id, [...(skillReqs.get(r.service_id) || []), r]);
+  const techSkills = new Map();
+  if (reqRows.length) {
+    const have = (await db.query(`SELECT ts.technician_id,ts.skill_id,ts.level,
+      EXISTS(SELECT 1 FROM technician_certifications c WHERE c.tenant_id=ts.tenant_id AND c.technician_id=ts.technician_id AND c.skill_id=ts.skill_id AND c.status='VERIFIED' AND (c.expires_on IS NULL OR c.expires_on>=$2::date)) AS certified
+      FROM technician_skills ts WHERE ts.tenant_id=$1`, [ctx.tenant_id, date])).rows;
+    for (const r of have) techSkills.set(r.technician_id, new Map([...(techSkills.get(r.technician_id) || []), [r.skill_id, r]]));
+  }
   return {
     ...state,
+    skillReqs,
+    techSkills,
     date,
     base: shift(date, -1),
     days: new Map(rows.map((r) => [r.technician_id + ":" + r.day, r])),
@@ -192,7 +205,18 @@ function position(env, ctx, ms) {
   return Math.round((Date.parse(c.day) - Date.parse(env.base)) / dayMs) * DAY + c.minute;
 }
 // Returns null when the job cannot be placed, otherwise its overtime minutes and configured fee.
+function skillsOk(env, techId, serviceIds) {
+  if (!env.skillReqs?.size) return true;
+  const mine = env.techSkills.get(techId);
+  for (const id of serviceIds)
+    for (const r of env.skillReqs.get(id) || []) {
+      const s = mine?.get(r.skill_id);
+      if (!s || s.level < r.min_level || (r.require_certified && !s.certified)) return false;
+    }
+  return true;
+}
 function fits(env, ctx, tech, serviceIds, start, duration, urgent, buffer) {
+  if (!skillsOk(env, tech.id, serviceIds)) return null;
   const ot = env.policy.ot;
   const { regular, allowed } = compile(env, ctx, tech, serviceIds, urgent);
   const count = duration + (ot.buffer === "always" || (urgent && ot.buffer === "urgent") ? buffer : 0);
@@ -234,4 +258,4 @@ function complement(list, a, b) {
   if (cursor < b) out.push([cursor, b]);
   return out;
 }
-module.exports = { defaults, validate, validDay, environment, current, civil, fits, compile, merge, intersect };
+module.exports = { skillsOk, defaults, validate, validDay, environment, current, civil, fits, compile, merge, intersect };
