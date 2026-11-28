@@ -60,7 +60,7 @@ export async function branchesView(ctx) {
     m = modal("เพิ่มวันหยุด", form([field("วันที่", "date", { type: "date", value: ymd(7) }), field("ชื่อวันหยุด", "name"), select("ใช้กับ", "branch_id", [{ value: "", label: "ทั้งร้าน" }, ...branches.map((b) => ({ value: b.id, label: b.name }))], "", false)], async (data) => {
       try { await command("/holidays", { date: data.date, name: data.name, ...(data.branch_id ? { branch_id: data.branch_id } : {}) }); m.close(); toast("เพิ่มวันหยุดแล้ว"); await refresh(); } catch (e) { throw new Error(e.code === "HOLIDAY_CONFLICT" ? "วันนี้มีงานที่จองไว้แล้ว ต้องย้ายหรือยกเลิกงานก่อน" : e.message); }
     }));
-  }, "primary small") : null, holidays.length ? table(["วันที่", "ชื่อ", "ใช้กับ", ""], holidays.map((h) => [dayText(h.date), h.name, h.branch_name || "ทั้งร้าน", admin ? button("ลบ", async () => { await send(`/holidays/${h.id}`, "DELETE", {}); toast("ลบแล้ว"); await refresh(); }, "ghost small") : ""])) : empty("ยังไม่มีวันหยุด", "วันหยุดจะปิดการรับงานในตารางงานจริง")));
+  }, "primary small") : null, holidays.length ? table(["วันที่", "ชื่อ", "ใช้กับ", ""], holidays.map((h) => [dayText(h.date), h.name, h.branch_name || "ทั้งร้าน", admin ? button("ลบ", async () => { await send(`/holidays/${h.id}`, "DELETE", {}); toast("ลบแล้ว"); await refresh(); }, "ghost small") : ""])) : empty("ยังไม่มีวันหยุด", "วันหยุดจะปิดการรับงานในตารางงานจริง"))));
   if (owner) {
     const members = await api("/members/branches");
     root.append(card("สิทธิ์ตามสาขาของแอดมินและผู้ประสานงาน", el("div", { class: "stack" }, el("p", { class: "hint" }, "จำกัดให้ผู้ใช้เห็นและจัดการเฉพาะงานของสาขาที่เลือก ไม่เลือกเลย = เห็นทุกสาขา เจ้าของกิจการไม่ถูกจำกัด"),
