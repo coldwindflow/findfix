@@ -51,12 +51,13 @@ const csvCell = (v) => {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // spreadsheet formula injection
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 };
-async function summary(db, ctx, from, to) {
+async function summary(db, ctx, from, to, branches = null) {
   const jobs = (
     await db.query(
       `SELECT DISTINCT d.job_id FROM documents d JOIN tenants t ON t.id=d.tenant_id WHERE d.tenant_id=$1 AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID' AND d.job_id IS NOT NULL
-         AND (d.issued_at AT TIME ZONE t.timezone)::date BETWEEN $2 AND $3`,
-      [ctx.tenant_id, from, to],
+         AND (d.issued_at AT TIME ZONE t.timezone)::date BETWEEN $2 AND $3
+         AND ($4::uuid[] IS NULL OR EXISTS(SELECT 1 FROM jobs bj WHERE bj.tenant_id=d.tenant_id AND bj.id=d.job_id AND bj.branch_id=ANY($4)))`,
+      [ctx.tenant_id, from, to, branches],
     )
   ).rows.map((r) => r.job_id);
   const rows = [];
@@ -65,8 +66,9 @@ async function summary(db, ctx, from, to) {
   const cash = (
     await db.query(
       `SELECT COALESCE(sum(CASE kind WHEN 'PAYMENT' THEN amount_satang ELSE -amount_satang END),0)::int AS n FROM payments p JOIN tenants t ON t.id=p.tenant_id
-        WHERE p.tenant_id=$1 AND (p.received_at AT TIME ZONE t.timezone)::date BETWEEN $2 AND $3`,
-      [ctx.tenant_id, from, to],
+        WHERE p.tenant_id=$1 AND (p.received_at AT TIME ZONE t.timezone)::date BETWEEN $2 AND $3
+          AND ($4::uuid[] IS NULL OR EXISTS(SELECT 1 FROM documents pd JOIN jobs bj ON bj.tenant_id=pd.tenant_id AND bj.id=pd.job_id WHERE pd.tenant_id=p.tenant_id AND pd.id=p.invoice_id AND bj.branch_id=ANY($4)))`,
+      [ctx.tenant_id, from, to, branches],
     )
   ).rows[0].n;
   const unallocated = (
@@ -79,7 +81,7 @@ async function summary(db, ctx, from, to) {
       invoiced_total_satang: sum((r) => r.revenue.invoice_total_satang), vat_satang: sum((r) => r.revenue.vat_satang), net_revenue_satang: net,
       direct_costs_satang: sum((r) => r.direct_costs.total_satang), workforce_cost_satang: sum((r) => r.workforce_cost_satang), provider_payable_satang: sum((r) => r.provider_payable_satang),
       marketplace_commission_satang: sum((r) => r.marketplace_commission_satang), gross_profit_satang: gross, margin_bp: marginBp(gross, net),
-      receivable_satang: sum((r) => r.receivable_satang), cash_received_net_satang: cash, unallocated_workforce_cost_satang: unallocated,
+      receivable_satang: sum((r) => r.receivable_satang), cash_received_net_satang: cash, unallocated_workforce_cost_satang: branches ? 0 : unallocated,
     },
   };
 }
@@ -167,4 +169,4 @@ function installCosts(route) {
     return { filename: `findfix-finance-${from}_${to}.csv`, csv: lines.join("\r\n") + "\r\n", totals: s.totals };
   });
 }
-module.exports = { installCosts, jobProfit, csvCell, marginBp };
+module.exports = { installCosts, summary, jobProfit, csvCell, marginBp };

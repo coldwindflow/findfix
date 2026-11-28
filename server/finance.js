@@ -363,4 +363,4 @@ function installFinance(route) {
     return { invoices: open, customers: Object.values(byCustomer), total_outstanding_satang: open.reduce((s, r) => s + r.balance_satang, 0) };
   });
 }
-module.exports = { vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };
+module.exports = { creditedSql, balanceSql, vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };

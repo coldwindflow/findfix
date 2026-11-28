@@ -21,7 +21,8 @@ import {subscriptionView} from "./subscription.js";
 import {storefrontView} from "./storefront.js";
 import {branchesView, leaveView} from "./branches.js";
 import {inventoryView} from "./inventory.js";
-const views = {inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+import {analyticsView} from "./analytics.js";
+const views = {analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -53,6 +54,7 @@ const labels = {
   branches: ["⌘", "สาขาและกำลังคน"],
   leave: ["☾", "การลา"],
   inventory: ["▤", "คลังและจัดซื้อ"],
+  analytics: ["▥", "รายงานและวิเคราะห์"],
 };
 const menus = {
   owner: [
@@ -69,6 +71,7 @@ const menus = {
     "storefront",
     "branches",
     "inventory",
+    "analytics",
     "notifications",
   ],
   admin: [
@@ -85,12 +88,13 @@ const menus = {
     "storefront",
     "branches",
     "inventory",
+    "analytics",
     "notifications",
   ],
-  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "branches", "inventory", "notifications"],
+  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "branches", "inventory", "analytics", "notifications"],
   technician: ["jobs", "offers", "leave", "inventory", "notifications"],
   customer: ["booking", "jobs", "documents", "service", "locations", "notifications"],
-  accountant: ["dashboard", "finance", "inventory", "subscription", "notifications"],
+  accountant: ["dashboard", "finance", "inventory", "analytics", "subscription", "notifications"],
 };
 export async function navigate(view = current) {
   if (view !== current) document.querySelector("#toast").textContent = "";

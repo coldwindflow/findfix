@@ -77,6 +77,7 @@ function createApp(db, config, dependencies = {}) {
   require("./storefront").installStorefront(app, db, route, config);
   require("./branches").installBranches(route);
   require("./inventory").installInventory(route);
+  require("./analytics").installAnalytics(route);
   require("./maplinks").installMapLinks(route, { pool: db.pool });
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
   installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });
