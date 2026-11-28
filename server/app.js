@@ -92,6 +92,7 @@ function createApp(db, config, dependencies = {}) {
   require("./automation").installAutomation(route);
   require("./growth").installGrowth(route);
   require("./migration").installMigration(route);
+  require("./acquisition").installPublicWaitlist(app, db);
   require("./integrations").installIntegrations(route, app, db);
   require("./representative").installRepresentative(route, config.origin);
   require("./analytics").installAnalytics(route);
