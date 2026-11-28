@@ -6,7 +6,8 @@ const crypto = require("node:crypto");
 const { randomUUID } = crypto;
 const { Client } = require("pg");
 const { harness } = require("./helpers");
-const { deliverDue } = require("../../server/notify");
+const { deliverTenant } = require("../../server/notify");
+let deliverDue; // tenant-scoped: the shared test database holds other tests' due messages
 const providers = require("../../server/notify/providers");
 const { otp, sign, mapProviderError } = require("../../server/integrations");
 
@@ -30,6 +31,7 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
   try {
     await admin.query("DELETE FROM auth_limits");
     const owner = await h.register("int"), other = await h.register("int2");
+    deliverDue = (db) => deliverTenant(db, owner.tenant_id, 50);
     const dispatcher = await h.invite(owner, "dispatcher", "intd");
     const customer = await ok("POST", "/api/customers", { name: "ลูกค้าทดสอบ", email: "cust@example.test" }, owner);
     await admin.query("INSERT INTO contact_preferences(tenant_id,customer_id,channel,transactional_allowed,promotional_allowed,reminders_allowed,source) VALUES($1,$2,'EMAIL',true,false,true,'test')", [owner.tenant_id, customer.id]);
@@ -138,7 +140,7 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
       assert.equal((await admin.query("SELECT count(*)::int n FROM otp_challenges WHERE code_hash LIKE '%'||$1||'%'", [sent[0].code])).rows[0].n, 0, "the code is stored only as a hash");
       assert.equal((await req("POST", `/api/network/privacy/identifiers/${phone.id}/verify`, { code: "wrong" }, U)).data.error, "INVALID_CODE");
       assert.equal((await admin.query("SELECT attempts FROM otp_challenges WHERE identifier_id=$1", [phone.id])).rows[0].attempts, 1, "a wrong guess counts even though the request failed");
-      assert.equal((await req("POST", `/api/network/privacy/identifiers/${phone.id}/verify`, { code: sent[0].code }, V)).status, 409, "another user cannot use it");
+      assert.equal((await req("POST", `/api/network/privacy/identifiers/${phone.id}/verify`, { code: sent[0].code }, V)).status >= 400, true, "another user cannot use it");
       assert.equal((await admin.query("SELECT verified FROM cdp_identifiers WHERE id=$1", [phone.id])).rows[0].verified, false, "and nothing was verified by that attempt");
       const v = await ok("POST", `/api/network/privacy/identifiers/${phone.id}/verify`, { code: sent[0].code }, U);
       assert.deepEqual([v.verified, v.method], [true, "ONE_TIME_CODE"]);

@@ -5,7 +5,9 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { Client } = require("pg");
 const { harness } = require("./helpers");
-const { deliverDue } = require("../../server/notify");
+const { deliverTenant } = require("../../server/notify");
+// The shared test database holds other tests' due messages: deliver only this tenant's.
+let deliverDue;
 
 const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 test("growth: audiences, eligibility, send-time recheck, kill switch, frequency, quiet hours, analytics, attribution, conversions, rewards", async (t) => {
@@ -21,6 +23,7 @@ test("growth: audiences, eligibility, send-time recheck, kill switch, frequency,
   try {
     await admin.query("DELETE FROM auth_limits");
     const owner = await h.register("gr"), other = await h.register("gr2");
+    deliverDue = (db) => deliverTenant(db, owner.tenant_id, 50);
     await ok("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: true }, owner, 200);
     const dispatcher = await h.invite(owner, "dispatcher", "grd"), accountant = await h.invite(owner, "accountant", "gra");
     const svc = await ok("POST", "/api/services", { name: "ล้างแอร์", price_satang: 50000, first_min: 60, additional_min: 30 }, owner);

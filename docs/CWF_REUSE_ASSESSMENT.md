@@ -106,3 +106,5 @@ UI reuse (per component; no full rewrite approved):
 - **Contracts/SLA, marketplace quotations, claims, reviews, consent:** CWF has no equivalent modules in server/ (grep negative apart from AI-office text and LINE-specific flows); FindFix extended its own warranty, scheduling, finance and notification modules.
 - **Reused unchanged:** booking, availability, scheduling (one calendar), dispatch and job lifecycle through createBooking/availabilityFor; documents and the M02 profit definition for contract statements and profitability.
 - CWF was not modified.
+
+M05 (2026-11-29): CWF remains a read-only reference. The migration tooling (server/migration.js) uses only the documented CWF shape from this assessment (Thai job statuses, service codes, technician_username, prepaid out of scope) with SYNTHETIC fixtures; no CWF code, database or production data was read or modified. The mapping is marked unverified until the Founder/CWF owner confirms real export columns. Booking duration, availability, scheduling, dispatch and job lifecycle are preserved: imported jobs become read-only history and never enter the calendar.

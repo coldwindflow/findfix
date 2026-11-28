@@ -99,8 +99,8 @@ test("notifications: transactional planning, send-time eligibility, honest deliv
       const email = (await rows("entity_id=$1 AND channel='EMAIL' AND event_type='booking.confirmation'", [job.id]))[0];
       assert.deepEqual([email.status, email.status_reason], ["inactive", "CHANNEL_NOT_CONFIGURED"]);
       await deliverDue(h.db);
-      assert.equal((await rows("channel='EMAIL' AND status IN ('sent','delivered')")).length, 0);
-      assert.equal((await admin.query("SELECT count(*)::int n FROM notification_sandbox")).rows[0].n, 0);
+      assert.equal((await rows("tenant_id=$1 AND channel='EMAIL' AND status IN ('sent','delivered')", [owner.tenant_id])).length, 0);
+      assert.equal((await admin.query("SELECT count(*)::int n FROM notification_sandbox WHERE tenant_id=$1", [owner.tenant_id])).rows[0].n, 0);
       for (const bad of [{ enabled: true, mode: "sandbox", secret_ref: "lower" }, { enabled: "yes" }, { enabled: true, mode: "live" }])
         assert.equal((await h.request("PATCH", "/api/notification-channels/EMAIL", bad, owner)).status, 400);
     });

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-28T21:10:13.618Z",
+  "generated_at": "2026-11-28T21:21:13.430Z",
   "disclaimer": "Single-machine local run: application, PostgreSQL and the load client share the same CPU and memory. Not a production capacity or SLA claim.",
   "workload": {
     "scale": 1,
@@ -27,13 +27,13 @@
       "scenario": "public availability",
       "requests": 120,
       "concurrency": 10,
-      "wall_seconds": 0.94,
-      "throughput_rps": 127.1,
+      "wall_seconds": 0.96,
+      "throughput_rps": 124.8,
       "latency_ms": {
-        "p50": 31.9,
-        "p95": 405.5,
-        "p99": 831,
-        "max": 940.4
+        "p50": 31.4,
+        "p95": 449.5,
+        "p99": 919.5,
+        "max": 950.5
       },
       "statuses": {
         "200": 5,
@@ -46,13 +46,13 @@
       "scenario": "booking: same slot, same technician",
       "requests": 20,
       "concurrency": 20,
-      "wall_seconds": 1.06,
-      "throughput_rps": 18.8,
+      "wall_seconds": 1.05,
+      "throughput_rps": 19.1,
       "latency_ms": {
-        "p50": 776.8,
-        "p95": 1058.1,
-        "p99": 1058.1,
-        "max": 1058.1
+        "p50": 766.2,
+        "p95": 1042.5,
+        "p99": 1042.5,
+        "max": 1042.5
       },
       "statuses": {
         "201": 1,
@@ -65,13 +65,13 @@
       "scenario": "booking: spread over 4 technicians and 8 slots",
       "requests": 48,
       "concurrency": 16,
-      "wall_seconds": 1.81,
-      "throughput_rps": 26.5,
+      "wall_seconds": 1.67,
+      "throughput_rps": 28.7,
       "latency_ms": {
-        "p50": 477.2,
-        "p95": 840.4,
-        "p99": 895.2,
-        "max": 895.2
+        "p50": 436.9,
+        "p95": 820.6,
+        "p99": 872.5,
+        "max": 872.5
       },
       "statuses": {
         "201": 8,
@@ -84,13 +84,13 @@
       "scenario": "payments: 40 x 5,000 satang on a 50,000 invoice",
       "requests": 40,
       "concurrency": 20,
-      "wall_seconds": 1.45,
-      "throughput_rps": 27.6,
+      "wall_seconds": 1.19,
+      "throughput_rps": 33.6,
       "latency_ms": {
-        "p50": 645.5,
-        "p95": 812.9,
-        "p99": 848.9,
-        "max": 848.9
+        "p50": 492.1,
+        "p95": 751.4,
+        "p99": 773.3,
+        "max": 773.3
       },
       "statuses": {
         "201": 10,
@@ -103,13 +103,13 @@
       "scenario": "payments: same idempotency key x20",
       "requests": 20,
       "concurrency": 20,
-      "wall_seconds": 0.21,
-      "throughput_rps": 95.6,
+      "wall_seconds": 0.17,
+      "throughput_rps": 116.7,
       "latency_ms": {
-        "p50": 177.4,
-        "p95": 204.9,
-        "p99": 204.9,
-        "max": 204.9
+        "p50": 140.4,
+        "p95": 168.1,
+        "p99": 168.1,
+        "max": 168.1
       },
       "statuses": {
         "201": 20
@@ -121,13 +121,13 @@
       "scenario": "inventory: 40 x issue 5 from stock of 100",
       "requests": 40,
       "concurrency": 20,
-      "wall_seconds": 0.5,
-      "throughput_rps": 80.6,
+      "wall_seconds": 0.53,
+      "throughput_rps": 74.9,
       "latency_ms": {
-        "p50": 214.2,
-        "p95": 418.3,
-        "p99": 421.6,
-        "max": 421.6
+        "p50": 246.2,
+        "p95": 439.2,
+        "p99": 449.2,
+        "max": 449.2
       },
       "statuses": {
         "201": 20,
@@ -140,13 +140,13 @@
       "scenario": "worker: 8 concurrent sweeps",
       "requests": 8,
       "concurrency": 8,
-      "wall_seconds": 0.13,
-      "throughput_rps": 62.1,
+      "wall_seconds": 0.17,
+      "throughput_rps": 47.8,
       "latency_ms": {
-        "p50": 105.5,
-        "p95": 128.4,
-        "p99": 128.4,
-        "max": 128.4
+        "p50": 142.2,
+        "p95": 167.4,
+        "p99": 167.4,
+        "max": 167.4
       },
       "statuses": {
         "200": 8
@@ -158,13 +158,13 @@
       "scenario": "public tracking",
       "requests": 60,
       "concurrency": 10,
-      "wall_seconds": 0.17,
-      "throughput_rps": 349.1,
+      "wall_seconds": 0.16,
+      "throughput_rps": 378.8,
       "latency_ms": {
-        "p50": 29.6,
-        "p95": 32.6,
-        "p99": 34.5,
-        "max": 34.5
+        "p50": 23.3,
+        "p95": 35.8,
+        "p99": 37,
+        "max": 37
       },
       "statuses": {
         "200": 60
