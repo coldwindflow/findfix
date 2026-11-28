@@ -7,8 +7,10 @@ const { signedContext } = require("./security-context");
 const { rateLimit } = require("./auth");
 const { validateBody } = require("./monetization");
 
+const optText = (v, n) => (v === undefined || v === null || v === "" ? "" : text(v, n));
 const needScope = async (client, scope) => { if (!(await client.query("SELECT public.has_platform_scope($1) AS ok", [scope])).rows[0].ok) fail(403, "SCOPE_REQUIRED"); };
-const flagOpen = async (c) => (await c.query("SELECT value FROM platform_settings WHERE key='founding_applications_open'")).rows[0]?.value === true;
+// The owner switch is not readable from a network session; the narrow definer reports whether an OPEN program is publicly open (switch on AND program open).
+const flagOpen = async (c) => (await c.query("SELECT 1 FROM public.founding_public_stats()")).rowCount > 0;
 function eligibility(program, provider) {
   const e = program.eligibility || {};
   const reasons = [];
@@ -65,7 +67,7 @@ function installFounding(route) {
     const ref = req.body.referral_code ? String(req.body.referral_code) : null;
     if (ref !== null && !/^[A-Z0-9]{8}$/.test(ref)) fail(400, "INVALID_REFERRAL_CODE");
     try {
-      const r = (await db.query("INSERT INTO founding_applications(program_id,provider_id,statement,referral_code,submitted_by) VALUES($1,$2,$3,$4,$5) RETURNING id,status", [program.id, provider.id, text(req.body.statement || "", 1000), ref, ctx.user_id])).rows[0];
+      const r = (await db.query("INSERT INTO founding_applications(program_id,provider_id,statement,referral_code,submitted_by) VALUES($1,$2,$3,$4,$5) RETURNING id,status", [program.id, provider.id, optText(req.body.statement, 1000), ref, ctx.user_id])).rows[0];
       return r;
     } catch (e) {
       if (e.code === "23505") fail(409, "ALREADY_APPLIED"); // one application per provider per program
@@ -142,7 +144,7 @@ function installPlatformFounding(proute, audit) {
     await needScope(client, S);
     const a = (await client.query("SELECT a.*,p.kind,p.participation,p.verification FROM founding_applications a JOIN provider_profiles p ON p.id=a.provider_id WHERE a.id=$1 FOR UPDATE OF a", [uuid(req.params.id)])).rows[0];
     if (!a) fail(404, "NOT_FOUND");
-    const decision = req.body.decision, note = text(req.body.note || "", 500);
+    const decision = req.body.decision, note = optText(req.body.note, 500);
     if (!["REVIEW", "APPROVE", "REJECT"].includes(decision)) fail(400, "INVALID_DECISION");
     if (!["SUBMITTED", "UNDER_REVIEW"].includes(a.status)) fail(409, "APPLICATION_FINAL");
     if (decision === "REVIEW") { await client.query("UPDATE founding_applications SET status='UNDER_REVIEW' WHERE id=$1", [a.id]); return { id: a.id, status: "UNDER_REVIEW" }; }
@@ -170,7 +172,7 @@ function installPlatformFounding(proute, audit) {
     if (!m) fail(404, "NOT_FOUND");
     if (m.status === "ENDED") fail(409, "MEMBER_ENDED");
     await client.query("UPDATE founding_members SET status=$2 WHERE id=$1", [m.id, status]);
-    await client.query("INSERT INTO founding_entitlement_history(member_id,action,policy_version_id,actor_id,detail) VALUES($1,$2,$3,$4,$5)", [m.id, status === "ACTIVE" ? "REINSTATED" : status === "SUSPENDED" ? "SUSPENDED" : "ENDED", m.benefit_policy_version_id, ctx.user_id, { reason: text(req.body.reason || "", 300) }]);
+    await client.query("INSERT INTO founding_entitlement_history(member_id,action,policy_version_id,actor_id,detail) VALUES($1,$2,$3,$4,$5)", [m.id, status === "ACTIVE" ? "REINSTATED" : status === "SUSPENDED" ? "SUSPENDED" : "ENDED", m.benefit_policy_version_id, ctx.user_id, { reason: optText(req.body.reason, 300) }]);
     await audit(client, ctx, "founding.member_" + status.toLowerCase(), null, { member: m.id });
     return { id: m.id, status };
   });
