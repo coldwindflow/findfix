@@ -51,3 +51,13 @@ Known application-level (not RLS-hard) invariant: service_schedules updates by n
 - **Inventory (031):** stock_apply() is the only writer of stock_balances/stock_movements; inventory_post_cost definer trigger posts job costs once per movement; a per-item advisory lock serializes transfers.
 - **Analytics:** server/analytics.js reuses the finance summary (single definition of revenue/profit) and adds branch filters.
 Invariants: money is integer satang; entitlements are enforced on the backend; no cross-tenant read except audited definer functions; no external send without an adapter; inventory history is append-only.
+
+## M04 additions (2026-11-29)
+- **Signed context events (032):** protected writes need a signed `event` claim added by server code that holds the signing key (stock, schedule, network). Plain GUCs authorise nothing; the runtime DB role cannot read the key.
+- **Activation (033):** subscriptions.activation_basis/ref/reason; subscriptions_guard enforces transitions and a recorded basis for plan, period and revival changes; tenants only create plan_change_requests.
+- **B2B (035):** service_agreements (frozen terms), agreement_prices, sla_policies, sla_breaches (append-only evidence), billing_statements (records, not tax documents). Contract bookings use createBooking(); jobs carry the agreement and SLA due times.
+- **Workforce (036):** skills/requirements enter scheduling through environment()/fits(); certifications are manual-review only.
+- **Network (037-040):** explicit ownership (BUSINESS: tenant, INDEPENDENT: user). Network sessions (kind 'network'), platform and tenant contexts all feed one set of policies through definer helpers (net_actor, net_providers, net_visible_engagements). Cross-party reads are minimal projections; contact data only via network_engagement_contact after acceptance, logged. engagements/awards/snapshots/transfers are written only under the signed 'network' event and guarded by triggers. One live award per engagement; original channel immutable; JOB_EXCHANGE is the receiving channel with lineage (job_lineage). allocations and provider_commitments exclude each other per person.
+- **Claims (041):** one engine, explicit scope (tenant job or network engagement), resolutions append-only with versions, appeals decide whether a new version may be recorded.
+- **Privacy (042):** cdp_* tables hold hashes, consents (append-only), suppressions, requests and audit; cdp_eligible is the single send-time check; attribution_events are separate facts recorded by trigger.
+Invariants: money integer satang; no fee on any channel; entitlements enforced server-side; network inactive by default; no cross-tenant read except through audited definer functions.

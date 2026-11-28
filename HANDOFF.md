@@ -65,3 +65,11 @@ Review focus for Codex: `server/scheduling/policy.js` semantics (hard date rules
 - **Review commits independently (highest risk first):** the list in TASKS.md (028, 031, 029, 027/023, 030).
 - **Known application-level (not RLS-hard) invariants:** app.schedule_event (M02); app.stock_fn (stock writes only through stock_apply; direct writes are rejected by triggers and revokes, but a superuser session can set the flag).
 - **Next eligible milestone:** after independent review of M02 and M03 and the Founder decisions in DECISIONS.md: external channel adapters (provider/PDPA approval), tax-document go-live review, custom domains, remote CI and deployment rehearsal.
+
+## M04 handoff (Claude Code, 2026-11-29)
+- **State:** branch milestone/04-service-network (worktree C:\Projects\FindFix-M04, dev database findfix_m04, port 3240). M01/M02/M03 checkpoints untouched. node_modules in the worktree is a junction to FindFix-M03.
+- **Resume:** npm test; npm run test:integration; npm run test:browser, test:browser:scheduling, test:browser:m02, test:browser:m03, test:browser:m04 (set FF_EVIDENCE_DIR/FF_FAILURE_DIR). scripts/test-files.js runs selected integration files on a disposable database.
+- **Switches (owner only, never via API):** UPDATE platform_settings SET value='true' WHERE key='network_active' (and synthetic_verification_allowed for synthetic verification in tests). Tenant channels are enabled only by inserting into tenant_channels as the migration owner. Production must leave synthetic_verification_allowed false.
+- **Surfaces:** /portal.html (independent providers and consumers, network session, no tenant), /platform.html (new tabs: plan requests, providers, managed, network claims, privacy), tenant app menus: b2b, workforce, claims, network.
+- **Trust boundary:** protected writes (stock, schedule events, network tables) require a signed context event (server/security-context.js withEvent); plain GUC flags no longer authorise anything.
+- **Next eligible milestone:** after independent review of M02, M03 and M04 and the Founder decisions in DECISIONS.md: external channel adapters, real verification process, representative portal, expiry worker, tax-document go-live review, remote CI and deployment rehearsal.

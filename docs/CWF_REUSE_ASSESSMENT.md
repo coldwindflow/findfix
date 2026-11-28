@@ -100,3 +100,9 @@ UI reuse (per component; no full rewrite approved):
 - **Inventory/purchasing:** CWF server code has no inventory/warehouse/stock module (grep negative); FindFix built it for the tenant's own operations. No Supplier Network.
 - **Booking, availability, scheduling, dispatch, job lifecycle:** reused unchanged; storefront booking, branch scoping and leave all go through the same calendar lock and scheduling policy.
 - CWF was not modified.
+
+## M04 reuse record (2026-11-29, implementation-author note)
+- **Partner eligibility:** CWF server/services/partner/jobEligibility.js decides eligibility from approved/suspended/revoked certification codes, zone match and pause flags; server/routes/partner/applications.js handles partner applications. FindFix adopted the same idea (certification and territory gates, suspension blocks) but in its own scheduling engine and network tables, with manual verification only, expiry, no admin override and no copied code or data.
+- **Contracts/SLA, marketplace quotations, claims, reviews, consent:** CWF has no equivalent modules in server/ (grep negative apart from AI-office text and LINE-specific flows); FindFix extended its own warranty, scheduling, finance and notification modules.
+- **Reused unchanged:** booking, availability, scheduling (one calendar), dispatch and job lifecycle through createBooking/availabilityFor; documents and the M02 profit definition for contract statements and profitability.
+- CWF was not modified.
