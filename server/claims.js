@@ -109,26 +109,26 @@ async function recordQuality(db, c, outcome, responsible) {
 function installClaims(route, app, db) {
   const dual = (method, url, roles, handler) => route(method, url, roles, handler, { network: true });
   // ---------- tenant scope ----------
-  route("post", "/api/claims", ["customer", ...staff], async (client, req, ctx) => {
+  route("post", "/api/claims", ["customer", "representative", ...staff], async (client, req, ctx) => {
     const b = req.body;
     if (!["COMPLAINT", "WARRANTY", "DAMAGE"].includes(b.claim_type)) fail(400, "INVALID_CLAIM_TYPE");
     if (!["LOW", "NORMAL", "URGENT_SAFETY"].includes(b.severity || "NORMAL")) fail(400, "INVALID_SEVERITY");
     const job = (await client.query("SELECT customer_id FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(b.job_id)])).rows[0];
     if (!job) fail(404, "NOT_FOUND");
     const r = await client.query("INSERT INTO claims(tenant_id,claim_type,severity,job_id,customer_id,warranty_id,subject,description,filed_by,escalated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $3='URGENT_SAFETY' THEN now() END) RETURNING id,status,severity,escalated_at", [ctx.tenant_id, b.claim_type, b.severity || "NORMAL", b.job_id, job.customer_id, b.warranty_id ? uuid(b.warranty_id) : null, text(b.subject, 200), text(b.description, 4000), ctx.user_id]);
-    await log(client, r.rows[0].id, ctx.role === "customer" ? "CUSTOMER" : "STAFF", ctx.user_id, "claim.filed", { type: b.claim_type, severity: b.severity || "NORMAL" });
+    await log(client, r.rows[0].id, ["customer", "representative"].includes(ctx.role) ? "CUSTOMER" : "STAFF", ctx.user_id, "claim.filed", { type: b.claim_type, severity: b.severity || "NORMAL" });
     await audit(client, ctx, "claim.filed", r.rows[0].id, { urgent: b.severity === "URGENT_SAFETY" });
     return r.rows[0];
   });
-  route("get", "/api/claims", ["customer", ...staff, "accountant"], async (client, req, ctx) =>
+  route("get", "/api/claims", ["customer", "representative", ...staff, "accountant"], async (client, req, ctx) =>
     (await client.query("SELECT id,claim_type,severity,subject,status,filed_at,job_id,escalated_at FROM claims WHERE tenant_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY (severity='URGENT_SAFETY') DESC,filed_at DESC LIMIT 200", [ctx.tenant_id, req.query.status ? String(req.query.status) : null])).rows);
-  route("get", "/api/claims/:id", ["customer", ...staff, "accountant"], async (client, req) => detail(client, req.params.id));
-  const tenantWho = (ctx) => ({ actor: ctx.user_id, evidenceKind: ctx.role === "customer" ? "CUSTOMER" : "STAFF", responderKind: "BUSINESS", staffKind: "BUSINESS_STAFF", deciderKind: "BUSINESS_STAFF", appellantKind: "CUSTOMER" });
-  route("post", "/api/claims/:id/evidence", ["customer", ...staff], async (client, req, ctx) => ops.evidence(client, await load(client, req.params.id), tenantWho(ctx), req.body));
+  route("get", "/api/claims/:id", ["customer", "representative", ...staff, "accountant"], async (client, req) => detail(client, req.params.id));
+  const tenantWho = (ctx) => ({ actor: ctx.user_id, evidenceKind: ["customer", "representative"].includes(ctx.role) ? "CUSTOMER" : "STAFF", responderKind: "BUSINESS", staffKind: "BUSINESS_STAFF", deciderKind: "BUSINESS_STAFF", appellantKind: "CUSTOMER" });
+  route("post", "/api/claims/:id/evidence", ["customer", "representative", ...staff], async (client, req, ctx) => ops.evidence(client, await load(client, req.params.id), tenantWho(ctx), req.body));
   route("post", "/api/claims/:id/respond", staff, async (client, req, ctx) => ops.respond(client, await load(client, req.params.id), tenantWho(ctx), req.body));
   route("post", "/api/claims/:id/investigation", staff, async (client, req, ctx) => ops.investigate(client, await load(client, req.params.id), tenantWho(ctx), req.body));
   route("post", "/api/claims/:id/resolve", decider, async (client, req, ctx) => ops.resolve(client, await load(client, req.params.id), tenantWho(ctx), req.body));
-  route("post", "/api/claims/:id/appeal", ["customer"], async (client, req, ctx) => ops.appeal(client, await load(client, req.params.id), tenantWho(ctx), req.body));
+  route("post", "/api/claims/:id/appeal", ["customer", "representative"], async (client, req, ctx) => ops.appeal(client, await load(client, req.params.id), tenantWho(ctx), req.body));
   route("post", "/api/claims/:id/appeal/decide", decider, async (client, req, ctx) => ops.decideAppeal(client, await load(client, req.params.id), tenantWho(ctx), req.body));
   route("post", "/api/claims/:id/close", decider, async (client, req, ctx) => ops.close(client, await load(client, req.params.id), tenantWho(ctx)));
   route("post", "/api/reviews", ["customer"], async (client, req, ctx) => {

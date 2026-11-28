@@ -20,7 +20,7 @@ const FEATURE_ROUTES = [
   [/^\/api\/(network|exchange)(\/|$)/, "provider_network"],
   [/^\/api\/(claims|reviews)(\/|$)/, "claims"],
   [/^\/api\/(skills|certifications|teams|team-insights|membership-events)(\/|$)/, "workforce_skills"],
-  [/^\/api\/(agreements|agreement-templates|agreement-schedules|sla-policies|sla|corporate-customers|representatives|corporate-reports)(\/|$)/, "b2b_contracts"],
+  [/^\/api\/(agreements|agreement-templates|agreement-schedules|sla-policies|sla|corporate-customers|representatives|corporate-reports|corporate-requests|rep)(\/|$)/, "b2b_contracts"],
 ];
 // Always reachable so a tenant can see and settle its own subscription, log out and export its data, whatever its state.
 const ALWAYS = [/^\/api\/(logout|session|subscription|entitlements)(\/|$)/, /^\/api\/export(\/|$)/];

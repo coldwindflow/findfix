@@ -327,7 +327,7 @@ function installFinance(route) {
   const listSql = `SELECT d.id,d.kind,d.number,d.status,d.revision,d.job_id,d.customer_id,d.buyer->>'name' AS customer_name,d.total_satang,d.vat_satang,d.issued_at,d.due_date,d.valid_until,
     CASE WHEN d.kind IN ('INVOICE','TAX_INVOICE') THEN ${balanceSql} END AS paid_satang,
     CASE WHEN d.kind IN ('INVOICE','TAX_INVOICE') THEN ${creditedSql} END AS credited_satang FROM documents d`;
-  route("get", "/api/documents", [...readers, "customer"], async (db, req, ctx) => {
+  route("get", "/api/documents", [...readers, "customer", "representative"], async (db, req, ctx) => {
     const where = ["d.tenant_id=$1"], args = [ctx.tenant_id];
     for (const [key, col] of [["kind", "d.kind"], ["status", "d.status"], ["job_id", "d.job_id"], ["customer_id", "d.customer_id"]]) {
       if (req.query[key] === undefined) continue;
@@ -337,7 +337,7 @@ function installFinance(route) {
     return (await db.query(`${listSql} WHERE ${where.join(" AND ")} ORDER BY d.issued_at DESC LIMIT 200`, args)).rows.map((r) => ({ ...r, balance_satang: r.paid_satang === null ? null : r.total_satang - r.credited_satang - r.paid_satang }));
   });
   // Secure download: same authorization as viewing the document (tenant RLS, customers only their own), audited, never cached.
-  route("get", "/api/documents/:id/pdf", [...readers, "customer"], async (db, req, ctx) => {
+  route("get", "/api/documents/:id/pdf", [...readers, "customer", "representative"], async (db, req, ctx) => {
     const doc = (await db.query(`SELECT d.*,${balanceSql} AS paid_satang,${creditedSql} AS credited_satang FROM documents d WHERE d.tenant_id=$1 AND d.id=$2`, [ctx.tenant_id, uuid(req.params.id)])).rows[0];
     if (!doc) fail(404, "NOT_FOUND");
     const invoice = ["INVOICE", "TAX_INVOICE"].includes(doc.kind);
@@ -346,7 +346,7 @@ function installFinance(route) {
     await audit(db, ctx, "document.downloaded", doc.id, { kind: doc.kind, number: doc.number });
     return { __raw: { buffer, type: "application/pdf", filename: `${doc.number}.pdf` } };
   });
-  route("get", "/api/documents/:id", [...readers, "customer"], async (db, req, ctx) => {
+  route("get", "/api/documents/:id", [...readers, "customer", "representative"], async (db, req, ctx) => {
     const doc = (await db.query(`SELECT d.*,${balanceSql} AS paid_satang,${creditedSql} AS credited_satang FROM documents d WHERE d.tenant_id=$1 AND d.id=$2`, [ctx.tenant_id, uuid(req.params.id)])).rows[0];
     if (!doc) fail(404, "NOT_FOUND");
     const payments = (await db.query("SELECT id,kind,amount_satang,method,reference,received_at,reverses_id,reason FROM payments WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY created_at", [ctx.tenant_id, doc.id])).rows;
