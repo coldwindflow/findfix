@@ -22,14 +22,16 @@ function createApp(db, config, dependencies = {}) {
     });
     if (req.headers.host !== new URL(config.origin).host)
       return res.status(403).json({ error: "HOST_REJECTED" });
+    // Provider webhooks have no browser origin; they are authenticated by their signature instead (server/integrations.js) and must still be JSON.
+    const hook = req.method === "POST" && /^\/api\/webhooks\/[0-9a-f-]{36}$/i.test(req.path);
     if (
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      (req.headers.origin !== config.origin || !req.is("application/json"))
+      ((!hook && req.headers.origin !== config.origin) || !req.is("application/json"))
     )
       return res.status(403).json({ error: "ORIGIN_OR_CONTENT_TYPE_REJECTED" });
     next();
   });
-  app.use(express.json({ limit: "2mb", strict: true }));
+  app.use(express.json({ limit: "2mb", strict: true, verify: (req, res, buf) => { if (/^\/api\/webhooks\//.test(req.url)) req.rawBody = Buffer.from(buf); } }));
   // Resource-heavy scheduling computations: bounded per process so they cannot exhaust the pool.
   const heavyLimit = Number(dependencies.heavyConcurrency || 6);
   let heavyActive = 0;
@@ -88,6 +90,7 @@ function createApp(db, config, dependencies = {}) {
   require("./cdp").installCdp(route, app, db);
   require("./automation").installAutomation(route);
   require("./growth").installGrowth(route);
+  require("./integrations").installIntegrations(route, app, db);
   require("./representative").installRepresentative(route, config.origin);
   require("./analytics").installAnalytics(route);
   require("./maplinks").installMapLinks(route, { pool: db.pool });

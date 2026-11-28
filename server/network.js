@@ -53,7 +53,8 @@ function runner(db) {
   return async function run(req, res, next, handler) {
     try {
       const result = await db.tx(null, async (client) => handler(client, req, await networkContext(client, req), res));
-      res.status(req.method === "POST" ? 201 : 200).json(result);
+      // A handler may set a non-default status itself (e.g. a rejected one-time code that must still persist its attempt count).
+      res.status(res.statusCode !== 200 ? res.statusCode : req.method === "POST" ? 201 : 200).json(result);
     } catch (e) {
       next(e);
     }

@@ -9,6 +9,10 @@ const { signedContext } = require("./security-context");
 
 const CHANNELS = ["EMAIL", "SMS", "LINE", "PUSH", "IN_APP"];
 const idHash = (kind, value) => crypto.createHmac("sha256", Buffer.from(process.env.TRACKING_LINK_KEY || process.env.CONTEXT_SIGNING_KEY || "", "hex")).update(`${kind}:${String(value).trim().toLowerCase()}`).digest("hex");
+const rateLimitOtp = async (client, id) => {
+  const n = (await client.query("SELECT count(*)::int n FROM otp_challenges WHERE identifier_id=$1 AND created_at>now()-interval '1 hour'", [id])).rows[0].n;
+  if (n >= 5) fail(429, "OTP_RATE_LIMITED");
+};
 const trail = (db, actorKind, actorId, profileId, action, detail = {}) => db.query("INSERT INTO cdp_audit(actor_kind,actor_id,profile_id,action,detail) VALUES($1,$2,$3,$4,$5)", [actorKind, actorId, profileId, action, detail]);
 async function ensureProfile(db, ctx) {
   let p = (await db.query("SELECT id FROM cdp_profiles WHERE user_id=$1", [ctx.user_id])).rows[0];
@@ -73,8 +77,43 @@ function installCdp(route, app, db) {
     await trail(client, "USER", ctx.user_id, profile, "identifier.added", { kind });
     return r.rows[0];
   });
-  net("post", "/api/network/privacy/identifiers/:id/verify", async (client, req, ctx) => {
+  // OTP: a real code is sent through the registered OTP adapter (none is selected today); the code is stored only as a keyed hash and expires.
+  net("post", "/api/network/privacy/identifiers/:id/otp", async (client, req, ctx) => {
     const profile = await ensureProfile(client, ctx);
+    const ident = (await client.query("SELECT id,kind,value_hash,verified FROM cdp_identifiers WHERE id=$1 AND profile_id=$2", [uuid(req.params.id), profile])).rows[0];
+    if (!ident) fail(404, "NOT_FOUND");
+    if (ident.verified) fail(409, "ALREADY_VERIFIED");
+    const value = text(req.body.value, 254);
+    if (idHash(ident.kind, value) !== ident.value_hash) fail(400, "VALUE_MISMATCH");
+    const integrations = require("./integrations");
+    if (integrations.otp.state().state !== "ready") fail(409, "OTP_PROVIDER_NOT_CONFIGURED");
+    await rateLimitOtp(client, ident.id);
+    const code = String(require("node:crypto").randomInt(0, 1000000)).padStart(6, "0");
+    await client.query("UPDATE otp_challenges SET consumed_at=now() WHERE identifier_id=$1 AND consumed_at IS NULL", [ident.id]);
+    await client.query("INSERT INTO otp_challenges(identifier_id,code_hash,expires_at) VALUES($1,$2,now()+interval '10 minutes')", [ident.id, idHash("OTP:" + ident.id, code)]);
+    await integrations.otp.send({ to: value, kind: ident.kind, code, purpose: "identity_verification" });
+    await trail(client, "USER", ctx.user_id, profile, "otp.sent", { kind: ident.kind });
+    return { sent: true, expires_in_minutes: 10 };
+  });
+  net("post", "/api/network/privacy/identifiers/:id/verify", async (client, req, ctx, res) => {
+    const profile = await ensureProfile(client, ctx);
+    const live = (await client.query("SELECT c.* FROM otp_challenges c JOIN cdp_identifiers i ON i.id=c.identifier_id WHERE c.identifier_id=$1 AND i.profile_id=$2 AND c.consumed_at IS NULL ORDER BY c.created_at DESC LIMIT 1 FOR UPDATE OF c", [uuid(req.params.id), profile])).rows[0];
+    if (live) {
+      if (new Date(live.expires_at) < new Date()) fail(410, "OTP_EXPIRED");
+      if (live.attempts >= live.max_attempts) fail(429, "OTP_ATTEMPTS_EXCEEDED");
+      await client.query("UPDATE otp_challenges SET attempts=attempts+1 WHERE id=$1", [live.id]);
+      const ok = idHash("OTP:" + req.params.id, String(req.body.code)) === live.code_hash;
+      if (!ok) { res.status(400); return { error: "INVALID_CODE" }; } // returned, not thrown: the attempt counter must be committed
+      await client.query("UPDATE otp_challenges SET consumed_at=now() WHERE id=$1", [live.id]);
+      try {
+        await client.query("UPDATE cdp_identifiers SET verified=true,verification_method='ONE_TIME_CODE',verified_at=now() WHERE id=$1 AND profile_id=$2", [req.params.id, profile]);
+      } catch (e) {
+        if (e.code === "23505") fail(409, "IDENTIFIER_VERIFIED_ELSEWHERE");
+        throw e;
+      }
+      await trail(client, "USER", ctx.user_id, profile, "identifier.verified", { method: "ONE_TIME_CODE" });
+      return { id: req.params.id, verified: true, method: "ONE_TIME_CODE" };
+    }
     if (!(await syntheticAllowed(client))) fail(409, "VERIFICATION_UNAVAILABLE");
     if (String(req.body.code) !== "000000") fail(400, "INVALID_CODE");
     let r;
