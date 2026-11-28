@@ -168,6 +168,122 @@ async function availabilityFor(db, ctx, body) {
     quote_fingerprint: hash(JSON.stringify(canonical(q))),
   };
 }
+// One booking path for the staff/customer route, contract visits (M04 agreements) and network awards: same availability, same calendar lock, same allocation.
+// `extra` may carry contract price overrides (Map service_id -> unit price) and an afterInsert hook that runs inside the same transaction.
+async function createBooking(db, ctx, b, extra = {}) {
+  const mode = b.mode || "scheduled";
+    if (!["scheduled", "urgent"].includes(mode)) fail(400, "INVALID_MODE");
+    const group = mode === "urgent" ? dispatchGroup(b.urgent_group) : "all";
+    if (
+      ctx.role === "customer" &&
+      !(mode === "urgent" ? ctx.urgent_enabled : ctx.scheduled_enabled)
+    )
+      fail(409, "BOOKING_CLOSED");
+    const customer =
+   ctx.role === "customer"
+     ? (await ownCustomer(db, ctx)).id
+     : uuid(b.customer_id),
+      site = uuid(b.site_id);
+    if (
+      !(
+   await db.query(
+     "SELECT 1 FROM sites WHERE tenant_id=$1 AND id=$2 AND customer_id=$3",
+     [ctx.tenant_id, site, customer],
+   )
+      ).rowCount
+    )
+      fail(404, "SITE_NOT_FOUND");
+    const q = await quote(db, ctx, b.items, extra.prices);
+    if (
+      ctx.role === "customer" &&
+      b.quote_fingerprint !== hash(JSON.stringify(canonical(q)))
+    )
+      fail(409, "QUOTE_CHANGED");
+    for (const line of q.lines)
+      if (
+   line.asset_id &&
+   !(
+     await db.query(
+       "SELECT 1 FROM assets WHERE tenant_id=$1 AND id=$2 AND site_id=$3",
+       [ctx.tenant_id, line.asset_id, site],
+     )
+   ).rowCount
+      )
+   fail(404, "ASSET_NOT_FOUND");
+    const date = dateText(b.date),
+      minute = integer(b.minute, 0, 1439),
+      time = await instant(db, ctx, date, minute);
+    const local=require("./scheduling/policy").civil(+time.start_at,ctx.timezone);
+    if(local.day!==date||local.minute!==minute) fail(409,"NONEXISTENT_LOCAL_TIME");
+    if (time.start_at < time.current_time) fail(409, "SLOT_IN_PAST");
+    let eligible = await candidates(db, ctx, date, minute, q, {
+      urgent: mode === "urgent",
+      urgentGroup: group,
+      zone: await dispatchZone(db, ctx, site),
+    });
+    if (b.technician_id && ctx.role !== "customer")
+      eligible = eligible.filter((t) => t.id === uuid(b.technician_id));
+    if (mode === "scheduled" && !eligible.length)
+      fail(409, "CUSTOMER_SLOT_STALE");
+    const fee=eligible[0]?.after_hours_satang||0;
+    if(ctx.role==="customer" && fee !== (b.after_hours_satang??0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
+    eligible=eligible.filter(t=>t.after_hours_satang===fee);
+    const tech = mode === "scheduled" ? eligible[0].id : null;
+    const source = ctx.role === "customer" ? "OWN" : b.source || "OWN";
+    if (!CHANNELS.includes(source)) fail(400, "INVALID_SOURCE");
+    // A repeat booking with the original business is always an OWN job (the database also enforces this).
+    const rebook_of = b.rebook_of ? uuid(b.rebook_of) : null;
+    if (rebook_of && source !== "OWN") fail(400, "REBOOK_MUST_BE_OWN");
+    if (source !== "OWN" && !(await channelActive(db, ctx, source)))
+      fail(403, "CHANNEL_INACTIVE");
+    const job = (
+      await db.query(
+   `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang,rebook_of)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+   [
+     ctx.tenant_id,
+     customer,
+     site,
+     tech,
+     source,
+     mode,
+     tech
+       ? "CONFIRMED"
+       : eligible.length
+         ? "SEARCHING"
+         : "ADMIN_FALLBACK",
+     time.start_at,
+     q.duration_min,
+     ctx.buffer_min,
+     q.units,
+     integer(q.price_satang+fee,0,2147483647),
+     { lines: q.lines, timezone: ctx.timezone },
+     group,
+     mode === "urgent" && b.allow_time_proposal === true,fee,
+     rebook_of,
+   ],
+      )
+    ).rows[0];
+    if (tech) await allocate(db, ctx, job, tech);
+    else
+      for (const t of eligible)
+   await db.query(
+     "INSERT INTO offers(tenant_id,job_id,technician_id,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes')",
+     [ctx.tenant_id, job.id, t.id],
+   );
+    const autoAssigned = Boolean(
+      tech && (ctx.role === "customer" || !b.technician_id),
+    );
+    if (autoAssigned)
+      await db.query(
+   "UPDATE jobs SET auto_assigned=true WHERE tenant_id=$1 AND id=$2",
+   [ctx.tenant_id, job.id],
+      );
+    if (extra.afterInsert) await extra.afterInsert(job);
+    await audit(db, ctx, "booking.created", job.id, { source, mode });
+    job.auto_assigned = autoAssigned;
+    return job;
+}
 function installJobs(route, { now = () => new Date(), pool = null, limits = {} } = {}) {
   const actorPerMinute = limits.availabilityPerActorPerMinute ?? 60;
   const tenantPerMinute = limits.availabilityPerTenantPerMinute ?? 600;
@@ -247,118 +363,8 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
   route("post", "/api/jobs", [...staff, "customer"], async (db, req, ctx) => {
     await calendarLock(db, ctx);
     return idempotent(db, req, ctx, async () => {
-      const b = req.body,
-        mode = b.mode || "scheduled";
-      if (!["scheduled", "urgent"].includes(mode)) fail(400, "INVALID_MODE");
-      const group = mode === "urgent" ? dispatchGroup(b.urgent_group) : "all";
-      if (
-        ctx.role === "customer" &&
-        !(mode === "urgent" ? ctx.urgent_enabled : ctx.scheduled_enabled)
-      )
-        fail(409, "BOOKING_CLOSED");
-      const customer =
-          ctx.role === "customer"
-            ? (await ownCustomer(db, ctx)).id
-            : uuid(b.customer_id),
-        site = uuid(b.site_id);
-      if (
-        !(
-          await db.query(
-            "SELECT 1 FROM sites WHERE tenant_id=$1 AND id=$2 AND customer_id=$3",
-            [ctx.tenant_id, site, customer],
-          )
-        ).rowCount
-      )
-        fail(404, "SITE_NOT_FOUND");
-      const q = await quote(db, ctx, b.items);
-      if (
-        ctx.role === "customer" &&
-        b.quote_fingerprint !== hash(JSON.stringify(canonical(q)))
-      )
-        fail(409, "QUOTE_CHANGED");
-      for (const line of q.lines)
-        if (
-          line.asset_id &&
-          !(
-            await db.query(
-              "SELECT 1 FROM assets WHERE tenant_id=$1 AND id=$2 AND site_id=$3",
-              [ctx.tenant_id, line.asset_id, site],
-            )
-          ).rowCount
-        )
-          fail(404, "ASSET_NOT_FOUND");
-      const date = dateText(b.date),
-        minute = integer(b.minute, 0, 1439),
-        time = await instant(db, ctx, date, minute);
-      const local=require("./scheduling/policy").civil(+time.start_at,ctx.timezone);
-      if(local.day!==date||local.minute!==minute) fail(409,"NONEXISTENT_LOCAL_TIME");
-      if (time.start_at < time.current_time) fail(409, "SLOT_IN_PAST");
-      let eligible = await candidates(db, ctx, date, minute, q, {
-        urgent: mode === "urgent",
-        urgentGroup: group,
-        zone: await dispatchZone(db, ctx, site),
-      });
-      if (b.technician_id && ctx.role !== "customer")
-        eligible = eligible.filter((t) => t.id === uuid(b.technician_id));
-      if (mode === "scheduled" && !eligible.length)
-        fail(409, "CUSTOMER_SLOT_STALE");
-      const fee=eligible[0]?.after_hours_satang||0;
-      if(ctx.role==="customer" && fee !== (b.after_hours_satang??0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
-      eligible=eligible.filter(t=>t.after_hours_satang===fee);
-      const tech = mode === "scheduled" ? eligible[0].id : null;
-      const source = ctx.role === "customer" ? "OWN" : b.source || "OWN";
-      if (!CHANNELS.includes(source)) fail(400, "INVALID_SOURCE");
-      // A repeat booking with the original business is always an OWN job (the database also enforces this).
-      const rebook_of = b.rebook_of ? uuid(b.rebook_of) : null;
-      if (rebook_of && source !== "OWN") fail(400, "REBOOK_MUST_BE_OWN");
-      if (source !== "OWN" && !(await channelActive(db, ctx, source)))
-        fail(403, "CHANNEL_INACTIVE");
-      const job = (
-        await db.query(
-          `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang,rebook_of)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
-          [
-            ctx.tenant_id,
-            customer,
-            site,
-            tech,
-            source,
-            mode,
-            tech
-              ? "CONFIRMED"
-              : eligible.length
-                ? "SEARCHING"
-                : "ADMIN_FALLBACK",
-            time.start_at,
-            q.duration_min,
-            ctx.buffer_min,
-            q.units,
-            integer(q.price_satang+fee,0,2147483647),
-            { lines: q.lines, timezone: ctx.timezone },
-            group,
-            mode === "urgent" && b.allow_time_proposal === true,fee,
-            rebook_of,
-          ],
-        )
-      ).rows[0];
-      if (tech) await allocate(db, ctx, job, tech);
-      else
-        for (const t of eligible)
-          await db.query(
-            "INSERT INTO offers(tenant_id,job_id,technician_id,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes')",
-            [ctx.tenant_id, job.id, t.id],
-          );
-      const autoAssigned = Boolean(
-        tech && (ctx.role === "customer" || !b.technician_id),
-      );
-      if (autoAssigned)
-        await db.query(
-          "UPDATE jobs SET auto_assigned=true WHERE tenant_id=$1 AND id=$2",
-          [ctx.tenant_id, job.id],
-        );
-      await audit(db, ctx, "booking.created", job.id, { source, mode });
-      job.auto_assigned = autoAssigned;
-      return job;
+      const extra = req.body.agreement_id ? await require("./agreements").bookingExtra(db, ctx, req.body) : {};
+      return createBooking(db, ctx, req.body, extra);
     });
   });
   route("post", "/api/jobs/:id/assign", staff, async (db, req, ctx) => {
@@ -1146,4 +1152,4 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     },
   );
 }
-module.exports = { installJobs, jobFor, idempotent, availabilityFor };
+module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking };

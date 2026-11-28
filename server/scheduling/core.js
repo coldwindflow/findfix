@@ -58,7 +58,7 @@ async function calendarLock(db, ctx) {
     ctx.tenant_id,
   ]);
 }
-async function quote(db, ctx, items) {
+async function quote(db, ctx, items, prices = null) {
   if (!Array.isArray(items) || !items.length || items.length > 30)
     fail(400, "ITEMS_REQUIRED");
   const lines = [];
@@ -84,11 +84,11 @@ async function quote(db, ctx, items) {
       name: s.name,
       version: s.version,
       quantity,
-      unit_price_satang: s.price_satang,
+      unit_price_satang: prices?.has(s.id) ? prices.get(s.id) : s.price_satang,
       duration_min: mins,
       asset_id: item.asset_id ? uuid(item.asset_id) : null,
     });
-    total += s.price_satang * quantity;
+    total += (prices?.has(s.id) ? prices.get(s.id) : s.price_satang) * quantity;
     minutes += mins;
     units += quantity;
   }
