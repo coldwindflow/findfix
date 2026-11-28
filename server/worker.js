@@ -80,17 +80,22 @@ async function runOnce(db) {
 }
 function startWorker(db) {
   let running = false;
+  const intervalMs = Number(process.env.WORKER_INTERVAL_MS) >= 500 ? Number(process.env.WORKER_INTERVAL_MS) : 60000;
+  require("./ops").workerTick(true, intervalMs); // the worker is expected from now on; counts as the first heartbeat
   const timer = setInterval(async () => {
     if (running) return;
     running = true;
+    const ops = require("./ops");
     try {
       await runOnce(db);
+      ops.workerTick(true, intervalMs);
     } catch (e) {
-      console.error("Background work failed", { code: e.code || e.name });
+      ops.log("error", "Background work failed", { code: e.code || e.name });
+      ops.workerTick(false, intervalMs);
     } finally {
       running = false;
     }
-  }, Number(process.env.WORKER_INTERVAL_MS) >= 500 ? Number(process.env.WORKER_INTERVAL_MS) : 60000);
+  }, intervalMs);
   timer.unref();
   return () => clearInterval(timer);
 }

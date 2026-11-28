@@ -1,0 +1,237 @@
+{
+  "generated_at": "2026-11-28T21:10:13.618Z",
+  "disclaimer": "Single-machine local run: application, PostgreSQL and the load client share the same CPU and memory. Not a production capacity or SLA claim.",
+  "workload": {
+    "scale": 1,
+    "tenants": 1,
+    "technicians": 4,
+    "synthetic": true
+  },
+  "hardware": {
+    "platform": "win32 10.0.22631",
+    "cpu": "Intel(R) Core(TM) i5-10310U CPU @ 1.70GHz",
+    "logical_cpus": 8,
+    "memory_gb": 17,
+    "node": "v22.23.5",
+    "postgres": "18.3"
+  },
+  "not_run": [
+    "urgent dispatch offers",
+    "marketplace awards",
+    "job exchange",
+    "multi-process / multi-machine topology",
+    "sustained soak test"
+  ],
+  "results": [
+    {
+      "scenario": "public availability",
+      "requests": 120,
+      "concurrency": 10,
+      "wall_seconds": 0.94,
+      "throughput_rps": 127.1,
+      "latency_ms": {
+        "p50": 31.9,
+        "p95": 405.5,
+        "p99": 831,
+        "max": 940.4
+      },
+      "statuses": {
+        "200": 5,
+        "429": 115
+      },
+      "transport_errors": 0,
+      "note": "anonymous, rate limited per address"
+    },
+    {
+      "scenario": "booking: same slot, same technician",
+      "requests": 20,
+      "concurrency": 20,
+      "wall_seconds": 1.06,
+      "throughput_rps": 18.8,
+      "latency_ms": {
+        "p50": 776.8,
+        "p95": 1058.1,
+        "p99": 1058.1,
+        "max": 1058.1
+      },
+      "statuses": {
+        "201": 1,
+        "409": 19
+      },
+      "transport_errors": 0,
+      "note": "exactly one may win"
+    },
+    {
+      "scenario": "booking: spread over 4 technicians and 8 slots",
+      "requests": 48,
+      "concurrency": 16,
+      "wall_seconds": 1.81,
+      "throughput_rps": 26.5,
+      "latency_ms": {
+        "p50": 477.2,
+        "p95": 840.4,
+        "p99": 895.2,
+        "max": 895.2
+      },
+      "statuses": {
+        "201": 8,
+        "409": 40
+      },
+      "transport_errors": 0,
+      "note": "capacity limited"
+    },
+    {
+      "scenario": "payments: 40 x 5,000 satang on a 50,000 invoice",
+      "requests": 40,
+      "concurrency": 20,
+      "wall_seconds": 1.45,
+      "throughput_rps": 27.6,
+      "latency_ms": {
+        "p50": 645.5,
+        "p95": 812.9,
+        "p99": 848.9,
+        "max": 848.9
+      },
+      "statuses": {
+        "201": 10,
+        "409": 30
+      },
+      "transport_errors": 0,
+      "note": "over-collection must be refused"
+    },
+    {
+      "scenario": "payments: same idempotency key x20",
+      "requests": 20,
+      "concurrency": 20,
+      "wall_seconds": 0.21,
+      "throughput_rps": 95.6,
+      "latency_ms": {
+        "p50": 177.4,
+        "p95": 204.9,
+        "p99": 204.9,
+        "max": 204.9
+      },
+      "statuses": {
+        "201": 20
+      },
+      "transport_errors": 0,
+      "note": "one record only"
+    },
+    {
+      "scenario": "inventory: 40 x issue 5 from stock of 100",
+      "requests": 40,
+      "concurrency": 20,
+      "wall_seconds": 0.5,
+      "throughput_rps": 80.6,
+      "latency_ms": {
+        "p50": 214.2,
+        "p95": 418.3,
+        "p99": 421.6,
+        "max": 421.6
+      },
+      "statuses": {
+        "201": 20,
+        "409": 20
+      },
+      "transport_errors": 0,
+      "note": "at most 20 may succeed"
+    },
+    {
+      "scenario": "worker: 8 concurrent sweeps",
+      "requests": 8,
+      "concurrency": 8,
+      "wall_seconds": 0.13,
+      "throughput_rps": 62.1,
+      "latency_ms": {
+        "p50": 105.5,
+        "p95": 128.4,
+        "p99": 128.4,
+        "max": 128.4
+      },
+      "statuses": {
+        "200": 8
+      },
+      "transport_errors": 0,
+      "note": "advisory locks serialize each task"
+    },
+    {
+      "scenario": "public tracking",
+      "requests": 60,
+      "concurrency": 10,
+      "wall_seconds": 0.17,
+      "throughput_rps": 349.1,
+      "latency_ms": {
+        "p50": 29.6,
+        "p95": 32.6,
+        "p99": 34.5,
+        "max": 34.5
+      },
+      "statuses": {
+        "200": 60
+      },
+      "transport_errors": 0,
+      "note": "capability token, throttled per address"
+    }
+  ],
+  "checks": [
+    {
+      "check": "anonymous availability persists nothing",
+      "pass": true
+    },
+    {
+      "check": "availability: served within the budget and then throttled (no 5xx)",
+      "pass": true,
+      "detail": "{\"200\":5,\"429\":115}"
+    },
+    {
+      "check": "same slot: exactly one booking succeeds",
+      "pass": true,
+      "detail": "{\"201\":1,\"409\":19}"
+    },
+    {
+      "check": "no technician is double booked",
+      "pass": true,
+      "detail": "overlapping pairs: 0"
+    },
+    {
+      "check": "created jobs equal 201 responses",
+      "pass": true,
+      "detail": "jobs 9"
+    },
+    {
+      "check": "payments never exceed the invoice total",
+      "pass": true,
+      "detail": "paid 50000 of 50000"
+    },
+    {
+      "check": "a repeated idempotency key creates exactly one payment",
+      "pass": true,
+      "detail": "new payments 1"
+    },
+    {
+      "check": "stock never negative",
+      "pass": true,
+      "detail": "balance 0.000"
+    },
+    {
+      "check": "stock ledger equals balance",
+      "pass": true,
+      "detail": "ledger 0.000 balance 0.000"
+    },
+    {
+      "check": "worker: one alert per dead letter under concurrent sweeps",
+      "pass": true,
+      "detail": "alerts 1"
+    },
+    {
+      "check": "worker: runs are logged",
+      "pass": true
+    },
+    {
+      "check": "tracking: valid token served within the budget, then throttled, no 5xx",
+      "pass": true,
+      "detail": "{\"200\":60}"
+    }
+  ],
+  "all_checks_pass": true
+}

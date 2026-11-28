@@ -18,7 +18,10 @@
     "test:browser:m02": "node --env-file=.env scripts/browser-m02-test.js",
     "test:browser:m03": "node --env-file=.env scripts/browser-m03-test.js",
     "test:browser:m04": "node --env-file=.env scripts/browser-m04-test.js",
-    "test:browser:m05": "node --env-file=.env scripts/browser-m05-test.js"
+    "test:browser:m05": "node --env-file=.env scripts/browser-m05-test.js",
+    "preflight": "node --env-file=.env scripts/preflight.js",
+    "load": "node --env-file=.env scripts/load-test.js",
+    "rehearse": "node --env-file=.env scripts/preflight.js && node --env-file=.env scripts/backup.js && node --env-file=.env scripts/test-files.js test/integration/rollback.test.js"
   },
   "dependencies": {
     "@fontsource/noto-sans-thai": "5.2.8",

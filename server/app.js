@@ -10,6 +10,7 @@ function createApp(db, config, dependencies = {}) {
   app.disable("x-powered-by");
   app.enable("case sensitive routing");
   app.enable("strict routing");
+  app.use(require("./ops").middleware);
   app.use((req, res, next) => {
     res.set({
       "Content-Security-Policy":
@@ -98,6 +99,7 @@ function createApp(db, config, dependencies = {}) {
   require("./maplinks").installMapLinks(route, { pool: db.pool });
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
   installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });
+  require("./ops").install(app, db);
   app.get("/api/health", async (req, res, next) => {
     try {
       await db.pool.query("SELECT 1");
@@ -153,11 +155,11 @@ function createApp(db, config, dependencies = {}) {
       code = "RETRY_TRANSACTION";
     }
     if (status >= 500) {
-      console.error("Request failed", {
+      // Structured, redacted: schema object names only (never values), to make failures diagnosable.
+      require("./ops").log("error", "Request failed", {
         method: req.method,
         path: req.route?.path || "unknown",
         code: err.code || err.name,
-        // Schema object names only (never values), to make production failures diagnosable.
         table: err.table, constraint: err.constraint, routine: err.routine,
       });
       code = "INTERNAL_ERROR";

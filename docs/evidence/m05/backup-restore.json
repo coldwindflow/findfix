@@ -1,0 +1,18 @@
+{
+  "generated_at": "2026-11-28T21:12:10.723Z",
+  "database": "findfix_m05",
+  "dump_sha256": "90e11c983730eac9e8ca09a6859ced86652c6f2094440347bbdf0b17efac6fc8",
+  "bytes": 1014835,
+  "tables": 161,
+  "verification": {
+    "restored_database": "disposable",
+    "unsafe_definer_owners": [],
+    "tables": 161,
+    "mismatched_tables": [],
+    "signing_key_rows_in_backup": 0,
+    "runtime_rows_without_context": 0,
+    "runtime_can_read_signing_key": false,
+    "ok": true
+  },
+  "note": "Verified backup and restore into a disposable database on the local synthetic development database; the dump itself is not committed. Off-host copies, PITR and production restore are NOT RUN."
+}

@@ -109,7 +109,14 @@ if (require.main === module)
     config();
     const out = (process.argv.find((a) => a.startsWith("--out=")) || "--out=.local/backups").slice(6);
     const { file, manifest } = await backup({ ownerUrl: process.env.MIGRATION_DATABASE_URL, appUrl: process.env.DATABASE_URL, outDir: path.resolve(out) });
-    console.log(JSON.stringify({ file, sha256: manifest.sha256, tables: Object.keys(manifest.tables).length, verification: manifest.verification }, null, 2));
+    // Retention: keep the newest N verified backups of this database (default: keep all). Only this script's own *.dump/.json files are ever removed.
+    const keep = Number((process.argv.find((a) => a.startsWith("--keep=")) || "").slice(7));
+    let pruned = 0;
+    if (Number.isInteger(keep) && keep >= 1) {
+      const dumps = fs.readdirSync(path.resolve(out)).filter((n) => n.startsWith(manifest.database + "-") && n.endsWith(".dump")).sort().reverse();
+      for (const old of dumps.slice(keep)) { fs.rmSync(path.join(path.resolve(out), old), { force: true }); fs.rmSync(path.join(path.resolve(out), old + ".json"), { force: true }); pruned++; }
+    }
+    console.log(JSON.stringify({ file, sha256: manifest.sha256, tables: Object.keys(manifest.tables).length, verification: manifest.verification, pruned_old_backups: pruned }, null, 2));
   })().catch((e) => {
     console.error(e.message);
     process.exitCode = 1;

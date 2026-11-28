@@ -16,7 +16,7 @@ async function start() {
   const server = createApp(db, settings).listen(
     settings.port,
     settings.host,
-    () => console.log(`FindFix local: ${settings.origin}`),
+    () => require("./ops").log("info", "listening", { origin: settings.origin }),
   );
   const stopWorker = startWorker(db);
   const stop = () => {
@@ -30,7 +30,7 @@ async function start() {
   process.on("SIGINT", stop);
 }
 start().catch(async (e) => {
-  console.error(e.message);
+  require("./ops").log("error", "startup failed", { message: e.message });
   await db.pool.end();
   process.exitCode = 1;
 });

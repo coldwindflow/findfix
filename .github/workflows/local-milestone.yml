@@ -39,13 +39,29 @@ jobs:
           sudo apt-get install -y postgresql-client-18
           echo '/usr/lib/postgresql/18/bin' >> "$GITHUB_PATH"
       - run: npx playwright install --with-deps chromium
+      - name: Migrate and preflight
+        run: |
+          node scripts/migrate.js
+          node scripts/grant-app.js
+          node scripts/preflight.js
       - run: npm test
       - run: node scripts/test-integration.js
       - run: node scripts/browser-test.js
       - run: node scripts/browser-scheduling-test.js
+      - run: node scripts/browser-m02-test.js
+      - run: node scripts/browser-m03-test.js
+      - run: node scripts/browser-m04-test.js
+      - run: node scripts/browser-m05-test.js
+      - name: Backup and restore verification
+        run: node scripts/backup.js --keep=2
+      - name: Local load and concurrency invariants
+        run: node scripts/load-test.js
       - run: npm audit --omit=dev
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: findfix-browser-evidence
-          path: docs/evidence/m01/*.png
+          path: |
+            docs/evidence/m01/*.png
+            docs/evidence/m05/*.png
+            docs/evidence/m05/*.json
