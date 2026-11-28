@@ -110,7 +110,7 @@ small,
   padding: 24px 18px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 20px;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -127,7 +127,11 @@ small,
 }
 .nav {
   display: grid;
-  gap: 6px;
+  gap: 4px;
+  align-content: start;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto; /* many roles now have 12+ pages: the menu scrolls instead of hiding the last items */
 }
 .nav button {
   display: flex;

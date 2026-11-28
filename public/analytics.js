@@ -7,11 +7,13 @@ const stateName = { SEARCHING: "กำลังหาช่าง", ADMIN_FALLBA
 const categoryName = { MATERIAL: "วัสดุ", PART: "อะไหล่", TRAVEL: "เดินทาง", OTHER: "อื่น ๆ" };
 const tile = (label, value, hint) => el("div", { class: "stat" }, el("span", { class: "hint" }, label), el("strong", {}, value), hint ? el("small", { class: "hint" }, hint) : null);
 // A bar is a width proportional to a real number; nothing is drawn for an empty series.
+// The page CSP forbids style attributes; the width is set through the CSSOM instead.
+const fill = (pct) => { const node = el("div", { class: "bar-fill" }); node.style.width = `${pct}%`; return node; };
 const bars = (rows, label, value, format = String) => {
   const max = Math.max(1, ...rows.map(value));
   return el("div", { class: "stack" }, ...rows.map((r) => el("div", { class: "bar-row" },
     el("span", {}, label(r)),
-    el("div", { class: "bar-track", role: "img", "aria-label": `${label(r)} ${format(value(r))}` }, el("div", { class: "bar-fill", style: `width:${Math.round((value(r) * 100) / max)}%` })),
+    el("div", { class: "bar-track", role: "img", "aria-label": `${label(r)} ${format(value(r))}` }, fill(Math.round((value(r) * 100) / max))),
     el("strong", {}, format(value(r))))));
 };
 export async function analyticsView(ctx) {

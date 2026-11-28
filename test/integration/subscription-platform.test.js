@@ -135,6 +135,7 @@ test("subscriptions are enforced server-side and the platform stays separate fro
       await pok("PATCH", "/api/platform/settings", { expired_mode: "BLOCKED" }, P, 200);
       assert.equal((await h.request("GET", "/api/jobs", undefined, A)).data.error, "SUBSCRIPTION_INACTIVE");
       assert.equal((await h.request("GET", "/api/subscription", undefined, A)).status, 200, "billing stays reachable even when blocked");
+      assert.equal((await h.request("GET", "/api/export", undefined, A)).status, 200, "a blocked tenant can still export its own data");
       await pok("PATCH", "/api/platform/settings", { expired_mode: "READ_ONLY" }, P, 200);
       await pok("POST", `/api/platform/tenants/${A.tenant_id}/subscription`, { action: "renew", reason: "ต่ออายุทดสอบ" });
       assert.equal((await ok("GET", "/api/entitlements", undefined, A, 200)).state, "ACTIVE");

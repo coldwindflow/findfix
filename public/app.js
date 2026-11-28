@@ -256,7 +256,7 @@ function auth(mode = "login", inviteToken = null) {
       ...fields,
       field("ชื่อกิจการ", "tenant_name"),
       field("รหัสกิจการ (a–z, 0–9, -)", "slug", {
-        pattern: "[a-z0-9][a-z0-9-]{2,49}",
+        pattern: "[a-z0-9][a-z0-9\\-]{2,49}",
         autocomplete: "organization",
       }),
       field("อีเมล", "email", { type: "email", autocomplete: "email" }),

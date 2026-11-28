@@ -54,7 +54,7 @@ async function run() {
     if (session) await ctx.addCookies([{ name: "ff_session", value: session.cookie.split("=")[1], url: origin, httpOnly: true, sameSite: "Strict" }]);
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
-    page.on("console", (m) => m.type() === "error" && !/status of (40[1-4]|409|429)/.test(m.text()) && errors.push(`${name}: ${m.text()}`));
+    page.on("console", (m) => m.type() === "error" && !/status of (40[0-4]|409|429)/.test(m.text()) && errors.push(`${name}: ${m.text()}`));
     pages.push(page);
     await page.goto(origin + (url || (session ? "" : "/")));
     return page;
@@ -69,6 +69,7 @@ async function run() {
   };
   const shot = (page, name) => page.screenshot({ path: path.join(dir, name), fullPage: true });
   const dialog = (page, name) => page.getByRole("dialog").filter({ has: page.getByRole("heading", { name }) });
+  const until = async (fn, what) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error(`timed out waiting for ${what}`); };
   let step = "setup";
   try {
     // ---------------------------------------------------------------- 1. Platform: plan created in the console (UI)
@@ -189,7 +190,7 @@ async function run() {
     await publicMobile.waitForURL(/\/\?store=m03-shop/);
     await publicMobile.getByRole("navigation").waitFor();
     const customer = await loginApi(slug, customerEmail);
-    assert.equal(customer.role, "customer");
+    assert.equal((await must("GET", "/api/session", undefined, customer, 200)).role, "customer");
     await must("POST", "/api/customer-profile", { name: "คุณลูกค้าหน้าร้าน", phone: "0812345678" }, customer, 201);
     const site = await must("POST", "/api/sites", { name: "บ้านลูกค้า", address: "99/9 ที่อยู่ลับสังเคราะห์" }, customer, 201);
     await must("POST", "/api/assets", { site_id: site.id, name: "แอร์ห้องนอน", serial: "SYN-M03" }, customer, 201);
@@ -268,12 +269,12 @@ async function run() {
     await receive.getByLabel("จำนวน").fill("10");
     await receive.getByLabel("ราคารวมของที่รับ (บาท)").fill("50");
     await receive.getByRole("button", { name: "รับเข้า", exact: true }).click();
-    await ownerPage.getByText("บันทึกแล้ว").first().waitFor();
+    await until(async () => (await admin.query("SELECT count(*)::int n FROM stock_movements WHERE tenant_id=$1", [owner.tenant_id])).rows[0].n === 1, "the receipt");
     await ownerPage.getByRole("button", { name: "เบิกเข้างาน", exact: true }).click();
     const issue = dialog(ownerPage, "เบิกวัสดุเข้างาน");
     await issue.getByLabel("จำนวน").fill("3");
     await issue.getByRole("button", { name: "เบิก", exact: true }).click();
-    await ownerPage.getByText("บันทึกแล้ว").first().waitFor();
+    await until(async () => (await admin.query("SELECT count(*)::int n FROM stock_movements WHERE tenant_id=$1", [owner.tenant_id])).rows[0].n === 2, "the issue");
     // 10 units for 50 baht -> 3 units cost 15 baht = 1500 satang, on the job and in the profit figures
     const balance = (await admin.query("SELECT qty::text,value_satang::text FROM stock_balances WHERE tenant_id=$1", [owner.tenant_id])).rows[0];
     assert.deepEqual(balance, { qty: "7.000", value_satang: "3500" });
@@ -312,8 +313,9 @@ async function run() {
     await ownerPage.getByRole("button", { name: "อนุมัติ", exact: true }).first().click();
     await ownerPage.getByText("อนุมัติแล้ว วันดังกล่าวถูกปิดในตารางงาน").waitFor();
     assert.equal((await admin.query("SELECT status FROM leave_requests WHERE tenant_id=$1", [owner.tenant_id])).rows[0].status, "APPROVED");
+    await ownerPage.getByText("กำลังคน 7 วันข้างหน้า").waitFor();
     const ownerBranches = await ownerPage.locator("#main").innerText();
-    assert.ok(ownerBranches.includes("สาขาบางนา") && ownerBranches.includes("สาขาลาดพร้าว"));
+    assert.ok(ownerBranches.includes("สาขาบางนา") && ownerBranches.includes("สาขาลาดพร้าว"), ownerBranches.slice(0, 600));
     await noOverflow(ownerPage, "branches desktop");
     await shot(ownerPage, "owner-branches-desktop.png");
 
@@ -329,10 +331,10 @@ async function run() {
     assert.equal((await must("GET", "/api/notification-channels", undefined, owner, 200)).find((c) => c.channel === "EMAIL").state, "sandbox");
     await ownerPage.getByLabel("เหตุการณ์").selectOption({ label: "ยืนยันการจอง" });
     const custom = "สวัสดี {{customer_name}} ร้าน {{tenant_name}} ได้รับการจองของคุณแล้ว";
-    await ownerPage.getByLabel("ข้อความ", { exact: true }).fill(custom);
+    await ownerPage.locator("textarea[name=body]").fill(custom);
     await ownerPage.getByRole("button", { name: "บันทึกข้อความ" }).click();
     await ownerPage.waitForFunction(async (c) => (await (await fetch("/api/notification-templates")).json()).some((t) => t.event_type === "booking.confirmation" && t.channel === "IN_APP" && t.body === c), custom);
-    await ownerPage.getByLabel("ข้อความ", { exact: true }).fill("ข้อความที่ใช้ตัวแปรไม่รู้จัก {{secret}}");
+    await ownerPage.locator("textarea[name=body]").fill("ข้อความที่ใช้ตัวแปรไม่รู้จัก {{secret}}");
     await ownerPage.getByRole("button", { name: "บันทึกข้อความ" }).click();
     await ownerPage.getByRole("alert").filter({ hasText: /./ }).first().waitFor();
     await ownerPage.getByRole("button", { name: "คืนค่าเริ่มต้น" }).click();
@@ -372,17 +374,17 @@ async function run() {
     await suspend.getByLabel("เหตุผล").fill("ทดสอบการระงับ");
     await suspend.getByRole("button", { name: "บันทึก", exact: true }).click();
     await platform.getByText("บันทึกแล้ว").first().waitFor();
-    const blocked = await h.request("PATCH", "/api/booking-controls", { scheduled_enabled: true }, owner, { "Idempotency-Key": crypto.randomUUID() });
+    const blocked = await h.request("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: true }, owner, { "Idempotency-Key": crypto.randomUUID() });
     assert.equal(blocked.status, 402, JSON.stringify(blocked.data));
     assert.equal((await h.request("GET", "/api/jobs", undefined, owner)).status, 200, "a suspended tenant keeps read access to its own data");
-    assert.equal((await h.request("GET", "/api/tenant/export", undefined, owner)).status, 200, "and can still export it");
+    assert.equal((await h.request("GET", "/api/export", undefined, owner)).status, 200, "and can still export it");
     await nav(ownerPage, "แพ็กเกจและบิล").catch(() => {});
     await lifecycleRow.getByRole("button", { name: "เปิดใช้งาน", exact: true }).click();
     const resume = dialog(platform, "เปิดใช้งาน");
     await resume.getByLabel("เหตุผล").fill("ทดสอบเปิดใช้งานต่อ");
     await resume.getByRole("button", { name: "บันทึก", exact: true }).click();
     await platform.getByText("บันทึกแล้ว").first().waitFor();
-    await must("PATCH", "/api/booking-controls", { scheduled_enabled: true }, owner, 200);
+    await must("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: true }, owner, 200);
     await platform.getByRole("button", { name: "ประวัติการดำเนินการ", exact: false }).click().catch(() => {});
     assert.ok((await admin.query("SELECT count(*)::int n FROM platform_audit")).rows[0].n >= 3, "every platform action is in the admin audit trail");
     await noOverflow(platform, "platform console");

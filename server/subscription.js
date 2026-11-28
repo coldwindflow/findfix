@@ -19,7 +19,7 @@ const FEATURE_ROUTES = [
   [/^\/api\/(analytics)(\/|$)/, "analytics"],
 ];
 // Always reachable so a tenant can see and settle its own subscription, log out and export its data, whatever its state.
-const ALWAYS = [/^\/api\/(logout|session|subscription|entitlements)(\/|$)/, /^\/api\/tenant\/export/];
+const ALWAYS = [/^\/api\/(logout|session|subscription|entitlements)(\/|$)/, /^\/api\/export(\/|$)/];
 const MS_DAY = 86400000;
 
 async function platformSetting(db, key, fallback) {
