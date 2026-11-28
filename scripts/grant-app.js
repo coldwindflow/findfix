@@ -65,6 +65,8 @@ async function grant() {
       ["technician_certifications", "REVOKE DELETE ON technician_certifications FROM findfix_app"],
       // M04 network: histories are append-only; shared network rows are never deleted by the runtime role.
       ["provider_events", "REVOKE UPDATE,DELETE ON provider_events,provider_quality_events,responsibility_snapshots,network_disclosures,job_lineage FROM findfix_app"],
+      ["claims", "REVOKE DELETE ON claims,claim_evidence,claim_responses,claim_investigations,claim_resolutions,claim_appeals,claim_events,reviews FROM findfix_app"],
+      ["claim_events", "REVOKE UPDATE ON claim_events,claim_evidence,claim_responses,claim_resolutions FROM findfix_app"],
       ["engagements", "REVOKE DELETE ON engagements,engagement_awards,job_transfers,transfer_offers,service_requests,provider_quotations,provider_profiles,provider_suspensions,provider_qualifications,provider_commitments FROM findfix_app"],
     ];
     for (const signature of ["platform_actor()", "platform_role()", "platform_set_tenant_status(uuid,text,text)", "platform_set_tax_approval(uuid,boolean,text)", "platform_set_channel(uuid,text,boolean,text)", "platform_tenant_stats()", "platform_tenant_usage(uuid)", "platform_notification_stats()", "storefront_public(text)", "storefront_logo(text)", "storefront_signup_target(text)", "storefront_open(uuid)", "platform_read_tenant_audit(uuid,integer)"])

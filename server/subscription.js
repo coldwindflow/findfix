@@ -4,7 +4,7 @@
 // Nothing here invents a price, trial length or grace period: they come from plans and platform settings.
 const { fail, integer, text, uuid } = require("./lib");
 
-const FEATURES = ["multi_branch", "finance", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics", "custom_domain", "b2b_contracts", "workforce_skills", "provider_network"];
+const FEATURES = ["multi_branch", "finance", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics", "custom_domain", "b2b_contracts", "workforce_skills", "provider_network", "claims"];
 const LIMITS = ["max_technicians", "max_branches", "max_jobs_per_month", "max_storage_mb"];
 const FEATURE_ROUTES = [
   [/^\/api\/(quotations|invoices|credit-notes|payments|documents|finance|finance-settings|job-costs|compensation-records)(\/|$)/, "finance"],
@@ -18,6 +18,7 @@ const FEATURE_ROUTES = [
   [/^\/api\/(branding)(\/|$)/, "branding"],
   [/^\/api\/(analytics)(\/|$)/, "analytics"],
   [/^\/api\/(network|exchange)(\/|$)/, "provider_network"],
+  [/^\/api\/(claims|reviews)(\/|$)/, "claims"],
   [/^\/api\/(skills|certifications|teams|team-insights|membership-events)(\/|$)/, "workforce_skills"],
   [/^\/api\/(agreements|agreement-templates|agreement-schedules|sla-policies|sla|corporate-customers|representatives|corporate-reports)(\/|$)/, "b2b_contracts"],
 ];
