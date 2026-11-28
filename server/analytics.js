@@ -150,4 +150,4 @@ function installAnalytics(route) {
     return out;
   });
 }
-module.exports = { installAnalytics, rate };
+module.exports = { installAnalytics, rate, periodOf, branchFilter };

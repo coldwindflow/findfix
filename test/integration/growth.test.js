@@ -204,6 +204,30 @@ test("growth: audiences, eligibility, send-time recheck, kill switch, frequency,
       await admin.query("UPDATE platform_settings SET value='false' WHERE key='rewards_approved'");
       assert.equal((await req("PATCH", "/api/platform/settings", { rewards_approved: true }, owner)).status >= 400, true);
     });
+
+    await t.test("analytics (M05-F): growth figures equal the persisted records; role and tenant scope; definitions are stated", async () => {
+      const acc = await ok("GET", "/api/growth/analytics/overview", undefined, accountant, 200);
+      assert.equal(acc.campaigns, null, "withheld, not zero");
+      assert.match(acc.campaigns_withheld, /role cannot read/);
+      const g = await ok("GET", "/api/growth/analytics/overview", undefined, owner, 200);
+      const dbConv = (await admin.query("SELECT kind,count(*)::int n FROM conversions WHERE tenant_id=$1 GROUP BY 1", [owner.tenant_id])).rows;
+      assert.deepEqual(Object.fromEntries(g.conversions.map((c) => [c.kind, c.conversions])), Object.fromEntries(dbConv.map((c) => [c.kind, c.n])));
+      const attributed = (await admin.query("SELECT count(*)::int n FROM acquisition_attributions WHERE tenant_id=$1", [owner.tenant_id])).rows[0].n;
+      assert.equal(g.attribution_by_source.reduce((a, r) => a + r.customers, 0), attributed);
+      const camp = (await admin.query("SELECT count(*)::int n FROM campaign_recipients WHERE tenant_id=$1", [owner.tenant_id])).rows[0].n;
+      assert.equal(g.campaigns.reduce((a, r) => a + r.planned, 0), camp, "planned recipients match the stored recipients");
+      assert.equal(g.campaigns.every((c) => c.sent + c.blocked <= c.planned), true);
+      assert.ok(g.partners.length >= 1);
+      assert.match(g.definitions.partners, /no payout exists/);
+      assert.equal(JSON.stringify(g).includes("payout_"), false);
+      assert.equal((await req("GET", "/api/growth/analytics/overview", undefined, dispatcher)).status, 403);
+      const none = await ok("GET", "/api/growth/analytics/overview", undefined, other, 200);
+      none.campaigns = none.campaigns || [];
+      assert.deepEqual([none.campaigns.length, none.partners.length, none.attribution_by_source.length, none.conversions.length], [0, 0, 0, 0], "another tenant sees none of these records");
+      assert.equal((await req("GET", "/api/growth/analytics/overview?from=2026-02-01&to=2026-01-01", undefined, owner)).status, 400);
+      const sl = await ok("GET", "/api/analytics/service-level", undefined, dispatcher, 200);
+      assert.equal(sl.cancellation.jobs >= 0, true);
+    });
   } finally {
     await admin.end();
     await h.close();

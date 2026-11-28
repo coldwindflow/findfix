@@ -401,6 +401,50 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       assert.equal((await req("POST", "/api/network/logout", {}, consumer)).status, 201);
       assert.equal((await req("GET", "/api/network/session", undefined, consumer)).status, 401, "logout ends the session");
     });
+
+    await t.test("analytics (M05-F): provider, service-level and platform figures equal the persisted records; scope is enforced; platform data is aggregate-only", async () => {
+      const dbAwards = async (where, args) => (await admin.query(`SELECT count(*)::int total,count(*) FILTER (WHERE status='DECLINED')::int declined,count(*) FILTER (WHERE status='EXPIRED')::int expired,count(*) FILTER (WHERE status='REPLACED')::int replaced FROM engagement_awards ${where}`, args)).rows[0];
+      // provider (business): only its own awards
+      const mineB = await dbAwards("WHERE provider_id=$1", [provB.id]);
+      const aB = await ok("GET", "/api/network/analytics", undefined, B.owner, 200);
+      assert.equal(aB.awards.awarded, mineB.total);
+      assert.equal(aB.awards.declined, mineB.declined);
+      assert.equal(aB.awards.expired_without_response, mineB.expired);
+      assert.equal(aB.provider.id, provB.id);
+      assert.equal(JSON.stringify(aB).includes(provC.id), false, "another provider's identity never appears");
+      const mineC = await dbAwards("WHERE provider_id=$1", [provC.id]);
+      assert.equal((await ok("GET", "/api/network/analytics", undefined, C.owner, 200)).awards.awarded, mineC.total);
+      assert.equal((await req("GET", "/api/network/analytics", undefined, A.owner)).status, 404, "a business without a provider profile has no provider analytics");
+      assert.equal((await req("GET", "/api/network/analytics", undefined, B.dispatcher)).status, 403, "owner/admin only");
+      assert.equal((await req("GET", "/api/network/analytics?from=2026-02-01&to=2026-01-01", undefined, B.owner)).status, 400);
+      const aI = await ok("GET", "/api/network/analytics", undefined, indep, 200, NET);
+      assert.equal(aI.provider.kind, "INDEPENDENT");
+      assert.equal(aI.awards.awarded, (await dbAwards("WHERE provider_id=$1", [aI.provider.id])).total);
+      assert.equal(aB.awards.response_time_minutes.median === null || aB.awards.response_time_minutes.median >= 0, true);
+      // tenant service level: same shape, tenant-scoped, role-limited
+      const sl = await ok("GET", "/api/analytics/service-level", undefined, A.dispatcher, 200);
+      assert.equal(sl.dispatch.response_time.startsWith("not available"), true, "unrecorded measurements are declared, not invented");
+      assert.deepEqual(Object.keys(sl).sort(), ["branch_ids", "cancellation", "claims", "dispatch", "from", "replacement_and_transfer", "reviews", "sla", "to", "warranty"]);
+      const jobsA = (await admin.query("SELECT count(*)::int n FROM jobs WHERE tenant_id=$1", [A.owner.tenant_id])).rows[0].n;
+      assert.equal(sl.cancellation.jobs <= jobsA, true);
+      const handedOver = (await admin.query("SELECT count(*)::int n FROM job_transfers WHERE origin_tenant_id=$1", [A.owner.tenant_id])).rows[0].n;
+      const slA = await ok("GET", "/api/analytics/service-level", undefined, A.owner, 200);
+      assert.equal(slA.replacement_and_transfer.by_kind_reason_status.reduce((a, r) => a + r.n, 0) <= handedOver, true);
+      assert.equal((await req("GET", "/api/analytics/service-level", undefined, B.techs[0])).status, 403);
+      const slB = await ok("GET", "/api/analytics/service-level", undefined, B.owner, 200);
+      assert.equal(slB.replacement_and_transfer.by_kind_reason_status.length, 0, "a provider tenant that handed nothing over reports nothing");
+      // platform: aggregates only
+      const pa = await pok("GET", "/api/platform/analytics", undefined, 200);
+      const all = await dbAwards("", []);
+      assert.equal(pa.network.awards.awarded, all.total);
+      assert.equal(pa.network.awards.declined, all.declined);
+      assert.equal(pa.network.engagements.reduce((a, r) => a + r.n, 0), (await admin.query("SELECT count(*)::int n FROM engagements")).rows[0].n);
+      const text = JSON.stringify(pa);
+      for (const id of [provB.id, provC.id, A.owner.tenant_id, B.owner.tenant_id, B.owner.user_id]) assert.equal(text.includes(id), false, "no identifiers in the platform aggregate");
+      assert.match(pa.definitions, /No provider ranking or composite score/);
+      assert.equal((await req("GET", "/api/platform/analytics", undefined, B.owner)).status, 401, "tenant sessions cannot read platform analytics");
+      assert.equal((await h.request("GET", "/api/platform/analytics?from=bad", undefined, P)).status, 400);
+    });
   } finally {
     await admin.end();
     await h.close();
