@@ -48,3 +48,18 @@ T33: real booking/status/completion/warranty notifications, service/asset due-da
 T34: campaign scope, cross-service eligibility, attribution, OWN fee exemption, reward/reversal dedupe, tenant/platform reporting isolation and campaign kill switch.
 T35: branch/territory access, outage recovery/offline retry, B2B/quality/SLA and partner metrics for applicable approved slices.
 Before real customer import/projection or marketing activation: approved PDPA roles, purpose/legal basis, notices, agreements, retention and rights workflow, channel provider terms, security review and applicable Founder approval. Separate tenant transactional/retention and platform campaign gates; no production messaging or real data without approval. Existing T01–T29 and V2 gates remain; all new tests NOT RUN.
+
+## V3.5 network gates (distinct from G0-G3 and from transactional marketplace; all NOT RUN)
+N0 - Prelaunch: Founder-approved scope and budget, privacy notice, legal basis, minimal waitlist fields, retention/deletion, optional marketing consent, anti-spam and secure storage. No live booking or payment.
+N1 - Public Network: verified profile ownership, public/private field isolation, moderation, reporting, unpublish, provider eligibility and area readiness. No unsupported availability claims.
+N2 - Free Tools: applicable G2 security, shared calendar, UAT, backup/restore and real workflow evidence before external activation.
+N0/N1/N2 do not substitute for paid SaaS validation (G0-G3). G1's paid-trial prerequisite (proposed threshold: at least 3 paid OS trials without lead subsidy; not approved, not achieved) applies to the paid OS build, not to a separately approved minimal acquisition scope. G0-G3 text above is preserved unchanged; the proposed paid-trial and renewal thresholds are neither approved nor achieved. Transactional Marketplace keeps its separate V2 legal, security, PSP, fulfillment and dispute gates; public directory activation does not authorize marketplace transactions. Real billing needs separately approved pricing, notices, explicit consent, accounting/PSP requirements and Founder authorization.
+
+## V3.5 acceptance (NOT RUN)
+T36: waitlist consent, source attribution, deduplication, abuse limits, export/deletion and no unintended marketing.
+T37: verified profile ownership, public/private isolation, unpublish, moderation and no cross-tenant leakage.
+T38: free OWN booking uses the shared calendar, zero commission, independent provider scope; upgrade preserves history.
+T39: server entitlement and usage enforcement, concurrent quota, scoped admin, draft/effective-date/rollback, audit and unknown-capability denial.
+T40: free-to-paid consent, grandfathering, price snapshots, downgrade/grace/export, no retroactive or duplicate charges, disabled billing path and sandbox reconciliation.
+T41: referral/promotion abuse protection, real-review eligibility, fair exposure, attribution and opt-out before activation.
+T01-T35 and all applicable V2 requirements are preserved. T36-T41 and N0-N2 stay NOT RUN until separately verified and formally approved; documentation acceptance is not feature acceptance.

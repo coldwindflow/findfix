@@ -54,3 +54,5 @@ V3.4 control kit reconciled into this live repository under DOC-002 (2026-11-27)
 
 
 M02 business operations is implemented on branch milestone/02-business-operations (local, synthetic data). See TASKS.md, HANDOFF.md and TEST_EVIDENCE.md.
+
+V3.5 (DOC-003, 2026-11-29): Network first, SaaS powered, grow together. Planning documents only; live TASKS/HANDOFF/TEST_EVIDENCE/DECISIONS history and BASELINE_V2 preserved. Strategy, P0 mapping, N0-N2 gates and T36-T41 are in docs/BLUEPRINT/V3_OVERLAY/01-05 (V3.5 sections). No application code, migration, real data, waitlist collection, message, billing or deployment is part of this change.

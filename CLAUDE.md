@@ -7,3 +7,5 @@ For V3.2 use AGENTS.md and targeted overlay 01/04; do not infer implementation a
 Use V3.3 latest overlay 01/03/04 for provider delegation, claims and settlement tasks; do not reload historical addenda.
 
 V3.4 is latest; use targeted overlay sections and existing skills; reuse notification/CRM modules, no duplicate CDP or retention engine.
+
+V3.5 is latest; use targeted overlay 01-05 sections and existing skills; extend S09 subscription/entitlement, storefront, attribution and notification modules; no duplicate pricing, entitlement, billing, calendar, attribution or notification engine.

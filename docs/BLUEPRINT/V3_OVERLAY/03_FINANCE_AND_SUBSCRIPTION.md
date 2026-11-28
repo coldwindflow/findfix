@@ -13,3 +13,12 @@ Award to business → provider payable to business, not its individual employee;
 
 ## V3.4 growth economics
 Tenant-origin repeat bookings remain OWN and commission-free; platform-acquired cross-service bookings follow approved source-based fee policy, never reclassify historical OWN solely because a reminder was sent. Optional originator referral reward requires disclosed approved attribution window, eligibility, rate, payout/reversal and anti-fraud rules; no duplicate fee or reward. Track MRR, churn, GMV, take rate, CAC, LTV, contribution margin, fulfillment, claim rate, repeat booking, campaign conversion/cost, opt-outs and partner growth; separate tenant vs platform metrics, use authorized aggregate data. Channel costs and paid add-ons require approved tariffs; no real charges/payouts. Measure incremental partner benefit against baseline, not guaranteed ROI.
+
+## V3.5 monetization requirements (S09 extension; no commercial values approved)
+Central configuration: prices, quotas, promotions, fees, trial/grace and plan policies are data in versioned configuration, changeable without application-wide code changes; none is invented here (the 990 baht V2 figure remains an unapproved assumption).
+- Server-side entitlement enforcement; unknown capabilities are denied; quotas hold under concurrent requests.
+- Versioned policies with effective dates, draft and approved lifecycle, policy rollback, and auditable changes by scoped platform administrators.
+- Historical price snapshots on subscriptions and invoices; grandfathering; no retroactive or duplicate charges.
+- Free-to-paid upgrade needs explicit consent and preserves history; downgrade, grace and tenant export rights are preserved.
+- Real billing is disabled by default (manual billing first, no custody); enabling it needs separately approved pricing, notices, explicit consent, accounting/PSP requirements and Founder authorization. A disabled billing path and sandbox reconciliation must be verifiable.
+- OWN bookings carry no marketplace fee; no duplicate fees or revenue across channels. Network participation never requires a subscription.
