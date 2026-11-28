@@ -141,3 +141,34 @@ export async function command(path, body, key) {
     throw e;
   }
 }
+// M05: automation, corporate portal, growth, attribution and integrations.
+Object.assign(messages, {
+  AGREEMENT_NOT_ACTIVE: "องค์กรนี้ยังไม่มีสัญญาที่ใช้งานอยู่ในวันนี้",
+  ATTRIBUTION_WINDOW_NOT_CONFIGURED: "ยังไม่ได้ตั้งหน้าต่างนับยอดแปลง กรุณาตั้งค่าในข้อจำกัดการส่งก่อน",
+  CAMPAIGN_STATE_INVALID: "สถานะแคมเปญเปลี่ยนไปแล้ว กรุณาโหลดข้อมูลใหม่",
+  CHANNEL_NOT_ACTIVE: "ช่องทางนี้ยังไม่พร้อมส่งข้อความ (ยังไม่ได้ตั้งค่าหรือยังไม่เปิด)",
+  INVALID_CAMPAIGN: "ข้อมูลแคมเปญไม่ถูกต้อง",
+  INVALID_SCHEDULE: "เวลาที่ตั้งไม่ถูกต้องหรือผ่านไปแล้ว",
+  INVALID_SECRET_REF: "ชื่อตัวแปรลับต้องเป็นตัวพิมพ์ใหญ่ ตัวเลข และ _ (3–64 ตัว)",
+  INVALID_WEBHOOK: "ข้อมูล webhook ไม่ถูกต้อง",
+  INVALID_THRESHOLDS: "เกณฑ์วันไม่ถูกต้อง",
+  NOT_DEAD_LETTER: "ข้อความนี้ไม่ได้อยู่ในสถานะส่งไม่สำเร็จ",
+  ALREADY_REPLAYED: "ข้อความนี้ถูกส่งซ้ำไปแล้ว",
+  POLICY_STATE_INVALID: "สถานะนโยบายเปลี่ยนไปแล้ว",
+  REASON_REQUIRED: "ต้องระบุเหตุผล",
+  REFERRAL_CODE_NOT_FOUND: "ไม่พบรหัสแนะนำนี้",
+  SELF_REFERRAL: "ลูกค้าแนะนำตัวเองไม่ได้",
+  REWARDS_NOT_APPROVED: "ยังไม่ได้รับอนุมัติให้เปิดใช้รางวัล (ต้องอนุมัติจากแพลตฟอร์ม)",
+  REPRESENTATIVE_ALREADY_BOUND: "ผู้ประสานงานคนนี้เชื่อมบัญชีแล้ว",
+  REPRESENTATIVE_NOT_AUTHORIZED: "บัญชีนี้ไม่มีอำนาจทำรายการนี้",
+  REPRESENTATIVE_NOT_BOUND: "บัญชีนี้ยังไม่ได้เชื่อมกับผู้ประสานงานขององค์กร",
+  REQUEST_NOT_APPROVED: "คำขอนี้ยังไม่ได้รับอนุมัติ",
+  REQUEST_STATE_INVALID: "สถานะคำขอเปลี่ยนไปแล้ว กรุณาโหลดข้อมูลใหม่",
+  NO_AVAILABILITY: "ไม่พบคิวว่างใน 21 วันข้างหน้า",
+  SITE_NOT_FOUND: "ไม่พบสถานที่หรือไม่อยู่ในสิทธิ์ของคุณ",
+  LIMIT_EXCEEDED: "เกินวงเงินอนุมัติของผู้ประสานงาน",
+  MONTHLY_LIMIT_EXCEEDED: "เกินวงเงินอนุมัติรายเดือนของผู้ประสานงาน",
+  PLAN_FEATURE_REQUIRED: "แพ็กเกจปัจจุบันไม่รวมฟีเจอร์นี้",
+  OTP_PROVIDER_NOT_CONFIGURED: "ยังไม่มีผู้ให้บริการส่งรหัสยืนยัน จึงยังยืนยันด้วยรหัสไม่ได้",
+});
+messages.REWARD_POLICY_INCOMPLETE = "นโยบายรางวัลต้องกำหนดจำนวนเงินก่อนเปิดใช้ ระบบไม่ตั้งจำนวนให้เอง";

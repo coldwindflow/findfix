@@ -191,7 +191,7 @@ export const jobTable = (rows, ctx) =>
             badge(j.state),
             el("small", {}, datetime(j.start_at, ctx.session.timezone)),
           ),
-          el("h3", {}, j.snapshot.lines.map((l) => l.name).join(", ")),
+          el("h2", {}, j.snapshot.lines.map((l) => l.name).join(", ")),
           el("p", { class: "muted" }, j.customer_name || j.id.slice(0, 8)),
           button("ดูงาน", () => showJob(j.id, ctx), "small"),
         ),

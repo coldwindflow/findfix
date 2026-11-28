@@ -10,6 +10,20 @@ const awardSt = { AWARDED: "รอตอบรับ", ACCEPTED: "รับง�
 const engSt = { AWARDED: "มอบหมายแล้ว", ACCEPTED: "รับงานแล้ว", SCHEDULED: "นัดหมายแล้ว", IN_PROGRESS: "กำลังทำงาน", COMPLETED: "เสร็จสิ้น", CANCELLED: "ยกเลิก", REPLACEMENT_PENDING: "รอผู้ให้บริการใหม่" };
 const channel = { OWN: "งานของร้านเอง", MARKETPLACE: "ตลาดกลาง", FINDFIX_MANAGED: "FindFix จัดการ", JOB_EXCHANGE: "แลกเปลี่ยนงาน" };
 
+const pctBp = (bp) => (bp === null || bp === undefined ? "ยังไม่มีข้อมูลพอ" : `${(bp / 100).toFixed(1)}%`);
+// The provider's own track record, computed from its persisted awards, engagements, claims and published reviews (no score is invented).
+async function providerStats(io) {
+  let a;
+  try { a = await io.get("/network/analytics"); } catch (e) { return card("ผลงานของฉัน", el("p", { class: "hint", role: "status" }, "ยังแสดงผลงานไม่ได้: " + e.message)); }
+  const t = (label, value, hint) => el("div", { class: "stat" }, el("span", { class: "hint" }, label), el("strong", {}, value), hint ? el("small", { class: "hint" }, hint) : null);
+  const w = a.awards, rt = w.response_time_minutes;
+  return card(`ผลงานของฉัน (${a.from} ถึง ${a.to})`, el("div", { class: "stack" },
+    el("div", { class: "stats metrics" }, t("งานที่ได้รับมอบหมาย", String(w.awarded), `รอตอบ ${w.awaiting_response}`), t("อัตรารับงาน", pctBp(w.acceptance_rate_bp), `รับ ${w.accepted} · ปฏิเสธ ${w.declined} · หมดเวลา ${w.expired_without_response}`),
+      t("เวลาตอบกลับ (มัธยฐาน)", rt.median === null ? "ยังไม่มีข้อมูล" : `${rt.median} นาที`, rt.p90 === null ? undefined : `P90 ${rt.p90} นาที · ตอบแล้ว ${rt.responded} งาน`), t("อัตราทำงานเสร็จ", pctBp(a.completion_rate_bp), "เสร็จ ÷ (เสร็จ + ยกเลิก)"),
+      t("เคลมที่เกี่ยวข้อง", String(a.claims_on_engagements)), t("รีวิวที่เผยแพร่", String(a.published_reviews.count), a.published_reviews.average_rating ? `เฉลี่ย ${a.published_reviews.average_rating}` : undefined)),
+    el("p", { class: "hint" }, `${w.acceptance_basis}. ${a.completion_basis}. วันที่เป็นวันตามเวลา UTC`)));
+}
+
 // io = { get(path), send(path, body, method?), tenant: boolean, role }
 export async function providerPanels(io, refresh) {
   const root = el("div", { class: "stack" });
@@ -23,6 +37,7 @@ export async function providerPanels(io, refresh) {
       admin ? small("สร้างโปรไฟล์", () => dialog("สร้างโปรไฟล์ผู้ให้บริการ", [field("ชื่อที่แสดง", "display_name"), field("คำอธิบาย", "description", { required: false }), field("โทรศัพท์ติดต่อ", "contact_phone", { required: false })], (d) => io.send("/network/provider", d), "บันทึก", refresh), "primary") : el("p", { class: "hint" }, "เจ้าของหรือผู้ดูแลต้องสร้างโปรไฟล์"))));
     return root;
   }
+  if (admin) root.append(await providerStats(io));
   root.append(card("โปรไฟล์ผู้ให้บริการ", el("div", { class: "stack" },
     el("dl", { class: "details", "data-provider": profile.id }, ...[["ชื่อ", profile.display_name], ["ประเภท", profile.kind === "BUSINESS" ? "ผู้ให้บริการธุรกิจ" : "ช่างอิสระ"], ["การเข้าร่วม", labelOf(part, profile.participation)], ["การตรวจสอบ", `${labelOf(ver, profile.verification)}${profile.verification_method ? ` (${profile.verification_method === "SYNTHETIC_FIXTURE" ? "ข้อมูลทดสอบ" : "ตรวจโดยเจ้าหน้าที่"})` : ""}`], ["บริการ", profile.capabilities.map((c) => c.name).join(", ") || "-"], ["พื้นที่", profile.territories.join(", ") || "-"], ["โหมดรับงาน", `เสนอเจาะจง ${profile.work_mode.assigned_enabled ? "เปิด" : "ปิด"} · งานด่วนแลกเปลี่ยน ${profile.work_mode.flash_enabled ? "เปิด" : "ปิด"}`]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
     admin ? row(

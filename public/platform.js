@@ -1,5 +1,6 @@
 import { el, button, card, empty, toast, select, check, table, datetime, field, form, modal, money } from "./ui.js";
 import { platformNetworkTabs } from "./platform-network.js";
+import { platformOpsTabs } from "./platform-ops.js";
 
 // Platform console: separate identity and session (cookie ff_platform), same-origin API under /api/platform.
 let csrf = null, role = null;
@@ -37,8 +38,9 @@ function login(error = "") {
 }
 async function shell() {
   const net = platformNetworkTabs(api, writable);
-  Object.assign(views, net.views);
-  const tabs = [["tenants", "กิจการ"], ["plans", "แพ็กเกจ"], ["planreq", "คำขอเปลี่ยนแพ็กเกจ"], ["billing", "การเรียกเก็บเงิน"], ...net.tabs.slice(1), ["settings", "การตั้งค่าแพลตฟอร์ม"], ["audit", "ประวัติการดำเนินการ"], ["health", "สถานะระบบ"]];
+  const ops = platformOpsTabs(api);
+  Object.assign(views, net.views, ops.views);
+  const tabs = [["tenants", "กิจการ"], ["plans", "แพ็กเกจ"], ["planreq", "คำขอเปลี่ยนแพ็กเกจ"], ["billing", "การเรียกเก็บเงิน"], ...net.tabs.slice(1), ...ops.tabs, ["settings", "การตั้งค่าแพลตฟอร์ม"], ["audit", "ประวัติการดำเนินการ"], ["health", "สถานะระบบ"]];
   const panel = el("div", { class: "stack" });
   const nav = el("nav", { "aria-label": "เมนูแพลตฟอร์ม" }, tabs.map(([key, label]) => el("button", { class: "btn small", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label)));
   root.replaceChildren(el("main", { id: "main", class: "stack" }, el("div", { class: "row spread" }, el("h1", {}, "FindFix Platform Console"), el("div", { class: "row" }, el("small", {}, `สิทธิ์: ${role === "admin" ? "ผู้ดูแล" : "อ่านอย่างเดียว"}`), button("ออกจากระบบ", run(async () => { await api("/logout", { method: "POST", body: {} }); csrf = null; login(); }), "ghost small"))), nav, panel));

@@ -36,12 +36,12 @@ const withAmount = (post) => (path, body) => post(path, body.amount !== undefine
 export async function claimsView(ctx) {
   const role = ctx.session.role, refresh = () => ctx.navigate("claims");
   const claims = await api("/claims");
-  const jobs = await api("/jobs");
+  const jobs = await api(role === "representative" ? "/rep/jobs" : "/jobs");
   const staff = ["owner", "admin", "dispatcher"].includes(role);
-  const perms = { evidence: true, respond: staff, investigate: staff, resolve: ["owner", "admin"].includes(role), appeal: role === "customer", decideAppeal: ["owner", "admin"].includes(role), close: ["owner", "admin"].includes(role) };
-  const root = el("div", { class: "stack" }, el("h1", {}, role === "customer" ? "แจ้งปัญหาและรีวิว" : "เคลมและข้อร้องเรียน"));
+  const perms = { evidence: true, respond: staff, investigate: staff, resolve: ["owner", "admin"].includes(role), appeal: ["customer", "representative"].includes(role), decideAppeal: ["owner", "admin"].includes(role), close: ["owner", "admin"].includes(role) };
+  const root = el("div", { class: "stack" }, el("h1", {}, ["customer", "representative"].includes(role) ? "แจ้งปัญหาและรีวิว" : "เคลมและข้อร้องเรียน"));
   root.append(list("เรื่องที่แจ้ง", ["หัวข้อ", "ชนิด", "ความรุนแรง", "สถานะ", "เมื่อ", ""], claims.map((c) => [c.subject, labelOf(typeName, c.claim_type), c.severity === "URGENT_SAFETY" ? "ด่วนความปลอดภัย" : c.severity, labelOf(claimStatus, c.status), when(c.filed_at), small("เปิด", () => claimDialog(api, withAmount(command), "/claims", c.id, perms, refresh))]), "ยังไม่มีเรื่องที่แจ้ง",
-    ["customer", ...["owner", "admin", "dispatcher"]].includes(role) ? small("แจ้งปัญหา", () => dialog("แจ้งปัญหา", [select("งานที่เกี่ยวข้อง", "job_id", opts(jobs, "id", (j) => `${j.id.slice(0, 8)} · ${j.state}`)), select("ชนิด", "claim_type", [{ value: "COMPLAINT", label: "ข้อร้องเรียน" }, { value: "DAMAGE", label: "รายงานความเสียหาย" }]), select("ความรุนแรง", "severity", [{ value: "NORMAL", label: "ปกติ" }, { value: "LOW", label: "ต่ำ" }, { value: "URGENT_SAFETY", label: "ด่วนเรื่องความปลอดภัย" }]), field("หัวข้อ", "subject"), field("รายละเอียด", "description")], (d) => command("/claims", d), "ส่งเรื่อง", refresh), "primary") : null));
+    ["customer", "representative", ...["owner", "admin", "dispatcher"]].includes(role) ? small("แจ้งปัญหา", () => dialog("แจ้งปัญหา", [select("งานที่เกี่ยวข้อง", "job_id", opts(jobs, "id", (j) => `${j.id.slice(0, 8)} · ${j.state}`)), select("ชนิด", "claim_type", [{ value: "COMPLAINT", label: "ข้อร้องเรียน" }, { value: "DAMAGE", label: "รายงานความเสียหาย" }]), select("ความรุนแรง", "severity", [{ value: "NORMAL", label: "ปกติ" }, { value: "LOW", label: "ต่ำ" }, { value: "URGENT_SAFETY", label: "ด่วนเรื่องความปลอดภัย" }]), field("หัวข้อ", "subject"), field("รายละเอียด", "description")], (d) => command("/claims", d), "ส่งเรื่อง", refresh), "primary") : null));
   if (role === "customer") root.append(list("รีวิวงานที่เสร็จแล้ว", ["งาน", ""], jobs.filter((j) => j.state === "ACCEPTED").map((j) => [j.id.slice(0, 8), small("เขียนรีวิว", () => dialog("รีวิวงาน", [field("คะแนน (1-5)", "rating", { type: "number", min: 1, max: 5 }), field("ความเห็น", "body", { required: false })], (d) => command("/reviews", { job_id: j.id, rating: Number(d.rating), body: d.body }), "ส่ง", refresh))]), "ยังไม่มีงานที่รีวิวได้"));
   return root;
 }

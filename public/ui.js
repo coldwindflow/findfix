@@ -126,7 +126,7 @@ export const empty = (title, description, action) =>
     "div",
     { class: "empty" },
     el("div", { class: "empty-symbol", "aria-hidden": true }, "◇"),
-    el("h3", {}, title),
+    el("h2", {}, title),
     el("p", {}, description),
     action,
   );
@@ -219,6 +219,7 @@ export const roleName = {
   technician: "ช่างเทคนิค",
   customer: "ลูกค้า",
   accountant: "บัญชี",
+  representative: "ผู้ประสานงานองค์กร",
 };
 export function extraWindowField() {
   return field(

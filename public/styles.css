@@ -407,7 +407,9 @@ tbody tr:last-child td {
   color: #8296b2;
   margin-bottom: 12px;
 }
+.empty h2,
 .empty h3 {
+  font-size: 17px;
   color: var(--text);
   margin-bottom: 6px;
 }
@@ -904,7 +906,9 @@ dialog .dialog-body {
 .mobile-job:last-child {
   border-bottom: 0;
 }
+.mobile-job h2,
 .mobile-job h3 {
+  font-size: 17px;
   margin-top: 12px;
 }
 .mobile-job .btn {

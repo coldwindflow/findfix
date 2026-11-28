@@ -170,6 +170,21 @@ test("corporate portal: scoped access, invitations, approval authority, spending
       await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,activation_basis,activation_reason,activated_by,activated_at) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days','GRANT','synthetic fixture',$1,now())", [owner.tenant_id, plan.id]);
       assert.equal((await req("GET", "/api/rep/overview", undefined, t.rep1)).data.error, "PLAN_FEATURE_REQUIRED", "the portal needs the b2b_contracts entitlement");
     });
+
+    await t.test("an approval by an authorized approver lets staff book above the requester's own limit, only up to the approved estimate; the body cannot bypass the limit", async () => {
+      await admin.query("DELETE FROM subscriptions WHERE tenant_id=$1", [owner.tenant_id]); // back to the default trial entitlements after the entitlement test above
+      await ok("PATCH", `/api/representatives/${r1.id}/limits`, { approval_limit_satang: 45000, monthly_limit_satang: null }, owner, 200);
+      await ok("PUT", `/api/representatives/${r1.id}/sites`, { site_ids: [] }, owner, 200);
+      const big = await ok("POST", "/api/rep/requests", { site_id: C1.s1.id, service_id: svc.id, quantity: 2 }, t.rep1);
+      assert.equal(big.status, "PENDING_APPROVAL", "80,000 satang is above the requester's own limit");
+      await ok("POST", `/api/rep/requests/${big.id}/decide`, { decision: "APPROVED" }, t.rep2);
+      const booked = await ok("POST", `/api/corporate-requests/${big.id}/book`, { technician_id: tech.user_id }, dispatcher);
+      assert.equal(booked.price_satang, 80000, "booked at the approved contract price");
+      assert.equal((await admin.query("SELECT requested_by_rep FROM jobs WHERE id=$1", [booked.job_id])).rows[0].requested_by_rep, r1.id, "the requester stays on the job");
+      // the same representative cannot book that amount directly, and a client-supplied field cannot unlock it
+      const direct = await req("POST", "/api/jobs", { date: day(5), minute: 600, site_id: C1.s1.id, customer_id: C1.c.id, items: [{ service_id: svc.id, quantity: 2 }], agreement_id: C1.a.id, representative_id: r1.id, approvedUpToSatang: 999999, approved_up_to_satang: 999999 }, owner);
+      assert.equal(direct.data.error, "REPRESENTATIVE_LIMIT_EXCEEDED");
+    });
   } finally {
     await admin.end();
     await h.close();

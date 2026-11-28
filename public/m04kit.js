@@ -12,9 +12,9 @@ export const guard = (fn) => async (...args) => {
 export function dialog(title, fields, submit, label = "บันทึก", done) {
   let m;
   m = modal(title, form(fields, async (data, node) => {
-    await submit(data, node);
+    const message = await submit(data, node);
     m.close();
-    toast("บันทึกแล้ว");
+    toast(typeof message === "string" ? message : "บันทึกแล้ว"); // a submit handler may return its own outcome message
     if (done) await done();
   }, label));
   return m;
@@ -34,3 +34,11 @@ export const when = (v) => (v ? new Date(v).toLocaleString("th-TH", { dateStyle:
 export const day = (v) => (v ? String(v).slice(0, 10) : "-");
 export const labelOf = (map, key) => map[key] || key;
 export { el, button, card, table, form, modal, select, field, toast, check };
+
+// Destructive or irreversible actions ask first, in an accessible dialog (never a native confirm). `action` runs only after the explicit button.
+export function confirmDialog(title, message, label, action) {
+  let m;
+  const go = button(label, guard(async () => { go.disabled = true; try { await action(); m.close(); } finally { go.disabled = false; } }), "danger");
+  m = modal(title, el("div", { class: "stack" }, el("p", {}, message), el("div", { class: "form-actions" }, button("ยกเลิก", () => m.close(), "ghost"), go)));
+  return m;
+}

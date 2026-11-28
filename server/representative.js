@@ -71,7 +71,7 @@ function installRepresentative(route, origin) {
       }
       if (!slot) fail(409, "NO_AVAILABILITY");
       const body = { date: slot.date, minute: slot.minute, site_id: r.site_id, customer_id: r.customer_id, items, agreement_id: r.agreement_id, representative_id: r.representative_id, technician_id: req.body.technician_id };
-      const extra = await require("./agreements").bookingExtra(db, ctx, body);
+      const extra = await require("./agreements").bookingExtra(db, ctx, body, { approvedUpToSatang: r.estimated_price_satang });
       const job = await createBooking(db, ctx, body, extra);
       await db.query("UPDATE corporate_requests SET status='SCHEDULED',job_id=$3,version=version+1 WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, r.id, job.id]);
       await audit(db, ctx, "corporate_request.scheduled", r.id, { job_id: job.id });

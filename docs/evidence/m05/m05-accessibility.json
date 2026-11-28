@@ -1,0 +1,141 @@
+{
+  "note": "Structural checks only (names, labels, landmarks, headings, table scope, dialog focus). Colour contrast and screen-reader behaviour NOT RUN.",
+  "pages": [
+    {
+      "page": "automation-empty",
+      "issues": 0
+    },
+    {
+      "page": "automation-dialog",
+      "issues": 0
+    },
+    {
+      "page": "automation",
+      "issues": 0
+    },
+    {
+      "page": "integrations-confirm",
+      "issues": 0
+    },
+    {
+      "page": "integrations",
+      "issues": 0
+    },
+    {
+      "page": "growth",
+      "issues": 0
+    },
+    {
+      "page": "rep-home",
+      "issues": 0
+    },
+    {
+      "page": "corporate-requests",
+      "issues": 0
+    },
+    {
+      "page": "rep-jobs",
+      "issues": 0
+    },
+    {
+      "page": "rep-assets",
+      "issues": 0
+    },
+    {
+      "page": "rep-billing",
+      "issues": 0
+    },
+    {
+      "page": "rep-claims",
+      "issues": 0
+    },
+    {
+      "page": "rep-activity",
+      "issues": 0
+    },
+    {
+      "page": "insights",
+      "issues": 0
+    },
+    {
+      "page": "dispatcher-growth",
+      "issues": 0
+    },
+    {
+      "page": "accountant-automation",
+      "issues": 0
+    },
+    {
+      "page": "provider-analytics",
+      "issues": 0
+    },
+    {
+      "page": "platform-worker",
+      "issues": 0
+    },
+    {
+      "page": "platform-integrations",
+      "issues": 0
+    },
+    {
+      "page": "platform-analytics",
+      "issues": 0
+    },
+    {
+      "page": "technician",
+      "issues": 0
+    },
+    {
+      "page": "customer",
+      "issues": 0
+    },
+    {
+      "page": "mobile งานอัตโนมัติและแจ้งเตือนงานค้าง",
+      "issues": 0
+    },
+    {
+      "page": "mobile การเชื่อมต่อภายนอก",
+      "issues": 0
+    },
+    {
+      "page": "mobile การเติบโตและลูกค้าสัมพันธ์",
+      "issues": 0
+    },
+    {
+      "page": "mobile คำขอจากองค์กร",
+      "issues": 0
+    },
+    {
+      "page": "mobile คุณภาพบริการและ SLA",
+      "issues": 0
+    },
+    {
+      "page": "mobile เครือข่ายผู้ให้บริการ",
+      "issues": 0
+    },
+    {
+      "page": "mobile rep พอร์ทัลองค์กร",
+      "issues": 0
+    },
+    {
+      "page": "mobile rep งานและ SLA",
+      "issues": 0
+    },
+    {
+      "page": "mobile rep อุปกรณ์และการรับประกัน",
+      "issues": 0
+    },
+    {
+      "page": "mobile rep ใบสรุปและการเงิน",
+      "issues": 0
+    },
+    {
+      "page": "mobile rep เคลมและข้อร้องเรียน",
+      "issues": 0
+    },
+    {
+      "page": "mobile rep ประวัติการใช้งาน",
+      "issues": 0
+    }
+  ]
+}

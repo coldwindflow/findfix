@@ -26,7 +26,11 @@ import {b2bView} from "./b2b.js";
 import {workforceView} from "./workforce.js";
 import {claimsView} from "./claims.js";
 import {networkView} from "./network.js";
-const views = {b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+import {automationView, integrationsView} from "./automation.js";
+import {growthView} from "./growth.js";
+import {insightsView} from "./insights.js";
+import {repHomeView, repJobsView, repAssetsView, repBillingView, repActivityView, corporateView} from "./rep.js";
+const views = {automation:automationView,integrations:integrationsView,growth:growthView,insights:insightsView,rep:repHomeView,repjobs:repJobsView,repassets:repAssetsView,repbilling:repBillingView,repactivity:repActivityView,corporate:corporateView,b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -63,6 +67,16 @@ const labels = {
   workforce: ["✦", "ทักษะและทีมช่าง"],
   claims: ["⚑", "เคลมและข้อร้องเรียน"],
   network: ["⛓", "เครือข่ายผู้ให้บริการ"],
+  automation: ["⟳", "งานอัตโนมัติและแจ้งเตือนงานค้าง"],
+  growth: ["↗", "การเติบโตและลูกค้าสัมพันธ์"],
+  integrations: ["⇄", "การเชื่อมต่อภายนอก"],
+  insights: ["◐", "คุณภาพบริการและ SLA"],
+  corporate: ["▨", "คำขอจากองค์กร"],
+  rep: ["◫", "พอร์ทัลองค์กร"],
+  repjobs: ["▤", "งานและ SLA"],
+  repassets: ["▣", "อุปกรณ์และการรับประกัน"],
+  repbilling: ["฿", "ใบสรุปและการเงิน"],
+  repactivity: ["◔", "ประวัติการใช้งาน"],
 };
 const menus = {
   owner: [
@@ -84,6 +98,11 @@ const menus = {
     "workforce",
     "claims",
     "network",
+    "insights",
+    "automation",
+    "growth",
+    "corporate",
+    "integrations",
     "notifications",
   ],
   admin: [
@@ -105,12 +124,18 @@ const menus = {
     "workforce",
     "claims",
     "network",
+    "insights",
+    "automation",
+    "growth",
+    "corporate",
+    "integrations",
     "notifications",
   ],
-  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "branches", "inventory", "analytics", "b2b", "workforce", "claims", "network", "notifications"],
+  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "branches", "inventory", "analytics", "b2b", "workforce", "claims", "network", "insights", "automation", "growth", "corporate", "notifications"],
   technician: ["jobs", "offers", "leave", "inventory", "workforce", "notifications"],
   customer: ["booking", "jobs", "documents", "service", "claims", "locations", "notifications"],
-  accountant: ["dashboard", "finance", "inventory", "analytics", "subscription", "notifications"],
+  accountant: ["dashboard", "finance", "inventory", "analytics", "subscription", "automation", "notifications"],
+  representative: ["rep", "repjobs", "repassets", "repbilling", "documents", "claims", "repactivity"],
 };
 export async function navigate(view = current) {
   if (view !== current) document.querySelector("#toast").textContent = "";

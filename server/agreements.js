@@ -33,7 +33,9 @@ async function expire(db, ctx) {
   await db.query("UPDATE service_agreements a SET status='EXPIRED',version=a.version+1 FROM tenants t WHERE t.id=a.tenant_id AND a.tenant_id=$1 AND a.status IN ('ACTIVE','SUSPENDED') AND a.ends_on<(now() AT TIME ZONE t.timezone)::date", [ctx.tenant_id]);
 }
 // Used by POST /api/jobs when a staff member books under an agreement.
-async function bookingExtra(db, ctx, b) {
+// `approvedUpToSatang` is passed only by server code that has verified an approved corporate request (never from a request body): the approval, already checked against the
+// approver's authority and limits, replaces the requester's own per-booking limit, but only up to the approved estimate.
+async function bookingExtra(db, ctx, b, { approvedUpToSatang = null } = {}) {
   if (!ops.includes(ctx.role)) fail(403, "ROLE_FORBIDDEN");
   const a = await agreementOf(db, ctx, b.agreement_id);
   const today = await localToday(db, ctx.tenant_id);
@@ -52,7 +54,8 @@ async function bookingExtra(db, ctx, b) {
   return {
     prices,
     async afterInsert(job) {
-      if (rep && rep.authority === "REQUEST" && rep.approval_limit_satang !== null && job.price_satang > rep.approval_limit_satang) fail(403, "REPRESENTATIVE_LIMIT_EXCEEDED");
+      if (approvedUpToSatang !== null && job.price_satang > approvedUpToSatang) fail(403, "REPRESENTATIVE_LIMIT_EXCEEDED");
+      if (approvedUpToSatang === null && rep && rep.authority === "REQUEST" && rep.approval_limit_satang !== null && job.price_satang > rep.approval_limit_satang) fail(403, "REPRESENTATIVE_LIMIT_EXCEEDED");
       const sla = a.sla_snapshot || {};
       await db.query(
         `UPDATE jobs SET agreement_id=$3,requested_by_rep=$4,agreement_schedule_id=$5,

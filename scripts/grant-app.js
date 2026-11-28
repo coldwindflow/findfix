@@ -70,6 +70,9 @@ async function grant() {
       // M05: run history, activity, attribution history, conversions and reward records are append-only for the runtime role.
       ["worker_runs", "REVOKE UPDATE,DELETE ON worker_runs,webhook_events,representative_activity,acquisition_attribution_events,reward_eligibility,conversions FROM findfix_app"],
       ["campaigns", "REVOKE DELETE ON campaigns,campaign_recipients,acquisition_attributions,reward_policies,corporate_requests,work_alerts FROM findfix_app"],
+      // M05: run history, activity, attribution history, conversions and reward records are append-only for the runtime role.
+      ["worker_runs", "REVOKE UPDATE,DELETE ON worker_runs,representative_activity,acquisition_attribution_events,reward_eligibility,conversions FROM findfix_app"],
+      ["campaigns", "REVOKE DELETE ON campaigns,campaign_recipients,acquisition_attributions,reward_policies,corporate_requests,work_alerts FROM findfix_app"],
       ["claims", "REVOKE DELETE ON claims,claim_evidence,claim_responses,claim_investigations,claim_resolutions,claim_appeals,claim_events,reviews FROM findfix_app"],
       ["claim_events", "REVOKE UPDATE ON claim_events,claim_evidence,claim_responses,claim_resolutions FROM findfix_app"],
       ["engagements", "REVOKE DELETE ON engagements,engagement_awards,job_transfers,transfer_offers,service_requests,provider_quotations,provider_profiles,provider_suspensions,provider_qualifications,provider_commitments FROM findfix_app"],
