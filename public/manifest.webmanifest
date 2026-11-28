@@ -1,0 +1,12 @@
+{
+  "name": "FindFix",
+  "short_name": "FindFix",
+  "description": "พื้นที่ทำงานสำหรับช่างและร้านบริการ",
+  "lang": "th",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#06234d",
+  "icons": [{ "src": "/assets/findfix-logo.jpeg", "sizes": "any", "type": "image/jpeg", "purpose": "any" }]
+}

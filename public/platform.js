@@ -1,6 +1,7 @@
 import { el, button, card, empty, toast, select, check, table, datetime, field, form, modal, money } from "./ui.js";
 import { platformNetworkTabs } from "./platform-network.js";
 import { platformOpsTabs } from "./platform-ops.js";
+import { platformM06Tabs } from "./platform-m06.js";
 
 // Platform console: separate identity and session (cookie ff_platform), same-origin API under /api/platform.
 let csrf = null, role = null;
@@ -39,8 +40,9 @@ function login(error = "") {
 async function shell() {
   const net = platformNetworkTabs(api, writable);
   const ops = platformOpsTabs(api);
-  Object.assign(views, net.views, ops.views);
-  const tabs = [["tenants", "กิจการ"], ["plans", "แพ็กเกจ"], ["planreq", "คำขอเปลี่ยนแพ็กเกจ"], ["billing", "การเรียกเก็บเงิน"], ...net.tabs.slice(1), ...ops.tabs, ["settings", "การตั้งค่าแพลตฟอร์ม"], ["audit", "ประวัติการดำเนินการ"], ["health", "สถานะระบบ"]];
+  const m06 = platformM06Tabs(api, writable);
+  Object.assign(views, net.views, ops.views, m06.views);
+  const tabs = [["tenants", "กิจการ"], ["plans", "แพ็กเกจ"], ["planreq", "คำขอเปลี่ยนแพ็กเกจ"], ["billing", "การเรียกเก็บเงิน"], ...net.tabs.slice(1), ...ops.tabs, ...m06.tabs, ["settings", "การตั้งค่าแพลตฟอร์ม"], ["audit", "ประวัติการดำเนินการ"], ["health", "สถานะระบบ"]];
   const panel = el("div", { class: "stack" });
   const nav = el("nav", { "aria-label": "เมนูแพลตฟอร์ม" }, tabs.map(([key, label]) => el("button", { class: "btn small", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label)));
   root.replaceChildren(el("main", { id: "main", class: "stack" }, el("div", { class: "row spread" }, el("h1", {}, "FindFix Platform Console"), el("div", { class: "row" }, el("small", {}, `สิทธิ์: ${role === "admin" ? "ผู้ดูแล" : "อ่านอย่างเดียว"}`), button("ออกจากระบบ", run(async () => { await api("/logout", { method: "POST", body: {} }); csrf = null; login(); }), "ghost small"))), nav, panel));
@@ -141,3 +143,5 @@ const views = {
     await shell();
   } catch { login(); }
 })();
+
+Object.assign(messages, { SCOPE_REQUIRED: "บัญชีนี้ไม่มีสิทธิ์เฉพาะ (scope) สำหรับงานนี้", POLICY_GOVERNANCE_INACTIVE: "ยังไม่ได้เปิดสวิตช์กำกับนโยบาย (เจ้าของระบบเป็นผู้เปิด)", POLICY_APPROVAL_NOT_ALLOWED: "ผู้ร่างอนุมัติเองไม่ได้ ต้องเป็นผู้ดูแลอีกคน", POLICY_NOT_RETROACTIVE: "ตั้งวันที่มีผลย้อนหลังไม่ได้", UNKNOWN_CAPABILITY: "มีฟีเจอร์หรือโควตาที่ระบบไม่รู้จัก", FEE_POLICY_INVALID_SCOPE: "ค่าธรรมเนียมใช้กับงานของร้านเองหรือการมอบหมายภายในไม่ได้", CAPACITY_NOT_CONFIGURED: "ต้องตั้งจำนวนที่นั่งก่อนเปิดรับสมัคร", FOUNDING_CAPACITY_FULL: "ที่นั่งของโปรแกรมเต็มแล้ว", FOUNDING_CAPACITY_NOT_CONFIGURED: "ยังไม่ได้ตั้งจำนวนที่นั่ง", NOTE_REQUIRED: "ต้องระบุเหตุผล", APPLICATION_FINAL: "ตัดสินใบสมัครนี้ไปแล้ว", NOT_VERIFIED: "ผู้สมัครยังไม่ผ่านการตรวจสอบตามเงื่อนไขโปรแกรม", PROFILE_STATE_INVALID: "สถานะโปรไฟล์เปลี่ยนไปแล้ว", REWARDS_NOT_APPROVED: "ยังไม่ได้รับอนุมัติรางวัลจากเจ้าของระบบ", POLICY_OVERLAP: "ช่วงเวลามีผลทับกับเวอร์ชันอื่น", NOTICE_STATE_INVALID: "สถานะประกาศเปลี่ยนไปแล้ว" });

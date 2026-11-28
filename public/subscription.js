@@ -1,5 +1,6 @@
 import { el, button, card, empty, toast, select, table, datetime, field, form, modal, money } from "./ui.js";
 import { api, command } from "./api.js";
+import { termsCards, requestPlanChange } from "./terms.js";
 
 const stateText = { UNMANAGED: "ไม่จำกัด (ยังไม่ได้กำหนดแพ็กเกจ)", NONE: "ยังไม่มีแพ็กเกจ", TRIAL: "ทดลองใช้", ACTIVE: "ใช้งานอยู่", PAST_DUE: "เลยกำหนด (อยู่ในช่วงผ่อนผัน)", EXPIRED: "หมดอายุ (ดูข้อมูลได้ แก้ไขไม่ได้)", SUSPENDED: "ถูกระงับ", CANCELLED: "ยกเลิกแล้ว" };
 const featureText = { finance: "การเงินและเอกสาร", warranty: "การรับประกัน", retention: "การรักษาลูกค้าและเตือนบริการ", notification_settings: "ตั้งค่าการแจ้งเตือน", inventory: "สต็อกและจัดซื้อ", storefront: "หน้าร้านออนไลน์", branding: "แบรนด์ของกิจการ", analytics: "รายงานและวิเคราะห์", custom_domain: "โดเมนของกิจการ" };
@@ -22,10 +23,11 @@ export async function subscriptionView(ctx) {
       return el("li", { "data-usage": key }, `${limitText[key]}: ${used}${limit === null ? " (ไม่จำกัด)" : ` / ${limit}`}`);
     }))), card("ฟีเจอร์ในแพ็กเกจ", el("ul", { class: "plain-list" }, s.known_features.map((f) => el("li", { "data-feature": f }, `${s.features?.[f] ? "✓" : "✗"} ${featureText[f] || f}`)))));
   }
+  if (s.managed) root.append(...(await termsCards(ctx, owner, refresh)));
   if (owner && s.managed) {
     root.append(card("เปลี่ยนแพ็กเกจ", el("div", { class: "stack" },
       el("p", { class: "hint" }, "คุณเลือกแพ็กเกจที่ต้องการได้ แต่สิทธิ์ใช้งานจะเปลี่ยนเมื่อผู้ดูแลแพลตฟอร์มยืนยันการชำระเงิน อนุมัติทดลองใช้ หรืออนุมัติเป็นกรณีพิเศษเท่านั้น ไม่มีการตัดเงินอัตโนมัติ"),
-      s.self_service_plans.length ? el("div", { class: "row" }, s.self_service_plans.filter((p) => p.code !== s.plan.code).map((p) => button(`ขอเปลี่ยนเป็น ${p.name}`, async () => { await command("/subscription/change", { plan_code: p.code }); toast("ส่งคำขอแล้ว รอการยืนยันจากผู้ดูแลแพลตฟอร์ม"); await refresh(); }, "small"))) : el("p", { class: "hint" }, "ยังไม่มีแพ็กเกจที่เปิดให้เปลี่ยนด้วยตนเอง"),
+      s.self_service_plans.length ? el("div", { class: "row" }, s.self_service_plans.filter((p) => p.code !== s.plan.code).map((p) => button(`ขอเปลี่ยนเป็น ${p.name}`, async () => { try { await requestPlanChange(p, refresh); } catch (e) { toast(e.message); } }, "small"))) : el("p", { class: "hint" }, "ยังไม่มีแพ็กเกจที่เปิดให้เปลี่ยนด้วยตนเอง"),
       button("ส่งคำขอเปลี่ยนแพ็กเกจถึงผู้ดูแลแพลตฟอร์ม", () => {
         let m;
         m = modal("ขอเปลี่ยนแพ็กเกจ", form([field("รหัสแพ็กเกจที่ต้องการ", "plan_code"), field("หมายเหตุ", "note", { required: false })], async (data) => { await command("/subscription/requests", data); m.close(); toast("ส่งคำขอแล้ว"); await refresh(); }));

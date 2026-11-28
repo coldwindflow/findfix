@@ -3,6 +3,7 @@
 import { api, command } from "./api.js";
 import { claimDialog, claimStatus, withAmount } from "./claims.js";
 import { el, select, field, check, dialog, list, row, small, opts, satang, baht, when, day, labelOf, toast, card } from "./m04kit.js";
+import { publicProfilePanel, foundingPanel } from "./profile-panels.js";
 
 const part = { DRAFT: "ร่าง", SUBMITTED: "ส่งขออนุมัติแล้ว", ACTIVE: "ใช้งาน", SUSPENDED: "ถูกระงับ", WITHDRAWN: "ถอนตัว" };
 const ver = { UNVERIFIED: "ยังไม่ตรวจสอบ", PENDING_REVIEW: "รอตรวจสอบ", VERIFIED: "ตรวจสอบแล้ว", REJECTED: "ไม่ผ่าน" };
@@ -37,7 +38,7 @@ export async function providerPanels(io, refresh) {
       admin ? small("สร้างโปรไฟล์", () => dialog("สร้างโปรไฟล์ผู้ให้บริการ", [field("ชื่อที่แสดง", "display_name"), field("คำอธิบาย", "description", { required: false }), field("โทรศัพท์ติดต่อ", "contact_phone", { required: false })], (d) => io.send("/network/provider", d), "บันทึก", refresh), "primary") : el("p", { class: "hint" }, "เจ้าของหรือผู้ดูแลต้องสร้างโปรไฟล์"))));
     return root;
   }
-  if (admin) root.append(await providerStats(io));
+  if (admin) root.append(await providerStats(io), await foundingPanel(io, refresh), await publicProfilePanel(io, refresh));
   root.append(card("โปรไฟล์ผู้ให้บริการ", el("div", { class: "stack" },
     el("dl", { class: "details", "data-provider": profile.id }, ...[["ชื่อ", profile.display_name], ["ประเภท", profile.kind === "BUSINESS" ? "ผู้ให้บริการธุรกิจ" : "ช่างอิสระ"], ["การเข้าร่วม", labelOf(part, profile.participation)], ["การตรวจสอบ", `${labelOf(ver, profile.verification)}${profile.verification_method ? ` (${profile.verification_method === "SYNTHETIC_FIXTURE" ? "ข้อมูลทดสอบ" : "ตรวจโดยเจ้าหน้าที่"})` : ""}`], ["บริการ", profile.capabilities.map((c) => c.name).join(", ") || "-"], ["พื้นที่", profile.territories.join(", ") || "-"], ["โหมดรับงาน", `เสนอเจาะจง ${profile.work_mode.assigned_enabled ? "เปิด" : "ปิด"} · งานด่วนแลกเปลี่ยน ${profile.work_mode.flash_enabled ? "เปิด" : "ปิด"}`]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
     admin ? row(

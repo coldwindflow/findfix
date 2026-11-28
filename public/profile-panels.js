@@ -1,0 +1,54 @@
+// M06 Phases B and D (provider side): public profile management and the Founding Member Program, for business providers (tenant session) and independent technicians (network session).
+// Everything shown comes from the server; counts are real; nothing says "verified" unless the server says the verification is real; no benefit amount or promise is invented here.
+import { el, field, select, dialog, list, row, small, when, labelOf, toast, card, confirmDialog } from "./m04kit.js";
+
+const profileStatus = { DRAFT: "ฉบับร่าง (เห็นเฉพาะคุณ)", PENDING_REVIEW: "รอผู้ดูแลตรวจสอบ", PUBLISHED: "เผยแพร่แล้ว", UNPUBLISHED: "ยกเลิกการเผยแพร่", REJECTED: "ไม่ผ่านการตรวจ", TAKEN_DOWN: "ถูกถอดโดยผู้ดูแล" };
+const appStatus = { SUBMITTED: "ส่งใบสมัครแล้ว", UNDER_REVIEW: "กำลังพิจารณา", APPROVED: "อนุมัติแล้ว", REJECTED: "ไม่ผ่าน", WITHDRAWN: "ถอนใบสมัคร" };
+const memberStatus = { ACTIVE: "เป็นสมาชิก", SUSPENDED: "ระงับสิทธิ์ชั่วคราว", ENDED: "สิ้นสุดสิทธิ์" };
+const historyName = { GRANTED: "ได้รับสิทธิ์ตามนโยบายวันที่อนุมัติ", CONSENTED_TO_NEWER: "ยอมรับสิทธิ์ฉบับใหม่", SUSPENDED: "ระงับสิทธิ์", REINSTATED: "คืนสิทธิ์", ENDED: "สิ้นสุดสิทธิ์" };
+const eligibilityText = { PROVIDER_KIND_NOT_ELIGIBLE: "ประเภทผู้ให้บริการของคุณยังไม่เข้าเงื่อนไขโครงการ", PARTICIPATION_NOT_ACTIVE: "ต้องได้รับอนุมัติเข้าร่วมเครือข่ายก่อน", NOT_VERIFIED: "โครงการกำหนดให้ต้องผ่านการตรวจสอบยืนยันตัวตนก่อน" };
+
+export async function publicProfilePanel(io, refresh) {
+  let v;
+  try { v = await io.get("/network/public-profile"); } catch (e) {
+    if (e.code !== "PROVIDER_PROFILE_REQUIRED" && e.code !== "NOT_FOUND") return card("โปรไฟล์สาธารณะ", el("p", { class: "hint", role: "status" }, "ยังแสดงไม่ได้: " + e.message));
+    return card("โปรไฟล์สาธารณะ", el("p", { class: "hint" }, "สร้างโปรไฟล์ผู้ให้บริการก่อน แล้วจึงสร้างหน้าโปรไฟล์สาธารณะได้"));
+  }
+  const p = v.profile;
+  const editor = () => dialog(p ? "แก้ไขโปรไฟล์สาธารณะ" : "สร้างโปรไฟล์สาธารณะ", [
+    ...(p ? [] : [field("ชื่อลิงก์ (a-z 0-9 และ - ยาว 4–50 ตัว แก้ภายหลังไม่ได้)", "slug", { pattern: "[a-z0-9][a-z0-9\\-]{2,48}[a-z0-9]" })]),
+    field("หัวข้อแนะนำตัว (ไม่เกิน 140 ตัวอักษร)", "headline", { maxlength: 140, value: p?.headline || "" }), el("label", { class: "field" }, "แนะนำตัวและบริการ", el("textarea", { name: "about", required: true, maxlength: 2000 }, p?.about || ""))],
+  (d) => io.send("/network/public-profile", d, "PUT"), "บันทึกฉบับร่าง", refresh);
+  const rows = [["สถานะ", labelOf(profileStatus, p?.status) || "ยังไม่มีโปรไฟล์"], ["ลิงก์สาธารณะ", p ? `/api/public/providers/${p.slug}` : "-"], ["สถานะการยืนยัน", v.provider.publicly_verified ? "ยืนยันแล้วโดยการตรวจสอบจริง" : "ยังไม่ได้รับการยืนยันที่แสดงต่อสาธารณะ"], ["สถานะเครือข่าย", v.provider.participation]];
+  return card("โปรไฟล์สาธารณะ", el("div", { class: "stack", "data-public-profile": p?.status || "none" },
+    el("dl", { class: "details" }, ...rows.flatMap(([k, val]) => [el("dt", {}, k), el("dd", {}, val)])),
+    p?.review_note ? el("p", { class: "notice", role: "status" }, "หมายเหตุจากผู้ตรวจ: " + p.review_note) : null,
+    el("p", { class: "hint" }, "เปิดเผยต่อสาธารณะ: " + v.public_fields.join(", ") + ". ไม่เปิดเผย: " + v.private_fields.join(", ") + ". " + v.note),
+    row(small(p ? "แก้ไข" : "สร้างโปรไฟล์", editor, "primary"),
+      p && ["DRAFT", "REJECTED", "UNPUBLISHED"].includes(p.status) ? small("ส่งตรวจเพื่อเผยแพร่", () => io.send("/network/public-profile/submit", {}).then(() => { toast("ส่งให้ผู้ดูแลตรวจแล้ว"); return refresh(); }).catch((e) => toast(e.message)), "primary") : null,
+      p && ["PUBLISHED", "PENDING_REVIEW"].includes(p.status) ? small("ยกเลิกการเผยแพร่", () => confirmDialog("ยกเลิกการเผยแพร่?", "โปรไฟล์จะหายจากหน้าสาธารณะทันที ส่งตรวจใหม่ได้ภายหลัง", "ยกเลิกการเผยแพร่", async () => { await io.send("/network/public-profile/unpublish", {}); await refresh(); }), "danger") : null,
+      p ? small("เพิ่มผลงาน", () => dialog("เพิ่มผลงาน", [field("ชื่อผลงาน", "title", { maxlength: 120 }), field("รายละเอียด", "description", { required: false, maxlength: 1000 }), field("วันที่ทำงาน", "done_on", { type: "date", required: false })], (d) => io.send("/network/public-profile/portfolio", { title: d.title, description: d.description, done_on: d.done_on || undefined }), "บันทึก", refresh)) : null),
+    p ? list("ผลงาน", ["ชื่อ", "รายละเอียด", ""], v.portfolio.map((i) => [i.title, i.description || "-", small("ลบ", () => confirmDialog("ลบผลงานนี้?", i.title, "ลบ", async () => { await io.send(`/network/public-profile/portfolio/${i.id}/remove`, {}); await refresh(); }), "danger")]), "ยังไม่มีผลงาน") : null,
+    v.history.length ? list("ประวัติการตรวจสอบ", ["เวลา", "เหตุการณ์", "โดย"], v.history.slice(0, 8).map((h) => [when(h.at), h.action, h.actor_kind === "PLATFORM" ? "ผู้ดูแลแพลตฟอร์ม" : "คุณ"]), "-") : null));
+}
+
+export async function foundingPanel(io, refresh) {
+  let v;
+  try { v = await io.get("/network/founding"); } catch (e) { return card("โครงการ Founding Technician", el("p", { class: "hint", role: "status" }, "ยังแสดงไม่ได้: " + e.message)); }
+  const body = el("div", { class: "stack", "data-founding": v.member ? "member" : v.application ? v.application.status : v.open ? "open" : "closed" });
+  if (!v.open && !v.application && !v.member) body.append(el("p", { class: "hint" }, "ขณะนี้ยังไม่เปิดรับสมัครโครงการ ระบบจะแสดงปุ่มสมัครเมื่อเปิด"));
+  if (v.open && !v.application && !v.member) {
+    body.append(el("p", {}, `เปิดรับสมัคร: ${v.program.name}`));
+    if (v.eligibility_now?.length) body.append(el("p", { class: "notice", role: "status" }, v.eligibility_now.map((r) => labelOf(eligibilityText, r)).join(" · ")));
+    else body.append(row(small("สมัครเข้าร่วมโครงการ", () => dialog("สมัครเข้าร่วม Founding Technician", [el("label", { class: "field" }, "แนะนำตัวสั้น ๆ (ไม่บังคับ)", el("textarea", { name: "statement", maxlength: 1000 })), field("รหัสแนะนำจากเพื่อน (ไม่บังคับ)", "referral_code", { required: false, pattern: "[A-Z0-9]{8}" })],
+      (d) => io.send("/network/founding/apply", { statement: d.statement || undefined, referral_code: d.referral_code || undefined }), "ส่งใบสมัคร", refresh), "primary")));
+  }
+  if (v.application) body.append(el("p", {}, `ใบสมัครของคุณ: ${labelOf(appStatus, v.application.status)}${v.application.decision_note ? " · หมายเหตุ: " + v.application.decision_note : ""}`),
+    ["SUBMITTED", "UNDER_REVIEW"].includes(v.application.status) ? row(small("ถอนใบสมัคร", () => confirmDialog("ถอนใบสมัคร?", "ถอนแล้วจะสมัครซ้ำในโครงการเดิมไม่ได้", "ถอนใบสมัคร", async () => { await io.send("/network/founding/withdraw", {}); await refresh(); }), "danger")) : null);
+  if (v.member) {
+    body.append(el("p", {}, `สมาชิกลำดับที่ ${v.member.member_no} · ${labelOf(memberStatus, v.member.status)}`),
+      el("p", { class: "hint" }, "สิทธิ์ของคุณอ้างอิงนโยบายที่ใช้ในวันที่อนุมัติและไม่เปลี่ยนเองเมื่อมีนโยบายใหม่ การเปลี่ยนไปใช้ฉบับใหม่ต้องได้รับความยินยอมจากคุณ"),
+      list("ประวัติสิทธิ์", ["เวลา", "เหตุการณ์"], v.history.map((h) => [when(h.at), labelOf(historyName, h.action)]), "-"));
+  }
+  return card("โครงการ Founding Technician", body);
+}

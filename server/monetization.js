@@ -237,6 +237,11 @@ function installTenantMonetization(route) {
     await db.query("INSERT INTO subscription_events(tenant_id,actor_kind,actor_id,action,detail) VALUES($1,'tenant',$2,'terms_adopted',$3)", [ctx.tenant_id, ctx.user_id, { version: t.in_force.version }]);
     return { adopted: t.in_force.version, consent_id: c.id };
   });
+  route("get", "/api/subscription/plan-terms/:code", viewers, async (db, req) => {
+    const code = text(req.params.code, 40);
+    const v = (await db.query("SELECT id,version,body FROM public.policy_versions_for_plan($1)", [code])).rows[0];
+    return v ? { governed: true, policy_version_id: v.id, version: v.version, price_satang: v.body.price_satang ?? null, billing_period: v.body.billing_period ?? "MONTHLY", features: v.body.features, limits: v.body.limits } : { governed: false };
+  });
   route("get", "/api/promotions", viewers, async (db, req, ctx) => {
     const plan = (await db.query("SELECT p.code,t.created_at FROM subscriptions s JOIN plans p ON p.id=s.plan_id JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1", [ctx.tenant_id])).rows[0];
     const rows = (await db.query("SELECT * FROM public.promotions_in_force()")).rows;

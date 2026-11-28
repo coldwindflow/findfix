@@ -110,12 +110,14 @@ function installProfileOwner(route) {
     await log(db, p.id, "portfolio_added", ctx);
     return r;
   });
-  dual("delete", "/api/network/public-profile/portfolio/:id", async (db, req) => {
+  const removeItem = async (db, req) => {
     const p = await mine(db);
     const r = p && (await db.query("DELETE FROM public_portfolio_items WHERE provider_id=$1 AND id=$2 RETURNING 1", [p.id, uuid(req.params.id)])).rowCount;
     if (!r) fail(404, "NOT_FOUND");
     return { removed: true };
-  });
+  };
+  dual("delete", "/api/network/public-profile/portfolio/:id", removeItem);
+  dual("post", "/api/network/public-profile/portfolio/:id/remove", removeItem); // for clients that only issue POST/PUT
 }
 
 function installPlatformModeration(proute, audit) {
