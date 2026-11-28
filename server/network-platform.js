@@ -14,6 +14,7 @@ function install(proute, audit) {
   require("./partner-analytics").installPlatformAnalytics(proute);
   require("./acquisition").installPlatformAcquisition(proute, audit);
   require("./founding").installPlatformFounding(proute, audit);
+  require("./public-profiles").installPlatformModeration(proute, audit);
   require("./monetization").installPlatformMonetization(proute, audit);
   const read = ["admin", "support"], write = ["admin"];
   const log = (client, id, event, ctx, detail = {}) => client.query("INSERT INTO provider_events(provider_id,event,actor_kind,actor_id,detail) VALUES($1,$2,'platform',$3,$4)", [id, event, ctx.user_id, detail]);

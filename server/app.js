@@ -95,6 +95,8 @@ function createApp(db, config, dependencies = {}) {
   require("./acquisition").installPublicWaitlist(app, db);
   require("./founding").installPublicFounding(app, db);
   require("./founding").installFounding(route);
+  require("./public-profiles").installPublicDirectory(app, db);
+  require("./public-profiles").installProfileOwner(route);
   require("./monetization").installTenantMonetization(route);
   require("./integrations").installIntegrations(route, app, db);
   require("./representative").installRepresentative(route, config.origin);

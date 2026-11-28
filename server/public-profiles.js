@@ -1,0 +1,168 @@
+"use strict";
+// M06 Phase D: public technician/business profiles. Owners edit a PRIVATE draft; publication needs moderation by a platform administrator with the MODERATION_ADMIN scope (edits to a published
+// profile return it to review); the public side is a fixed projection from definer functions (no contact data, no internal ids); "verified" means real manual review, never the synthetic method;
+// ratings come from real published reviews only. The directory stays closed until the owner-only public_directory_active switch is on. Real KYC remains inactive.
+const { fail, text, uuid } = require("./lib");
+const { signedContext } = require("./security-context");
+const { rateLimit } = require("./auth");
+
+const optText = (v, n) => (v === undefined || v === null || v === "" ? "" : text(v, n));
+const needScope = async (client, scope) => { if (!(await client.query("SELECT public.has_platform_scope($1) AS ok", [scope])).rows[0].ok) fail(403, "SCOPE_REQUIRED"); };
+const SLUG = /^[a-z0-9][a-z0-9-]{2,48}[a-z0-9]$/;
+const REASONS = ["INACCURATE", "MISLEADING_VERIFICATION", "INAPPROPRIATE", "IMPERSONATION", "OTHER"];
+
+function installPublicDirectory(app, db) {
+  const wrap = (fn) => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
+  const asPublic = (fn) => db.tx(null, async (c) => { await signedContext(c, {}, { kind: "system", scope: "public_profile" }); return fn(c); });
+  app.get("/api/public/providers", wrap(async (req, res) => {
+    await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
+    const q = req.query, lim = Math.min(Math.max(Number(q.limit) || 20, 1), 50), off = Math.max(Number(q.offset) || 0, 0);
+    const out = await asPublic(async (c) => {
+      if (!(await c.query("SELECT public.public_directory_open() AS o")).rows[0].o) return { open: false, items: [] };
+      const rows = (await c.query("SELECT public.public_provider_directory($1,$2,$3,$4,$5,$6) AS card", [q.category ? String(q.category).slice(0, 40) : null, q.region ? String(q.region).slice(0, 40) : null, q.verified === "true", q.q ? String(q.q).slice(0, 80) : null, lim, off])).rows;
+      return { open: true, items: rows.map((r) => r.card), limit: lim, offset: off };
+    });
+    res.json(out);
+  }));
+  app.get("/api/public/providers/:slug", wrap(async (req, res) => {
+    await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
+    const d = await asPublic(async (c) => (await c.query("SELECT public.public_provider_detail($1) AS d", [String(req.params.slug).slice(0, 60)])).rows[0].d);
+    if (!d) return res.status(404).json({ error: "NOT_FOUND" });
+    res.json(d);
+  }));
+  app.post("/api/public/providers/:slug/report", wrap(async (req, res) => {
+    await rateLimit(db.pool, `profile-report:${req.ip}`, 5, 3600, "TOO_MANY_REQUESTS");
+    if (!REASONS.includes(req.body?.reason)) fail(400, "INVALID_REASON");
+    const slug = String(req.params.slug).slice(0, 60);
+    await rateLimit(db.pool, `profile-report:${slug}:${req.ip}`, 2, 86400, "TOO_MANY_REQUESTS");
+    await asPublic(async (c) => {
+      const id = (await c.query("SELECT public.public_provider_id($1) AS id", [slug])).rows[0].id;
+      if (!id) fail(404, "NOT_FOUND");
+      await c.query("INSERT INTO profile_reports(provider_id,reason,details) VALUES($1,$2,$3)", [id, req.body.reason, optText(req.body.details, 1000)]);
+    });
+    res.status(201).json({ received: true });
+  }));
+}
+
+function installProfileOwner(route) {
+  const dual = (m, p, h) => route(m, p, ["owner", "admin"], h, { network: true });
+  const mine = async (db) => (await db.query("SELECT id,kind,participation,verification,verification_method,display_name FROM provider_profiles ORDER BY created_at LIMIT 1")).rows[0];
+  const log = (db, provider, action, ctx, detail = {}) => db.query("INSERT INTO profile_moderation_events(provider_id,action,actor_kind,actor_id,detail) VALUES($1,$2,'OWNER',$3,$4)", [provider, action, ctx.user_id, detail]);
+  const view = async (db) => {
+    const p = await mine(db);
+    if (!p) fail(404, "PROVIDER_PROFILE_REQUIRED");
+    const prof = (await db.query("SELECT slug,headline,about,status,review_note,reviewed_at,published_at,version FROM public_profiles WHERE provider_id=$1", [p.id])).rows[0] || null;
+    return {
+      provider: { name: p.display_name, kind: p.kind, participation: p.participation, verification: p.verification, publicly_verified: p.verification === "VERIFIED" && p.verification_method === "MANUAL_REVIEW" },
+      profile: prof, portfolio: (await db.query("SELECT id,title,description,done_on::text AS done_on FROM public_portfolio_items WHERE provider_id=$1 ORDER BY created_at DESC", [p.id])).rows,
+      history: (await db.query("SELECT at,action,actor_kind,detail FROM profile_moderation_events WHERE provider_id=$1 ORDER BY seq DESC LIMIT 30", [p.id])).rows,
+      public_fields: ["slug", "name", "kind", "headline", "about", "categories", "regions", "portfolio", "verified qualifications", "real published review average and count"],
+      private_fields: ["contact details", "internal identifiers", "unverified or pending qualifications", "financial data", "job and customer data"],
+      note: "Everything outside public_fields stays private. Edits to a published profile return it to moderator review before they show.",
+    };
+  };
+  dual("get", "/api/network/public-profile", async (db) => view(db));
+  dual("put", "/api/network/public-profile", async (db, req, ctx) => {
+    const p = await mine(db);
+    if (!p) fail(404, "PROVIDER_PROFILE_REQUIRED");
+    const cur = (await db.query("SELECT * FROM public_profiles WHERE provider_id=$1", [p.id])).rows[0];
+    const headline = optText(req.body.headline, 140), about = optText(req.body.about, 2000);
+    if (!cur) {
+      const slug = String(req.body.slug || "");
+      if (!SLUG.test(slug)) fail(400, "INVALID_SLUG");
+      try { await db.query("INSERT INTO public_profiles(provider_id,slug,headline,about) VALUES($1,$2,$3,$4)", [p.id, slug, headline, about]); } catch (e) { if (e.code === "23505") fail(409, "SLUG_TAKEN"); throw e; }
+      await log(db, p.id, "draft_created", ctx);
+    } else {
+      if (req.body.slug && req.body.slug !== cur.slug) fail(409, "SLUG_IMMUTABLE"); // links must not silently change identity
+      const next = ["PUBLISHED"].includes(cur.status) ? "PENDING_REVIEW" : cur.status === "REJECTED" ? "DRAFT" : cur.status;
+      await db.query("UPDATE public_profiles SET headline=$2,about=$3,status=$4,version=version+1,updated_at=now() WHERE provider_id=$1", [p.id, headline, about, next]);
+      await log(db, p.id, cur.status === "PUBLISHED" ? "edited_returned_to_review" : "draft_edited", ctx);
+    }
+    return view(db);
+  });
+  dual("post", "/api/network/public-profile/submit", async (db, req, ctx) => {
+    const p = await mine(db);
+    if (!p) fail(404, "PROVIDER_PROFILE_REQUIRED");
+    const cur = (await db.query("SELECT * FROM public_profiles WHERE provider_id=$1", [p.id])).rows[0];
+    if (!cur) fail(404, "NOT_FOUND");
+    if (!["DRAFT", "REJECTED", "UNPUBLISHED"].includes(cur.status)) fail(409, "PROFILE_STATE_INVALID");
+    if (!cur.headline || !cur.about) fail(409, "PROFILE_INCOMPLETE");
+    if (p.participation !== "ACTIVE") fail(409, "PROVIDER_NOT_ACTIVE"); // only approved network participants can be listed
+    await db.query("UPDATE public_profiles SET status='PENDING_REVIEW',updated_at=now() WHERE provider_id=$1", [p.id]);
+    await log(db, p.id, "submitted", ctx);
+    return { status: "PENDING_REVIEW" };
+  });
+  dual("post", "/api/network/public-profile/unpublish", async (db, req, ctx) => {
+    const p = await mine(db);
+    const r = p && (await db.query("UPDATE public_profiles SET status='UNPUBLISHED',updated_at=now() WHERE provider_id=$1 AND status IN ('PUBLISHED','PENDING_REVIEW') RETURNING 1", [p.id])).rowCount;
+    if (!r) fail(404, "NOT_FOUND");
+    await log(db, p.id, "unpublished", ctx);
+    return { status: "UNPUBLISHED" };
+  });
+  dual("post", "/api/network/public-profile/portfolio", async (db, req, ctx) => {
+    const p = await mine(db);
+    if (!p) fail(404, "PROVIDER_PROFILE_REQUIRED");
+    if (!(await db.query("SELECT 1 FROM public_profiles WHERE provider_id=$1", [p.id])).rowCount) fail(409, "PROFILE_DRAFT_REQUIRED");
+    const done = req.body.done_on ? String(req.body.done_on) : null;
+    if (done && !/^\d{4}-\d{2}-\d{2}$/.test(done)) fail(400, "INVALID_DATE");
+    const r = (await db.query("INSERT INTO public_portfolio_items(provider_id,title,description,done_on) VALUES($1,$2,$3,$4) RETURNING id", [p.id, text(req.body.title, 120), optText(req.body.description, 1000), done])).rows[0];
+    await db.query("UPDATE public_profiles SET status=CASE WHEN status='PUBLISHED' THEN 'PENDING_REVIEW' ELSE status END,updated_at=now() WHERE provider_id=$1", [p.id]);
+    await log(db, p.id, "portfolio_added", ctx);
+    return r;
+  });
+  dual("delete", "/api/network/public-profile/portfolio/:id", async (db, req) => {
+    const p = await mine(db);
+    const r = p && (await db.query("DELETE FROM public_portfolio_items WHERE provider_id=$1 AND id=$2 RETURNING 1", [p.id, uuid(req.params.id)])).rowCount;
+    if (!r) fail(404, "NOT_FOUND");
+    return { removed: true };
+  });
+}
+
+function installPlatformModeration(proute, audit) {
+  const read = ["admin", "support"], write = ["admin"], S = "MODERATION_ADMIN";
+  const ev = (c, provider, action, ctx, detail = {}) => c.query("INSERT INTO profile_moderation_events(provider_id,action,actor_kind,actor_id,detail) VALUES($1,$2,'PLATFORM',$3,$4)", [provider, action, ctx.user_id, detail]);
+  proute("get", "/api/platform/moderation/profiles", read, async (client, req) => {
+    await needScope(client, S);
+    return (await client.query(`SELECT u.provider_id,u.slug,u.headline,u.about,u.status,u.updated_at,p.display_name,p.kind,p.participation,p.verification,p.verification_method,
+        (SELECT count(*)::int FROM public_portfolio_items i WHERE i.provider_id=u.provider_id) AS portfolio_items,(SELECT count(*)::int FROM profile_reports r WHERE r.provider_id=u.provider_id AND r.status='OPEN') AS open_reports
+      FROM public_profiles u JOIN provider_profiles p ON p.id=u.provider_id WHERE ($1::text IS NULL OR u.status=$1) ORDER BY u.updated_at DESC LIMIT 300`, [req.query.status ? String(req.query.status) : null])).rows;
+  });
+  proute("post", "/api/platform/moderation/profiles/:id/decide", write, async (client, req, ctx) => {
+    await needScope(client, S);
+    const u = (await client.query("SELECT * FROM public_profiles WHERE provider_id=$1 FOR UPDATE", [uuid(req.params.id)])).rows[0];
+    if (!u) fail(404, "NOT_FOUND");
+    const d = req.body.decision, note = optText(req.body.note, 500);
+    const set = async (status, extra = "") => client.query(`UPDATE public_profiles SET status=$2,review_note=$3,reviewed_by=$4,reviewed_at=now()${extra},updated_at=now() WHERE provider_id=$1`, [u.provider_id, status, note || null, ctx.user_id]);
+    if (d === "APPROVE") {
+      if (u.status !== "PENDING_REVIEW") fail(409, "PROFILE_STATE_INVALID");
+      await set("PUBLISHED", ",published_at=COALESCE(published_at,now())");
+    } else if (d === "REJECT") {
+      if (u.status !== "PENDING_REVIEW") fail(409, "PROFILE_STATE_INVALID");
+      if (!note) fail(400, "NOTE_REQUIRED");
+      await set("REJECTED");
+    } else if (d === "TAKEDOWN") {
+      if (!["PUBLISHED", "PENDING_REVIEW", "UNPUBLISHED"].includes(u.status)) fail(409, "PROFILE_STATE_INVALID");
+      if (!note) fail(400, "NOTE_REQUIRED");
+      await set("TAKEN_DOWN");
+    } else if (d === "RESTORE") {
+      if (u.status !== "TAKEN_DOWN") fail(409, "PROFILE_STATE_INVALID");
+      await set("UNPUBLISHED"); // the owner resubmits for review; a takedown is never silently reversed to public
+    } else fail(400, "INVALID_DECISION");
+    await ev(client, u.provider_id, "moderation_" + d.toLowerCase(), ctx, { note });
+    await audit(client, ctx, "profile.moderation_" + d.toLowerCase(), null, { provider: u.provider_id });
+    return { provider_id: u.provider_id, decision: d };
+  });
+  proute("get", "/api/platform/moderation/reports", read, async (client, req) => {
+    await needScope(client, S);
+    return (await client.query("SELECT r.id,r.provider_id,u.slug,p.display_name,r.reason,r.details,r.status,r.created_at,r.handled_at,r.handling_note FROM profile_reports r JOIN provider_profiles p ON p.id=r.provider_id LEFT JOIN public_profiles u ON u.provider_id=r.provider_id WHERE ($1::text IS NULL OR r.status=$1) ORDER BY r.created_at DESC LIMIT 300", [req.query.status ? String(req.query.status) : null])).rows;
+  });
+  proute("post", "/api/platform/moderation/reports/:id/handle", write, async (client, req, ctx) => {
+    await needScope(client, S);
+    if (!["DISMISSED", "ACTIONED"].includes(req.body.status)) fail(400, "INVALID_STATUS");
+    const r = await client.query("UPDATE profile_reports SET status=$2,handled_by=$3,handled_at=now(),handling_note=$4 WHERE id=$1 AND status='OPEN' RETURNING provider_id", [uuid(req.params.id), req.body.status, ctx.user_id, text(req.body.note, 500)]);
+    if (!r.rowCount) fail(404, "NOT_FOUND");
+    await ev(client, r.rows[0].provider_id, "report_" + req.body.status.toLowerCase(), ctx);
+    return { id: req.params.id, status: req.body.status };
+  });
+}
+module.exports = { installPublicDirectory, installProfileOwner, installPlatformModeration };
