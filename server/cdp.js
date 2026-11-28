@@ -1,0 +1,255 @@
+"use strict";
+// M04 Phase I: customer-data-platform FOUNDATION on synthetic data. The platform profile belongs to an authenticated network user and holds identifier HASHES;
+// it links to tenant CRM records only through verified evidence (account ownership, a user-issued link code, or a reviewed candidate). Consent, withdrawal,
+// suppression, access/export/deletion requests and audit are explicit and append-only. Nothing here sends a message, runs a campaign, or projects tenant data:
+// projection grants can be recorded and authorized but cannot run (cdp_projection_active is off and owner-only).
+const crypto = require("node:crypto");
+const { fail, text, integer, uuid, hash, token, audit } = require("./lib");
+const { signedContext } = require("./security-context");
+
+const CHANNELS = ["EMAIL", "SMS", "LINE", "PUSH", "IN_APP"];
+const idHash = (kind, value) => crypto.createHmac("sha256", Buffer.from(process.env.TRACKING_LINK_KEY || process.env.CONTEXT_SIGNING_KEY || "", "hex")).update(`${kind}:${String(value).trim().toLowerCase()}`).digest("hex");
+const trail = (db, actorKind, actorId, profileId, action, detail = {}) => db.query("INSERT INTO cdp_audit(actor_kind,actor_id,profile_id,action,detail) VALUES($1,$2,$3,$4,$5)", [actorKind, actorId, profileId, action, detail]);
+async function ensureProfile(db, ctx) {
+  let p = (await db.query("SELECT id FROM cdp_profiles WHERE user_id=$1", [ctx.user_id])).rows[0];
+  if (!p) {
+    p = (await db.query("INSERT INTO cdp_profiles(user_id) VALUES($1) RETURNING id", [ctx.user_id])).rows[0];
+    const email = (await db.query("SELECT email FROM users WHERE id=$1", [ctx.user_id])).rows[0].email;
+    // The account email is verified by the authenticated login itself.
+    await db.query("INSERT INTO cdp_identifiers(profile_id,kind,value_hash,verified,verification_method,verified_at) VALUES($1,'EMAIL',$2,true,'ACCOUNT_LOGIN',now()) ON CONFLICT DO NOTHING", [p.id, idHash("EMAIL", email)]).catch(() => {});
+    await trail(db, "USER", ctx.user_id, p.id, "profile.created");
+  }
+  const erased = (await db.query("SELECT erased_at FROM cdp_profiles WHERE id=$1", [p.id])).rows[0].erased_at;
+  if (erased) fail(410, "PROFILE_ERASED");
+  return p.id;
+}
+const currentConsents = (db, profile) => db.query(`SELECT DISTINCT ON (purpose_code,channel) purpose_code,channel,status,legal_basis,notice_version,source,recorded_at FROM cdp_consents WHERE profile_id=$1 ORDER BY purpose_code,channel,recorded_at DESC,id DESC`, [profile]).then((r) => r.rows);
+async function exportOf(db, ctx, profile) {
+  const q = async (sql) => (await db.query(sql, [profile])).rows;
+  return {
+    generated_at: new Date().toISOString(),
+    profile: { id: profile, user_id: ctx.user_id },
+    identifiers: await q("SELECT kind,verified,verification_method,verified_at,created_at FROM cdp_identifiers WHERE profile_id=$1"),
+    note_identifiers: "Identifier values are stored only as keyed hashes; the originals are the ones you gave us.",
+    links: await q("SELECT l.tenant_id,l.customer_id,l.basis,l.linked_at,l.unlinked_at,l.unlinked_reason,l.provenance FROM cdp_links l WHERE l.profile_id=$1 ORDER BY l.linked_at"),
+    consents: await q("SELECT purpose_code,channel,status,legal_basis,notice_version,source,recorded_at FROM cdp_consents WHERE profile_id=$1 ORDER BY recorded_at"),
+    suppressions: await q("SELECT scope,purpose_code,channel,reason,created_at,lifted_at FROM cdp_suppressions WHERE profile_id=$1 ORDER BY created_at"),
+    requests: await q("SELECT kind,status,requested_at,handled_at,outcome_note FROM cdp_requests WHERE profile_id=$1 ORDER BY requested_at"),
+    audit: await q("SELECT at,actor_kind,action,detail FROM cdp_audit WHERE profile_id=$1 ORDER BY seq"),
+  };
+}
+
+function installCdp(route, app, db) {
+  const runner = require("./network").runner(db);
+  const net = (method, url, handler) => app[method](url, (req, res, next) => runner(req, res, next, handler));
+  const staff = ["owner", "admin"];
+  const syntheticAllowed = async (client) => (await client.query("SELECT public.synthetic_verification_allowed() AS a")).rows[0].a;
+
+  // ---------- the data subject (network user) ----------
+  net("get", "/api/network/privacy", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    const q = async (sql) => (await client.query(sql, [profile])).rows;
+    return {
+      profile_id: profile,
+      identifiers: await q("SELECT id,kind,verified,verification_method FROM cdp_identifiers WHERE profile_id=$1 ORDER BY created_at"),
+      links: await q("SELECT l.id,l.tenant_id,l.customer_id,l.basis,l.linked_at,l.unlinked_at FROM cdp_links l WHERE l.profile_id=$1 ORDER BY l.linked_at"),
+      consents: await currentConsents(client, profile),
+      suppressions: await q("SELECT id,scope,purpose_code,channel,reason,created_at,lifted_at FROM cdp_suppressions WHERE profile_id=$1 ORDER BY created_at DESC"),
+      requests: await q("SELECT id,kind,status,requested_at,handled_at,outcome_note FROM cdp_requests WHERE profile_id=$1 ORDER BY requested_at DESC"),
+      purposes: (await client.query("SELECT code,name,category,requires_consent FROM cdp_purposes WHERE active ORDER BY name")).rows,
+      tenant_customers: (await client.query("SELECT tenant_id,tenant_name,customer_id FROM public.cdp_my_tenant_customers()")).rows,
+    };
+  });
+  net("get", "/api/network/privacy/export", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    await trail(client, "USER", ctx.user_id, profile, "export.self_service");
+    return exportOf(client, ctx, profile);
+  });
+  // A phone number is stored only as a hash and stays UNVERIFIED (never used to merge) until a real verification exists; the fixture exists for synthetic tests only.
+  net("post", "/api/network/privacy/identifiers", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    const kind = req.body.kind === "EMAIL" ? "EMAIL" : "PHONE";
+    const r = await client.query("INSERT INTO cdp_identifiers(profile_id,kind,value_hash) VALUES($1,$2,$3) RETURNING id,kind,verified", [profile, kind, idHash(kind, text(req.body.value, 254))]);
+    await trail(client, "USER", ctx.user_id, profile, "identifier.added", { kind });
+    return r.rows[0];
+  });
+  net("post", "/api/network/privacy/identifiers/:id/verify", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    if (!(await syntheticAllowed(client))) fail(409, "VERIFICATION_UNAVAILABLE");
+    if (String(req.body.code) !== "000000") fail(400, "INVALID_CODE");
+    let r;
+    try {
+      r = await client.query("UPDATE cdp_identifiers SET verified=true,verification_method='ONE_TIME_CODE_FIXTURE',verified_at=now() WHERE id=$1 AND profile_id=$2 AND NOT verified RETURNING id,kind", [uuid(req.params.id), profile]);
+    } catch (e) {
+      if (e.code === "23505") fail(409, "IDENTIFIER_VERIFIED_ELSEWHERE");
+      throw e;
+    }
+    if (!r.rowCount) fail(404, "NOT_FOUND");
+    await trail(client, "USER", ctx.user_id, profile, "identifier.verified", { kind: r.rows[0].kind, method: "ONE_TIME_CODE_FIXTURE" });
+    return { id: r.rows[0].id, verified: true };
+  });
+  net("post", "/api/network/privacy/consents", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx), b = req.body;
+    if (!CHANNELS.includes(b.channel)) fail(400, "INVALID_CHANNEL");
+    if (!["GRANTED", "WITHDRAWN"].includes(b.status)) fail(400, "INVALID_STATUS");
+    const purpose = (await client.query("SELECT code,requires_consent FROM cdp_purposes WHERE code=$1 AND active", [text(b.purpose_code, 40)])).rows[0];
+    if (!purpose) fail(404, "PURPOSE_NOT_FOUND");
+    const r = await client.query("INSERT INTO cdp_consents(profile_id,purpose_code,channel,status,legal_basis,notice_version,source,recorded_by_kind,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7,'USER',$8) RETURNING id,status,recorded_at", [profile, purpose.code, b.channel, b.status, ["CONSENT", "CONTRACT", "LEGITIMATE_INTEREST", "LEGAL_OBLIGATION"].includes(b.legal_basis) ? b.legal_basis : "CONSENT", text(b.notice_version, 40), text(b.source ?? "privacy_page", 80), ctx.user_id]);
+    await trail(client, "USER", ctx.user_id, profile, "consent." + b.status.toLowerCase(), { purpose: purpose.code, channel: b.channel, notice_version: b.notice_version });
+    return r.rows[0];
+  });
+  net("post", "/api/network/privacy/suppressions", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx), b = req.body;
+    if (!["GLOBAL", "PURPOSE", "CHANNEL"].includes(b.scope)) fail(400, "INVALID_SCOPE");
+    const r = await client.query("INSERT INTO cdp_suppressions(profile_id,scope,purpose_code,channel,reason,created_by_kind) VALUES($1,$2,$3,$4,$5,'USER') RETURNING id,scope", [profile, b.scope, b.scope === "PURPOSE" ? text(b.purpose_code, 40) : null, b.scope === "CHANNEL" ? (CHANNELS.includes(b.channel) ? b.channel : fail(400, "INVALID_CHANNEL")) : null, text(b.reason ?? "ผู้ใช้ขอปิดรับ", 300)]);
+    await trail(client, "USER", ctx.user_id, profile, "suppression.created", { scope: b.scope });
+    return r.rows[0];
+  });
+  net("post", "/api/network/privacy/suppressions/:id/lift", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    const r = await client.query("UPDATE cdp_suppressions SET lifted_at=now(),lifted_by=$3 WHERE id=$1 AND profile_id=$2 AND lifted_at IS NULL RETURNING id", [uuid(req.params.id), profile, ctx.user_id]);
+    if (!r.rowCount) fail(404, "NOT_FOUND");
+    await trail(client, "USER", ctx.user_id, profile, "suppression.lifted", { id: r.rows[0].id });
+    return { lifted: true };
+  });
+  net("get", "/api/network/privacy/eligibility", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    return (await client.query("SELECT public.cdp_eligible($1,$2,$3) AS r", [profile, String(req.query.purpose || ""), String(req.query.channel || "")])).rows[0].r;
+  });
+  // Linking: (a) the user links a customer record of their own account; (b) the user issues a one-time code for a tenant to present; (c) the user proposes an ambiguous match for review.
+  net("post", "/api/network/privacy/links", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    const mine = (await client.query("SELECT tenant_id,customer_id FROM public.cdp_my_tenant_customers() WHERE tenant_id=$1 AND customer_id=$2", [uuid(req.body.tenant_id), uuid(req.body.customer_id)])).rows[0];
+    if (!mine) fail(404, "NOT_FOUND");
+    const r = await client.query("INSERT INTO cdp_links(profile_id,tenant_id,customer_id,basis,provenance,linked_by_kind) VALUES($1,$2,$3,'ACCOUNT_OWNER',$4,'USER') RETURNING id,basis", [profile, mine.tenant_id, mine.customer_id, { evidence: "authenticated account owns the customer record", at: new Date().toISOString() }]);
+    await trail(client, "USER", ctx.user_id, profile, "link.created", { basis: "ACCOUNT_OWNER" });
+    return r.rows[0];
+  });
+  net("post", "/api/network/privacy/links/:id/unlink", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    const r = await client.query("UPDATE cdp_links SET unlinked_at=now(),unlinked_reason=$3 WHERE id=$1 AND profile_id=$2 AND unlinked_at IS NULL RETURNING id", [uuid(req.params.id), profile, text(req.body.reason, 300)]);
+    if (!r.rowCount) fail(404, "NOT_FOUND");
+    await trail(client, "USER", ctx.user_id, profile, "link.unlinked", { id: r.rows[0].id });
+    return { unlinked: true };
+  });
+  net("post", "/api/network/privacy/link-codes", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    const tenant = uuid(req.body.tenant_id), code = token().slice(0, 16);
+    await client.query("INSERT INTO cdp_link_codes(code_hash,profile_id,tenant_id) VALUES($1,$2,$3)", [hash(code), profile, tenant]);
+    await trail(client, "USER", ctx.user_id, profile, "link_code.issued", { tenant });
+    return { code, expires_in_hours: 24, note: "Give this code only to the business you want to link with." };
+  });
+  net("post", "/api/network/privacy/match-proposals", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    const r = await client.query("INSERT INTO cdp_match_candidates(profile_id,tenant_id,customer_id,evidence,proposed_by) VALUES($1,$2,$3,$4,$5) RETURNING id,status", [profile, uuid(req.body.tenant_id), uuid(req.body.customer_id), { matched_on: Array.isArray(req.body.matched_on) ? req.body.matched_on.slice(0, 5).map(String) : [], note: String(req.body.note || "").slice(0, 300), verified: false }, ctx.user_id]);
+    await trail(client, "USER", ctx.user_id, profile, "candidate.proposed", { status: "PENDING_REVIEW" });
+    return r.rows[0];
+  });
+  net("post", "/api/network/privacy/requests", async (client, req, ctx) => {
+    const profile = await ensureProfile(client, ctx);
+    if (!["ACCESS", "EXPORT", "DELETION", "CORRECTION"].includes(req.body.kind)) fail(400, "INVALID_KIND");
+    const r = await client.query("INSERT INTO cdp_requests(profile_id,kind,details) VALUES($1,$2,$3) RETURNING id,kind,status", [profile, req.body.kind, req.body.details ? text(req.body.details, 2000) : null]);
+    await trail(client, "USER", ctx.user_id, profile, "request.received", { kind: req.body.kind });
+    return r.rows[0];
+  });
+
+  // ---------- tenant CRM (tenant staff): link by code, review candidates, import, projection grants, attribution ----------
+  route("post", "/api/crm/identity-link", staff, async (client, req, ctx) => {
+    const code = (await client.query("SELECT code_hash,profile_id FROM cdp_link_codes WHERE code_hash=$1 AND tenant_id=$2 AND used_at IS NULL AND expires_at>now() FOR UPDATE", [hash(text(req.body.code, 40)), ctx.tenant_id])).rows[0];
+    if (!code) fail(404, "NOT_FOUND");
+    if (!(await client.query("SELECT 1 FROM customers WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(req.body.customer_id)])).rowCount) fail(404, "NOT_FOUND");
+    const r = await client.query("INSERT INTO cdp_links(profile_id,tenant_id,customer_id,basis,provenance,linked_by_kind) VALUES($1,$2,$3,'USER_LINK_CODE',$4,'TENANT_STAFF') RETURNING id,basis", [code.profile_id, ctx.tenant_id, req.body.customer_id, { evidence: "one-time code issued by the user", staff: ctx.user_id }]);
+    await client.query("UPDATE cdp_link_codes SET used_at=now() WHERE code_hash=$1", [code.code_hash]);
+    await audit(client, ctx, "crm.identity_linked", r.rows[0].id, { basis: "USER_LINK_CODE" });
+    return r.rows[0];
+  });
+  route("get", "/api/crm/identity-candidates", staff, async (client, req, ctx) => (await client.query("SELECT id,customer_id,evidence,status,proposed_at,decided_at,decision_note FROM cdp_match_candidates WHERE tenant_id=$1 ORDER BY proposed_at DESC LIMIT 100", [ctx.tenant_id])).rows);
+  route("post", "/api/crm/identity-candidates/:id/decide", staff, async (client, req, ctx) => {
+    if (!["CONFIRMED", "REJECTED"].includes(req.body.decision)) fail(400, "INVALID_DECISION");
+    const c = (await client.query("SELECT * FROM cdp_match_candidates WHERE id=$1 AND tenant_id=$2 AND status='PENDING_REVIEW' FOR UPDATE", [uuid(req.params.id), ctx.tenant_id])).rows[0];
+    if (!c) fail(404, "NOT_FOUND");
+    await client.query("UPDATE cdp_match_candidates SET status=$2,decided_by=$3,decided_at=now(),decision_note=$4 WHERE id=$1", [c.id, req.body.decision, ctx.user_id, text(req.body.note, 500)]);
+    if (req.body.decision === "CONFIRMED") await client.query("INSERT INTO cdp_links(profile_id,tenant_id,customer_id,basis,provenance,linked_by_kind) VALUES($1,$2,$3,'REVIEWED_CANDIDATE',$4,'TENANT_STAFF')", [c.profile_id, c.tenant_id, c.customer_id, { evidence: "tenant staff reviewed the proposed match", candidate: c.id }]);
+    await audit(client, ctx, "crm.identity_candidate_" + req.body.decision.toLowerCase(), c.id);
+    return { id: c.id, status: req.body.decision };
+  });
+  route("get", "/api/crm/identity-links", staff, async (client, req, ctx) => (await client.query("SELECT id,customer_id,basis,linked_at,unlinked_at FROM cdp_links WHERE tenant_id=$1 ORDER BY linked_at DESC LIMIT 200", [ctx.tenant_id])).rows);
+  route("post", "/api/crm/import", staff, async (client, req, ctx) => {
+    if (!Array.isArray(req.body.rows) || req.body.rows.length < 1 || req.body.rows.length > 500) fail(400, "INVALID_ROWS");
+    const imp = (await client.query("INSERT INTO crm_imports(tenant_id,imported_by,source_label,row_count) VALUES($1,$2,$3,$4) RETURNING id", [ctx.tenant_id, ctx.user_id, text(req.body.source_label, 120), req.body.rows.length])).rows[0];
+    for (const row of req.body.rows) await client.query("INSERT INTO customers(tenant_id,name,phone,email,import_id) VALUES($1,$2,$3,$4,$5)", [ctx.tenant_id, text(row.name, 200), String(row.phone || "").slice(0, 50), String(row.email || "").slice(0, 254), imp.id]);
+    await audit(client, ctx, "crm.imported", imp.id, { rows: req.body.rows.length });
+    return { import_id: imp.id, imported: req.body.rows.length, platform_marketing_basis: "NONE", note: "Imported customers are tenant records only; they carry no platform marketing permission and create no platform profile." };
+  });
+  route("post", "/api/crm/projection-grants", staff, async (client, req, ctx) => {
+    const r = await client.query("INSERT INTO cdp_projection_grants(tenant_id,purpose_code,fields,legal_basis_note,proposed_by) VALUES($1,$2,$3,$4,$5) RETURNING id,status", [ctx.tenant_id, text(req.body.purpose_code, 40), Array.isArray(req.body.fields) ? req.body.fields.map(String) : [], text(req.body.legal_basis_note, 1000), ctx.user_id]);
+    await audit(client, ctx, "crm.projection_proposed", r.rows[0].id);
+    return { ...r.rows[0], active: false, note: "A grant records authorization only. No data is projected while projection is inactive." };
+  });
+  route("get", "/api/crm/projection-grants", staff, async (client, req, ctx) => (await client.query("SELECT id,purpose_code,fields,status,authorized_at,revoked_at FROM cdp_projection_grants WHERE tenant_id=$1 ORDER BY authorized_at NULLS LAST", [ctx.tenant_id])).rows);
+  route("post", "/api/crm/projection-grants/:id/revoke", staff, async (client, req, ctx) => {
+    const r = await client.query("UPDATE cdp_projection_grants SET status='REVOKED',revoked_at=now() WHERE tenant_id=$1 AND id=$2 AND status<>'REVOKED' RETURNING id", [ctx.tenant_id, uuid(req.params.id)]);
+    if (!r.rowCount) fail(404, "NOT_FOUND");
+    await audit(client, ctx, "crm.projection_revoked", r.rows[0].id);
+    return { revoked: true };
+  });
+  route("get", "/api/attribution/summary", ["owner", "admin", "accountant"], async (client, req, ctx) => ({
+    definition: "Attribution facts are recorded when a job is created, separately from job source, campaign and referral. A repeat booking with the original business stays attributed to it.",
+    rows: (await client.query("SELECT kind,channel,count(*)::int AS jobs,count(*) FILTER (WHERE commission_exempt)::int AS commission_exempt FROM attribution_events WHERE tenant_id=$1 GROUP BY kind,channel ORDER BY kind,channel", [ctx.tenant_id])).rows,
+  }));
+}
+
+// ---------- platform privacy administration ----------
+function installPlatformCdp(proute, audit) {
+  const read = ["admin", "support"], write = ["admin"];
+  proute("get", "/api/platform/cdp/overview", read, async (client) => ({
+    profiles: (await client.query("SELECT count(*)::int n FROM cdp_profiles WHERE erased_at IS NULL")).rows[0].n,
+    open_requests: (await client.query("SELECT kind,count(*)::int n FROM cdp_requests WHERE status IN ('RECEIVED','IN_PROGRESS') GROUP BY kind")).rows,
+    projection_active: (await client.query("SELECT value FROM platform_settings WHERE key='cdp_projection_active'")).rows[0].value,
+    note: "Counts only: the platform holds no tenant customer lists and no raw identifiers.",
+  }));
+  proute("get", "/api/platform/cdp/purposes", read, async (client) => (await client.query("SELECT code,name,category,requires_consent,active FROM cdp_purposes ORDER BY name")).rows);
+  proute("post", "/api/platform/cdp/purposes", write, async (client, req, ctx) => {
+    const category = req.body.category;
+    if (!["TRANSACTIONAL", "SERVICE_REMINDER", "MARKETING", "ANALYTICS"].includes(category)) fail(400, "INVALID_CATEGORY");
+    const r = await client.query("INSERT INTO cdp_purposes(code,name,category,requires_consent) VALUES($1,$2,$3,$4) RETURNING code,name,category,requires_consent", [text(req.body.code, 40), text(req.body.name, 120), category, req.body.requires_consent === true || ["MARKETING", "ANALYTICS"].includes(category)]);
+    await audit(client, ctx, "cdp.purpose_created", null, { code: r.rows[0].code });
+    return r.rows[0];
+  });
+  proute("get", "/api/platform/cdp/requests", read, async (client, req) => (await client.query("SELECT id,profile_id,kind,details,status,requested_at,handled_at,outcome_note FROM cdp_requests WHERE ($1::text IS NULL OR status=$1) ORDER BY requested_at LIMIT 200", [req.query.status ? String(req.query.status) : null])).rows);
+  proute("post", "/api/platform/cdp/requests/:id/handle", write, async (client, req, ctx) => {
+    const r = (await client.query("SELECT * FROM cdp_requests WHERE id=$1 FOR UPDATE", [uuid(req.params.id)])).rows[0];
+    if (!r) fail(404, "NOT_FOUND");
+    const action = req.body.action, note = req.body.note ? text(req.body.note, 1000) : null;
+    if (!["start", "complete", "reject"].includes(action)) fail(400, "INVALID_ACTION");
+    if (["COMPLETED", "REJECTED"].includes(r.status)) fail(409, "CDP_REQUEST_FINAL");
+    let outcome = note;
+    if (action === "complete" && r.kind === "DELETION") {
+      // Platform-held data only: identifiers are deleted, links are closed, the profile is marked erased. Tenant CRM records are controlled by the tenants and are not touched.
+      await client.query("DELETE FROM cdp_identifiers WHERE profile_id=$1", [r.profile_id]);
+      await client.query("UPDATE cdp_links SET unlinked_at=now(),unlinked_reason='erasure request' WHERE profile_id=$1 AND unlinked_at IS NULL", [r.profile_id]);
+      await client.query("DELETE FROM cdp_link_codes WHERE profile_id=$1", [r.profile_id]);
+      await client.query("UPDATE cdp_profiles SET erased_at=now() WHERE id=$1", [r.profile_id]);
+      outcome = (note ? note + " | " : "") + "platform identifiers erased; consent and audit history retained as records of processing; tenant CRM records are not affected";
+    }
+    await client.query("UPDATE cdp_requests SET status=$2,handled_by=$3,handled_at=CASE WHEN $2 IN ('COMPLETED','REJECTED') THEN now() END,outcome_note=$4 WHERE id=$1", [r.id, action === "start" ? "IN_PROGRESS" : action === "complete" ? "COMPLETED" : "REJECTED", ctx.user_id, outcome]);
+    await client.query("INSERT INTO cdp_audit(actor_kind,actor_id,profile_id,action,detail) VALUES('PLATFORM',$1,$2,$3,$4)", [ctx.user_id, r.profile_id, "request." + action, { kind: r.kind }]);
+    return { id: r.id, status: action === "start" ? "IN_PROGRESS" : action === "complete" ? "COMPLETED" : "REJECTED", note: outcome };
+  });
+  proute("get", "/api/platform/cdp/projection-grants", read, async (client) => (await client.query("SELECT tenant_id,id,purpose_code,fields,status,authorized_at FROM cdp_projection_grants ORDER BY authorized_at NULLS FIRST LIMIT 200")).rows);
+  proute("post", "/api/platform/cdp/projection-grants/:id/decide", write, async (client, req, ctx) => {
+    const d = req.body.decision;
+    if (!["AUTHORIZED", "REVOKED"].includes(d)) fail(400, "INVALID_DECISION");
+    const r = await client.query("UPDATE cdp_projection_grants SET status=$2,authorized_by=CASE WHEN $2='AUTHORIZED' THEN $3::uuid END,authorized_at=CASE WHEN $2='AUTHORIZED' THEN now() END,revoked_at=CASE WHEN $2='REVOKED' THEN now() END WHERE id=$1 AND status='PROPOSED' RETURNING id,tenant_id", [uuid(req.params.id), d, ctx.user_id]);
+    if (!r.rowCount) fail(409, "CDP_GRANT_STATE_INVALID");
+    await audit(client, ctx, "cdp.projection_" + d.toLowerCase(), r.rows[0].tenant_id, { grant: r.rows[0].id });
+    return { id: r.rows[0].id, status: d, active: false };
+  });
+  // Even with authorized grants nothing is projected: the capability is off until the owner enables it and legal review is done.
+  proute("post", "/api/platform/cdp/projection/run", write, async (client) => {
+    const on = (await client.query("SELECT value FROM platform_settings WHERE key='cdp_projection_active'")).rows[0].value === true;
+    if (!on) fail(409, "PROJECTION_INACTIVE");
+    fail(501, "PROJECTION_NOT_IMPLEMENTED");
+  });
+}
+module.exports = { installCdp, installPlatformCdp, idHash };
