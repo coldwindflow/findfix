@@ -42,3 +42,12 @@ M02 business operations (2026-11-28, branch milestone/02-business-operations). M
 - **Retention (026):** schedules per customer/asset/service, versioned reminder planning, OWN-only repeat bookings, quote follow-up.
 Invariants: money is integer satang; no secret in the database; no destructive edit of financial history; no external send without a configured adapter; the notification worker cannot read financial documents (follow-ups are cancelled at decision time).
 Known application-level (not RLS-hard) invariant: service_schedules updates by non-staff require the transaction-local flag app.schedule_event, set only by the job-event handlers.
+
+## M03 additions (2026-11-28)
+- **PDF (027):** server/pdf.js renders documents with Noto Sans Thai (OFL), multi-page, tenant logo; download via /api/documents/:id/pdf (inline or attachment, tenant-scoped).
+- **Entitlements (028):** server/subscription.js enforce() runs in the route wrapper for every tenant request: state (TRIAL/ACTIVE/PAST_DUE/EXPIRED/SUSPENDED/CANCELLED), feature by exact path prefix, usage limits on create. The platform console (server/platform.js, public/platform.html) has its own identity and session; platform context never passes tenant RLS.
+- **Storefront/branding (029):** public pages are rendered server-side from storefront_public(slug); per-tenant theme.css; tenant_assets with content sniffing; signup through dedicated auth scopes.
+- **Branches (030):** branchScope helper; leave and holidays feed the existing scheduling policy and calendar lock.
+- **Inventory (031):** stock_apply() is the only writer of stock_balances/stock_movements; inventory_post_cost definer trigger posts job costs once per movement; a per-item advisory lock serializes transfers.
+- **Analytics:** server/analytics.js reuses the finance summary (single definition of revenue/profit) and adds branch filters.
+Invariants: money is integer satang; entitlements are enforced on the backend; no cross-tenant read except audited definer functions; no external send without an adapter; inventory history is append-only.

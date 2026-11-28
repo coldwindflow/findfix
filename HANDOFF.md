@@ -57,3 +57,11 @@ Review focus for Codex: `server/scheduling/policy.js` semantics (hard date rules
 - **Review these commits independently (highest risk first):** 022 (token model, definer projection), 023 and 024 (money, immutability, concurrency), 021 (RLS, worker scope in authenticated_tenant), 020 (migration and channel gate), 025/026 (RLS, schedule guard flag), notify/index.js planner inside audit().
 - **If REVIEW-002 reports defects affecting these areas,** merge the verified fixes before dependent acceptance.
 - **Next recommended milestone:** M03 - external channel adapter behind the existing boundary (needs provider/legal approval), server-side PDF, credit notes and VAT-exclusive option after accounting review, production-like deployment rehearsal and remote CI.
+
+## M03 handoff (Claude Code, 2026-11-28)
+- **State:** branch milestone/03-commercial-saas (worktree C:\Projects\FindFix-M03, dev database findfix_m03, port per .env). M01 f9478f4 (REVIEW-002 pending Codex) and M02 078d34a (review mandatory) are untouched. CI worktree C:\Projects\FindFix-M02-ci (port 3221) runs clean-checkout regressions; ci.sh/ci-full.sh are local helpers, not committed.
+- **Resume:** npm test; npm run test:integration; npm run test:browser, test:browser:scheduling, test:browser:m02, test:browser:m03 (set FF_EVIDENCE_DIR/FF_FAILURE_DIR). scripts/test-files.js runs selected integration files on a disposable database.
+- **Platform admin bootstrap (local only):** insert a registered user into platform_admins (see test/integration/subscription-platform.test.js); sign in at /platform.html. There is no default platform account.
+- **Review commits independently (highest risk first):** the list in TASKS.md (028, 031, 029, 027/023, 030).
+- **Known application-level (not RLS-hard) invariants:** app.schedule_event (M02); app.stock_fn (stock writes only through stock_apply; direct writes are rejected by triggers and revokes, but a superuser session can set the flag).
+- **Next eligible milestone:** after independent review of M02 and M03 and the Founder decisions in DECISIONS.md: external channel adapters (provider/PDPA approval), tax-document go-live review, custom domains, remote CI and deployment rehearsal.

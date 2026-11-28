@@ -93,3 +93,10 @@ UI reuse (per component; no full rewrite approved):
 - **Notifications:** CWF notification code is LINE-specific and coupled to CWF production flows (customerBookingAdminNotifications, prepaidLineNotification). M02 extended FindFix's own outbox/audit pattern with a provider boundary; nothing was copied and no CWF credential or channel was used.
 - **Scheduling, dispatch and lifecycle** continue to reuse the CWF algorithms recorded earlier; M02 did not change them.
 - CWF source was inspected read-only; CWF was not modified.
+
+## M03 reuse record (2026-11-28, implementation-author note)
+- **Notifications (inspected before extending; read-only, cwf-reference-readonly at ab78cae):** CWF has no generic notification engine; its messaging is LINE-specific and embedded in booking approval, booking creation and prepaid flows (server/services/prepaid/prepaidLineNotification.js, server/services/booking/bookingApprovalService.js). Decision: extend FindFix's own M02 engine (planning in the business transaction, send-time eligibility, provider boundary); nothing copied; no CWF channel or credential used.
+- **PDF:** CWF has no server-side PDF library (no pdfkit/puppeteer in server/ or package.json); FindFix uses pdfkit + Noto Sans Thai.
+- **Inventory/purchasing:** CWF server code has no inventory/warehouse/stock module (grep negative); FindFix built it for the tenant's own operations. No Supplier Network.
+- **Booking, availability, scheduling, dispatch, job lifecycle:** reused unchanged; storefront booking, branch scoping and leave all go through the same calendar lock and scheduling policy.
+- CWF was not modified.
