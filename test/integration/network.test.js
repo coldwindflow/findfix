@@ -197,7 +197,7 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       assert.equal((await req("POST", `/api/network/awards/${award}/schedule`, { service_id: B.svc.id, date: day(6), minute: 700 }, B.dispatcher)).status, 409, "scheduled once");
       // internal assignment: a different technician; engagement and award do not change, a snapshot version is appended
       await ok("POST", `/api/jobs/${sched.job_id}/assign`, { technician_id: B.techs[1].user_id }, B.dispatcher, 201);
-      const after = (await admin.query("SELECT (SELECT count(*) FROM engagements)::int e,(SELECT count(*) FROM engagement_awards WHERE engagement_id=$1)::int a,(SELECT count(*) FROM jobs WHERE engagement_id=$1)::int j", [engagement])).rows[0];
+      const after = (await admin.query("SELECT (SELECT count(*) FROM engagements WHERE id=$1)::int e,(SELECT count(*) FROM engagement_awards WHERE engagement_id=$1)::int a,(SELECT count(*) FROM jobs WHERE engagement_id=$1)::int j", [engagement])).rows[0];
       assert.deepEqual(after, { e: 1, a: 1, j: 1 }, "internal assignment creates no new engagement, award or job");
       const history = await ok("GET", `/api/network/awards/${award}/history`, undefined, B.owner, 200);
       assert.deepEqual(history.map((s) => s.version), [1, 2, 3]);

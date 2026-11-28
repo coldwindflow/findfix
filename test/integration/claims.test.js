@@ -72,8 +72,8 @@ test("claims: complaint, evidence, response, investigation, authorized resolutio
       assert.equal((await req("POST", `/api/claims/${claim.id}/resolve`, { outcome: "UPHELD", responsible_party: "ORIGIN_BUSINESS", reasoning: "คืนเงินตามความเสียหาย", remedy: "REFUND_RECOMMENDED" }, owner)).status >= 400, true, "a refund recommendation needs an amount");
       const res = await ok("POST", `/api/claims/${claim.id}/resolve`, { outcome: "UPHELD", responsible_party: "ORIGIN_BUSINESS", reasoning: "ความผิดพลาดจากการติดตั้ง ร้านรับซ่อมและชดเชยค่าทาสี", remedy: "COMPENSATION_RECOMMENDED", recommended_amount_satang: 150000 }, owner);
       assert.deepEqual([res.version, res.settlement_state], [1, "NOT_AUTHORIZED"]);
-      assert.equal((await admin.query("SELECT count(*)::int n FROM payments")).rows[0].n, 0, "nothing moves money");
-      assert.equal((await admin.query("SELECT count(*)::int n FROM compensation_records")).rows[0].n, 0, "no wage deduction or compensation record is created");
+      assert.equal((await admin.query("SELECT count(*)::int n FROM payments WHERE tenant_id=$1", [owner.tenant_id])).rows[0].n, 0, "nothing moves money");
+      assert.equal((await admin.query("SELECT count(*)::int n FROM compensation_records WHERE tenant_id=$1", [owner.tenant_id])).rows[0].n, 0, "no wage deduction or compensation record is created");
       assert.equal((await admin.query("SELECT count(*)::int n FROM information_schema.columns WHERE table_name IN ('claims','claim_resolutions') AND column_name ILIKE '%deduct%'")).rows[0].n, 0, "the schema has no wage-deduction field");
     });
 

@@ -65,8 +65,8 @@ ALTER TABLE customers ADD COLUMN import_id uuid, ADD CONSTRAINT customers_import
 -- Attribution facts are recorded separately from job.source, campaigns and referrals; a repeat booking with the original business stays attributed to it (OWN, no commission).
 CREATE TABLE attribution_events (
  tenant_id uuid NOT NULL REFERENCES tenants(id), id uuid NOT NULL DEFAULT gen_random_uuid(), job_id uuid NOT NULL, kind text NOT NULL CHECK(kind IN ('ORIGINAL_ACQUISITION','REPEAT_BOOKING')), channel text NOT NULL CHECK(channel IN ('OWN','MARKETPLACE','FINDFIX_MANAGED','JOB_EXCHANGE')),
- original_job_id uuid, commission_exempt boolean NOT NULL DEFAULT false, evidence jsonb NOT NULL DEFAULT '{}', recorded_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,id), FOREIGN KEY(tenant_id,job_id) REFERENCES jobs(tenant_id,id)
-);
+ original_job_id uuid, commission_exempt boolean NOT NULL DEFAULT false, evidence jsonb NOT NULL DEFAULT '{}', recorded_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,id)
+); -- deliberately no foreign key: attribution is a historical fact that must outlive any later change to the job row
 INSERT INTO attribution_events(tenant_id,job_id,kind,channel,original_job_id,commission_exempt,evidence)
  SELECT tenant_id,id,CASE WHEN rebook_of IS NULL THEN 'ORIGINAL_ACQUISITION' ELSE 'REPEAT_BOOKING' END,source,rebook_of,source='OWN',jsonb_build_object('basis','backfill') FROM jobs;
 SELECT public.m04_rls('crm_imports',ARRAY['owner','admin'],ARRAY['owner','admin']);
