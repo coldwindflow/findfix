@@ -130,6 +130,18 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       consumer2 = { cookie: consumer2.cookie, csrf: consumer2.data.csrf_token };
     });
 
+    await t.test("provider relationships: a business invites an independent technician; both sides see it; lifecycle is explicit", async () => {
+      const rel = await ok("POST", "/api/network/relationships", { partner_provider_id: provI.id, kind: "PREFERRED_SUBCONTRACTOR", note: "ทดสอบความสัมพันธ์" }, B.owner);
+      assert.equal(rel.status, "INVITED");
+      assert.equal((await req("POST", "/api/network/relationships", { partner_provider_id: provB.id }, B.owner)).status >= 400, true, "not with itself");
+      assert.equal((await req("POST", `/api/network/relationships/${rel.id}/respond`, { accept: true }, C.owner)).status, 404, "only the invited side answers");
+      assert.equal((await ok("GET", "/api/network/relationships", undefined, indep, 200, NET)).length, 1);
+      assert.equal((await ok("GET", "/api/network/relationships", undefined, C.owner, 200)).length, 0, "third parties see nothing");
+      assert.equal((await ok("POST", `/api/network/relationships/${rel.id}/respond`, { accept: true }, indep, 201, NET)).status, "ACTIVE");
+      assert.equal((await ok("POST", `/api/network/relationships/${rel.id}/end`, {}, B.owner)).status, "ENDED");
+      assert.equal((await req("POST", `/api/network/relationships/${rel.id}/end`, {}, B.owner)).status, 404, "an ended relationship cannot be ended again");
+    });
+
     await t.test("suspension and appeal are recorded; a suspended provider is no longer eligible; lifting restores it", async () => {
       const s = await pok("POST", `/api/platform/network/providers/${provC.id}/suspend`, { reason: "ทดสอบการระงับ (สังเคราะห์)" });
       assert.equal((await ok("GET", "/api/network/provider", undefined, C.owner, 200)).participation, "SUSPENDED");
