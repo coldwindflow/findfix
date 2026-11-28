@@ -131,6 +131,43 @@ async function expireOffers(db, ctx, jobId) {
   );
   if (result.rowCount) await audit(db, ctx, "dispatch.fallback", jobId);
 }
+// Shared by the authenticated availability route and the anonymous storefront (same scheduling engine, same slots).
+async function availabilityFor(db, ctx, body) {
+  const mode = body.mode || "scheduled";
+  if (!["scheduled", "urgent"].includes(mode)) fail(400, "INVALID_MODE");
+        const group =
+    mode === "urgent" ? dispatchGroup(body.urgent_group) : "all";
+  if (
+    ctx.role === "customer" &&
+    !(mode === "urgent" ? ctx.urgent_enabled : ctx.scheduled_enabled)
+  )
+    fail(409, "BOOKING_CLOSED");
+  const date = dateText(body.date),
+    q = await quote(db, ctx, body.items),
+    slots = [];
+  const zone = await dispatchZone(db, ctx, body.site_id);
+  const day = await prepare(db, ctx, date, q, {
+    urgent: mode === "urgent",
+    urgentGroup: group,
+    zone,
+  });
+  for (const minute of day.grid) {
+    const best = await day.first(minute);
+    if (best)
+      slots.push({
+        minute,
+        start: hhmm(minute),
+        available: true,
+        ...(best.after_hours_satang ? { after_hours_satang: best.after_hours_satang } : {}),
+      });
+  }
+  return {
+    ...q,
+    slots,
+    timezone: ctx.timezone,
+    quote_fingerprint: hash(JSON.stringify(canonical(q))),
+  };
+}
 function installJobs(route, { now = () => new Date(), pool = null, limits = {} } = {}) {
   const actorPerMinute = limits.availabilityPerActorPerMinute ?? 60;
   const tenantPerMinute = limits.availabilityPerTenantPerMinute ?? 600;
@@ -146,41 +183,8 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     "/api/availability",
     [...staff, "customer"],
     async (db, req, ctx) => {
-      const mode = req.body.mode || "scheduled";
-      if (!["scheduled", "urgent"].includes(mode)) fail(400, "INVALID_MODE");
       await availabilityQuota(ctx);
-      const group =
-        mode === "urgent" ? dispatchGroup(req.body.urgent_group) : "all";
-      if (
-        ctx.role === "customer" &&
-        !(mode === "urgent" ? ctx.urgent_enabled : ctx.scheduled_enabled)
-      )
-        fail(409, "BOOKING_CLOSED");
-      const date = dateText(req.body.date),
-        q = await quote(db, ctx, req.body.items),
-        slots = [];
-      const zone = await dispatchZone(db, ctx, req.body.site_id);
-      const day = await prepare(db, ctx, date, q, {
-        urgent: mode === "urgent",
-        urgentGroup: group,
-        zone,
-      });
-      for (const minute of day.grid) {
-        const best = await day.first(minute);
-        if (best)
-          slots.push({
-            minute,
-            start: hhmm(minute),
-            available: true,
-            ...(best.after_hours_satang ? { after_hours_satang: best.after_hours_satang } : {}),
-          });
-      }
-      return {
-        ...q,
-        slots,
-        timezone: ctx.timezone,
-        quote_fingerprint: hash(JSON.stringify(canonical(q))),
-      };
+      return availabilityFor(db, ctx, req.body);
     },
     { heavy: true },
   );
@@ -1142,4 +1146,4 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     },
   );
 }
-module.exports = { installJobs, jobFor, idempotent };
+module.exports = { installJobs, jobFor, idempotent, availabilityFor };

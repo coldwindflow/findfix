@@ -147,25 +147,30 @@ function installPlatform(app, db) {
       if (cur) fail(409, "SUBSCRIPTION_EXISTS");
       const plan = await planByCode(client, b.plan_code);
       if (!plan.active) fail(409, "PLAN_INACTIVE");
+      // M04: a subscription is never created active for free: it starts as an approved trial or with an explicit, reasoned authorized grant.
+      // A paying tenant is activated by a verified manual payment (billing invoice) afterwards.
+      if (!["trial", "grant"].includes(b.mode)) fail(400, "ACTIVATION_BASIS_REQUIRED");
       const trial = b.mode === "trial";
       if (trial && plan.trial_days === null) fail(409, "TRIAL_NOT_CONFIGURED");
+      const why = trial ? null : reason();
       const end = trial ? (await client.query("SELECT now()+($1::int||' days')::interval AS t", [plan.trial_days])).rows[0].t : await addPeriod(client, new Date(), plan.billing_period);
-      await client.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,trial_ends_at) VALUES($1,$2,$3,now(),$4,$5)", [tenant, plan.id, trial ? "TRIAL" : "ACTIVE", end, trial ? end : null]);
-      await event(trial ? "trial_started" : "subscription_started", { plan: plan.code });
+      await client.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,trial_ends_at,activation_basis,activation_reason,activated_by,activated_at) VALUES($1,$2,$3,now(),$4,$5,$6,$7,$8,now())", [tenant, plan.id, trial ? "TRIAL" : "ACTIVE", end, trial ? end : null, trial ? "TRIAL_APPROVED" : "GRANT", why, ctx.user_id]);
+      await event(trial ? "trial_started" : "subscription_started", { plan: plan.code, basis: trial ? "TRIAL_APPROVED" : "GRANT", reason: why });
     } else {
       if (!cur) fail(409, "NO_SUBSCRIPTION");
       if (action === "renew") {
         const plan = (await client.query("SELECT * FROM plans WHERE id=$1", [cur.plan_id])).rows[0];
         const from = new Date(cur.period_end) > new Date() ? cur.period_end : new Date();
-        await client.query("UPDATE subscriptions SET status='ACTIVE',period_start=$2,period_end=$3,trial_ends_at=NULL,cancel_at_period_end=false,version=version+1,updated_at=now() WHERE tenant_id=$1", [tenant, from, await addPeriod(client, from, plan.billing_period)]);
-        await event("renewed", { reason: reason() });
+        await client.query("UPDATE subscriptions SET status='ACTIVE',period_start=$2,period_end=$3,trial_ends_at=NULL,cancel_at_period_end=false,activation_basis='GRANT',activation_ref=NULL,activation_reason=$4,activated_by=$5,activated_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1", [tenant, from, await addPeriod(client, from, plan.billing_period), reason(), ctx.user_id]);
+        await event("renewed", { reason: reason(), basis: "GRANT" });
       } else if (action === "change_plan") {
         const plan = await planByCode(client, b.plan_code);
         if (!plan.active) fail(409, "PLAN_INACTIVE");
         const u = (await client.query("SELECT * FROM public.platform_tenant_usage($1)", [tenant])).rows[0];
         if (sub.exceeded({ technicians: u.technicians, branches: u.branches, jobs_this_month: u.jobs_this_month, storage_mb: u.storage_mb }, plan).length) fail(409, "USAGE_EXCEEDS_PLAN");
-        await client.query("UPDATE subscriptions SET plan_id=$2,version=version+1,updated_at=now() WHERE tenant_id=$1", [tenant, plan.id]);
-        await event("plan_changed", { to: plan.code, reason: reason() });
+        await client.query("UPDATE subscriptions SET plan_id=$2,activation_basis='GRANT',activation_ref=NULL,activation_reason=$3,activated_by=$4,activated_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1", [tenant, plan.id, reason(), ctx.user_id]);
+        await client.query("UPDATE plan_change_requests SET status='FULFILLED',fulfilled_basis='GRANT',decided_by=$3,decided_at=now(),decision_note=$4 WHERE tenant_id=$1 AND to_plan_id=$2 AND status='PENDING'", [tenant, plan.id, ctx.user_id, reason()]);
+        await event("plan_changed", { to: plan.code, reason: reason(), basis: "GRANT" });
       } else if (action === "suspend" || action === "resume" || action === "cancel") {
         const status = action === "suspend" ? "SUSPENDED" : action === "resume" ? "ACTIVE" : "CANCELLED";
         if (action === "cancel" && b.immediate !== true) await client.query("UPDATE subscriptions SET cancel_at_period_end=true,version=version+1,updated_at=now() WHERE tenant_id=$1", [tenant]);
@@ -181,6 +186,40 @@ function installPlatform(app, db) {
     return (await client.query("SELECT s.*,p.code AS plan_code FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.tenant_id=$1", [tenant])).rows[0];
   });
 
+  // --- plan requests (tenant selection) and their activation decisions -----------------------------------------------------------
+  proute("get", "/api/platform/plan-requests", ["admin", "support"], async (client, req) =>
+    (await client.query("SELECT r.id,r.tenant_id,t.name AS tenant_name,r.status,r.note,r.requested_at,r.decided_at,r.fulfilled_basis,f.code AS from_plan,p.code AS to_plan FROM plan_change_requests r JOIN tenants t ON t.id=r.tenant_id JOIN plans f ON f.id=r.from_plan_id JOIN plans p ON p.id=r.to_plan_id WHERE ($1::text IS NULL OR r.status=$1) ORDER BY r.requested_at DESC LIMIT 200", [req.query.status ? String(req.query.status) : null])).rows,
+  );
+  // Rejecting never changes entitlements; granting needs a recorded reason (an explicit authorized grant); a paid activation goes through the billing invoice instead.
+  proute("post", "/api/platform/plan-requests/:id/decide", ["admin"], async (client, req, ctx) => {
+    const r = (await client.query("SELECT * FROM plan_change_requests WHERE id=$1 FOR UPDATE", [uuid(req.params.id)])).rows[0];
+    if (!r) fail(404, "NOT_FOUND");
+    if (r.status !== "PENDING") fail(409, "PLAN_REQUEST_FINAL");
+    const why = text(req.body.reason, 500), decision = req.body.decision;
+    if (decision === "REJECT") {
+      await client.query("UPDATE plan_change_requests SET status='REJECTED',decided_by=$2,decided_at=now(),decision_note=$3 WHERE id=$1", [r.id, ctx.user_id, why]);
+    } else if (decision === "GRANT" || decision === "TRIAL") {
+      const plan = (await client.query("SELECT * FROM plans WHERE id=$1", [r.to_plan_id])).rows[0];
+      if (!plan.active) fail(409, "PLAN_INACTIVE");
+      const cur = (await client.query("SELECT * FROM subscriptions WHERE tenant_id=$1 FOR UPDATE", [r.tenant_id])).rows[0];
+      if (!cur) fail(409, "NO_SUBSCRIPTION");
+      const u = (await client.query("SELECT * FROM public.platform_tenant_usage($1)", [r.tenant_id])).rows[0];
+      if (sub.exceeded({ technicians: u.technicians, branches: u.branches, jobs_this_month: u.jobs_this_month, storage_mb: u.storage_mb }, plan).length) fail(409, "USAGE_EXCEEDS_PLAN");
+      if (decision === "TRIAL") {
+        if (plan.trial_days === null) fail(409, "TRIAL_NOT_CONFIGURED");
+        if (cur.status !== "TRIAL") fail(409, "TRIAL_NOT_ALLOWED");
+        const end = (await client.query("SELECT now()+($1::int||' days')::interval AS t", [plan.trial_days])).rows[0].t;
+        await client.query("UPDATE subscriptions SET plan_id=$2,period_end=$3,trial_ends_at=$3,activation_basis='TRIAL_APPROVED',activation_ref=NULL,activation_reason=$4,activated_by=$5,activated_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1", [r.tenant_id, plan.id, end, why, ctx.user_id]);
+      } else {
+        await client.query("UPDATE subscriptions SET plan_id=$2,activation_basis='GRANT',activation_ref=NULL,activation_reason=$3,activated_by=$4,activated_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1", [r.tenant_id, plan.id, why, ctx.user_id]);
+      }
+      await client.query("UPDATE plan_change_requests SET status='FULFILLED',fulfilled_basis=$2,decided_by=$3,decided_at=now(),decision_note=$4 WHERE id=$1", [r.id, decision === "TRIAL" ? "TRIAL_APPROVED" : "GRANT", ctx.user_id, why]);
+      await client.query("INSERT INTO subscription_events(tenant_id,actor_kind,actor_id,action,detail) VALUES($1,'platform',$2,'plan_changed',$3)", [r.tenant_id, ctx.user_id, { to: plan.code, basis: decision, reason: why }]);
+    } else fail(400, "INVALID_DECISION");
+    await audit(client, ctx, "plan_request." + String(decision).toLowerCase(), r.tenant_id, { request: r.id });
+    return { id: r.id, decision };
+  });
+
   // --- manual billing ---------------------------------------------------------------------------------------------------
   proute("get", "/api/platform/billing-invoices", ["admin", "support"], async (client, req) =>
     (await client.query("SELECT b.*,b.due_date::text AS due_text,t.name AS tenant_name FROM billing_invoices b JOIN tenants t ON t.id=b.tenant_id WHERE ($1::text IS NULL OR b.status=$1) ORDER BY b.issued_at DESC LIMIT 200", [req.query.status ? String(req.query.status) : null])).rows,
@@ -189,6 +228,14 @@ function installPlatform(app, db) {
     const tenant = uuid(req.params.id);
     const s = (await client.query("SELECT s.*,p.price_satang,p.billing_period FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.tenant_id=$1 FOR UPDATE", [tenant])).rows[0];
     if (!s) fail(409, "NO_SUBSCRIPTION");
+    // An invoice may bill a different (requested) plan; paying it, once the platform confirms the payment, is what activates that plan.
+    const target = req.body.plan_code ? await planByCode(client, req.body.plan_code) : null;
+    if (target && !target.active) fail(409, "PLAN_INACTIVE");
+    if (target && target.id !== s.plan_id) {
+      const u = (await client.query("SELECT * FROM public.platform_tenant_usage($1)", [tenant])).rows[0];
+      if (sub.exceeded({ technicians: u.technicians, branches: u.branches, jobs_this_month: u.jobs_this_month, storage_mb: u.storage_mb }, target).length) fail(409, "USAGE_EXCEEDS_PLAN");
+      s.plan_id = target.id; s.price_satang = target.price_satang; s.billing_period = target.billing_period; s.period_end = new Date();
+    }
     const amount = req.body.amount_satang === undefined ? s.price_satang : integer(req.body.amount_satang, 0, 2147483647);
     if (amount === null || amount === undefined) fail(409, "AMOUNT_REQUIRED"); // no invented price: the plan has none and none was given
     const start = new Date(s.period_end), end = await addPeriod(client, start, s.billing_period);
@@ -206,7 +253,10 @@ function installPlatform(app, db) {
     const s = (await client.query("SELECT * FROM subscriptions WHERE tenant_id=$1 FOR UPDATE", [inv.tenant_id])).rows[0];
     const reference = text(req.body.reference, 200);
     await client.query("UPDATE billing_invoices SET status='PAID',paid_at=now(),confirmed_by=$2,payment_reference=$3 WHERE id=$1", [inv.id, ctx.user_id, reference]);
-    if (s) await client.query("UPDATE subscriptions SET status=CASE WHEN status='SUSPENDED' THEN status ELSE 'ACTIVE' END,plan_id=$2,period_end=GREATEST(period_end,$3),trial_ends_at=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1", [inv.tenant_id, inv.plan_id, inv.period_end]);
+    if (s) {
+      await client.query("UPDATE subscriptions SET status=CASE WHEN status='SUSPENDED' THEN status ELSE 'ACTIVE' END,plan_id=$2,period_end=GREATEST(period_end,$3),trial_ends_at=NULL,activation_basis='PAYMENT',activation_ref=$4,activation_reason=NULL,activated_by=$5,activated_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1", [inv.tenant_id, inv.plan_id, inv.period_end, inv.id, ctx.user_id]);
+      await client.query("UPDATE plan_change_requests SET status='FULFILLED',fulfilled_basis='PAYMENT',decided_by=$3,decided_at=now(),decision_note=$4 WHERE tenant_id=$1 AND to_plan_id=$2 AND status='PENDING'", [inv.tenant_id, inv.plan_id, ctx.user_id, "payment " + inv.number]);
+    }
     await client.query("INSERT INTO subscription_events(tenant_id,actor_kind,actor_id,action,detail) VALUES($1,'platform',$2,'payment_confirmed',$3)", [inv.tenant_id, ctx.user_id, { number: inv.number, amount_satang: inv.amount_satang, reference }]);
     await audit(client, ctx, "billing_invoice.paid", inv.tenant_id, { number: inv.number });
     return { id: inv.id, status: "PAID" };

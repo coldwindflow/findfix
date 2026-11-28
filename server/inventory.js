@@ -4,6 +4,7 @@
 // append-only movements, one job-cost posting per movement). Nothing here touches the Supplier Network or any marketplace.
 const { fail, text, integer, uuid, audit } = require("./lib");
 const { idempotent } = require("./jobs");
+const { withEvent } = require("./security-context");
 
 const fin = ["owner", "admin", "accountant"];
 const ops = ["owner", "admin", "accountant", "dispatcher"];
@@ -21,9 +22,9 @@ const lineTotal = (q, unit) => Number((thousandths(q) * BigInt(unit) + 500n) / 1
 const hideValue = (rows, ctx) => (fin.includes(ctx.role) ? rows : rows.map(({ value_satang, balance_value_satang, value_delta_satang, ...rest }) => rest));
 
 async function move(db, ctx, a) {
-  const r = (await db.query("SELECT * FROM stock_apply($1,$2,$3,$4,$5::numeric,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)", [
+  const r = (await withEvent(db, "stock", () => db.query("SELECT * FROM stock_apply($1,$2,$3,$4,$5::numeric,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)", [
     ctx.tenant_id, a.item, a.location, a.kind, a.qty, a.total ?? null, a.job ?? null, a.purchase ?? null, a.line ?? null, a.transfer ?? null, a.reverses ?? null, a.reason ?? null, a.reference ?? null, a.key ?? null, ctx.user_id,
-  ])).rows[0];
+  ]))).rows[0];
   return r;
 }
 const keyOf = (req, suffix = "") => `${text(req.headers["idempotency-key"], 100)}${suffix}`;

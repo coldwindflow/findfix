@@ -131,7 +131,7 @@ test("analytics: consistent definitions, branch and role scoping, no invented nu
       const o = await get(range, other);
       assert.deepEqual([o.jobs.scheduled_in_period, o.money.revenue.net_revenue_satang, o.money.receivables.total_satang, o.inventory.items.length, o.branches.length], [0, 0, 0, 0, 0]);
       const plan = (await admin.query("INSERT INTO plans(code,name,features,limits) VALUES('no-analytics','x','{\"finance\":true}','{}') RETURNING id")).rows[0].id;
-      await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days')", [owner.tenant_id, plan]);
+      await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,activation_basis,activation_reason,activated_by,activated_at) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days','GRANT','synthetic test fixture grant',$1,now())", [owner.tenant_id, plan]);
       assert.equal((await ok("GET", `/api/analytics?${range}`, undefined, owner, 402)).error, "PLAN_FEATURE_REQUIRED");
       await admin.query("DELETE FROM subscriptions WHERE tenant_id=$1", [owner.tenant_id]);
       await admin.query("DELETE FROM plans WHERE id=$1", [plan]);

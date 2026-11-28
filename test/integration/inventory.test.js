@@ -220,7 +220,7 @@ test("inventory: weighted-average valuation, concurrency, no duplicate deduction
 
     await t.test("the inventory entitlement gates every inventory route on the backend", async () => {
       const plan = (await admin.query("INSERT INTO plans(code,name,features,limits) VALUES('no-inv','No','{\"finance\":true}','{}') RETURNING id")).rows[0].id;
-      await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days')", [owner.tenant_id, plan]);
+      await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,activation_basis,activation_reason,activated_by,activated_at) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days','GRANT','synthetic test fixture grant',$1,now())", [owner.tenant_id, plan]);
       for (const [m, p] of [["GET", "/api/inventory/items"], ["GET", "/api/purchases"], ["GET", "/api/suppliers"], ["POST", "/api/inventory/receipts"]]) assert.equal((await h.request(m, p, m === "POST" ? {} : undefined, accountant, { "Idempotency-Key": randomUUID() })).data.error, "PLAN_FEATURE_REQUIRED", p);
       await admin.query("DELETE FROM subscriptions WHERE tenant_id=$1", [owner.tenant_id]);
       await admin.query("DELETE FROM plans WHERE id=$1", [plan]);

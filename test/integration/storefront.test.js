@@ -176,16 +176,16 @@ test("branding assets and the public storefront", async (t) => {
       await admin.query("DELETE FROM auth_limits");
       const plan = (await admin.query("INSERT INTO plans(code,name,features,limits) VALUES('sf-off','Off','{\"finance\":true}','{}'),('sf-on','On','{\"storefront\":true,\"branding\":true,\"custom_domain\":true}','{}') RETURNING id,code")).rows;
       const idOf = (c) => plan.find((p) => p.code === c).id;
-      await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days')", [A.tenant_id, idOf("sf-off")]);
+      await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,activation_basis,activation_reason,activated_by,activated_at) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days','GRANT','synthetic test fixture grant',$1,now())", [A.tenant_id, idOf("sf-off")]);
       assert.equal((await page(slugA)).status, 404, "a plan without the storefront feature hides the page");
       assert.equal((await req("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true }, A)).data.error, "PLAN_FEATURE_REQUIRED");
       assert.equal((await req("POST", "/api/storefront/domain", { domain: "shop.example.com" }, A)).data.error, "PLAN_FEATURE_REQUIRED");
       assert.equal((await ok("GET", "/api/portal-theme", undefined, customer, 200)).accent_color, null, "without the branding feature the platform look applies");
-      await admin.query("UPDATE subscriptions SET plan_id=$2 WHERE tenant_id=$1", [A.tenant_id, idOf("sf-on")]);
+      await admin.query("UPDATE subscriptions SET plan_id=$2,activation_basis='GRANT',activation_reason='synthetic test fixture grant',activated_by=$1,activated_at=clock_timestamp() WHERE tenant_id=$1", [A.tenant_id, idOf("sf-on")]);
       assert.equal((await page(slugA)).status, 200);
       await admin.query("UPDATE subscriptions SET period_start=now()-interval '40 days',period_end=now()-interval '2 days' WHERE tenant_id=$1", [A.tenant_id]);
       assert.equal((await page(slugA)).status, 404, "an expired subscription takes the storefront offline");
-      await admin.query("UPDATE subscriptions SET period_end=now()+interval '30 days' WHERE tenant_id=$1", [A.tenant_id]);
+      await admin.query("UPDATE subscriptions SET period_end=now()+interval '30 days',activation_basis='GRANT',activation_reason='synthetic test fixture grant',activated_by=$1,activated_at=clock_timestamp() WHERE tenant_id=$1", [A.tenant_id]);
       for (const bad of ["127.0.0.1", "localhost", new URL(origin).hostname, "-bad.example.com", "no_tld", "evil.example.com/path", "UPPER..com", "a b.com"])
         assert.equal((await req("POST", "/api/storefront/domain", { domain: bad }, A)).data.error, "INVALID_DOMAIN", bad);
       const d = await ok("POST", "/api/storefront/domain", { domain: "Shop.Example.com" }, A);

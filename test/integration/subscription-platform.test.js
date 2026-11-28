@@ -85,9 +85,9 @@ test("subscriptions are enforced server-side and the platform stays separate fro
       assert.equal((await ok("GET", "/api/entitlements", undefined, B, 200)).state, "UNMANAGED");
       assert.equal((await h.request("GET", "/api/documents", undefined, B)).status, 200);
       assert.equal((await h.request("POST", `/api/platform/tenants/${A.tenant_id}/subscription`, { action: "start", plan_code: "basic", mode: "trial" }, P)).data.error, "TRIAL_NOT_CONFIGURED");
-      const started = await pok("POST", `/api/platform/tenants/${A.tenant_id}/subscription`, { action: "start", plan_code: "basic", mode: "active" });
+      const started = await pok("POST", `/api/platform/tenants/${A.tenant_id}/subscription`, { action: "start", plan_code: "basic", mode: "grant", reason: "synthetic authorized grant" });
       assert.deepEqual([started.status, started.plan_code], ["ACTIVE", "basic"]);
-      assert.equal((await h.request("POST", `/api/platform/tenants/${A.tenant_id}/subscription`, { action: "start", plan_code: "basic", mode: "active" }, P)).data.error, "SUBSCRIPTION_EXISTS");
+      assert.equal((await h.request("POST", `/api/platform/tenants/${A.tenant_id}/subscription`, { action: "start", plan_code: "basic", mode: "grant", reason: "synthetic authorized grant" }, P)).data.error, "SUBSCRIPTION_EXISTS");
       const view = await ok("GET", "/api/subscription", undefined, A, 200);
       assert.deepEqual([view.state, view.plan.code, view.usage.technicians, view.usage.branches], ["ACTIVE", "basic", 1, 1]);
       assert.equal((await h.request("GET", "/api/subscription", undefined, B)).data.managed, false);
@@ -176,9 +176,12 @@ test("subscriptions are enforced server-side and the platform stays separate fro
     await t.test("plan changes: self-service only to flagged plans that fit current usage; requests are recorded; platform changes are audited", async () => {
       assert.equal((await req("POST", "/api/subscription/change", { plan_code: "basic" }, A)).status, 404, "basic is not self-service");
       assert.equal((await req("POST", "/api/subscription/change", { plan_code: "full" }, dispatcher)).status, 403);
-      assert.equal((await ok("POST", "/api/subscription/change", { plan_code: "full" }, A)).plan_code, "full");
-      assert.equal((await h.request("GET", "/api/documents", undefined, A)).status, 200, "the new plan's features apply immediately");
-      await ok("POST", "/api/subscription/requests", { plan_code: "basic", note: "ขอย้อนกลับ" }, A);
+      const asked = await ok("POST", "/api/subscription/change", { plan_code: "full" }, A);
+      assert.deepEqual([asked.status, asked.activation], ["PENDING", "PLATFORM_ACTIVATION_REQUIRED"], "M04: selecting a plan only records a request");
+      assert.equal((await h.request("GET", "/api/documents", undefined, A)).data.error, "PLAN_FEATURE_REQUIRED", "requesting a plan grants nothing until the platform activates it");
+      assert.equal((await req("POST", "/api/subscription/requests", { plan_code: "tiny-none" }, A)).status, 404);
+      await ok("POST", `/api/subscription/requests/${asked.id}/cancel`, {}, A);
+      assert.equal((await req("POST", "/api/subscription/requests", { plan_code: "basic", note: "ขอย้อนกลับ" }, A)).data.error, "ALREADY_ON_PLAN");
       await pok("POST", "/api/platform/plans", { code: "tiny", name: "Tiny", features: {}, limits: { max_technicians: 0 } });
       const tooSmall = await h.request("POST", `/api/platform/tenants/${A.tenant_id}/subscription`, { action: "change_plan", plan_code: "tiny", reason: "ลดแพ็กเกจ" }, P);
       assert.deepEqual([tooSmall.status, tooSmall.data.error], [409, "USAGE_EXCEEDS_PLAN"], "a plan below current usage is refused");
@@ -186,7 +189,7 @@ test("subscriptions are enforced server-side and the platform stays separate fro
       assert.equal(back.plan_code, "basic", "1 technician, 1 branch, 2 jobs fit the basic limits");
       assert.equal((await h.request("GET", "/api/documents", undefined, A)).data.error, "PLAN_FEATURE_REQUIRED", "the feature set follows the plan immediately");
       const events = (await ok("GET", "/api/subscription", undefined, A, 200)).events.map((e) => e.action);
-      for (const x of ["plan_changed_self_service", "plan_change_requested", "plan_changed"]) assert.ok(events.includes(x), x);
+      for (const x of ["plan_change_requested", "plan_changed"]) assert.ok(events.includes(x), x);
     });
 
     await t.test("platform directory shows volumes, never customer data; lifecycle changes are authorized and final states hold", async () => {

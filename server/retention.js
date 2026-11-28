@@ -5,6 +5,7 @@
 const { fail, integer, uuid, audit } = require("./lib");
 const { idempotent } = require("./jobs");
 const notify = require("./notify");
+const { withEvent } = require("./security-context");
 
 const staff = ["owner", "admin", "dispatcher"];
 const NIL = "00000000-0000-0000-0000-000000000000";
@@ -14,18 +15,8 @@ const offsetsOf = (raw) => {
   return set;
 };
 // Job-event handlers (accept/book/cancel) legitimately move schedule dates on behalf of whoever triggered the event, e.g. the approving customer.
-async function asEvent(db, work) {
-  await db.query("SELECT set_config('app.schedule_event','on',true)");
-  try {
-    const result = await work();
-    await db.query("SELECT set_config('app.schedule_event','',true)");
-    return result;
-  } catch (error) {
-    // The transaction is rolled back by the caller; never let cleanup mask the original error.
-    await db.query("SELECT set_config('app.schedule_event','',true)").catch(() => {});
-    throw error;
-  }
-}
+// The authority is a signed context event (M04), not a plain session flag.
+const asEvent = (db, work) => withEvent(db, "schedule", work);
 const SCHEDULE = "s.*,s.last_service_on::text AS last_text,s.next_due_on::text AS due_text";
 const localToday = async (db, tenantId) => (await db.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM tenants WHERE id=$1", [tenantId])).rows[0].d;
 const dateText = (iso, zone) => new Intl.DateTimeFormat("th-TH", { timeZone: zone, dateStyle: "medium" }).format(new Date(iso + "T12:00:00Z"));

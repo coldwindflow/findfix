@@ -7,6 +7,7 @@ const { fail, text, integer, uuid, hash, audit } = require("./lib");
 const { signedContext } = require("./security-context");
 const { passwordHash, passwordMatches, rateLimit, newSession } = require("./auth");
 const sub = require("./subscription");
+const { context } = require("./auth");
 
 const DAYS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -86,6 +87,7 @@ ${s.headline ? `<h2>${esc(s.headline)}</h2>` : ""}${s.description ? `<p>${esc(s.
 ${hours.length ? `<section aria-labelledby="hrs"><h2 id="hrs">เวลาทำการ</h2><dl class="ticket">${hours.map(([d, h]) => `<dt>${esc(d)}</dt><dd>${esc(h)}</dd>`).join("")}</dl></section>` : ""}
 ${info.regions.length ? `<section><h2>พื้นที่ให้บริการ</h2><p>${info.regions.map(esc).join(", ")}</p></section>` : ""}
 <section aria-labelledby="ct"><h2 id="ct">ติดต่อ</h2><p>${[b.contact_phone && `โทร ${esc(b.contact_phone)}`, b.contact_email && esc(b.contact_email), b.address && esc(b.address)].filter(Boolean).join(" · ") || "ติดต่อผ่านการจองออนไลน์"}</p></section>
+${s.signup_enabled && info.booking_enabled ? `<section aria-labelledby="av" class="card"><h2 id="av">ตรวจสอบเวลาว่าง</h2><p class="hint">เลือกบริการและวันที่เพื่อดูเวลาเริ่มที่ว่างโดยไม่ต้องสมัครสมาชิก เวลานี้เป็นข้อมูลเบื้องต้น ระบบจะตรวจซ้ำอีกครั้งตอนจองจริง</p><form id="store-availability" class="form" novalidate><label class="field">บริการ<select name="service_id" required></select></label><label class="field">จำนวน<input name="quantity" type="number" min="1" max="20" value="1" required></label><label class="field">วันที่<input name="date" type="date" required></label><button class="btn primary" type="submit">ดูเวลาว่าง</button></form><p id="store-availability-error" class="error" role="alert"></p><ul id="store-slots" class="slots" aria-live="polite"></ul></section>` : ""}
 <section aria-labelledby="bk" class="card"><h2 id="bk">จองบริการ</h2>${s.signup_enabled && info.booking_enabled ? `<p>สมัครสมาชิกเพื่อดูเวลาว่างตามตารางจริงของร้านและจองได้ทันที ติดตามสถานะงาน และจองซ้ำกับร้านเดิม</p>
 <form id="store-signup" class="form" novalidate><label class="field">ชื่อ<input name="name" autocomplete="name" required></label><label class="field">อีเมล<input name="email" type="email" autocomplete="email" required></label><label class="field">รหัสผ่าน (12 ตัวอักษรขึ้นไป)<input name="password" type="password" autocomplete="new-password" minlength="12" required></label><p class="error" id="store-error" role="alert"></p><button class="btn primary" type="submit">สมัครและจองบริการ</button></form>
 <p><a href="/?store=${esc(encodeURIComponent(slug))}">มีบัญชีแล้ว? เข้าสู่ระบบ</a></p>` : "<p>ร้านนี้ยังไม่เปิดรับจองออนไลน์ในขณะนี้ กรุณาติดต่อร้านโดยตรง</p>"}</section>
@@ -129,6 +131,77 @@ function installStorefront(app, db, route, config) {
     if (!row) return res.status(404).end();
     res.set({ "Content-Type": row.mime, "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=300", ETag: `"${row.sha256}"` }).send(row.data);
   }));
+  // --- anonymous availability (M04) ---
+  // Visitors may see which start times are free before registering. The existing scheduling engine runs in a throw-away customer context:
+  // a guest user, membership and session are created inside one transaction that is always rolled back, so nothing persists and no
+  // technician, customer or schedule detail leaves the engine - only start times for listed services. Booking re-validates for real.
+  const ROLLBACK = Symbol("storefront-availability");
+  let availabilityActive = 0;
+  const MAX_AVAILABILITY = 4;
+  async function asGuest(slug, work) {
+    let out;
+    try {
+      await db.tx(null, async (client) => {
+        const mail = `guest-${crypto.randomUUID()}@guest.invalid`;
+        await signedContext(client, { subject_email: mail }, { kind: "auth", scope: "storefront-signup" });
+        const tenant = (await client.query("SELECT public.storefront_signup_target($1) AS id", [slug])).rows[0].id;
+        if (!tenant) fail(404, "NOT_FOUND");
+        const user = (await client.query("INSERT INTO users(email,name,password_hash) VALUES($1,'guest','!') RETURNING id", [mail])).rows[0];
+        await signedContext(client, { tenant_id: tenant, user_id: user.id, grant_role: "customer" }, { kind: "auth", scope: "storefront-member" });
+        await client.query("INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,'customer')", [tenant, user.id]);
+        const holder = { locals: {} };
+        await newSession(client, holder, user, tenant);
+        const ctx = await context(client, { headers: { cookie: `ff_session=${holder.locals.sessionSecret}` }, method: "GET", path: "/api/availability" });
+        out = await work(client, ctx);
+        throw ROLLBACK;
+      });
+    } catch (e) {
+      if (e !== ROLLBACK) throw e;
+    }
+    return out;
+  }
+  app.get("/api/storefront/:slug/services", (req, res, next) => guarded(req, res, next, async () => {
+    const info = await publicInfo(String(req.params.slug));
+    if (!info) return res.status(404).json({ error: "NOT_FOUND" });
+    const rows = (await db.pool.query("SELECT id,name,duration_min,price_satang FROM public.storefront_service_ids($1)", [info.slug])).rows;
+    res.set("Cache-Control", "public, max-age=30").json({ timezone: info.timezone, booking_enabled: info.booking_enabled && info.settings.signup_enabled, services: rows.map((r) => ({ id: r.id, name: r.name, duration_min: r.duration_min, ...(r.price_satang === null ? {} : { price_satang: r.price_satang }) })) });
+  }));
+  app.post("/api/storefront/:slug/availability", async (req, res, next) => {
+    let held = false;
+    try {
+      const slug = String(req.params.slug);
+      await rateLimit(db.pool, `store-avail:${req.ip}`, 30, 60, "TOO_MANY_REQUESTS");
+      await rateLimit(db.pool, `store-avail:${slug}`, 300, 60, "TOO_MANY_REQUESTS");
+      const info = await publicInfo(slug);
+      if (!info) fail(404, "NOT_FOUND");
+      if (!info.booking_enabled || !info.settings.signup_enabled) fail(409, "BOOKING_CLOSED");
+      const body = req.body || {};
+      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 5) fail(400, "ITEMS_REQUIRED");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.date))) fail(400, "INVALID_DATE");
+      const listed = new Map((await db.pool.query("SELECT id,name,duration_min,price_satang FROM public.storefront_service_ids($1)", [slug])).rows.map((r) => [r.id, r]));
+      const items = body.items.map((i) => ({ service_id: uuid(i?.service_id), quantity: integer(i?.quantity ?? 1, 1, 20) }));
+      for (const i of items) if (!listed.has(i.service_id)) fail(400, "SERVICE_NOT_LISTED");
+      if (availabilityActive >= MAX_AVAILABILITY) {
+        res.set("Retry-After", "1");
+        return res.status(429).json({ error: "SCHEDULER_BUSY" });
+      }
+      availabilityActive++;
+      held = true;
+      const { availabilityFor } = require("./jobs");
+      const result = await asGuest(slug, (client, ctx) => availabilityFor(client, ctx, { mode: "scheduled", date: body.date, items }));
+      res.set("Cache-Control", "no-store").json({
+        date: body.date, timezone: result.timezone, preliminary: true,
+        services: items.map((i) => ({ service_id: i.service_id, name: listed.get(i.service_id).name, quantity: i.quantity })),
+        duration_min: result.duration_min,
+        ...(info.settings.show_prices ? { price_satang: result.price_satang } : {}),
+        slots: result.slots.map((x) => ({ minute: x.minute, start: x.start, ...(x.after_hours_satang ? { after_hours_satang: x.after_hours_satang } : {}) })),
+      });
+    } catch (e) {
+      next(e);
+    } finally {
+      if (held) availabilityActive--;
+    }
+  });
   // --- customer self-registration through the storefront ---
   app.post("/api/storefront/:slug/signup", async (req, res, next) => {
     try {

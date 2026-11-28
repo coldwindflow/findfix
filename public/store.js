@@ -28,3 +28,30 @@ if (form && slug) {
     }
   });
 }
+
+// Anonymous availability preview (preliminary; the real booking re-validates on the server).
+const avail = document.querySelector("#store-availability");
+if (avail && slug) {
+  const select = avail.querySelector("select[name=service_id]"), list = document.querySelector("#store-slots"), err = document.querySelector("#store-availability-error");
+  const add = (parent, tag, text, attrs = {}) => { const n = document.createElement(tag); n.textContent = text; for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); parent.append(n); return n; };
+  fetch(`/api/storefront/${encodeURIComponent(slug)}/services`, { credentials: "same-origin" }).then((r) => r.json()).then((d) => {
+    for (const v of d.services || []) add(select, "option", `${v.name} (~${v.duration_min} นาที)`, { value: v.id });
+    const today = new Date(); avail.querySelector("input[name=date]").min = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  }).catch(() => { err.textContent = "โหลดรายการบริการไม่สำเร็จ"; });
+  avail.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    err.textContent = "";
+    list.replaceChildren();
+    if (!avail.reportValidity()) return;
+    const data = Object.fromEntries(new FormData(avail));
+    try {
+      const response = await fetch(`/api/storefront/${encodeURIComponent(slug)}/availability`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date: data.date, items: [{ service_id: data.service_id, quantity: Number(data.quantity) }] }), credentials: "same-origin" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(messages[body.error] || (body.error === "BOOKING_CLOSED" ? "ร้านยังไม่เปิดรับจองออนไลน์" : `ตรวจสอบไม่สำเร็จ (${body.error})`));
+      if (!body.slots.length) add(list, "li", "ไม่มีเวลาว่างในวันนี้ ลองเลือกวันอื่น");
+      for (const slot of body.slots) add(list, "li", slot.start + (slot.after_hours_satang ? " (นอกเวลาทำการ มีค่าบริการเพิ่ม)" : ""));
+    } catch (e) {
+      err.textContent = e.message;
+    }
+  });
+}

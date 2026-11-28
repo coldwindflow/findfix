@@ -114,6 +114,8 @@ async function run() {
     await row.getByRole("button", { name: "เริ่มแพ็กเกจ" }).click();
     const start = dialog(platform, "เริ่มแพ็กเกจ");
     await start.getByLabel("แพ็กเกจ").selectOption("pro");
+    await start.getByLabel("รูปแบบ").selectOption("grant");
+    await start.getByLabel(/เหตุผล/).fill("synthetic authorized grant");
     await start.getByRole("button", { name: "บันทึก", exact: true }).click();
     await platform.getByText("เริ่มแพ็กเกจแล้ว").waitFor();
     assert.equal((await admin.query("SELECT status FROM subscriptions WHERE tenant_id=$1", [owner.tenant_id])).rows[0].status, "ACTIVE");

@@ -61,7 +61,7 @@ const views = {
       !writable() ? "" : el("div", { class: "row", "data-tenant": t.slug },
         !t.plan_code ? button("เริ่มแพ็กเกจ", () => {
           let m;
-          m = modal("เริ่มแพ็กเกจ", form([select("แพ็กเกจ", "plan_code", plans.plans.map((p) => ({ value: p.code, label: p.name }))), select("รูปแบบ", "mode", [{ value: "active", label: "ใช้งานทันที" }, { value: "trial", label: "ทดลองใช้ (ต้องกำหนดวันในแพ็กเกจ)" }])], run(async (data) => { await api(`/tenants/${t.id}/subscription`, { method: "POST", body: { action: "start", ...data } }); m.close(); toast("เริ่มแพ็กเกจแล้ว"); await refresh(); })));
+          m = modal("เริ่มแพ็กเกจ", form([select("แพ็กเกจ", "plan_code", plans.plans.map((p) => ({ value: p.code, label: p.name }))), select("รูปแบบ", "mode", [{ value: "trial", label: "ทดลองใช้ (ต้องกำหนดวันในแพ็กเกจ)" }, { value: "grant", label: "อนุมัติเป็นกรณีพิเศษ (ต้องระบุเหตุผล)" }]), field("เหตุผล (จำเป็นเมื่ออนุมัติพิเศษ)", "reason", { required: false })], run(async (data) => { await api(`/tenants/${t.id}/subscription`, { method: "POST", body: { action: "start", ...data } }); m.close(); toast("เริ่มแพ็กเกจแล้ว"); await refresh(); })));
         }, "small primary") : el("span", {}, action(t, "renew", {}, "ต่ออายุ"), action(t, "suspend", {}, "ระงับ"), action(t, "resume", {}, "เปิดใช้งาน"), action(t, "cancel", {}, "ยกเลิกเมื่อครบรอบ")),
         t.plan_code ? button("ออกใบแจ้งหนี้", () => {
           let m;

@@ -97,25 +97,35 @@ function installSubscription(route) {
     const events = ["owner", "admin", "accountant"].includes(ctx.role) ? (await db.query("SELECT at,actor_kind,action,detail FROM subscription_events WHERE tenant_id=$1 ORDER BY seq DESC LIMIT 50", [ctx.tenant_id])).rows : [];
     const invoices = ["owner", "admin", "accountant"].includes(ctx.role) ? (await db.query("SELECT id,number,amount_satang,status,due_date::text AS due_date,issued_at,paid_at,period_start,period_end FROM billing_invoices WHERE tenant_id=$1 ORDER BY issued_at DESC LIMIT 24", [ctx.tenant_id])).rows : [];
     const options = (await db.query("SELECT code,name,features,limits,billing_period,price_satang FROM plans WHERE active AND self_service ORDER BY name")).rows;
-    return { ...e, usage: await usage(db, ctx.tenant_id), events, invoices, self_service_plans: options, known_features: FEATURES, known_limits: LIMITS };
+    const plan_requests = ["owner", "admin", "accountant"].includes(ctx.role) ? (await db.query("SELECT r.id,r.status,r.note,r.requested_at,r.decided_at,r.fulfilled_basis,p.code AS to_plan FROM plan_change_requests r JOIN plans p ON p.id=r.to_plan_id WHERE r.tenant_id=$1 ORDER BY r.requested_at DESC LIMIT 20", [ctx.tenant_id])).rows : [];
+    return { ...e, usage: await usage(db, ctx.tenant_id), events, invoices, plan_requests, self_service_plans: options, known_features: FEATURES, known_limits: LIMITS };
   });
-  // Self-service switching is allowed only to plans the platform explicitly flagged self_service and only if current usage fits.
-  route("post", "/api/subscription/change", ["owner"], async (db, req, ctx) => {
-    const target = (await db.query("SELECT * FROM plans WHERE code=$1 AND active AND self_service", [text(req.body.plan_code, 40)])).rows[0];
-    if (!target) fail(404, "NOT_FOUND");
-    const sub = (await db.query("SELECT * FROM subscriptions WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0];
+  // M04: a tenant only SELECTS (requests) a plan. Entitlements change when the platform activates it: verified manual payment, approved trial
+  // or an explicit authorized grant. Nothing in the tenant API changes plan_id, status or period.
+  async function request(db, ctx, target, note) {
+    const sub = (await db.query("SELECT * FROM subscriptions WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
     if (!sub) fail(409, "NO_SUBSCRIPTION");
+    if (sub.plan_id === target.id) fail(409, "ALREADY_ON_PLAN");
     const over = exceeded(await usage(db, ctx.tenant_id), target);
     if (over.length) fail(409, "USAGE_EXCEEDS_PLAN");
-    await db.query("UPDATE subscriptions SET plan_id=$2,version=version+1,updated_at=now() WHERE tenant_id=$1", [ctx.tenant_id, target.id]);
-    await db.query("INSERT INTO subscription_events(tenant_id,actor_kind,actor_id,action,detail) VALUES($1,'tenant',$2,'plan_changed_self_service',$3)", [ctx.tenant_id, ctx.user_id, { to: target.code }]);
-    return { plan_code: target.code };
+    const r = (await db.query("INSERT INTO plan_change_requests(tenant_id,from_plan_id,to_plan_id,note,requested_by) VALUES($1,$2,$3,$4,$5) RETURNING id,status", [ctx.tenant_id, sub.plan_id, target.id, String(note || "").slice(0, 500), ctx.user_id])).rows[0];
+    await db.query("INSERT INTO subscription_events(tenant_id,actor_kind,actor_id,action,detail) VALUES($1,'tenant',$2,'plan_change_requested',$3)", [ctx.tenant_id, ctx.user_id, { to: target.code }]);
+    return { id: r.id, requested: target.code, status: r.status, activation: "PLATFORM_ACTIVATION_REQUIRED" };
+  }
+  route("post", "/api/subscription/change", ["owner", "admin"], async (db, req, ctx) => {
+    const target = (await db.query("SELECT * FROM plans WHERE code=$1 AND active AND self_service", [text(req.body.plan_code, 40)])).rows[0];
+    if (!target) fail(404, "NOT_FOUND");
+    return request(db, ctx, target, req.body.note);
   });
   route("post", "/api/subscription/requests", ["owner", "admin"], async (db, req, ctx) => {
-    const plan = (await db.query("SELECT code FROM plans WHERE code=$1 AND active", [text(req.body.plan_code, 40)])).rows[0];
-    if (!plan) fail(404, "NOT_FOUND");
-    await db.query("INSERT INTO subscription_events(tenant_id,actor_kind,actor_id,action,detail) VALUES($1,'tenant',$2,'plan_change_requested',$3)", [ctx.tenant_id, ctx.user_id, { to: plan.code, note: String(req.body.note || "").slice(0, 500) }]);
-    return { requested: plan.code };
+    const target = (await db.query("SELECT * FROM plans WHERE code=$1 AND active", [text(req.body.plan_code, 40)])).rows[0];
+    if (!target) fail(404, "NOT_FOUND");
+    return request(db, ctx, target, req.body.note);
+  });
+  route("post", "/api/subscription/requests/:id/cancel", ["owner", "admin"], async (db, req, ctx) => {
+    const r = await db.query("UPDATE plan_change_requests SET status='CANCELLED' WHERE tenant_id=$1 AND id=$2 AND status='PENDING' RETURNING id", [ctx.tenant_id, uuid(req.params.id)]);
+    if (!r.rowCount) fail(404, "NOT_FOUND");
+    return { cancelled: true };
   });
 }
 module.exports = { featureOnPublic, featureOn, FEATURES, LIMITS, entitlements, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };
