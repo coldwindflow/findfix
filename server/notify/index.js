@@ -142,7 +142,26 @@ async function settle(db, ctx, n, status, reason, extra = {}) {
   );
 }
 // Eligibility is verified at send time, not only at planning time: consent may have been withdrawn, the channel disabled or the job changed since.
+// Campaign messages are re-checked at send time: campaign state, tenant kill switch, frequency cap and quiet hours (the recipient's consent and withdrawal follow below).
+async function campaignBlock(db, ctx, n) {
+  const c = (await db.query("SELECT status FROM campaigns WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, n.entity_id])).rows[0];
+  if (!c || c.status !== "SCHEDULED") return ["cancelled", `CAMPAIGN_${c ? c.status : "MISSING"}`];
+  const g = (await db.query("SELECT kill_switch,quiet_start_min,quiet_end_min,frequency_cap_days FROM growth_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
+  if (!g) return null;
+  if (g.kill_switch) return ["cancelled", "KILL_SWITCH"];
+  if (g.frequency_cap_days && n.customer_id && (await db.query("SELECT 1 FROM notifications x WHERE x.tenant_id=$1 AND x.customer_id=$2 AND x.event_type='campaign.message' AND x.id<>$3 AND x.status IN ('sent','delivered') AND x.sent_at>now()-$4::int*interval '1 day'", [ctx.tenant_id, n.customer_id, n.id, g.frequency_cap_days])).rowCount) return ["suppressed", "FREQUENCY_LIMIT"];
+  if (g.quiet_start_min !== null && g.quiet_end_min !== null) {
+    const cur = (await db.query("SELECT (extract(hour FROM now() AT TIME ZONE t.timezone)*60+extract(minute FROM now() AT TIME ZONE t.timezone))::int AS m FROM tenants t WHERE t.id=$1", [ctx.tenant_id])).rows[0].m;
+    const s = g.quiet_start_min, e = g.quiet_end_min, inside = s <= e ? cur >= s && cur < e : cur >= s || cur < e;
+    if (inside) return ["defer", new Date(Date.now() + (((e - cur + 1440) % 1440) || 1) * 60000)];
+  }
+  return null;
+}
 async function ineligible(db, ctx, n, setting) {
+  if (n.event_type === "campaign.message") {
+    const blocked = await campaignBlock(db, ctx, n);
+    if (blocked) return blocked;
+  }
   if (n.classification === "promotional") return ["suppressed", "PROMOTIONAL_INACTIVE"];
   if (n.requires_current) {
     if (n.event_type === "service.reminder") {
@@ -179,7 +198,11 @@ async function deliverTenant(db, tenantId, limit) {
       const setting = settings[n.channel];
       const blocked = await ineligible(client, ctx, n, setting);
       let outcome;
-      if (blocked) {
+      if (blocked && blocked[0] === "defer") {
+        // Quiet hours: not a failure and not an attempt; the message waits.
+        await client.query("UPDATE notifications SET next_attempt_at=$3,status_reason='QUIET_HOURS',updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, n.id, blocked[1]]);
+        outcome = "deferred";
+      } else if (blocked) {
         await settle(client, ctx, n, blocked[0], blocked[1]);
         outcome = blocked[0];
       } else {
