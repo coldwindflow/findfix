@@ -129,3 +129,21 @@ Environment: Node 22.23.5; project PostgreSQL 18.3 cluster; clean CI worktree on
 Financial correctness: expected values were worked by hand before the assertions (VAT 123,400 incl. 7% = 8,073; net 115,327; margin 5,665 bp; discount, partial-payment, refund and receivable balances; period summary). Two hand calculations were wrong and corrected from a re-checked division; no production code was changed to satisfy a test.
 Intermediate CI heads: b943ca9 unit 19 / integration 72, 6ce982e 80, 94c4eaf 87, a7593ff 103.
 NOT RUN: remote CI, T13-T35 as formal gates (M02 tests are supporting evidence only), real-device mobile, any external channel delivery, notification settings/template screens in the browser journey. Independent review NOT RUN.
+
+## M03 commercial SaaS & business management (2026-11-28) | implementer: Claude Code | independent reviewer: PENDING
+Environment: Node 22.23.5; project PostgreSQL 18.3 cluster; clean CI worktree on port 3221; disposable synthetic databases; no external service contacted. Final verification ran on a clean checkout of f48e4c7 (code identical to the later docs-only evidence commit).
+| Command | Result |
+|---|---|
+| node --test test/*.test.js | PASS 21/21 (adds VAT-exclusive fixtures and the frontend syntax guard) |
+| node --env-file=.env scripts/test-integration.js | PASS 162/162 (M01 + M02 regressions, finance-m03, notification contract, subscription/platform, storefront, branches, inventory, analytics, rollback 031-020 and re-apply, pre-migration backup restore) |
+| scripts/browser-test.js (M01 journeys) | PASS |
+| scripts/browser-scheduling-test.js | PASS |
+| scripts/browser-m02-test.js | PASS |
+| scripts/browser-m03-test.js | PASS: platform console plan creation, tenant registration (UI), platform starts subscription, tenant plan page, branding + logo upload + invalid upload refused, storefront settings, public storefront desktop/mobile (no CWF text, JSON-LD, logo), customer sign-up from storefront, booking (UI), OWN with zero commission, dispatch to a branch technician, execution, acceptance, invoice, branded PDF, warranty and reminder planned, inventory add/receive/issue in UI with hand-computed stock and profit (10 units for 50 baht, 3 issued = 1,500 satang, profit 118,500), analytics UI, technician leave + owner approval, notification channel sandbox + template edit/validation/reset, repeat booking (OWN), platform suspend (tenant writes 402, reads and export allowed) and resume, platform audit, mobile overflow checks, no console errors |
+| npm audit --omit=dev | 0 vulnerabilities |
+| Dev database findfix_m03 | migrated to 031; verified backup (restore, 74 tables hash-matched, no signing keys in dump, no unsafe definer owners, runtime role cannot read key) |
+Financial and inventory correctness: expected values worked by hand before assertions (VAT-exclusive add-on rounding, credit-note and payment bounds, weighted-average fixtures 400/625/875 and 33/34/33, return shares 334+333=667, purchase total 7,997, analytics revenue 290,000 / expenses 22,200 / profit 267,800 / margin 9,234 bp / cash 160,000 / receivables 130,000). Concurrency: 10 parallel issues of 5 units (exactly 5 succeed), 5 identical idempotent retries (one movement), opposite-direction transfers conserve quantity and value without deadlock.
+Entitlement bypass: path-case, trailing-slash and method variants, BLOCKED mode, usage limits, and every inventory/analytics route tested on the backend.
+Defects found by M03 verification and fixed (see TASKS.md): app-shell syntax error, slug pattern, sidebar overflow, export reachability in BLOCKED mode, CSP style, test isolation, transfer deadlock.
+Browser evidence: docs/evidence/m03/*.png and invoice-branded.pdf.
+NOT RUN: remote CI, real-device mobile, any external channel delivery, load/performance testing, penetration testing, independent review (REQUIRED for migrations 027-031 and the areas listed in TASKS.md), T13-T35 as formal gates.
