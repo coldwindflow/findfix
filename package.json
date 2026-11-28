@@ -16,7 +16,8 @@
     "backup": "node --env-file=.env scripts/backup.js",
     "rotate-key": "node --env-file=.env scripts/rotate-context-key.js",
     "test:browser:m02": "node --env-file=.env scripts/browser-m02-test.js",
-    "test:browser:m03": "node --env-file=.env scripts/browser-m03-test.js"
+    "test:browser:m03": "node --env-file=.env scripts/browser-m03-test.js",
+    "test:browser:m04": "node --env-file=.env scripts/browser-m04-test.js"
   },
   "dependencies": {
     "@fontsource/noto-sans-thai": "5.2.8",

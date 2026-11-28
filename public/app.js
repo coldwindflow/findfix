@@ -22,7 +22,11 @@ import {storefrontView} from "./storefront.js";
 import {branchesView, leaveView} from "./branches.js";
 import {inventoryView} from "./inventory.js";
 import {analyticsView} from "./analytics.js";
-const views = {analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+import {b2bView} from "./b2b.js";
+import {workforceView} from "./workforce.js";
+import {claimsView} from "./claims.js";
+import {networkView} from "./network.js";
+const views = {b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -55,6 +59,10 @@ const labels = {
   leave: ["☾", "การลา"],
   inventory: ["▤", "คลังและจัดซื้อ"],
   analytics: ["▥", "รายงานและวิเคราะห์"],
+  b2b: ["▧", "สัญญาองค์กรและ SLA"],
+  workforce: ["✦", "ทักษะและทีมช่าง"],
+  claims: ["⚑", "เคลมและข้อร้องเรียน"],
+  network: ["⛓", "เครือข่ายผู้ให้บริการ"],
 };
 const menus = {
   owner: [
@@ -72,6 +80,10 @@ const menus = {
     "branches",
     "inventory",
     "analytics",
+    "b2b",
+    "workforce",
+    "claims",
+    "network",
     "notifications",
   ],
   admin: [
@@ -89,11 +101,15 @@ const menus = {
     "branches",
     "inventory",
     "analytics",
+    "b2b",
+    "workforce",
+    "claims",
+    "network",
     "notifications",
   ],
-  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "branches", "inventory", "analytics", "notifications"],
-  technician: ["jobs", "offers", "leave", "inventory", "notifications"],
-  customer: ["booking", "jobs", "documents", "service", "locations", "notifications"],
+  dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "branches", "inventory", "analytics", "b2b", "workforce", "claims", "network", "notifications"],
+  technician: ["jobs", "offers", "leave", "inventory", "workforce", "notifications"],
+  customer: ["booking", "jobs", "documents", "service", "claims", "locations", "notifications"],
   accountant: ["dashboard", "finance", "inventory", "analytics", "subscription", "notifications"],
 };
 export async function navigate(view = current) {

@@ -36,5 +36,6 @@ END $$;
 GRANT UPDATE(transfer_status,updated_at) ON jobs TO findfix_authz;
 GRANT UPDATE(active) ON allocations TO findfix_authz;
 GRANT SELECT ON jobs TO findfix_authz;
-CREATE POLICY authz_transfer_jobs ON jobs FOR ALL TO findfix_authz USING(true) WITH CHECK(true);
+CREATE POLICY authz_transfer_jobs ON jobs FOR SELECT TO findfix_authz USING(true);
+CREATE POLICY authz_transfer_jobs_update ON jobs FOR UPDATE TO findfix_authz USING(true) WITH CHECK(true);
 CREATE POLICY authz_transfer_alloc ON allocations FOR UPDATE TO findfix_authz USING(true) WITH CHECK(true);

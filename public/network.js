@@ -1,0 +1,86 @@
+// M04 Phases D-G: provider network UI. One module for business providers (tenant session) and independent providers (network portal).
+// The network is gated: while it is inactive nothing here can start a transaction, and the page says so.
+import { api, command } from "./api.js";
+import { claimDialog, claimStatus, withAmount } from "./claims.js";
+import { el, select, field, check, dialog, list, row, small, opts, satang, baht, when, day, labelOf, toast, card } from "./m04kit.js";
+
+const part = { DRAFT: "ร่าง", SUBMITTED: "ส่งขออนุมัติแล้ว", ACTIVE: "ใช้งาน", SUSPENDED: "ถูกระงับ", WITHDRAWN: "ถอนตัว" };
+const ver = { UNVERIFIED: "ยังไม่ตรวจสอบ", PENDING_REVIEW: "รอตรวจสอบ", VERIFIED: "ตรวจสอบแล้ว", REJECTED: "ไม่ผ่าน" };
+const awardSt = { AWARDED: "รอตอบรับ", ACCEPTED: "รับงานแล้ว", DECLINED: "ปฏิเสธ", EXPIRED: "หมดเวลา", REPLACED: "ถูกเปลี่ยนผู้ให้บริการ", RELEASED: "ปล่อยงาน" };
+const engSt = { AWARDED: "มอบหมายแล้ว", ACCEPTED: "รับงานแล้ว", SCHEDULED: "นัดหมายแล้ว", IN_PROGRESS: "กำลังทำงาน", COMPLETED: "เสร็จสิ้น", CANCELLED: "ยกเลิก", REPLACEMENT_PENDING: "รอผู้ให้บริการใหม่" };
+const channel = { OWN: "งานของร้านเอง", MARKETPLACE: "ตลาดกลาง", FINDFIX_MANAGED: "FindFix จัดการ", JOB_EXCHANGE: "แลกเปลี่ยนงาน" };
+
+// io = { get(path), send(path, body, method?), tenant: boolean, role }
+export async function providerPanels(io, refresh) {
+  const root = el("div", { class: "stack" });
+  const st = io.tenant ? await io.get("/network/status") : { network_active: (await io.get("/network/session")).network_active };
+  root.append(el("div", { class: st.network_active ? "hint" : "notice", role: "status", "data-network": st.network_active ? "active" : "inactive" }, st.network_active ? "เครือข่ายเปิดใช้งานในสภาพแวดล้อมทดสอบนี้" : "เครือข่ายยังไม่เปิดให้บริการ: เตรียมข้อมูลและยื่นขออนุมัติได้ แต่ยังรับ/ส่งงานผ่านเครือข่ายไม่ได้ (ต้องได้รับอนุญาตแยกต่างหาก)"));
+  const profile = await io.get("/network/provider");
+  const cats = await io.get("/network/categories");
+  const admin = !io.tenant || ["owner", "admin"].includes(io.role);
+  if (!profile.id) {
+    root.append(card("โปรไฟล์ผู้ให้บริการ", el("div", { class: "stack" }, el("p", {}, io.tenant ? "สร้างโปรไฟล์ผู้ให้บริการสำหรับกิจการของคุณ (ผู้ให้บริการธุรกิจ)" : "สร้างโปรไฟล์ช่างอิสระ ไม่ต้องมีกิจการหรือสมัครแพ็กเกจ"),
+      admin ? small("สร้างโปรไฟล์", () => dialog("สร้างโปรไฟล์ผู้ให้บริการ", [field("ชื่อที่แสดง", "display_name"), field("คำอธิบาย", "description", { required: false }), field("โทรศัพท์ติดต่อ", "contact_phone", { required: false })], (d) => io.send("/network/provider", d), "บันทึก", refresh), "primary") : el("p", { class: "hint" }, "เจ้าของหรือผู้ดูแลต้องสร้างโปรไฟล์"))));
+    return root;
+  }
+  root.append(card("โปรไฟล์ผู้ให้บริการ", el("div", { class: "stack" },
+    el("dl", { class: "details", "data-provider": profile.id }, ...[["ชื่อ", profile.display_name], ["ประเภท", profile.kind === "BUSINESS" ? "ผู้ให้บริการธุรกิจ" : "ช่างอิสระ"], ["การเข้าร่วม", labelOf(part, profile.participation)], ["การตรวจสอบ", `${labelOf(ver, profile.verification)}${profile.verification_method ? ` (${profile.verification_method === "SYNTHETIC_FIXTURE" ? "ข้อมูลทดสอบ" : "ตรวจโดยเจ้าหน้าที่"})` : ""}`], ["บริการ", profile.capabilities.map((c) => c.name).join(", ") || "-"], ["พื้นที่", profile.territories.join(", ") || "-"], ["โหมดรับงาน", `เสนอเจาะจง ${profile.work_mode.assigned_enabled ? "เปิด" : "ปิด"} · งานด่วนแลกเปลี่ยน ${profile.work_mode.flash_enabled ? "เปิด" : "ปิด"}`]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
+    admin ? row(
+      small("ตั้งบริการ", () => dialog("บริการที่ให้", [el("div", { class: "stack" }, cats.map((c) => check(c.name, `c_${c.id}`, profile.capabilities.some((x) => x.id === c.id))))], (d) => io.send("/network/provider/capabilities", { category_ids: cats.filter((c) => d[`c_${c.id}`] === "on").map((c) => c.id) }, "PUT"), "บันทึก", refresh)),
+      small("ตั้งพื้นที่", () => dialog("พื้นที่ให้บริการ", [field("รหัสพื้นที่ คั่นด้วยจุลภาค (a-z, 0-9, -)", "regions", { value: profile.territories.join(",") })], (d) => io.send("/network/provider/territories", { regions: d.regions.split(",").map((s) => s.trim()).filter(Boolean) }, "PUT"), "บันทึก", refresh)),
+      small("โหมดรับงาน", () => dialog("โหมดรับงาน", [check("รับข้อเสนองานเจาะจง", "assigned", profile.work_mode.assigned_enabled), check("รับงานด่วนแลกเปลี่ยน", "flash", profile.work_mode.flash_enabled)], (d) => io.send("/network/provider/work-mode", { assigned_enabled: d.assigned === "on", flash_enabled: d.flash === "on" }, "PUT"), "บันทึก", refresh)),
+      small("ส่งใบรับรอง/คุณวุฒิ", () => dialog("ส่งหลักฐานคุณวุฒิ", [field("ชื่อ", "name"), field("ผู้ออก", "issuer", { required: false }), field("เลขที่", "number", { required: false })], (d) => io.send("/network/provider/qualifications", d), "ส่ง", refresh)),
+      profile.participation === "DRAFT" ? small("ยื่นขออนุมัติเข้าร่วม", () => io.send("/network/provider/submit", {}).then(() => { toast("ยื่นแล้ว รอแพลตฟอร์มตรวจสอบ"); return refresh(); }), "primary") : null) : null)));
+  if (profile.suspensions.length) root.append(list("การระงับและการอุทธรณ์", ["เหตุผล", "สถานะ", "คำอุทธรณ์", ""], profile.suspensions.map((s) => [s.reason, s.status, s.appeal_text || "-", s.status === "ACTIVE" && admin ? small("อุทธรณ์", () => dialog("อุทธรณ์การระงับ", [field("เหตุผลในการอุทธรณ์", "text")], (d) => io.send("/network/provider/appeal", { suspension_id: s.id, text: d.text }), "ส่ง", refresh)) : ""])));
+  if (profile.qualifications.length) root.append(list("หลักฐานคุณวุฒิ", ["ชื่อ", "ผู้ออก", "สถานะ"], profile.qualifications.map((q) => [q.name, q.issuer || "-", q.status])));
+  if (!st.network_active) return root;
+
+  const reqs = await io.get("/network/requests");
+  root.append(list("งานที่เปิดให้เสนอราคา (ไม่แสดงข้อมูลลูกค้าจนกว่าจะได้รับมอบหมาย)", ["งาน", "พื้นที่", "วันที่ต้องการ", "หมดเขต", ""], reqs.map((r) => [r.title, r.region_code, r.preferred_date || "-", when(r.expires_at), small("เสนอราคา", () => dialog(`เสนอราคา: ${r.title}`, [field("ราคา (บาท)", "price", { type: "number", min: 0, step: "0.01" }), field("ระยะเวลา (นาที)", "duration", { type: "number", min: 1 }), field("หมายเหตุ", "notes", { required: false })], (d) => io.send(`/network/requests/${r.id}/quotations`, { price_satang: satang(d.price), duration_min: Number(d.duration), notes: d.notes || undefined }), "ส่งใบเสนอราคา", refresh), "primary")]), "ไม่มีงานที่ตรงกับบริการและพื้นที่ของคุณ"));
+  const awards = await io.get("/network/awards");
+  const services = io.tenant ? await api("/services") : [];
+  const techs = io.tenant ? await api("/technicians") : [];
+  root.append(list("งานที่ได้รับมอบหมายผ่านเครือข่าย", ["งาน", "ช่องทางต้นทาง", "ราคา", "สถานะการมอบ", "สถานะงาน", ""], awards.map((a) => [a.title || a.category || "งานแลกเปลี่ยน", labelOf(channel, a.original_channel), baht(a.price_satang), labelOf(awardSt, a.status), labelOf(engSt, a.engagement_status),
+    row(
+      a.status === "AWARDED" ? small("รับงาน", async () => { await io.send(`/network/awards/${a.id}/respond`, { accept: true }); toast("รับงานแล้ว"); await refresh(); }, "primary") : null,
+      a.status === "AWARDED" ? small("ปฏิเสธ", () => dialog("ปฏิเสธงาน", [field("เหตุผล", "reason")], (d) => io.send(`/network/awards/${a.id}/respond`, { accept: false, reason: d.reason }), "ยืนยัน", refresh)) : null,
+      a.status === "ACCEPTED" ? small("ดูข้อมูลติดต่อลูกค้า", async () => { const c = await io.get(`/network/awards/${a.id}/contact`); toast(`${c.name} · ${c.phone} · ${c.address}`); }) : null,
+      a.status === "ACCEPTED" && io.tenant && !a.tenant_job_id ? small("จัดตารางงาน", () => dialog("จัดตารางงานในปฏิทินของร้าน", [select("บริการของร้าน", "service_id", opts(services.filter((s) => s.active))), field("วันที่", "date", { type: "date" }), field("เวลา (HH:MM)", "time", { pattern: "[0-2][0-9]:[0-5][0-9]" }), select("ช่างที่รับผิดชอบ", "technician_id", [{ value: "", label: "ให้ระบบเลือก" }, ...opts(techs)], "", false)],
+        (d) => { const [h, mi] = d.time.split(":").map(Number); return command(`/network/awards/${a.id}/schedule`, { service_id: d.service_id, date: d.date, minute: h * 60 + mi, technician_id: d.technician_id || undefined }); }, "บันทึก", refresh), "primary") : null,
+      a.status === "ACCEPTED" && !io.tenant && a.engagement_status === "ACCEPTED" ? small("กำหนดเวลาทำงาน", () => dialog("กำหนดเวลาทำงานของฉัน", [field("เริ่มเวลา", "start_at", { type: "datetime-local" }), field("ใช้เวลา (นาที)", "duration", { type: "number", min: 15 })], (d) => io.send(`/network/awards/${a.id}/commit`, { start_at: new Date(d.start_at).toISOString(), duration_min: Number(d.duration) }), "บันทึก", refresh), "primary") : null,
+      a.status === "ACCEPTED" && ["SCHEDULED", "IN_PROGRESS", "ACCEPTED"].includes(a.engagement_status) ? small("รายงานความคืบหน้า", () => dialog("รายงานความคืบหน้า", [select("สถานะ", "status", [{ value: "IN_PROGRESS", label: "กำลังทำงาน" }, { value: "COMPLETED", label: "งานเสร็จแล้ว" }])], (d) => io.send(`/network/awards/${a.id}/progress`, d), "บันทึก", refresh)) : null,
+      small("ประวัติความรับผิดชอบ", async () => { const h = await io.get(`/network/awards/${a.id}/history`); toast(h.map((s) => `v${s.version}: ${s.reason}`).join(" | ")); }))]), "ยังไม่มีงานที่ได้รับมอบหมาย"));
+  const flash = await io.get("/network/transfers");
+  root.append(list("งานด่วนที่เปิดให้รับ (แลกเปลี่ยนงาน)", ["ชนิด", "สาเหตุ", "พื้นที่", "ช่วงเวลา", ""], flash.map((t) => [t.kind, t.reason, t.region_code, `${when(t.window_start)} – ${when(t.window_end)}`, small("เสนอรับงาน", () => dialog("เสนอรับงานด่วน", [field("ราคา (บาท)", "price", { type: "number", min: 0, step: "0.01" }), field("หมายเหตุ", "note", { required: false })], (d) => io.send(`/network/transfers/${t.id}/offers`, { price_satang: satang(d.price), note: d.note || undefined }), "ส่งข้อเสนอ", refresh), "primary")]), "ไม่มีงานด่วนที่ตรงกับคุณ"));
+  const claims = await io.get("/network/claims");
+  const perms = { evidence: true, respond: true, appeal: admin };
+  root.append(list("เคลมที่เกี่ยวกับงานของฉัน", ["หัวข้อ", "สถานะ", ""], claims.map((c) => [c.subject, labelOf(claimStatus, c.status), small("เปิด", () => claimDialog(io.get, withAmount(io.send), "/network/claims", c.id, perms, refresh))]), "ไม่มีเคลม"));
+  if (admin) {
+    const acc = await io.get("/network/provider/accountability");
+    root.append(card("ความรับผิดชอบและคุณภาพ (ข้อเท็จจริง ไม่ใช่การลงโทษอัตโนมัติ)", el("p", {}, `งานเสร็จ ${acc.quality.find((q) => q.kind === "COMPLETED")?.n ?? 0} · ข้อร้องเรียนที่รับฟังขึ้น ${acc.quality.find((q) => q.kind === "COMPLAINT_UPHELD")?.n ?? 0} · รีวิวที่เผยแพร่ ${acc.reviews.published} (เฉลี่ย ${acc.reviews.average_rating ?? "-"})`)));
+  }
+  void day;
+  return root;
+}
+// Tenant app: business providers also see and run job transfers they originate.
+export async function exchangeOrigin(ctx, refresh) {
+  const role = ctx.session.role;
+  if (!["owner", "admin", "dispatcher"].includes(role)) return el("div");
+  const transfers = await api("/exchange/transfers");
+  const jobs = (await api("/jobs")).filter((j) => ["CONFIRMED", "SEARCHING", "ADMIN_FALLBACK"].includes(j.state) && !j.transfer_status);
+  const cats = await api("/network/categories");
+  return list("ส่งต่อ/ขอคนแทนงานของร้าน (ต้องได้รับความยินยอมจากลูกค้า)", ["งาน", "ชนิด", "สถานะ", "ความยินยอม", "ข้อเสนอ", ""], transfers.map((t) => [t.origin_job_id.slice(0, 8), t.kind, t.status, t.consent, t.offers,
+    row(t.consent === "PENDING" && t.status === "OPEN" ? small("บันทึกความยินยอมลูกค้า", () => dialog("บันทึกความยินยอมของลูกค้า", [select("ผล", "state", [{ value: "GRANTED", label: "ลูกค้ายินยอม" }, { value: "DENIED", label: "ลูกค้าไม่ยินยอม" }]), field("หลักฐาน/ช่องทางที่ยืนยัน", "note")], (d) => command(`/exchange/transfers/${t.id}/consent`, d), "บันทึก", refresh)) : null,
+      t.status === "OPEN" ? small("ดูข้อเสนอ", async () => { const d = await api(`/exchange/transfers/${t.id}`); const m = d.offers; if (!m.length) return toast("ยังไม่มีข้อเสนอ"); dialog("เลือกข้อเสนอ", [select("ข้อเสนอ", "offer_id", m.map((o) => ({ value: o.id, label: `${o.provider?.display_name || "ผู้ให้บริการ"} · ${o.price_satang === null ? "-" : baht(o.price_satang)}` })))], (x) => command(`/exchange/transfers/${t.id}/award`, { offer_id: x.offer_id }), "มอบงาน", refresh); }) : null,
+      ["OPEN", "AWARDED"].includes(t.status) ? small("ยกเลิก", async () => { await command(`/exchange/transfers/${t.id}/cancel`, {}); await refresh(); }) : null)]), "ยังไม่มีการส่งต่อ",
+  jobs.length ? small("ขอส่งต่องาน", () => dialog("ขอส่งต่องาน", [select("งาน", "job_id", jobs.map((j) => ({ value: j.id, label: `${j.id.slice(0, 8)} · ${when(j.start_at)}` }))), select("ชนิด", "kind", [{ value: "SUBCONTRACT", label: "จ้างช่วง (ร้านเดิมยังรับผิดชอบ)" }, { value: "REFERRAL", label: "แนะนำผู้ให้บริการ (ต้องได้รับยินยอม)" }, { value: "TRANSFER", label: "โอนงาน (ต้องได้รับยินยอม)" }]), select("สาเหตุ", "reason", [{ value: "CAPACITY", label: "กำลังคนไม่พอ" }, { value: "EMERGENCY_REPLACEMENT", label: "หาคนแทนฉุกเฉิน" }]), select("ประเภทบริการ", "category_id", opts(cats)), field("รหัสพื้นที่", "region_code", { value: "bkk" })],
+    (d) => command("/exchange/transfers", d), "ส่งคำขอ", refresh)) : null);
+}
+export async function networkView(ctx) {
+  const refresh = () => ctx.navigate("network");
+  const io = { tenant: true, role: ctx.session.role, get: (p) => api(p), send: (p, b, m = "POST") => (m === "PUT" ? api(p, { method: "PUT", body: b }) : command(p, b)) };
+  const root = el("div", { class: "stack" }, el("h1", {}, "เครือข่ายผู้ให้บริการ"));
+  root.append(await providerPanels(io, refresh));
+  root.append(await exchangeOrigin(ctx, refresh));
+  return root;
+}
