@@ -499,6 +499,10 @@ function installBusiness(route) {
           ctx.tenant_id,
         ])
       ).rows;
+    // M05 portability: finance, warranty and migrated history travel with the tenant (its own rows only; no credentials, sessions or other tenants).
+    for (const table of ["documents", "payments", "warranties", "migrated_history"])
+      result[table] = (await db.query(`SELECT * FROM ${table} WHERE tenant_id=$1`, [ctx.tenant_id])).rows;
+    result.export_note = "Tenant-scoped export: business, customers, sites, assets, services, technicians, jobs, documents, payments, warranties and migrated history. Excluded: credentials, sessions, secrets, platform data and other tenants.";
     result.evidence_manifest = (
       await db.query(
         "SELECT id,job_id,note,checklist,photo_type,created_at FROM work_evidence WHERE tenant_id=$1",

@@ -90,6 +90,7 @@ function createApp(db, config, dependencies = {}) {
   require("./cdp").installCdp(route, app, db);
   require("./automation").installAutomation(route);
   require("./growth").installGrowth(route);
+  require("./migration").installMigration(route);
   require("./integrations").installIntegrations(route, app, db);
   require("./representative").installRepresentative(route, config.origin);
   require("./analytics").installAnalytics(route);
