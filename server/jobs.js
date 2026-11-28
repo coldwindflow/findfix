@@ -371,6 +371,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     await calendarLock(db, ctx);
     const job = await jobFor(db, ctx, req.params.id, { lock: true });
     return idempotent(db, req, ctx, async () => {
+      if (job.transfer_status) fail(409, "JOB_TRANSFERRED");
       if (!["CONFIRMED", "SEARCHING", "ADMIN_FALLBACK"].includes(job.state))
         fail(409, "INVALID_TRANSITION");
       const when = await dateMinute(db, ctx, job),
@@ -397,6 +398,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
         [ctx.tenant_id, job.id],
       );
       await audit(db, ctx, "job.assigned", job.id, { technician_id: id });
+      await require("./network").onAssigned(db, ctx, r.rows[0], id);
       return r.rows[0];
     });
   });

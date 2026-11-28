@@ -36,16 +36,17 @@ async function withEvent(db, event, work) {
   const raw = (await db.query("SELECT current_setting('app.context',true) AS c")).rows[0].c;
   if (!raw) throw new Error("A signed context is required");
   const base = JSON.parse(raw);
+  const previous = base.event;
   delete base.event;
   const fresh = (extra = {}) => ({ ...base, ...extra, expires: Math.floor(Date.now() / 1000) + 90 });
   await setSigned(db, fresh({ event }));
   try {
     const result = await work();
-    await setSigned(db, fresh());
+    await setSigned(db, fresh(previous ? { event: previous } : {}));
     return result;
   } catch (error) {
     // The transaction is rolled back by the caller; never let cleanup mask the original error.
-    await setSigned(db, fresh()).catch(() => {});
+    await setSigned(db, fresh(previous ? { event: previous } : {})).catch(() => {});
     throw error;
   }
 }

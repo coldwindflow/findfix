@@ -186,6 +186,7 @@ function installPlatform(app, db) {
     return (await client.query("SELECT s.*,p.code AS plan_code FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.tenant_id=$1", [tenant])).rows[0];
   });
 
+  require("./network-platform").install(proute, audit);
   // --- plan requests (tenant selection) and their activation decisions -----------------------------------------------------------
   proute("get", "/api/platform/plan-requests", ["admin", "support"], async (client, req) =>
     (await client.query("SELECT r.id,r.tenant_id,t.name AS tenant_name,r.status,r.note,r.requested_at,r.decided_at,r.fulfilled_basis,f.code AS from_plan,p.code AS to_plan FROM plan_change_requests r JOIN tenants t ON t.id=r.tenant_id JOIN plans f ON f.id=r.from_plan_id JOIN plans p ON p.id=r.to_plan_id WHERE ($1::text IS NULL OR r.status=$1) ORDER BY r.requested_at DESC LIMIT 200", [req.query.status ? String(req.query.status) : null])).rows,
