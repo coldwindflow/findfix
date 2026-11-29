@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-29T04:19:10.792Z",
+  "generated_at": "2026-11-29T04:38:59.678Z",
   "disclaimer": "Single-machine local run: application, PostgreSQL and the load client share CPU and memory. Not a production capacity or SLA claim.",
   "workload": {
     "scale": 1,
@@ -26,13 +26,13 @@
       "scenario": "waitlist submissions (distinct contacts)",
       "requests": 60,
       "concurrency": 10,
-      "wall_seconds": 0.6,
-      "throughput_rps": 100.2,
+      "wall_seconds": 0.9,
+      "throughput_rps": 66.6,
       "latency_ms": {
-        "p50": 35.7,
-        "p95": 530.2,
-        "p99": 533,
-        "max": 533
+        "p50": 50.2,
+        "p95": 817.7,
+        "p99": 849.9,
+        "max": 849.9
       },
       "statuses": {
         "201": 20,
@@ -44,13 +44,13 @@
       "scenario": "waitlist: same contact x10 concurrently",
       "requests": 10,
       "concurrency": 10,
-      "wall_seconds": 0.06,
-      "throughput_rps": 169,
+      "wall_seconds": 0.13,
+      "throughput_rps": 74.7,
       "latency_ms": {
-        "p50": 40.3,
-        "p95": 58.8,
-        "p99": 58.8,
-        "max": 58.8
+        "p50": 78.4,
+        "p95": 133.1,
+        "p99": 133.1,
+        "max": 133.1
       },
       "statuses": {
         "201": 5,
@@ -62,13 +62,13 @@
       "scenario": "founding approvals: 20 applications, capacity 7, concurrent",
       "requests": 20,
       "concurrency": 20,
-      "wall_seconds": 0.39,
-      "throughput_rps": 51.1,
+      "wall_seconds": 0.33,
+      "throughput_rps": 61.4,
       "latency_ms": {
-        "p50": 332.9,
-        "p95": 388.1,
-        "p99": 388.1,
-        "max": 388.1
+        "p50": 249.9,
+        "p95": 322.5,
+        "p99": 322.5,
+        "max": 322.5
       },
       "statuses": {
         "201": 7,
@@ -80,13 +80,13 @@
       "scenario": "usage metering: 200 events over 40 sources",
       "requests": 200,
       "concurrency": 25,
-      "wall_seconds": 1,
-      "throughput_rps": 199.5,
+      "wall_seconds": 0.81,
+      "throughput_rps": 246.4,
       "latency_ms": {
-        "p50": 109.7,
-        "p95": 198.1,
-        "p99": 237.1,
-        "max": 244.6
+        "p50": 95.1,
+        "p95": 141.5,
+        "p99": 165.7,
+        "max": 168.5
       },
       "statuses": {
         "200": 200
@@ -97,13 +97,13 @@
       "scenario": "public directory reads",
       "requests": 400,
       "concurrency": 20,
-      "wall_seconds": 1.48,
-      "throughput_rps": 270.5,
+      "wall_seconds": 1.66,
+      "throughput_rps": 241,
       "latency_ms": {
-        "p50": 72.6,
-        "p95": 123.4,
-        "p99": 204.2,
-        "max": 215.6
+        "p50": 82.1,
+        "p95": 133.9,
+        "p99": 235.6,
+        "max": 252.6
       },
       "statuses": {
         "200": 300,
@@ -113,21 +113,21 @@
     },
     {
       "scenario": "mixed soak 30s (8 workers: directory, ready, founding stats, customer creation)",
-      "requests": 9474,
+      "requests": 9571,
       "wall_seconds": 30,
-      "throughput_rps": 315.3,
+      "throughput_rps": 318.7,
       "latency_ms": {
-        "p50": 16.1,
-        "p95": 63.3,
-        "p99": 87.9,
-        "max": 155.9
+        "p50": 15.8,
+        "p95": 63.9,
+        "p99": 83.2,
+        "max": 148.1
       },
       "statuses": {
-        "200": 5037,
-        "201": 2368,
-        "429": 2069
+        "200": 5086,
+        "201": 2392,
+        "429": 2093
       },
-      "rss_mb": 160
+      "rss_mb": 157
     }
   ],
   "checks": [
@@ -162,7 +162,7 @@
     {
       "check": "soak: no 5xx and no transport errors",
       "pass": true,
-      "detail": "{\"200\":5037,\"201\":2368,\"429\":2069}"
+      "detail": "{\"200\":5086,\"201\":2392,\"429\":2093}"
     },
     {
       "check": "soak: no duplicated customer rows from distinct commands",
