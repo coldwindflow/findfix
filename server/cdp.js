@@ -193,7 +193,10 @@ function installCdp(route, app, db) {
 
   // ---------- tenant CRM (tenant staff): link by code, review candidates, import, projection grants, attribution ----------
   route("post", "/api/crm/identity-link", staff, async (client, req, ctx) => {
-    const code = (await client.query("SELECT code_hash,profile_id FROM cdp_link_codes WHERE code_hash=$1 AND tenant_id=$2 AND used_at IS NULL AND expires_at>now() FOR UPDATE", [hash(text(req.body.code, 40)), ctx.tenant_id])).rows[0];
+    const params = [hash(text(req.body.code, 40)), ctx.tenant_id];
+    // Match the erasure lock order, then read the current committed code after waiting.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended(profile_id::text,453)) FROM cdp_link_codes WHERE code_hash=$1 AND tenant_id=$2 AND used_at IS NULL", params);
+    const code = (await client.query("SELECT code_hash,profile_id FROM cdp_link_codes WHERE code_hash=$1 AND tenant_id=$2 AND used_at IS NULL AND expires_at>now() FOR UPDATE", params)).rows[0];
     if (!code) fail(404, "NOT_FOUND");
     if (!(await client.query("SELECT 1 FROM customers WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(req.body.customer_id)])).rowCount) fail(404, "NOT_FOUND");
     const r = await client.query("INSERT INTO cdp_links(profile_id,tenant_id,customer_id,basis,provenance,linked_by_kind) VALUES($1,$2,$3,'USER_LINK_CODE',$4,'TENANT_STAFF') RETURNING id,basis", [code.profile_id, ctx.tenant_id, req.body.customer_id, { evidence: "one-time code issued by the user", staff: ctx.user_id }]);
@@ -204,7 +207,9 @@ function installCdp(route, app, db) {
   route("get", "/api/crm/identity-candidates", staff, async (client, req, ctx) => (await client.query("SELECT id,customer_id,evidence,status,proposed_at,decided_at,decision_note FROM cdp_match_candidates WHERE tenant_id=$1 ORDER BY proposed_at DESC LIMIT 100", [ctx.tenant_id])).rows);
   route("post", "/api/crm/identity-candidates/:id/decide", staff, async (client, req, ctx) => {
     if (!["CONFIRMED", "REJECTED"].includes(req.body.decision)) fail(400, "INVALID_DECISION");
-    const c = (await client.query("SELECT * FROM cdp_match_candidates WHERE id=$1 AND tenant_id=$2 AND status='PENDING_REVIEW' FOR UPDATE", [uuid(req.params.id), ctx.tenant_id])).rows[0];
+    const params = [uuid(req.params.id), ctx.tenant_id];
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended(profile_id::text,453)) FROM cdp_match_candidates WHERE id=$1 AND tenant_id=$2 AND status='PENDING_REVIEW'", params);
+    const c = (await client.query("SELECT * FROM cdp_match_candidates WHERE id=$1 AND tenant_id=$2 AND status='PENDING_REVIEW' FOR UPDATE", params)).rows[0];
     if (!c) fail(404, "NOT_FOUND");
     await client.query("UPDATE cdp_match_candidates SET status=$2,decided_by=$3,decided_at=now(),decision_note=$4 WHERE id=$1", [c.id, req.body.decision, ctx.user_id, text(req.body.note, 500)]);
     if (req.body.decision === "CONFIRMED") await client.query("INSERT INTO cdp_links(profile_id,tenant_id,customer_id,basis,provenance,linked_by_kind) VALUES($1,$2,$3,'REVIEWED_CANDIDATE',$4,'TENANT_STAFF')", [c.profile_id, c.tenant_id, c.customer_id, { evidence: "tenant staff reviewed the proposed match", candidate: c.id }]);

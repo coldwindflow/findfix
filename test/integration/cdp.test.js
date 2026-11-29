@@ -157,7 +157,8 @@ test("cdp foundation: verified identity linking, consent/withdrawal/suppression,
       const exp = await ok("GET", "/api/network/privacy/export", undefined, U, 200);
       assert.ok(exp.identifiers.length >= 2 && exp.links.length >= 2 && exp.consents.length === 3 && exp.audit.length > 5);
       assert.equal(JSON.stringify(exp).includes(email), false, "the export never contains other people's data or raw hashes of others");
-      await ok("POST", "/api/network/privacy/link-codes", { tenant_id: A.tenant_id }, U);
+      const outstanding = await ok("POST", "/api/network/privacy/link-codes", { tenant_id: A.tenant_id }, U);
+      const racingCustomer = await ok("POST", "/api/customers", { name: "Synthetic concurrent link" }, A);
       const rq = await ok("POST", "/api/network/privacy/requests", { kind: "DELETION", details: "ขอลบข้อมูลโปรไฟล์ของฉัน" }, U);
       await ok("POST", "/api/network/privacy/requests", { kind: "ACCESS" }, U);
       assert.equal((await req("POST", "/api/network/privacy/requests", { kind: "SELL" }, U)).status, 400);
@@ -166,7 +167,12 @@ test("cdp foundation: verified identity linking, consent/withdrawal/suppression,
       assert.ok(overview.open_requests.length >= 1);
       assert.equal(JSON.stringify(overview).includes(email), false);
       await pok("POST", `/api/platform/cdp/requests/${rq.id}/handle`, { action: "start" }, 201);
-      const done = await pok("POST", `/api/platform/cdp/requests/${rq.id}/handle`, { action: "complete", note: "ยืนยันตัวตนแล้ว (สังเคราะห์)" });
+      const [done, redemption] = await Promise.all([
+        pok("POST", `/api/platform/cdp/requests/${rq.id}/handle`, { action: "complete", note: "ยืนยันตัวตนแล้ว (สังเคราะห์)" }),
+        req("POST", "/api/crm/identity-link", { code: outstanding.code, customer_id: racingCustomer.id }, A),
+      ]);
+      assert.ok([201, 404].includes(redemption.status), "an authorized concurrent link completes first or observes erasure");
+      assert.equal((await admin.query("SELECT count(*)::int n FROM cdp_links WHERE profile_id=$1 AND unlinked_at IS NULL", [t.profile])).rows[0].n, 0);
       assert.equal(done.status, "COMPLETED");
       assert.equal((await admin.query("SELECT count(*)::int n FROM cdp_link_codes WHERE profile_id=$1", [t.profile])).rows[0].n, 0);
       assert.equal((await h.request("POST", `/api/platform/cdp/requests/${rq.id}/handle`, { action: "reject" }, P)).data.error, "CDP_REQUEST_FINAL");
