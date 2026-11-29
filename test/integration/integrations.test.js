@@ -26,12 +26,14 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
     assert.equal(r.status, status, `${m} ${p} ${JSON.stringify(r.data)}`);
     return r.data;
   };
-  process.env.TEST_EMAIL_KEY = "provider-api-key";
+  let emailKey;
   const keyName = (tenant, alias) => "FF_WEBHOOK_" + tenant.tenant_id.replaceAll("-", "").toUpperCase() + "_" + alias;
   providers.registerAdapter("EMAIL", { name: "contract-email", channel: "EMAIL", async send() { return { providerRef: "prov-" + randomUUID().slice(0, 8) }; } });
   try {
     await admin.query("DELETE FROM auth_limits");
     const owner = await h.register("int"), other = await h.register("int2");
+    emailKey = "FF_NOTIFY_" + owner.tenant_id.replaceAll("-", "").toUpperCase() + "_EMAIL_TEST_EMAIL_KEY";
+    process.env[emailKey] = crypto.randomBytes(32).toString("hex");
     process.env[keyName(owner, "TEST_HOOK_ONE")] = firstKey;
     process.env[keyName(other, "TEST_HOOK_ONE")] = otherKey;
     deliverDue = (db) => deliverTenant(db, owner.tenant_id, 50);
@@ -172,6 +174,7 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
       assert.equal((await h.request("GET", "/api/platform/worker", undefined, P)).status, 200);
     });
   } finally {
+    if (emailKey) delete process.env[emailKey];
     providers.unregisterAdapter("EMAIL");
     otp.clear();
     await admin.end();
