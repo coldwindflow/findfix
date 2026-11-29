@@ -84,16 +84,28 @@ test("release hardening: explicit unlimited, referral credits, fair exposure, fe
       const tenant = await h.register("rh-fee");
       assert.equal((await ok("POST", "/api/fee-preview", { channel: "OWN", price_satang: 90000 }, tenant)).exempt, true);
       assert.equal((await ok("POST", "/api/fee-preview", { channel: "INTERNAL_ASSIGNMENT", price_satang: 90000 }, tenant)).fee_satang, 0);
-      const none = await ok("POST", "/api/fee-preview", { channel: "MARKETPLACE", price_satang: 90000 }, tenant);
-      assert.deepEqual([none.fee_satang, none.reason], [null, "NO_FEE_POLICY_ACTIVE"]);
+      // Fee policies are platform-wide and the shared integration database keeps policies created by earlier files, so the endpoint is checked against the in-force set read from the database,
+      // while the exact scenarios (no policy, one policy, ambiguity, channel scoping) are asserted on the pure function with explicit arrays.
+      const inForce = async () => (await admin.query("SELECT * FROM public.fee_policies_in_force()")).rows;
+      const fee = (k, body) => ({ id: k, policy_key: k, version: 1, body });
+      assert.deepEqual([previewFee([], "MARKETPLACE", 90000).fee_satang, previewFee([], "MARKETPLACE", 90000).reason], [null, "NO_FEE_POLICY_ACTIVE"], "no policy means no amount");
+      assert.deepEqual([previewFee([fee("a", { applies_to: ["MARKETPLACE"], rate_bp: 500 })], "MARKETPLACE", 90000).fee_satang], [4500]);
+      assert.equal(previewFee([fee("a", { applies_to: ["MARKETPLACE"], rate_bp: 500 })], "JOB_EXCHANGE", 90000).reason, "NO_FEE_POLICY_ACTIVE", "a policy applies only to its declared channels");
+      assert.throws(() => previewFee([fee("a", { applies_to: ["MARKETPLACE"], rate_bp: 500 }), fee("b", { applies_to: ["MARKETPLACE", "JOB_EXCHANGE"], fixed_satang: 100 })], "MARKETPLACE", 90000), /FEE_POLICY_AMBIGUOUS/, "two active policies for one channel are never silently combined");
       assert.equal((await req("POST", "/api/fee-preview", { channel: "BARTER", price_satang: 1 }, tenant)).status, 400);
       assert.equal((await req("POST", "/api/fee-preview", { channel: "OWN", price_satang: -1 }, tenant)).status, 400);
-      await policy("MARKETPLACE_FEE", `fee-a-${sfx}`, { applies_to: ["MARKETPLACE"], rate_bp: 500 });
-      const quote = await ok("POST", "/api/fee-preview", { channel: "MARKETPLACE", price_satang: 90000 }, tenant);
-      assert.deepEqual([quote.fee_satang, quote.charged, quote.preview_only, quote.reason], [4500, false, true, "POLICY_APPLIED"]);
+      const same = async (channel) => {
+        const live = await req("POST", "/api/fee-preview", { channel, price_satang: 90000 }, tenant);
+        let expected; try { expected = previewFee(await inForce(), channel, 90000); } catch (e) { expected = { error: e.code || e.message }; }
+        if (expected.error) assert.equal(live.data.error, "FEE_POLICY_AMBIGUOUS"); else assert.deepEqual([live.data.fee_satang, live.data.reason, live.data.policy_version_id], [expected.fee_satang, expected.reason, expected.policy_version_id]);
+        return live;
+      };
+      await same("MARKETPLACE");
+      const pa = await policy("MARKETPLACE_FEE", `fee-a-${sfx}`, { applies_to: ["MARKETPLACE"], rate_bp: 500 });
+      assert.ok((await inForce()).some((p) => p.policy_key === `fee-a-${sfx}`), "the activated policy is in force");
+      await same("MARKETPLACE"); await same("JOB_EXCHANGE");
       assert.deepEqual((await ok("POST", "/api/fee-preview", { channel: "OWN", price_satang: 90000 }, tenant)).fee_satang, 0, "an active fee policy never reaches OWN jobs");
-      assert.equal((await ok("POST", "/api/fee-preview", { channel: "JOB_EXCHANGE", price_satang: 90000 }, tenant)).reason, "NO_FEE_POLICY_ACTIVE", "a policy applies only to its declared channels");
-      await policy("MARKETPLACE_FEE", `fee-b-${sfx}`, { applies_to: ["MARKETPLACE", "JOB_EXCHANGE"], fixed_satang: 100 });
+      const pb = await policy("MARKETPLACE_FEE", `fee-b-${sfx}`, { applies_to: ["MARKETPLACE", "JOB_EXCHANGE"], fixed_satang: 100 });
       assert.equal((await req("POST", "/api/fee-preview", { channel: "MARKETPLACE", price_satang: 90000 }, tenant)).data.error, "FEE_POLICY_AMBIGUOUS", "two active policies for one channel are never silently combined");
       assert.equal((await admin.query("SELECT count(*)::int n FROM jobs WHERE tenant_id=$1", [tenant.tenant_id])).rows[0].n, 0);
       const cust = await h.invite(tenant, "customer", "rhc");

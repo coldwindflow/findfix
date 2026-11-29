@@ -25,9 +25,10 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
     const count = async (sql, args = []) => (await admin.query(sql, args)).rows[0].n;
 
     await t.test("closed by default: no form, no collection, nothing stored", async () => {
+      const baseline = await count("SELECT count(*)::int n FROM waitlist_entries");
       assert.deepEqual((await pub("GET", "/api/public/waitlist/config")).data, { open: false, reason: "COLLECTION_NOT_ACTIVE" });
       assert.equal((await pub("POST", "/api/public/waitlist", form())).data.error, "COLLECTION_NOT_ACTIVE");
-      assert.equal(await count("SELECT count(*)::int n FROM waitlist_entries"), 0);
+      assert.equal(await count("SELECT count(*)::int n FROM waitlist_entries"), baseline, "nothing was stored while closed");
       assert.equal((await admin.query("SELECT value FROM platform_settings WHERE key='waitlist_collection_active'")).rows[0].value, false);
     });
 
@@ -52,6 +53,7 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
     await admin.query("UPDATE platform_settings SET value='true' WHERE key='waitlist_collection_active'"); // owner switch, isolated synthetic test database only
 
     await t.test("open: the form shows the active notices; consent, version and contact are validated", async () => {
+      const baseline = await count("SELECT count(*)::int n FROM waitlist_entries");
       const cfg = (await pub("GET", "/api/public/waitlist/config")).data;
       assert.equal(cfg.open, true);
       assert.equal(cfg.processing_notice.version, 1);
@@ -61,7 +63,7 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
       assert.equal((await pub("POST", "/api/public/waitlist", form({ contact: "not a contact" }))).data.error, "INVALID_WAITLIST_ENTRY");
       assert.equal((await pub("POST", "/api/public/waitlist", form({ kind: "CUSTOMER" }))).status, 400);
       assert.equal((await pub("POST", "/api/public/waitlist", form({ consent_marketing: true }))).data.error, "NOTICE_OUTDATED", "marketing consent needs the marketing notice version");
-      assert.equal(await count("SELECT count(*)::int n FROM waitlist_entries"), 0);
+      assert.equal(await count("SELECT count(*)::int n FROM waitlist_entries"), baseline, "invalid submissions store nothing");
     });
 
     let first, firstCode;
