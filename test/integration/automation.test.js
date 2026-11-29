@@ -78,6 +78,15 @@ test("automation: alerts, SLA monitoring, subscription lifecycle, dead-letter re
 
     await t.test("two workers at once: no duplicate rows, locked tasks are skipped and recorded", async () => {
       await admin.query("UPDATE jobs SET sla_completion_due_at=now()-interval '5 minutes' WHERE id=$1", [job.id]);
+      // Simulate a disconnected worker after it processes the task but before COMMIT.
+      const interrupted = new Client({ connectionString: process.env.DATABASE_URL });
+      await interrupted.connect();
+      try {
+        await interrupted.query("BEGIN");
+        await require("../../server/security-context").signedContext(interrupted, { tenant_id: owner.tenant_id }, { kind: "system", scope: "offer-expiry" });
+        assert.ok((await interrupted.query("SELECT worker_tenant_alerts($1) AS n", [owner.tenant_id])).rows[0].n > 0);
+      } finally { await interrupted.end(); }
+      assert.equal((await admin.query("SELECT count(*)::int n FROM sla_breaches WHERE job_id=$1 AND kind='COMPLETION'", [job.id])).rows[0].n, 0);
       const results = await Promise.all([runOnce(h.db), runOnce(h.db), runOnce(h.db)]);
       assert.equal((await admin.query("SELECT count(*)::int n FROM sla_breaches WHERE job_id=$1", [job.id])).rows[0].n, 2, "exactly one COMPLETION breach was added");
       assert.equal((await admin.query("SELECT count(*)::int n FROM work_alerts WHERE tenant_id=$1 AND kind='SLA_BREACH'", [owner.tenant_id])).rows[0].n, 2);

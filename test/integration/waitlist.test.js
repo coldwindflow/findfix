@@ -10,7 +10,8 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
   const h = await harness();
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();
-  const mailbox = require("../support/waitlist-mailbox")();
+  const makeMailbox = require("../support/waitlist-mailbox");
+  let mailbox = makeMailbox();
   const pub = (m, p, b) => m === "POST" && p === "/api/public/waitlist" ? mailbox.submit(h, b) : h.request(m, p, b);
   const form = (over = {}) => ({ kind: "TECHNICIAN", name: "ช่างสังเคราะห์", contact: `${randomUUID().slice(0, 8)}@example.test`, province: "กรุงเทพมหานคร", trade: "แอร์", consent_processing: true, notice_version: 1, source: { utm_source: "facebook", utm_campaign: "founding" }, website: "", ...over });
   try {
@@ -86,6 +87,16 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
       await admin.query("DELETE FROM auth_limits");
     });
 
+    await t.test("provider loss closes the form and pending proof immediately", async () => {
+      const body = form(), route = "/api/public/waitlist";
+      const issued = await h.request("POST", route, body);
+      const challenge_id = issued.data.challenge_id, code = mailbox.codeFor(challenge_id);
+      mailbox.close();
+      try {
+        assert.deepEqual((await h.request("GET", route + "/config")).data, { open: false, reason: "OTP_PROVIDER_NOT_CONFIGURED" });
+        assert.equal((await h.request("POST", route, { ...body, challenge_id, code })).data.error, "OTP_PROVIDER_NOT_CONFIGURED");
+      } finally { mailbox = makeMailbox(); }
+    });
     let first, firstCode;
     await t.test("join: processing consent only by default; marketing consent is separate and optional; source is sanitized", async () => {
       const r = await pub("POST", "/api/public/waitlist", form({ name: "ช่างสมชาย", contact: "081-222-3333", source: { utm_source: "facebook", utm_campaign: "founding", utm_medium: "<script>", evil: "x" } }));

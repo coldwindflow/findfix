@@ -33,16 +33,24 @@ async function withdrawAdminConsents(client, entryId) {
   await client.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) SELECT $1,purpose,'WITHDRAWN','ADMIN' FROM (SELECT DISTINCT ON (purpose) purpose,status FROM waitlist_consents WHERE entry_id=$1 ORDER BY purpose,seq DESC) current_consent WHERE status='GRANTED'", [entryId]);
 }
 
+function collectionBlocker(open, notices) {
+  if (!open) return "COLLECTION_NOT_ACTIVE";
+  if (!notices.WAITLIST_PROCESSING) return "PRIVACY_NOTICE_NOT_ACTIVE";
+  if (!/^[a-f0-9]{64}$/.test(process.env.TRACKING_LINK_KEY || "")) return "CONTACT_HASH_KEY_REQUIRED";
+  if (otp.state().state !== "ready") return "OTP_PROVIDER_NOT_CONFIGURED";
+  return null;
+}
+
 function installPublicWaitlist(app, db) {
   const wrap = (fn) => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
   app.get("/api/public/waitlist/config", wrap(async (req, res) => {
     const out = await db.tx(null, async (c) => {
       await system(c);
       const open = await flag(c, "waitlist_collection_active"), n = await activeNotices(c);
-      const ready = open && !!n.WAITLIST_PROCESSING && otp.state().state === "ready";
-      return ready
+      const reason = collectionBlocker(open, n);
+      return !reason
         ? { open: true, processing_notice: { version: n.WAITLIST_PROCESSING.version, body: n.WAITLIST_PROCESSING.body }, marketing_notice: n.WAITLIST_MARKETING ? { version: n.WAITLIST_MARKETING.version, body: n.WAITLIST_MARKETING.body } : null }
-        : { open: false, reason: !open ? "COLLECTION_NOT_ACTIVE" : !n.WAITLIST_PROCESSING ? "PRIVACY_NOTICE_NOT_ACTIVE" : "OTP_PROVIDER_NOT_CONFIGURED" };
+        : { open: false, reason };
     });
     res.json(out);
   }));
@@ -60,16 +68,14 @@ function installPublicWaitlist(app, db) {
     const out = await db.tx(null, async (c) => {
       await system(c);
       await c.query("SELECT pg_advisory_xact_lock_shared(548001)");
-      if (!(await flag(c, "waitlist_collection_active"))) fail(403, "COLLECTION_NOT_ACTIVE");
       const n = await activeNotices(c);
-      if (!n.WAITLIST_PROCESSING) fail(409, "PRIVACY_NOTICE_NOT_ACTIVE");
+      const reason = collectionBlocker(await flag(c, "waitlist_collection_active"), n);
+      if (reason) fail(reason === "COLLECTION_NOT_ACTIVE" ? 403 : reason === "CONTACT_HASH_KEY_REQUIRED" ? 503 : 409, reason);
       if (Number(b.notice_version) !== n.WAITLIST_PROCESSING.version) fail(409, "NOTICE_OUTDATED");
       const marketing = b.consent_marketing === true;
       if (marketing && (!n.WAITLIST_MARKETING || Number(b.marketing_notice_version) !== n.WAITLIST_MARKETING.version)) fail(409, "NOTICE_OUTDATED");
-      if (!/^[a-f0-9]{64}$/.test(process.env.TRACKING_LINK_KEY || "")) fail(503, "CONTACT_HASH_KEY_REQUIRED");
       const cHash = idHash("WAITLIST:" + contact.kind, contact.value);
       if (!b.challenge_id) {
-        if (otp.state().state !== "ready") fail(409, "OTP_PROVIDER_NOT_CONFIGURED");
         await rateLimit(c, "waitlist:contact:" + cHash, CONTACT_PER_DAY, 86400, "TOO_MANY_REQUESTS");
         const id = crypto.randomUUID(), code = String(crypto.randomInt(1000000)).padStart(6, "0");
         await c.query("DELETE FROM waitlist_challenges WHERE expires_at<=now()");

@@ -358,6 +358,10 @@ async function run() {
     );
     await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
     await tech.reload();
+    await nav(tech, "หน้าแรกช่าง");
+    const history = tech.getByRole("heading", { name: "ประวัติงานที่เสร็จแล้ว" }).locator("..");
+    await history.getByText("ลูกค้ายืนยันแล้ว", { exact: true }).waitFor();
+    await tech.screenshot({ path: path.join(dir, "technician-history-mobile.png"), fullPage: true });
     await nav(tech, "งานด่วนที่เสนอ");
     await tech.getByRole("button", { name: "บันทึกความพร้อม" }).click();
     await tech.getByText("เปิดรับงานด่วนแล้ว", { exact: true }).waitFor();
@@ -384,6 +388,8 @@ async function run() {
       .click();
     await customer.getByRole("dialog").waitFor();
     await tech.getByRole("button", { name: "รีเฟรช", exact: true }).click();
+    await tech.getByLabel("เสนอวันที่", { exact: true }).waitFor();
+    await tech.screenshot({ path: path.join(dir, "technician-offer-mobile.png"), fullPage: true });
     await fill(tech, "เสนอวันที่", urgentDate);
     await fill(tech, "เสนอเวลา", "11:00");
     await fill(tech, "เหตุผล", "ทดสอบเวลาใหม่");

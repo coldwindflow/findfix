@@ -305,6 +305,9 @@ async function run() {
     await t.getByText("ร้านเอง").first().waitFor();
     await t.getByText("ยังไม่แสดงข้อมูลค่าตอบแทนในแอปช่าง", { exact: false }).waitFor();
     await t.getByText("การติดตามตำแหน่ง (GPS) และการแจ้งเตือนแบบ push ยังไม่เปิดใช้", { exact: false }).waitFor();
+    const destination = new URL(await t.getByRole("link", { name: "นำทางไปยังลูกค้า" }).first().getAttribute("href"));
+    assert.equal(destination.origin, "https://www.google.com");
+    assert.ok(destination.searchParams.get("destination")?.trim());
     await noOverflow(t, "technician home");
     await a11y(t, "technician-home");
     await shot(t, "m06-technician-home-mobile.png");
