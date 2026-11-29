@@ -20,6 +20,8 @@
     "test:browser:m04": "node --env-file=.env scripts/browser-m04-test.js",
     "test:browser:m05": "node --env-file=.env scripts/browser-m05-test.js",
     "test:browser:m06": "node --env-file=.env scripts/browser-m06-test.js",
+    "test:browser:m07": "node --env-file=.env scripts/browser-m07-test.js",
+    "load:m07": "node --env-file=.env scripts/load-test-m07.js",
     "preflight": "node --env-file=.env scripts/preflight.js",
     "load": "node --env-file=.env scripts/load-test.js",
     "rehearse": "node --env-file=.env scripts/preflight.js && node --env-file=.env scripts/backup.js && node --env-file=.env scripts/test-files.js test/integration/rollback.test.js"

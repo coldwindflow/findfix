@@ -1,0 +1,35 @@
+{
+  "note": "Automated: structural checks + WCAG 2 text contrast from rendered styles + keyboard-only landing flow + dialog focus/Escape. Manual screen-reader and real-device testing NOT performed.",
+  "pages": [
+    {
+      "page": "n0-landing-after-submit",
+      "issues": 0,
+      "contrast_checked": 46,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "n0-landing-mobile",
+      "issues": 0,
+      "contrast_checked": 56,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "provider-profile-with-image",
+      "issues": 0,
+      "contrast_checked": 148,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "platform-image-moderation",
+      "issues": 0,
+      "contrast_checked": 45,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "directory-detail-with-image",
+      "issues": 0,
+      "contrast_checked": 61,
+      "contrast_skipped": 0
+    }
+  ]
+}
