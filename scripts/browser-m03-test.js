@@ -374,8 +374,11 @@ async function run() {
     await lifecycleRow.getByRole("button", { name: "ระงับ", exact: true }).click();
     const suspend = dialog(platform, "ระงับ");
     await suspend.getByLabel("เหตุผล").fill("ทดสอบการระงับ");
-    await suspend.getByRole("button", { name: "บันทึก", exact: true }).click();
-    await platform.getByText("บันทึกแล้ว").first().waitFor();
+    const [suspendResponse] = await Promise.all([
+      platform.waitForResponse(r => new URL(r.url()).pathname === `/api/platform/tenants/${owner.tenant_id}/subscription` && r.request().method() === "POST" && r.request().postDataJSON()?.action === "suspend"),
+      suspend.getByRole("button", { name: "บันทึก", exact: true }).click(),
+    ]);
+    assert.equal(suspendResponse.status(), 201);
     const blocked = await h.request("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: true }, owner, { "Idempotency-Key": crypto.randomUUID() });
     assert.equal(blocked.status, 402, JSON.stringify(blocked.data));
     assert.equal((await h.request("GET", "/api/jobs", undefined, owner)).status, 200, "a suspended tenant keeps read access to its own data");
@@ -384,8 +387,11 @@ async function run() {
     await lifecycleRow.getByRole("button", { name: "เปิดใช้งาน", exact: true }).click();
     const resume = dialog(platform, "เปิดใช้งาน");
     await resume.getByLabel("เหตุผล").fill("ทดสอบเปิดใช้งานต่อ");
-    await resume.getByRole("button", { name: "บันทึก", exact: true }).click();
-    await platform.getByText("บันทึกแล้ว").first().waitFor();
+    const [resumeResponse] = await Promise.all([
+      platform.waitForResponse(r => new URL(r.url()).pathname === `/api/platform/tenants/${owner.tenant_id}/subscription` && r.request().method() === "POST" && r.request().postDataJSON()?.action === "resume"),
+      resume.getByRole("button", { name: "บันทึก", exact: true }).click(),
+    ]);
+    assert.equal(resumeResponse.status(), 201);
     await must("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: true }, owner, 200);
     await platform.getByRole("button", { name: "ประวัติการดำเนินการ", exact: false }).click().catch(() => {});
     assert.ok((await admin.query("SELECT count(*)::int n FROM platform_audit")).rows[0].n >= 3, "every platform action is in the admin audit trail");
