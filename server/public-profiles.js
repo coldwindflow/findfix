@@ -9,6 +9,15 @@ const { rateLimit } = require("./auth");
 const optText = (v, n) => (v === undefined || v === null || v === "" ? "" : text(v, n));
 const needScope = async (client, scope) => { if (!(await client.query("SELECT public.has_platform_scope($1) AS ok", [scope])).rows[0].ok) fail(403, "SCOPE_REQUIRED"); };
 const SLUG = /^[a-z0-9][a-z0-9-]{2,48}[a-z0-9]$/;
+// Portfolio images: type is decided by the file's own signature (never the client's claim); SVG and anything else is refused; stored privately; served only after moderator approval.
+const crypto = require("node:crypto");
+const MAX_IMAGE_BYTES = 1000000, MAX_IMAGES_PER_PROVIDER = 12; // safety bounds, not commercial limits
+function sniffImage(buf) {
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  if (buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+  return null;
+}
 const REASONS = ["INACCURATE", "MISLEADING_VERIFICATION", "INAPPROPRIATE", "IMPERSONATION", "OTHER"];
 
 function installPublicDirectory(app, db) {
@@ -30,6 +39,13 @@ function installPublicDirectory(app, db) {
     if (!d) return res.status(404).json({ error: "NOT_FOUND" });
     res.json(d);
   }));
+  app.get("/api/public/providers/:slug/images/:id", wrap(async (req, res) => {
+    await rateLimit(db.pool, `directory:${req.ip}`, 600, 60, "TOO_MANY_REQUESTS");
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: "NOT_FOUND" });
+    const row = await asPublic(async (c) => (await c.query("SELECT content_type,bytes FROM public.public_portfolio_image($1,$2)", [String(req.params.slug).slice(0, 60), req.params.id])).rows[0]);
+    if (!row) return res.status(404).json({ error: "NOT_FOUND" });
+    res.set({ "Content-Type": row.content_type, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Cross-Origin-Resource-Policy": "same-origin", "Content-Disposition": "inline" }).send(row.bytes);
+  }));
   app.post("/api/public/providers/:slug/report", wrap(async (req, res) => {
     await rateLimit(db.pool, `profile-report:${req.ip}`, 5, 3600, "TOO_MANY_REQUESTS");
     if (!REASONS.includes(req.body?.reason)) fail(400, "INVALID_REASON");
@@ -48,6 +64,18 @@ function installProfileOwner(route) {
   const dual = (m, p, h) => route(m, p, ["owner", "admin"], h, { network: true });
   const mine = async (db) => (await db.query("SELECT id,kind,participation,verification,verification_method,display_name FROM provider_profiles ORDER BY created_at LIMIT 1")).rows[0];
   const log = (db, provider, action, ctx, detail = {}) => db.query("INSERT INTO profile_moderation_events(provider_id,action,actor_kind,actor_id,detail) VALUES($1,$2,'OWNER',$3,$4)", [provider, action, ctx.user_id, detail]);
+  // A checklist of what a visitor would see, not a score: each item is a fact about this provider's own record.
+  const completeness = async (db, p, prof) => {
+    const n = async (sql) => (await db.query(sql, [p.id])).rows[0].n;
+    const items = [
+      { key: "headline", done: !!prof?.headline, label: "หัวข้อแนะนำตัว" }, { key: "about", done: !!prof?.about, label: "แนะนำตัวและบริการ" },
+      { key: "categories", done: (await n("SELECT count(*)::int n FROM provider_capabilities WHERE provider_id=$1")) > 0, label: "ประเภทบริการ" },
+      { key: "regions", done: (await n("SELECT count(*)::int n FROM provider_territories WHERE provider_id=$1")) > 0, label: "พื้นที่ให้บริการ" },
+      { key: "portfolio", done: (await n("SELECT count(*)::int n FROM public_portfolio_items WHERE provider_id=$1")) > 0, label: "ผลงานอย่างน้อยหนึ่งรายการ" },
+      { key: "verified", done: p.verification === "VERIFIED" && p.verification_method === "MANUAL_REVIEW", label: "ผ่านการตรวจสอบยืนยันจริง (ไม่บังคับ)" },
+    ];
+    return { items, required_missing: items.filter((i) => !i.done && i.key !== "verified").map((i) => i.key) };
+  };
   const view = async (db) => {
     const p = await mine(db);
     if (!p) fail(404, "PROVIDER_PROFILE_REQUIRED");
@@ -55,6 +83,8 @@ function installProfileOwner(route) {
     return {
       provider: { name: p.display_name, kind: p.kind, participation: p.participation, verification: p.verification, publicly_verified: p.verification === "VERIFIED" && p.verification_method === "MANUAL_REVIEW" },
       profile: prof, portfolio: (await db.query("SELECT id,title,description,done_on::text AS done_on FROM public_portfolio_items WHERE provider_id=$1 ORDER BY created_at DESC", [p.id])).rows,
+      images: (await db.query("SELECT id,item_id,content_type,size_bytes,status,review_note FROM public_portfolio_images WHERE provider_id=$1 ORDER BY created_at", [p.id])).rows,
+      completeness: await completeness(db, p, prof),
       history: (await db.query("SELECT at,action,actor_kind,detail FROM profile_moderation_events WHERE provider_id=$1 ORDER BY seq DESC LIMIT 30", [p.id])).rows,
       public_fields: ["slug", "name", "kind", "headline", "about", "categories", "regions", "portfolio", "verified qualifications", "real published review average and count"],
       private_fields: ["contact details", "internal identifiers", "unverified or pending qualifications", "financial data", "job and customer data"],
@@ -116,6 +146,36 @@ function installProfileOwner(route) {
     if (!r) fail(404, "NOT_FOUND");
     return { removed: true };
   };
+  dual("post", "/api/network/public-profile/portfolio/:id/images", async (db, req, ctx) => {
+    const p = await mine(db);
+    if (!p) fail(404, "PROVIDER_PROFILE_REQUIRED");
+    if (!(await db.query("SELECT 1 FROM public_portfolio_items WHERE provider_id=$1 AND id=$2", [p.id, uuid(req.params.id)])).rowCount) fail(404, "NOT_FOUND");
+    const b64 = String(req.body.data_base64 || "");
+    if (!/^[A-Za-z0-9+/=]+$/.test(b64) || b64.length > Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 8) fail(400, "INVALID_IMAGE");
+    const buf = Buffer.from(b64, "base64");
+    if (buf.length < 100 || buf.length > MAX_IMAGE_BYTES) fail(400, "INVALID_IMAGE");
+    const type = sniffImage(buf);
+    if (!type) fail(415, "UNSUPPORTED_IMAGE_TYPE"); // the signature decides; a claimed content type is ignored
+    if (Number((await db.query("SELECT count(*)::int n FROM public_portfolio_images WHERE provider_id=$1", [p.id])).rows[0].n) >= MAX_IMAGES_PER_PROVIDER) fail(409, "IMAGE_LIMIT_REACHED");
+    const sha = crypto.createHash("sha256").update(buf).digest("hex");
+    try {
+      const r = (await db.query("INSERT INTO public_portfolio_images(provider_id,item_id,content_type,size_bytes,sha256,bytes) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,status", [p.id, req.params.id, type, buf.length, sha, buf])).rows[0];
+      await log(db, p.id, "image_uploaded", ctx);
+      return { ...r, note: "The image stays private until a moderator approves it." };
+    } catch (e) { if (e.code === "23505") fail(409, "IMAGE_ALREADY_UPLOADED"); throw e; }
+  });
+  dual("post", "/api/network/public-profile/images/:id/remove", async (db, req) => {
+    const p = await mine(db);
+    const r = p && (await db.query("DELETE FROM public_portfolio_images WHERE provider_id=$1 AND id=$2 RETURNING 1", [p.id, uuid(req.params.id)])).rowCount;
+    if (!r) fail(404, "NOT_FOUND");
+    return { removed: true };
+  });
+  dual("get", "/api/network/public-profile/images/:id/file", async (db, req, ctx) => {
+    const p = await mine(db);
+    const r = p && (await db.query("SELECT content_type,bytes FROM public_portfolio_images WHERE provider_id=$1 AND id=$2", [p.id, uuid(req.params.id)])).rows[0];
+    if (!r) fail(404, "NOT_FOUND");
+    return { __raw: { type: r.content_type, inline: true, filename: "image", buffer: r.bytes } };
+  });
   dual("delete", "/api/network/public-profile/portfolio/:id", removeItem);
   dual("post", "/api/network/public-profile/portfolio/:id/remove", removeItem); // for clients that only issue POST/PUT
 }
@@ -153,6 +213,26 @@ function installPlatformModeration(proute, audit) {
     await ev(client, u.provider_id, "moderation_" + d.toLowerCase(), ctx, { note });
     await audit(client, ctx, "profile.moderation_" + d.toLowerCase(), null, { provider: u.provider_id });
     return { provider_id: u.provider_id, decision: d };
+  });
+  proute("get", "/api/platform/moderation/images", read, async (client, req) => {
+    await needScope(client, S);
+    return (await client.query("SELECT i.provider_id,i.id,i.content_type,i.size_bytes,i.status,i.created_at,p.display_name,t.title FROM public_portfolio_images i JOIN provider_profiles p ON p.id=i.provider_id JOIN public_portfolio_items t ON t.provider_id=i.provider_id AND t.id=i.item_id WHERE ($1::text IS NULL OR i.status=$1) ORDER BY i.created_at DESC LIMIT 300", [req.query.status ? String(req.query.status) : "PENDING"])).rows;
+  });
+  proute("get", "/api/platform/moderation/images/:id/file", read, async (client, req) => {
+    await needScope(client, S);
+    const r = (await client.query("SELECT content_type,bytes FROM public_portfolio_images WHERE id=$1", [uuid(req.params.id)])).rows[0];
+    if (!r) fail(404, "NOT_FOUND");
+    return { __raw: { type: r.content_type, inline: true, filename: "image", buffer: r.bytes } };
+  });
+  proute("post", "/api/platform/moderation/images/:id/decide", write, async (client, req, ctx) => {
+    await needScope(client, S);
+    const d = req.body.decision, note = optText(req.body.note, 300);
+    if (!["APPROVE", "REJECT"].includes(d)) fail(400, "INVALID_DECISION");
+    if (d === "REJECT" && !note) fail(400, "NOTE_REQUIRED");
+    const r = await client.query("UPDATE public_portfolio_images SET status=$2,reviewed_by=$3,reviewed_at=now(),review_note=$4 WHERE id=$1 AND status='PENDING' RETURNING provider_id", [uuid(req.params.id), d === "APPROVE" ? "APPROVED" : "REJECTED", ctx.user_id, note || null]);
+    if (!r.rowCount) fail(404, "NOT_FOUND");
+    await ev(client, r.rows[0].provider_id, "image_" + d.toLowerCase(), ctx, { note });
+    return { id: req.params.id, decision: d };
   });
   proute("get", "/api/platform/moderation/reports", read, async (client, req) => {
     await needScope(client, S);

@@ -53,6 +53,7 @@ function installPlatform(app, db) {
           if (!allowed.includes(ctx.role)) fail(403, "ROLE_FORBIDDEN");
           return handler(client, req, ctx, res);
         });
+        if (result && result.__raw) return res.status(200).set({ "Content-Type": result.__raw.type, "Content-Disposition": "inline", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" }).send(result.__raw.buffer);
         res.status(method === "post" ? 201 : 200).json(result);
       } catch (e) {
         next(e);

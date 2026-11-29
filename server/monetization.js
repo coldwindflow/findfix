@@ -6,7 +6,7 @@ const { fail, text, integer, uuid } = require("./lib");
 const sub = require("./subscription");
 const { withEvent } = require("./security-context");
 
-const KINDS = ["PLAN", "MARKETPLACE_FEE", "PROMOTION", "FOUNDING_BENEFIT", "USAGE_PRICE", "PARTNER_REWARD"];
+const KINDS = ["PLAN", "MARKETPLACE_FEE", "PROMOTION", "FOUNDING_BENEFIT", "USAGE_PRICE", "PARTNER_REWARD", "FAIR_EXPOSURE"];
 const FEE_CHANNELS = ["MARKETPLACE", "FINDFIX_MANAGED", "JOB_EXCHANGE"];
 const optInt = (v, lo, hi) => (v === null || v === undefined ? null : integer(v, lo, hi));
 function capabilityMaps(b) {
@@ -18,7 +18,7 @@ function capabilityMaps(b) {
   }
   for (const [k, v] of Object.entries(b.limits || {})) {
     if (!sub.LIMITS.includes(k)) fail(400, "UNKNOWN_CAPABILITY");
-    limits[k] = integer(v, 0, 2147483647);
+    limits[k] = v === "UNLIMITED" ? "UNLIMITED" : integer(v, 0, 2147483647); // an unlimited entitlement must be written down; a missing key is NOT unlimited
   }
   return { features, limits };
 }
@@ -43,6 +43,11 @@ function validateBody(kind, b) {
     if (b.requires_code === true && !/^[A-Za-z0-9_-]{4,40}$/.test(String(b.code || ""))) fail(400, "INVALID_POLICY");
     const plans = Array.isArray(b.plan_codes) ? b.plan_codes.map((c) => text(c, 40)) : [];
     return { type: "PLAN_DISCOUNT", plan_codes: plans, discount_bp: bp, discount_satang: amt, duration_days: optInt(b.duration_days, 1, 3650), requires_code: b.requires_code === true, code: b.requires_code === true ? String(b.code) : null, max_redemptions: optInt(b.max_redemptions, 1, 1000000), new_tenant_days: optInt(b.new_tenant_days, 1, 3650) };
+  }
+  if (kind === "FAIR_EXPOSURE") {
+    // Directory ordering is configuration, never a function of payment: the only key is the ordering rule.
+    if (Object.keys(b).some((k) => k !== "ordering") || !["NEWEST", "NAME", "ROTATION_DAILY"].includes(b.ordering)) fail(400, "INVALID_POLICY");
+    return { ordering: b.ordering };
   }
   if (kind === "USAGE_PRICE") {
     if (!/^[a-z0-9_]{2,40}$/.test(String(b.meter || ""))) fail(400, "INVALID_POLICY");
@@ -105,6 +110,7 @@ function installPlatformMonetization(proute, audit) {
     const body = validateBody(req.body.kind, req.body.body);
     const key = text(req.body.policy_key, 60);
     if (!/^[a-z0-9_-]{2,60}$/.test(key)) fail(400, "INVALID_POLICY");
+    if (req.body.kind === "FAIR_EXPOSURE" && key !== "directory") fail(400, "INVALID_POLICY");
     if (req.body.kind === "PLAN" && !(await client.query("SELECT 1 FROM plans WHERE code=$1", [key])).rowCount) fail(404, "PLAN_NOT_FOUND"); // a plan policy extends an existing plan, never creates a second pricing store
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["policy:" + req.body.kind + ":" + key]);
     const next = (await client.query("SELECT COALESCE(max(version),0)+1 AS v FROM policy_versions WHERE kind=$1 AND policy_key=$2", [req.body.kind, key])).rows[0].v;
@@ -162,6 +168,8 @@ function installPlatformMonetization(proute, audit) {
       if (unpinned.length && !priorInForce) {
         // legacy plan without a governed version: freeze the plan head as it stands as a system-created baseline so subscribers' terms stay explicit and unchanged
         const head = (await client.query("SELECT features,limits,price_satang,trial_days,grace_days,billing_period FROM plans WHERE code=$1", [code])).rows[0];
+        // legacy semantics (missing quota = unlimited) are written down explicitly so the grandfathered terms are unchanged AND unambiguous
+        head.limits = Object.fromEntries(sub.LIMITS.map((k) => [k, Number.isInteger(head.limits?.[k]) ? head.limits[k] : "UNLIMITED"]));
         baselineId = await withEvent(client, "policy_baseline", async () => (await client.query("INSERT INTO policy_versions(kind,policy_key,version,status,body,note,effective_from,effective_to,created_by,approved_by,activated_by,activated_at,approved_at) VALUES('PLAN',$1,0,'ACTIVE',$2,'baseline of the legacy plan head before the first governed version',$3,$4,$5,$6,$6,now(),now()) RETURNING id", [code, head, new Date(0), from, "00000000-0000-0000-0000-000000000000", ctx.user_id])).rows[0].id);
       }
       for (const s of unpinned) {
@@ -203,6 +211,40 @@ function installPlatformMonetization(proute, audit) {
     const r = await client.query("UPDATE promotion_redemptions SET status='REVERSED',reversed_by=$2,reversed_at=now(),reversal_reason=$3 WHERE id=$1 AND status='REDEEMED' RETURNING tenant_id,policy_key", [uuid(req.params.id), ctx.user_id, text(req.body.reason, 300)]);
     if (!r.rowCount) fail(404, "NOT_FOUND");
     await audit(client, ctx, "promotion.reversed", r.rows[0].tenant_id, { key: r.rows[0].policy_key });
+    return { reversed: true };
+  });
+  // Referral credit attribution: an eligibility RECORD (never a payment). One credit per referred tenant; no self referral; no referral cycles; reversible with a reason.
+  proute("get", "/api/platform/referral-credits", read, async (client) => {
+    await needScope(client, "MONETIZATION_EDIT");
+    return (await client.query("SELECT r.referred_tenant,t.name AS referred_name,r.referrer_tenant,r.referrer_waitlist_entry IS NOT NULL AS from_waitlist,r.code,r.at,r.reversed_at,r.reversal_reason FROM referral_credits r JOIN tenants t ON t.id=r.referred_tenant ORDER BY r.at DESC LIMIT 300")).rows;
+  });
+  proute("post", "/api/platform/referral-credits", write, async (client, req, ctx) => {
+    await needScope(client, "MONETIZATION_EDIT");
+    const referred = uuid(req.body.referred_tenant), code = text(req.body.code, 40);
+    if (!(await client.query("SELECT 1 FROM tenants WHERE id=$1", [referred])).rowCount) fail(404, "NOT_FOUND");
+    let referrerTenant = null, entry = null;
+    if (req.body.kind === "TENANT") {
+      referrerTenant = (await client.query("SELECT id FROM tenants WHERE slug=$1", [code])).rows[0]?.id ?? fail(404, "REFERRER_NOT_FOUND");
+      if (referrerTenant === referred) fail(409, "SELF_REFERRAL");
+      if ((await client.query("SELECT 1 FROM referral_credits WHERE referred_tenant=$1 AND referrer_tenant=$2 AND reversed_at IS NULL", [referrerTenant, referred])).rowCount) fail(409, "REFERRAL_CYCLE");
+    } else if (req.body.kind === "WAITLIST") {
+      await needScope(client, "WAITLIST_ADMIN"); // attributing a waitlist referral reveals the waitlist link
+      entry = (await client.query("SELECT id FROM waitlist_entries WHERE ref_code=$1 AND erased_at IS NULL", [code])).rows[0]?.id ?? fail(404, "REFERRER_NOT_FOUND");
+    } else fail(400, "INVALID_KIND");
+    try {
+      await client.query("INSERT INTO referral_credits(referred_tenant,referrer_tenant,referrer_waitlist_entry,code,recorded_by) VALUES($1,$2,$3,$4,$5)", [referred, referrerTenant, entry, code, ctx.user_id]);
+    } catch (e) {
+      if (e.code === "23505") fail(409, "ALREADY_CREDITED"); // one credit per referred tenant, ever (reversal does not allow a second credit)
+      throw e;
+    }
+    await audit(client, ctx, "referral_credit.recorded", referred, { kind: req.body.kind });
+    return { referred_tenant: referred, status: "RECORDED", reward: "none: eligibility record only; rewards and payouts are disabled" };
+  });
+  proute("post", "/api/platform/referral-credits/:tenant/reverse", write, async (client, req, ctx) => {
+    await needScope(client, "MONETIZATION_ACTIVATE");
+    const r = await client.query("UPDATE referral_credits SET reversed_at=now(),reversed_by=$2,reversal_reason=$3 WHERE referred_tenant=$1 AND reversed_at IS NULL RETURNING referred_tenant", [uuid(req.params.tenant), ctx.user_id, text(req.body.reason, 300)]);
+    if (!r.rowCount) fail(404, "NOT_FOUND");
+    await audit(client, ctx, "referral_credit.reversed", r.rows[0].referred_tenant, {});
     return { reversed: true };
   });
   proute("get", "/api/platform/usage-overview", read, async (client) => (await client.query("SELECT meter,count(DISTINCT tenant_id)::int AS tenants,sum(qty)::bigint AS total FROM usage_counters WHERE period_start>=date_trunc('month',now())::date GROUP BY 1 ORDER BY 1")).rows);
@@ -272,10 +314,31 @@ function installTenantMonetization(route) {
     await db.query("INSERT INTO subscription_terms_history(tenant_id,plan_code,policy_version_id,reason,snapshot) VALUES($1,$2,$3,'PROMOTION',$4)", [ctx.tenant_id, row.code, p.id, snapshot]);
     return { id: r.id, snapshot, note: "Recorded for the next manual invoice; nothing was charged." };
   });
+  // Quote-preview foundation: shows what the policy in force WOULD compute. It never charges, invoices or records a fee.
+  route("post", "/api/fee-preview", ["owner", "admin", "dispatcher", "accountant"], async (db, req) => {
+    const price = integer(req.body.price_satang, 0, 2147483647);
+    const policies = (await db.query("SELECT * FROM public.fee_policies_in_force()")).rows;
+    return previewFee(policies, String(req.body.channel), price);
+  });
   route("get", "/api/usage", viewers, async (db, req, ctx) => ({
     counters: (await db.query("SELECT meter,period_start::text,qty::int FROM usage_counters WHERE tenant_id=$1 ORDER BY period_start DESC,meter LIMIT 120", [ctx.tenant_id])).rows,
     current: await sub.usage(db, ctx.tenant_id),
     note: "Meters count real, idempotent events per local month. Limits come from the plan terms in force for this subscription.",
   }));
 }
-module.exports = { recordTerms, captureUpgradeConsent, installPlatformMonetization, installTenantMonetization, validateBody, termsFor, applyOverlay, governance, priceAfterPromotion };
+// Deterministic fee calculation (integer satang, round half up). OWN jobs and internal assignment are exempt by construction; a channel without an active policy yields no fee amount, not a zero authorization.
+const EXEMPT = ["OWN", "INTERNAL_ASSIGNMENT"];
+function calcFee(body, priceSatang) {
+  const rate = body.rate_bp === null || body.rate_bp === undefined ? 0 : Math.floor((priceSatang * body.rate_bp + 5000) / 10000);
+  return rate + (body.fixed_satang || 0);
+}
+function previewFee(policies, channel, priceSatang) {
+  if (EXEMPT.includes(channel)) return { channel, price_satang: priceSatang, fee_satang: 0, exempt: true, reason: channel === "OWN" ? "OWN_JOBS_ARE_COMMISSION_FREE" : "INTERNAL_ASSIGNMENT_HAS_NO_FEE", policy_version_id: null };
+  if (!FEE_CHANNELS.includes(channel)) fail(400, "INVALID_CHANNEL");
+  const match = policies.filter((p) => p.body.applies_to.includes(channel));
+  if (!match.length) return { channel, price_satang: priceSatang, fee_satang: null, exempt: false, reason: "NO_FEE_POLICY_ACTIVE", policy_version_id: null };
+  if (match.length > 1) fail(409, "FEE_POLICY_AMBIGUOUS");
+  const p = match[0];
+  return { channel, price_satang: priceSatang, fee_satang: calcFee(p.body, priceSatang), exempt: false, reason: "POLICY_APPLIED", policy_key: p.policy_key, policy_version: p.version, policy_version_id: p.id, rate_bp: p.body.rate_bp, fixed_satang: p.body.fixed_satang, preview_only: true, charged: false };
+}
+module.exports = { calcFee, previewFee, recordTerms, captureUpgradeConsent, installPlatformMonetization, installTenantMonetization, validateBody, termsFor, applyOverlay, governance, priceAfterPromotion };

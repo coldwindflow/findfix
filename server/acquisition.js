@@ -177,6 +177,21 @@ function installPlatformAcquisition(proute, audit) {
     await client.query("INSERT INTO waitlist_events(entry_id,action,actor,actor_id,detail) VALUES($1,'erased','PLATFORM',$2,$3)", [e.id, ctx.user_id, { reason: text(req.body.reason, 200) }]);
     return { erased: true };
   });
+  proute("post", "/api/platform/waitlist/purge", write, async (client, req, ctx) => {
+    await needScope(client, S);
+    const days = Number(req.body.older_than_days);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) fail(400, "RETENTION_PERIOD_REQUIRED"); // no default: the Founder sets the retention period
+    const statuses = Array.isArray(req.body.statuses) && req.body.statuses.length ? req.body.statuses : ["CLOSED"];
+    if (statuses.some((s) => !["NEW", "CONTACTED", "INVITED", "CLOSED"].includes(s))) fail(400, "INVALID_STATUS");
+    const ids = (await client.query("SELECT id FROM waitlist_entries WHERE erased_at IS NULL AND status=ANY($1::text[]) AND created_at<now()-$2::int*interval '1 day' FOR UPDATE", [statuses, days])).rows.map((r) => r.id);
+    for (const id of ids) {
+      await client.query("UPDATE waitlist_entries SET display_name=NULL,contact_value=NULL,contact_hash=NULL,manage_token_hash=NULL,province=NULL,trade=NULL,source='{}',erased_at=now() WHERE id=$1", [id]);
+      await client.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_PROCESSING','WITHDRAWN','ADMIN')", [id]);
+      await client.query("INSERT INTO waitlist_events(entry_id,action,actor,actor_id,detail) VALUES($1,'retention_purged','PLATFORM',$2,$3)", [id, ctx.user_id, { older_than_days: days }]);
+    }
+    await audit(client, ctx, "waitlist.retention_purge", null, { count: ids.length, days, statuses });
+    return { purged: ids.length, older_than_days: days, statuses };
+  });
   // Acquisition analytics: counts of real stored records only; no projection or conversion estimate.
   proute("get", "/api/platform/acquisition/analytics", read, async (client) => {
     await needScope(client, S);

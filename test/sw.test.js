@@ -1,0 +1,69 @@
+"use strict";
+// M07 Phase D: the service worker's logic, executed in a sandbox with fake caches: allowlist-only caching, API bypass, no caching of non-GET or cross-origin requests,
+// old-cache cleanup on update, full clear on logout, offline fallback to the static shell only.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+
+function load() {
+  const stores = new Map(), listeners = {};
+  const open = async (name) => { if (!stores.has(name)) stores.set(name, new Map()); const s = stores.get(name); return { addAll: async (urls) => urls.forEach((u) => s.set(new URL(u, "https://app.test").href, "shell")), put: async (req, res) => s.set(req.url, res), keys: async () => [...s.keys()], match: async (r) => s.get(typeof r === "string" ? new URL(r, "https://app.test").href : r.url) }; };
+  const caches = { open, keys: async () => [...stores.keys()], delete: async (k) => stores.delete(k), match: async (r) => { for (const s of stores.values()) { const k = typeof r === "string" ? new URL(r, "https://app.test").href : r.url; if (s.has(k)) return s.get(k); } return undefined; } };
+  let network = async () => ({ ok: true, clone() { return this; }, tag: "network" });
+  const self = { location: { origin: "https://app.test" }, addEventListener: (t, fn) => (listeners[t] = fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
+  const ctx = vm.createContext({ self, caches, URL, fetch: (...a) => network(...a) });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../public/sw.js"), "utf8"), ctx);
+  const event = (extra) => { const waits = []; return { ...extra, waits, waitUntil: (p) => waits.push(p), respondWith: (p) => { event.last = p; } }; };
+  return { stores, listeners, setNetwork: (fn) => (network = fn), event, caches };
+}
+const req = (url, method = "GET") => ({ url, method });
+
+test("install caches only the shell; update removes older cache versions", async () => {
+  const sw = load();
+  sw.stores.set("findfix-shell-v1", new Map([["https://app.test/old", "x"]]));
+  const install = sw.event({}); sw.listeners.install(install); await Promise.all(install.waits);
+  assert.deepEqual([...sw.stores.get("findfix-shell-v2").keys()].sort(), ["https://app.test/", "https://app.test/assets/findfix-logo.jpeg", "https://app.test/styles.css"]);
+  const activate = sw.event({}); sw.listeners.activate(activate); await Promise.all(activate.waits);
+  assert.deepEqual([...sw.stores.keys()], ["findfix-shell-v2"], "the previous version's cache is deleted when the new worker activates");
+});
+
+test("private and dynamic requests are never intercepted or cached", async () => {
+  const sw = load();
+  let handled = 0;
+  for (const r of [req("https://app.test/api/jobs"), req("https://app.test/api/customers/123"), req("https://app.test/api/public/tracking"), req("https://other.test/app.js"), req("https://app.test/app.js", "POST"), req("https://app.test/some/deep/path"), req("https://app.test/track.html#t=SECRETTOKEN".replace("#t=SECRETTOKEN", "") + "/x")]) {
+    const e = sw.event({ request: r }); delete sw.event.last; sw.listeners.fetch(e);
+    if (sw.event.last) handled++;
+  }
+  assert.equal(handled, 0, "the worker does not touch API, cross-origin, non-GET or non-allowlisted requests");
+  assert.equal(sw.stores.size, 0);
+});
+
+test("static allowlisted files are cached after a successful fetch; offline falls back to the cached copy or the shell, never to API data", async () => {
+  const sw = load();
+  const install = sw.event({}); sw.listeners.install(install); await Promise.all(install.waits);
+  const e1 = sw.event({ request: req("https://app.test/app.js") }); sw.listeners.fetch(e1);
+  assert.equal((await sw.event.last).tag, "network");
+  await new Promise((r) => setTimeout(r, 5));
+  assert.ok(sw.stores.get("findfix-shell-v2").has("https://app.test/app.js"));
+  sw.setNetwork(async () => { throw new Error("offline"); });
+  const e2 = sw.event({ request: req("https://app.test/app.js") }); sw.listeners.fetch(e2);
+  assert.ok(await sw.event.last, "a cached static file is served offline");
+  const e3 = sw.event({ request: req("https://app.test/jobs.js") }); sw.listeners.fetch(e3);
+  assert.equal(await sw.event.last, "shell", "an uncached static file falls back to the static shell");
+  const e4 = sw.event({ request: req("https://app.test/api/jobs") }); delete sw.event.last; sw.listeners.fetch(e4);
+  assert.equal(sw.event.last, undefined, "API calls fail offline instead of being answered from a cache");
+});
+
+test("a failed response is not cached, and logout clears every cache", async () => {
+  const sw = load();
+  const install = sw.event({}); sw.listeners.install(install); await Promise.all(install.waits);
+  sw.setNetwork(async () => ({ ok: false, clone() { return this; } }));
+  const e = sw.event({ request: req("https://app.test/styles.css") }); sw.listeners.fetch(e); await sw.event.last;
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(sw.stores.get("findfix-shell-v2").get("https://app.test/styles.css"), "shell", "an error response did not overwrite the cached copy");
+  const m = sw.event({ data: "clear-caches" }); sw.listeners.message(m); await Promise.all(m.waits);
+  assert.equal(sw.stores.size, 0, "logout leaves nothing cached");
+  const ignored = sw.event({ data: "other" }); sw.listeners.message(ignored); assert.equal(ignored.waits.length, 0);
+});

@@ -116,7 +116,17 @@ if (require.main === module)
       const dumps = fs.readdirSync(path.resolve(out)).filter((n) => n.startsWith(manifest.database + "-") && n.endsWith(".dump")).sort().reverse();
       for (const old of dumps.slice(keep)) { fs.rmSync(path.join(path.resolve(out), old), { force: true }); fs.rmSync(path.join(path.resolve(out), old + ".json"), { force: true }); pruned++; }
     }
-    console.log(JSON.stringify({ file, sha256: manifest.sha256, tables: Object.keys(manifest.tables).length, verification: manifest.verification, pruned_old_backups: pruned }, null, 2));
+    // Second copy: --copy-to=<directory> copies the dump and manifest and re-verifies the SHA-256 at the destination. A directory on the same disk is NOT off-host; the report says what was actually proven.
+    let copy = null;
+    const dest = (process.argv.find((a) => a.startsWith("--copy-to=")) || "").slice(10);
+    if (dest) {
+      fs.mkdirSync(path.resolve(dest), { recursive: true });
+      for (const f of [file, file + ".json"]) fs.copyFileSync(f, path.join(path.resolve(dest), path.basename(f)));
+      const sum = require("node:crypto").createHash("sha256").update(fs.readFileSync(path.join(path.resolve(dest), path.basename(file)))).digest("hex");
+      if (sum !== manifest.sha256) throw new Error("COPY_VERIFICATION_FAILED");
+      copy = { directory: path.resolve(dest), sha256_verified: true, off_host: false, note: "Verified byte-identical. Treated as OFF-HOST only if this directory is on another machine or storage account; restoring from it is a separate drill." };
+    }
+    console.log(JSON.stringify({ file, sha256: manifest.sha256, tables: Object.keys(manifest.tables).length, verification: manifest.verification, pruned_old_backups: pruned, second_copy: copy }, null, 2));
   })().catch((e) => {
     console.error(e.message);
     process.exitCode = 1;

@@ -89,6 +89,8 @@ async function enforce(db, ctx, req) {
     [/^\/api\/jobs$/, "max_jobs_per_month", "SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)"],
   ]) {
     if (!pattern.test(req.path)) continue;
+    // A pinned (governed) plan version must state each quota explicitly: an integer, or "UNLIMITED". A missing key is NOT unlimited.
+    if (e.terms_version !== null && e.limits?.[key] === undefined) fail(402, "QUOTA_NOT_CONFIGURED");
     const limit = limitFor({ limits: e.limits }, key);
     // Concurrency: the lock is held until this transaction commits, so a second request for the same tenant and quota counts AFTER the first one is visible.
     if (limit !== null) await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`quota:${ctx.tenant_id}:${key}`]);

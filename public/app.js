@@ -250,6 +250,8 @@ function shell() {
               async () => {
                 try {
                   await post("/logout", {});
+                  if ("caches" in window) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}); // nothing from this session stays cached on the device
+                  navigator.serviceWorker?.controller?.postMessage("clear-caches");
                   setSession(null);
                   auth();
                 } catch (e) {
