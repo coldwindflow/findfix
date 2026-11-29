@@ -71,6 +71,8 @@ test("monetization: scoped admin, two-person approval, effective dates, rollback
       await scope(ED, "MONETIZATION_APPROVE");
       const self = await draftPlan(free, { features: { storefront: true, booking_link: true }, limits: { max_customers: 10 }, price_satang: 0 }, ED);
       assert.equal((await p(ED, "POST", `/api/platform/policies/${self.id}/approve`, {})).data.error, "POLICY_APPROVAL_NOT_ALLOWED", "the creator cannot approve their own draft");
+      assert.equal((await p(AP, "PATCH", `/api/platform/policies/${self.id}`, { note: "reviewer contributed" })).status, 200);
+      assert.equal((await p(AP, "POST", `/api/platform/policies/${self.id}/approve`, {})).data.error, "POLICY_APPROVAL_NOT_ALLOWED");
       assert.equal((await p(NO, "POST", `/api/platform/policies/${self.id}/approve`, {})).data.error, "SCOPE_REQUIRED");
       await p(AP, "POST", `/api/platform/policies/${self.id}/reject`, { note: "duplicate of v1" });
       assert.equal((await p(AP, "POST", `/api/platform/policies/${t.v1.id}/activate`, { effective_from: new Date(Date.now() - 3600000).toISOString() })).data.error, "POLICY_NOT_RETROACTIVE");

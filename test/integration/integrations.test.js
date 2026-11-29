@@ -11,7 +11,8 @@ let deliverDue; // tenant-scoped: the shared test database holds other tests' du
 const providers = require("../../server/notify/providers");
 const { otp, sign, mapProviderError } = require("../../server/integrations");
 
-const post = (id, body, { secret = "hook-secret-one", ts = Math.floor(Date.now() / 1000), sig, type = "application/json" } = {}) => {
+const firstKey = crypto.randomBytes(32).toString("hex"), secondKey = crypto.randomBytes(32).toString("hex"), otherKey = crypto.randomBytes(32).toString("hex");
+const post = (id, body, { secret = firstKey, ts = Math.floor(Date.now() / 1000), sig, type = "application/json" } = {}) => {
   const raw = typeof body === "string" ? body : JSON.stringify(body);
   return fetch(`${process.env.APP_ORIGIN}/api/webhooks/${id}`, { method: "POST", headers: { "Content-Type": type, "X-FindFix-Timestamp": String(ts), "X-FindFix-Signature": sig ?? sign(secret, String(ts), Buffer.from(raw)) }, body: raw }).then(async (r) => ({ status: r.status, data: await r.json().catch(() => ({})) }));
 };
@@ -26,11 +27,13 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
     return r.data;
   };
   process.env.TEST_EMAIL_KEY = "provider-api-key";
-  process.env.TEST_HOOK_ONE = "hook-secret-one";
+  const keyName = (tenant, alias) => "FF_WEBHOOK_" + tenant.tenant_id.replaceAll("-", "").toUpperCase() + "_" + alias;
   providers.registerAdapter("EMAIL", { name: "contract-email", channel: "EMAIL", async send() { return { providerRef: "prov-" + randomUUID().slice(0, 8) }; } });
   try {
     await admin.query("DELETE FROM auth_limits");
     const owner = await h.register("int"), other = await h.register("int2");
+    process.env[keyName(owner, "TEST_HOOK_ONE")] = firstKey;
+    process.env[keyName(other, "TEST_HOOK_ONE")] = otherKey;
     deliverDue = (db) => deliverTenant(db, owner.tenant_id, 50);
     const dispatcher = await h.invite(owner, "dispatcher", "intd");
     const customer = await ok("POST", "/api/customers", { name: "ลูกค้าทดสอบ", email: "cust@example.test" }, owner);
@@ -50,7 +53,7 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
       hook = await ok("POST", "/api/integrations/webhooks", { provider: "contract-email", channel: "EMAIL", secret_ref: "TEST_HOOK_ONE" }, owner);
       assert.match(hook.signature, /HMAC-SHA256/);
       const list = await ok("GET", "/api/integrations/webhooks", undefined, owner, 200);
-      assert.equal(JSON.stringify(list).includes("hook-secret-one"), false, "no secret value is ever returned");
+      assert.equal(JSON.stringify(list).includes(firstKey), false, "no secret value is ever returned");
       assert.deepEqual([list[0].secret_present, list[0].secret_ref], [true, "TEST_HOOK_ONE"]);
       assert.deepEqual(await ok("GET", "/api/integrations/webhooks", undefined, other, 200), []);
       const id = await queue("int-queue-1");
@@ -72,9 +75,9 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
       assert.equal((await post(hook.id, body, { secret: "wrong-secret" })).status, 401);
       assert.equal((await post(hook.id, body, { ts: Math.floor(Date.now() / 1000) - 3600 })).data.error, "TIMESTAMP_OUT_OF_RANGE");
       assert.equal((await post(hook.id, "not json", { type: "text/plain" })).status, 403);
-      delete process.env.TEST_HOOK_ONE;
+      delete process.env[keyName(owner, "TEST_HOOK_ONE")];
       assert.equal((await post(hook.id, body)).data.error, "WEBHOOK_SECRET_NOT_CONFIGURED", "an endpoint whose secret is missing is inactive");
-      process.env.TEST_HOOK_ONE = "hook-secret-one";
+      process.env[keyName(owner, "TEST_HOOK_ONE")] = firstKey;
       assert.equal((await admin.query("SELECT status FROM notifications WHERE id=$1", [sentId])).rows[0].status, "sent", "nothing changed so far");
     });
 
@@ -93,7 +96,7 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
       assert.equal(late.data.results[0].outcome, "IGNORED_STATE_DELIVERED", "a delivered message never turns into failed");
       assert.ok((await admin.query("SELECT last_verified_at FROM webhook_endpoints WHERE id=$1", [hook.id])).rows[0].last_verified_at);
       const otherHook = await ok("POST", "/api/integrations/webhooks", { provider: "other-hook", channel: "EMAIL", secret_ref: "TEST_HOOK_ONE" }, other);
-      const cross = await post(otherHook.id, { event_id: "evt-x", provider_ref: providerRef, status: "failed", error_code: "bounced" });
+      const cross = await post(otherHook.id, { event_id: "evt-x", provider_ref: providerRef, status: "failed", error_code: "bounced" }, { secret: otherKey });
       assert.equal(cross.data.results[0].outcome, "UNKNOWN_REFERENCE", "another tenant's endpoint cannot update this tenant's notification");
       assert.equal((await admin.query("SELECT status FROM notifications WHERE id=$1", [sentId])).rows[0].status, "delivered");
     });
@@ -112,15 +115,15 @@ test("integrations: signed webhooks, replay protection, callbacks, rotation, acc
     });
 
     await t.test("secret rotation: both secrets work during the window; retiring the old one revokes it", async () => {
-      process.env.TEST_HOOK_TWO = "hook-secret-two";
+      process.env[keyName(owner, "TEST_HOOK_TWO")] = secondKey;
       await ok("POST", `/api/integrations/webhooks/${hook.id}/rotate`, { secret_ref: "TEST_HOOK_TWO" }, owner);
       const e = (n) => ({ event_id: "rot-" + n, provider_ref: "unknown", status: "delivered" });
-      assert.equal((await post(hook.id, e(1), { secret: "hook-secret-two" })).status, 200);
-      assert.equal((await post(hook.id, e(2), { secret: "hook-secret-one" })).status, 200, "previous secret still valid during rotation");
+      assert.equal((await post(hook.id, e(1), { secret: secondKey })).status, 200);
+      assert.equal((await post(hook.id, e(2), { secret: firstKey })).status, 200, "previous secret still valid during rotation");
       await ok("POST", `/api/integrations/webhooks/${hook.id}/retire-previous`, {}, owner);
-      assert.equal((await post(hook.id, e(3), { secret: "hook-secret-one" })).status, 401, "retired secret is revoked");
+      assert.equal((await post(hook.id, e(3), { secret: firstKey })).status, 401, "retired secret is revoked");
       await ok("POST", `/api/integrations/webhooks/${hook.id}/deactivate`, {}, owner);
-      assert.equal((await post(hook.id, e(4), { secret: "hook-secret-two" })).status, 404, "an inactive endpoint is not reachable");
+      assert.equal((await post(hook.id, e(4), { secret: secondKey })).status, 404, "an inactive endpoint is not reachable");
       assert.equal((await req("POST", `/api/integrations/webhooks/${hook.id}/rotate`, { secret_ref: "TEST_HOOK_TWO" }, other)).status, 404);
     });
 

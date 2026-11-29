@@ -18,7 +18,7 @@ const expiryFor = (job) => new Date(new Date(job.start_at).getTime() + LINK_DAYS
 
 // Returns the active link URL for a job, creating the first link automatically. A job whose links were all revoked or expired
 // gets no new link unless staff explicitly issue one, so a revoked link is never silently resurrected by the next notification.
-async function ensureLink(db, ctx, job, origin, { force = false } = {}) {
+async function ensureLink(db, ctx, job, origin, { force = false, reference = false } = {}) {
   if (!enabled()) return null;
   const rows = (await db.query("SELECT id,revoked_at,expires_at FROM tracking_links WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at DESC", [ctx.tenant_id, job.id])).rows;
   let active = rows.find((r) => !r.revoked_at && new Date(r.expires_at) > new Date());
@@ -30,15 +30,32 @@ async function ensureLink(db, ctx, job, origin, { force = false } = {}) {
     await db.query("INSERT INTO tracking_links(tenant_id,id,job_id,token_hash,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)", [ctx.tenant_id, id, job.id, hash(tokenFor(ctx.tenant_id, job.id, id)), ctx.user_id, expiryFor(job)]);
     active = { id };
   }
-  return active ? urlFor(origin, tokenFor(ctx.tenant_id, job.id, active.id)) : null;
+  if (!active) return null;
+  return reference ? origin + "/#ticket-" + active.id : urlFor(origin, tokenFor(ctx.tenant_id, job.id, active.id));
 }
 async function ownJobOrStaff(db, ctx, jobId) {
   const job = (await db.query("SELECT j.id,j.start_at,j.state,j.customer_id,c.user_id AS customer_user FROM jobs j JOIN customers c ON c.tenant_id=j.tenant_id AND c.id=j.customer_id WHERE j.tenant_id=$1 AND j.id=$2", [ctx.tenant_id, uuid(jobId)])).rows[0];
   if (!job || (ctx.role === "customer" && job.customer_user !== ctx.user_id)) fail(404, "NOT_FOUND");
   return job;
 }
+// Resolve references only in an authenticated inbox and only for the originating job.
+async function renderInbox(db, ctx, rows, origin) {
+  const marker = origin + "/#ticket-";
+  const jobs = rows.filter(r => r.entity_id && r.recipient_kind === "customer" && (r.body.includes(marker) || r.subject.includes(marker))).map(r => r.entity_id);
+  const links = enabled() && jobs.length ? (await db.query(
+    "SELECT id,job_id FROM tracking_links WHERE tenant_id=$1 AND job_id=ANY($2::uuid[]) AND revoked_at IS NULL AND expires_at>now()",
+    [ctx.tenant_id, jobs],
+  )).rows : [];
+  const byId = new Map(links.map(link => [link.id, link.job_id]));
+  return rows.map(({ entity_id, recipient_kind, ...row }) => {
+    const renderText = value => value.replace(/https?:\/\/[^\s/]+\/#ticket-([0-9a-f-]{36})/g, (ref, id) =>
+      recipient_kind === "customer" && byId.get(id) === entity_id && ref.startsWith(marker) ? urlFor(origin, tokenFor(ctx.tenant_id, entity_id, id)) : origin + "/");
+    return { ...row, subject: renderText(row.subject), body: renderText(row.body) };
+  });
+}
 function installTracking(app, db, route, config) {
-  notify.hooks.trackingUrl = async (client, ctx, job) => (await ensureLink(client, ctx, job, config.origin)) || "";
+  notify.hooks.trackingUrl = async (client, ctx, job) => (await ensureLink(client, ctx, job, config.origin, { reference: true })) || "";
+  notify.hooks.renderInbox = (client, ctx, rows) => renderInbox(client, ctx, rows, config.origin);
   // Authenticated ticket: the customer (own jobs) or staff. Includes the shareable link when the feature is configured.
   route("get", "/api/jobs/:id/ticket", ["owner", "admin", "dispatcher", "customer"], async (client, req, ctx) => {
     const job = await ownJobOrStaff(client, ctx, req.params.id);

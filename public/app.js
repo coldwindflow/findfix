@@ -154,7 +154,7 @@ export async function navigate(view = current) {
     el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"),
   );
   try {
-    const content = await views[view]({ navigate, session });
+    const content = await views[view]({ navigate, session, isCurrent: () => version === renderVersion });
     if (version === renderVersion) main.replaceChildren(content);
   } catch (error) {
     if (version !== renderVersion) return;
@@ -250,7 +250,7 @@ function shell() {
               async () => {
                 try {
                   await post("/logout", {});
-                  if ("caches" in window) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}); // nothing from this session stays cached on the device
+                  if ("caches" in window) await caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("findfix-shell-")).map(k => caches.delete(k)))).catch(() => {});
                   navigator.serviceWorker?.controller?.postMessage("clear-caches");
                   setSession(null);
                   auth();

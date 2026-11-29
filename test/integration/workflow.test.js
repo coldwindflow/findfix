@@ -1,3 +1,4 @@
+const commandRace = require("../support/command-race");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
@@ -555,16 +556,8 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
           ).sort(),
           ["name", "quantity"],
         );
-        const results = await Promise.all(
-          [tech, tech2].map((s) =>
-            h.request(
-              "POST",
-              `/api/jobs/${urgent.id}/offer`,
-              { accept: true },
-              s,
-              { "Idempotency-Key": randomUUID() },
-            ),
-          ),
+        const results = await commandRace("urgent dispatch acceptance", i =>
+          h.request("POST", `/api/jobs/${urgent.id}/offer`, { accept: true }, [tech, tech2][i % 2], { "Idempotency-Key": randomUUID() })
         );
         assert.equal(results.filter((r) => r.status === 201).length, 1);
         assert.equal(

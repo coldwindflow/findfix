@@ -110,6 +110,7 @@ test("claims: complaint, evidence, response, investigation, authorized resolutio
     });
 
     // ---- network scope ----
+    assert.equal((await req("GET", `/api/platform/network/claims/${claim.id}`, undefined, P)).status, 404, "network caseworkers cannot open a tenant-only claim");
     const cat = await pok("POST", "/api/platform/network/categories", { code: "cl-hvac", name: "แอร์" });
     await admin.query("INSERT INTO tenant_channels(tenant_id,channel,active,reason) VALUES($1,'MARKETPLACE',true,'synthetic test configuration')", [owner.tenant_id]);
     const prov = await ok("POST", "/api/network/provider", { display_name: "ร้านทดสอบเครือข่าย" }, owner);

@@ -8,7 +8,7 @@ const { channelState, sendable, deliver, BOUNDARIES, sandboxAllowed } = require(
 
 const MAX_ATTEMPTS = 5;
 const staff = ["owner", "admin", "dispatcher"];
-const hooks = { trackingUrl: async () => "" };
+const hooks = { trackingUrl: async () => "", renderInbox: async (db, ctx, rows) => rows };
 const when = (date, zone) => new Intl.DateTimeFormat("th-TH", { timeZone: zone, dateStyle: "medium", timeStyle: "short" }).format(new Date(date));
 const fingerprint = (job) => `${new Date(job.start_at).toISOString()}|${job.technician_id || ""}`;
 
@@ -59,6 +59,7 @@ async function enqueue(db, ctx, { type, job, vars, entityId = job.id, key, notBe
     const state = channelState(target.channel, setting);
     const template = await templateFor(db, ctx.tenant_id, type, target.channel);
     const customerAudience = def.audience === "customer";
+    const content = target.channel === "IN_APP" && customerAudience ? vars : { ...vars, tracking_url: (vars.tracking_url || "").split("#")[0] };
     // No ON CONFLICT: its arbiter check would apply the inbox SELECT policy to rows planned for other users. A duplicate key means already planned.
     await db.query("SAVEPOINT plan_notification");
     let inserted = 0;
@@ -70,7 +71,7 @@ async function enqueue(db, ctx, { type, job, vars, entityId = job.id, key, notBe
         ctx.tenant_id, type, entityId, fp ?? (stale ? fingerprint(job) : null), !!def.requiresCurrent || stale || fp !== null,
         customerAudience ? "customer" : "user", customerAudience ? job.customer_id : null, target.user_id || null, target.address || null,
         target.channel, def.classification, def.purpose, def.legal_basis,
-        render(template.subject, vars), render(template.body, vars),
+        render(template.subject, content), render(template.body, content),
         sendable(state) ? "queued" : "inactive", sendable(state) ? null : `CHANNEL_${state.toUpperCase()}`,
         `${key}:${target.channel}:${target.user_id || target.address}`, notBefore,
       ],
@@ -296,12 +297,12 @@ function installNotifications(route) {
     if (all && !staff.includes(ctx.role)) fail(403, "ROLE_FORBIDDEN");
     const rows = (
       await db.query(
-        `SELECT id,event_type,channel,classification,purpose,subject,body,status,status_reason,attempts,provider,sent_at,delivered_at,read_at,created_at,next_attempt_at FROM notifications
+        `SELECT id,entity_id,recipient_kind,event_type,channel,classification,purpose,subject,body,status,status_reason,attempts,provider,sent_at,delivered_at,read_at,created_at,next_attempt_at FROM notifications
           WHERE tenant_id=$1 ${all ? "" : "AND user_id=$2 AND channel='IN_APP'"} ORDER BY created_at DESC LIMIT 100`,
         all ? [ctx.tenant_id] : [ctx.tenant_id, ctx.user_id],
       )
     ).rows;
-    return rows;
+    return hooks.renderInbox(db, ctx, rows);
   });
   route("post", "/api/notifications/:id/read", [...staff, "technician", "customer", "accountant"], async (db, req, ctx) => {
     const r = await db.query("UPDATE notifications SET read_at=COALESCE(read_at,now()),updated_at=now() WHERE tenant_id=$1 AND id=$2 AND user_id=$3 RETURNING id,read_at", [ctx.tenant_id, uuid(req.params.id), ctx.user_id]);

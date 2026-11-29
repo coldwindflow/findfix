@@ -1,14 +1,53 @@
-// Installable-app support (M06, hardened in M07). The service worker caches ONLY an allowlist of static, same-origin files so the app shell opens when the connection drops.
-// It never caches or replays API requests (no private data, no offline writes: a failed request simply fails and the app says so), and it clears everything on logout. No push, no background location.
-const CACHE = "findfix-shell-v2";
+// Only the server's public static responses are eligible for the offline shell.
+const PREFIX = "findfix-shell-";
+const CACHE = PREFIX + "v3";
 const SHELL = ["/", "/styles.css", "/assets/findfix-logo.jpeg"];
 const STATIC = /^\/(?:$|[A-Za-z0-9._-]+\.(?:js|css|html|webmanifest)$|assets\/[A-Za-z0-9._-]+\.(?:jpeg|jpg|png|webp)$)/;
-self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
-self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
-// The page asks for a full clear when a user logs out, so nothing from one session lingers for the next person on the same device.
-self.addEventListener("message", (e) => { if (e.data === "clear-caches") e.waitUntil(caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))))); });
-self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/") || !STATIC.test(url.pathname)) return; // the network decides for everything dynamic
-  e.respondWith(fetch(e.request).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); } return r; }).catch(() => caches.match(e.request).then((hit) => hit || caches.match("/"))));
+let generation = 0;
+let pending = Promise.resolve();
+function mutate(work) {
+  pending = pending.catch(() => {}).then(work);
+  return pending;
+}
+async function clearShell(keep) {
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(key => key.startsWith(PREFIX) && key !== keep).map(key => caches.delete(key)));
+}
+function cacheable(response) {
+  return response.ok && !response.redirected && response.type === "basic" &&
+    response.headers.get("X-FindFix-Static") === "1" &&
+    !/private|no-store/i.test(response.headers.get("Cache-Control") || "");
+}
+self.addEventListener("install", event => event.waitUntil((async () => {
+  const cache = await caches.open(CACHE);
+  for (const url of SHELL) {
+    const response = await fetch(url, { credentials: "omit" });
+    if (!cacheable(response)) throw new Error("Unavailable public shell asset");
+    await cache.put(url, response);
+  }
+  await self.skipWaiting();
+})()));
+self.addEventListener("activate", event => event.waitUntil(clearShell(CACHE).then(() => self.clients.claim())));
+self.addEventListener("message", event => {
+  if (event.data !== "clear-caches") return;
+  generation++;
+  event.waitUntil(mutate(() => clearShell()));
+});
+self.addEventListener("fetch", event => {
+  const request = event.request, url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== self.location.origin || url.search ||
+      request.headers.has("Authorization") || !STATIC.test(url.pathname)) return;
+  const started = generation;
+  const network = fetch(request);
+  event.waitUntil(network.then(response => {
+    if (!cacheable(response)) return;
+    const copy = response.clone();
+    return mutate(async () => {
+      if (started === generation) await (await caches.open(CACHE)).put(request, copy);
+    });
+  }).catch(() => {}));
+  event.respondWith(network.catch(async () => {
+    const hit = await caches.match(request, { cacheName: CACHE });
+    return hit || (request.mode === "navigate" && await caches.match("/", { cacheName: CACHE })) || Response.error();
+  }));
 });

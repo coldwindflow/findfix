@@ -37,6 +37,7 @@ async function grant() {
     // Hardening that applies only when the table exists, so a restore of a backup taken before a migration can still be verified.
     const hardening = [
       ["tenant_channels", "REVOKE INSERT,UPDATE,DELETE ON tenant_channels FROM findfix_app"], // DOC-002-F1: only the platform activates channels
+      ["waitlist_switch_history", "REVOKE INSERT,UPDATE,DELETE ON waitlist_switch_history FROM findfix_app"],
       ["notification_attempts", "REVOKE UPDATE,DELETE ON notification_attempts,notification_sandbox FROM findfix_app"], // append-only delivery evidence
       ["notifications", "REVOKE UPDATE,DELETE ON notifications FROM findfix_app"],
       ["notifications", "GRANT UPDATE(status,status_reason,attempts,next_attempt_at,provider,provider_ref,sent_at,delivered_at,read_at,updated_at) ON notifications TO findfix_app"],

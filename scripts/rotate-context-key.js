@@ -15,6 +15,7 @@ async function rotate({ ownerUrl, currentKey, newKey, graceMinutes = 10 }) {
   if (!Number.isInteger(graceMinutes) || graceMinutes < 1 || graceMinutes > 60) throw new Error("Grace period must be 1-60 minutes");
   const db = new Client({ connectionString: ownerUrl });
   await db.connect();
+  let commitStarted = false;
   try {
     await db.query("BEGIN");
     const row = (await db.query("SELECT secret=decode($1,'hex') AS matches FROM authz.context_key WHERE singleton FOR UPDATE", [currentKey])).rows[0];
@@ -25,8 +26,10 @@ async function rotate({ ownerUrl, currentKey, newKey, graceMinutes = 10 }) {
         secret=decode($1,'hex'), rotated_at=now() WHERE singleton`,
       [newKey, graceMinutes],
     );
+    commitStarted = true;
     await db.query("COMMIT");
   } catch (e) {
+    if (commitStarted) e.rotationOutcomeUnknown = true;
     await db.query("ROLLBACK").catch(() => {});
     throw e;
   } finally {
@@ -41,7 +44,7 @@ function prepareEnvFile(file, newKey) {
   if (index < 0) throw new Error("CONTEXT_SIGNING_KEY not found in env file");
   lines[index] = "CONTEXT_SIGNING_KEY=" + newKey;
   const tmp = file + ".rotating";
-  fs.writeFileSync(tmp, lines.join("\n"), { mode: 0o600 });
+  fs.writeFileSync(tmp, lines.join("\n"), { mode: 0o600, flag: "wx" });
   return tmp;
 }
 
@@ -58,7 +61,8 @@ if (require.main === module) {
     try {
       await rotate({ ownerUrl: process.env.MIGRATION_DATABASE_URL, currentKey: fileKey, newKey, graceMinutes });
     } catch (e) {
-      fs.rmSync(tmp, { force: true });
+      if (!e.rotationOutcomeUnknown) fs.rmSync(tmp, { force: true });
+      else console.error("Database commit outcome unknown. Keep the staged file and follow the rotation recovery procedure.");
       throw e;
     }
     try {

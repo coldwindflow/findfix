@@ -19,8 +19,7 @@ async function ensureProfile(db, ctx) {
   if (!p) {
     p = (await db.query("INSERT INTO cdp_profiles(user_id) VALUES($1) RETURNING id", [ctx.user_id])).rows[0];
     const email = (await db.query("SELECT email FROM users WHERE id=$1", [ctx.user_id])).rows[0].email;
-    // The account email is verified by the authenticated login itself.
-    await db.query("INSERT INTO cdp_identifiers(profile_id,kind,value_hash,verified,verification_method,verified_at) VALUES($1,'EMAIL',$2,true,'ACCOUNT_LOGIN',now()) ON CONFLICT DO NOTHING", [p.id, idHash("EMAIL", email)]).catch(() => {});
+    await db.query("INSERT INTO cdp_identifiers(profile_id,kind,value_hash) VALUES($1,'EMAIL',$2)", [p.id, idHash("EMAIL", email)]);
     await trail(db, "USER", ctx.user_id, p.id, "profile.created");
   }
   const erased = (await db.query("SELECT erased_at FROM cdp_profiles WHERE id=$1", [p.id])).rows[0].erased_at;
@@ -265,6 +264,8 @@ function installPlatformCdp(proute, audit) {
     let outcome = note;
     if (action === "complete" && r.kind === "DELETION") {
       // Platform-held data only: identifiers are deleted, links are closed, the profile is marked erased. Tenant CRM records are controlled by the tenants and are not touched.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,453))", [r.profile_id]);
+      await client.query("UPDATE cdp_match_candidates SET status='REJECTED',decided_at=now(),decided_by=$2,decision_note='Profile erased' WHERE profile_id=$1 AND status='PENDING_REVIEW'", [r.profile_id, ctx.user_id]);
       await client.query("DELETE FROM cdp_identifiers WHERE profile_id=$1", [r.profile_id]);
       await client.query("UPDATE cdp_links SET unlinked_at=now(),unlinked_reason='erasure request' WHERE profile_id=$1 AND unlinked_at IS NULL", [r.profile_id]);
       await client.query("DELETE FROM cdp_link_codes WHERE profile_id=$1", [r.profile_id]);

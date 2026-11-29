@@ -10,7 +10,8 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
   const h = await harness();
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();
-  const pub = (m, p, b) => h.request(m, p, b);
+  const mailbox = require("../support/waitlist-mailbox")();
+  const pub = (m, p, b) => m === "POST" && p === "/api/public/waitlist" ? mailbox.submit(h, b) : h.request(m, p, b);
   const form = (over = {}) => ({ kind: "TECHNICIAN", name: "ช่างสังเคราะห์", contact: `${randomUUID().slice(0, 8)}@example.test`, province: "กรุงเทพมหานคร", trade: "แอร์", consent_processing: true, notice_version: 1, source: { utm_source: "facebook", utm_campaign: "founding" }, website: "", ...over });
   try {
     await admin.query("DELETE FROM auth_limits");
@@ -66,6 +67,25 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
       assert.equal(await count("SELECT count(*)::int n FROM waitlist_entries"), baseline, "invalid submissions store nothing");
     });
 
+    await t.test("contact proof is bound, expires, and can be used only once within the attempt budget", async () => {
+      const route = "/api/public/waitlist", body = form();
+      const submit = extra => h.request("POST", route, { ...body, ...extra });
+      const issue = async () => (await submit({})).data.challenge_id;
+      const challenge_id = await issue(), code = mailbox.codeFor(challenge_id);
+      assert.match(code, /^\d{6}$/);
+      const wrong = code === "000000" ? "000001" : "000000";
+      assert.equal((await submit({ ...form(), challenge_id, code })).data.error, "INVALID_CODE");
+      for (let i = 0; i < 5; i++) assert.equal((await submit({ challenge_id, code: wrong })).data.error, "INVALID_CODE");
+      assert.equal((await submit({ challenge_id, code })).data.error, "INVALID_CODE");
+      const expired = await issue();
+      await admin.query("UPDATE waitlist_challenges SET expires_at=now() WHERE id=$1", [expired]);
+      assert.equal((await submit({ challenge_id: expired, code: mailbox.codeFor(expired) })).data.error, "INVALID_CODE");
+      const good = await issue(), proof = { challenge_id: good, code: mailbox.codeFor(good) };
+      assert.equal((await submit(proof)).status, 201);
+      assert.equal((await submit(proof)).data.error, "INVALID_CODE");
+      await admin.query("DELETE FROM auth_limits");
+    });
+
     let first, firstCode;
     await t.test("join: processing consent only by default; marketing consent is separate and optional; source is sanitized", async () => {
       const r = await pub("POST", "/api/public/waitlist", form({ name: "ช่างสมชาย", contact: "081-222-3333", source: { utm_source: "facebook", utm_campaign: "founding", utm_medium: "<script>", evil: "x" } }));
@@ -87,7 +107,13 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
     await t.test("deduplication never reveals an existing contact and creates no second record; honeypot stores nothing", async () => {
       const again = await pub("POST", "/api/public/waitlist", form({ contact: "+66 81 222 3333" }));
       assert.equal(again.status, 201);
-      assert.deepEqual(again.data, { accepted: true }, "same shape, no manage code, no hint that it already existed");
+      assert.deepEqual(again.data, { accepted: true }, "repeat proof cannot replace the original management code");
+      const firstAttempt = await h.request("POST", "/api/public/waitlist", form({ contact: first.contact_value }));
+      const freshAttempt = await h.request("POST", "/api/public/waitlist", form());
+      for (const attempt of [firstAttempt, freshAttempt]) {
+        assert.equal(attempt.status, 202);
+        assert.deepEqual(Object.keys(attempt.data), ["challenge_id"]);
+      }
       assert.equal(await count("SELECT count(*)::int n FROM waitlist_entries WHERE contact_hash=$1", [first.contact_hash]), 1);
       const before = await count("SELECT count(*)::int n FROM waitlist_entries");
       assert.deepEqual((await pub("POST", "/api/public/waitlist", form({ website: "http://spam.example" }))).data, { accepted: true });
@@ -167,11 +193,13 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
       assert.equal((await h.tenantTx(tenant, (c) => c.query("SELECT count(*)::int n FROM privacy_notices"))).rows[0].n, 0);
       await assert.rejects(h.tenantTx(tenant, (c) => c.query("INSERT INTO waitlist_entries(kind,display_name,contact_kind,contact_value,contact_hash,ref_code) VALUES('BUSINESS','x','EMAIL','a@b.test',repeat('a',64),'AAAAAAAA')")));
       await admin.query("UPDATE platform_settings SET value='false' WHERE key='waitlist_collection_active'");
+      assert.ok(await count("SELECT count(*)::int n FROM waitlist_switch_history WHERE new_value='false'::jsonb"));
       assert.equal((await pub("POST", "/api/public/waitlist", form())).data.error, "COLLECTION_NOT_ACTIVE", "switching the owner flag off closes the form immediately");
     });
   } finally {
     await admin.query("UPDATE platform_settings SET value='false' WHERE key='waitlist_collection_active'").catch(() => {});
     await admin.end();
+    mailbox.close();
     await h.close();
   }
 });

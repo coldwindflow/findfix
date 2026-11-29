@@ -93,7 +93,7 @@ function scheduleTable(rows, ctx, refresh, own) {
 export async function serviceView(ctx) {
   const role = ctx.session.role, customer = role === "customer", staffRole = staff.includes(role), admin = ["owner", "admin"].includes(role);
   const root = el("div", { class: "stack" }, el("h1", {}, customer ? "การรับประกันและการเตือนบริการ" : "งานหลังการขาย"));
-  const refresh = () => ctx.navigate("service");
+  const refresh = () => ctx.isCurrent() && ctx.navigate("service");
   const warranties = await api("/warranties");
   root.append(card("ใบรับประกัน", warranties.length
     ? table(["บริการ", "สิ้นสุด", "สถานะ", ""], warranties.map((w) => [w.service_name, dayOf(w.expires_on), w.in_force ? "อยู่ในประกัน" : w.status === "VOID" ? "ยกเลิกแล้ว" : "หมดอายุ", button("เปิด", () => warrantyDetail(w.id, ctx, refresh), "small")]))

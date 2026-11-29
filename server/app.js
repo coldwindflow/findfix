@@ -114,12 +114,18 @@ function createApp(db, config, dependencies = {}) {
       next(e);
     }
   });
+  const staticFiles = { dotfiles: "deny", setHeaders(res) {
+    if (!res.req.originalUrl.includes("?")) {
+      res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+      res.setHeader("X-FindFix-Static", "1");
+    }
+  } };
   app.use(
     "/assets",
-    express.static(path.join(__dirname, "../assets"), { dotfiles: "deny" }),
+    express.static(path.join(__dirname, "../assets"), staticFiles),
   );
   app.use(
-    express.static(path.join(__dirname, "../public"), { dotfiles: "deny" }),
+    express.static(path.join(__dirname, "../public"), staticFiles),
   );
   app.use((req, res) => res.status(404).json({ error: "NOT_FOUND" }));
   app.use((err, req, res, next) => {

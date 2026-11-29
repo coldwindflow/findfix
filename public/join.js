@@ -25,7 +25,15 @@ const params = new URLSearchParams(location.search);
 const source = Object.fromEntries(["utm_source", "utm_medium", "utm_campaign"].filter((k) => params.get(k)).map((k) => [k, params.get(k)]));
 if (params.get("v")) source.variant = params.get("v");
 const ref = /^[A-Z0-9]{8}$/.test(params.get("ref") || "") ? params.get("ref") : undefined;
-let config = null;
+let config = null, challenge = null;
+function resetProof() {
+  challenge = null;
+  $("#proof-field").hidden = true;
+  const input = $("#proof-field input");
+  input.required = false;
+  input.value = "";
+}
+$("#join-form [name=contact]").addEventListener("input", resetProof);
 
 async function init() {
   try {
@@ -66,12 +74,20 @@ $("#join-form").addEventListener("submit", async (e) => {
   submit.disabled = true;
   try {
     const r = await call("/api/public/waitlist", { method: "POST", body: {
+      challenge_id: challenge || undefined, code: challenge ? d.get("contact_code") : undefined,
       kind: d.get("kind"), name: d.get("name"), contact: d.get("contact"), province: d.get("province") || undefined, trade: d.get("trade") || undefined, website: d.get("website") || "",
       consent_processing: d.get("consent_processing") === "on", notice_version: config.processing_notice.version,
       consent_marketing: d.get("consent_marketing") === "on", marketing_notice_version: config.marketing_notice?.version, source, ref } });
+    if (r.challenge_id) {
+      challenge = r.challenge_id;
+      $("#proof-field").hidden = false;
+      $("#proof-field input").required = true;
+      $("#proof-field input").focus();
+      return;
+    }
     f.hidden = true;
     $("#join-done").hidden = false;
-    $("#done-message").textContent = r.manage_code ? "ขอบคุณที่ลงทะเบียน เราจะติดต่อกลับเมื่อพร้อมเปิดเครือข่าย" : "ขอบคุณ ข้อมูลของคุณอยู่ในรายการแล้ว";
+    $("#done-message").textContent = "รับข้อมูลแล้ว หากเคยลงทะเบียนกรุณาใช้รหัสจัดการจากครั้งแรก";
     if (r.manage_code) {
       $("#done-codes").hidden = false;
       $("#manage-code").textContent = r.manage_code;
@@ -79,7 +95,8 @@ $("#join-form").addEventListener("submit", async (e) => {
     }
     $("#join-done").focus();
   } catch (err) {
-    error.textContent = err.message;
+    if (err.code === "INVALID_CODE") { resetProof(); error.textContent = "รหัสยืนยันไม่ถูกต้องหรือหมดอายุ กดส่งข้อมูลเพื่อรับรหัสใหม่"; }
+    else error.textContent = err.message;
     error.className = "error";
     error.hidden = false;
   } finally {

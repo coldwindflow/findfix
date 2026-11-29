@@ -126,7 +126,7 @@ function installPlatformMonetization(proute, audit) {
     if (cur.status !== "DRAFT") fail(409, "POLICY_NOT_DRAFT");
     const body = validateBody(cur.kind, req.body.body ?? cur.body);
     await client.query("UPDATE policy_versions SET body=$2,note=$3 WHERE id=$1", [cur.id, body, req.body.note !== undefined ? text(req.body.note, 500) : cur.note]);
-    await log(client, cur.id, "edited", ctx);
+    // The database records the editing actor with the draft mutation.
     return { id: cur.id, status: "DRAFT" };
   });
   const decide = (action, status) => proute("post", `/api/platform/policies/:id/${action}`, write, async (client, req, ctx) => {

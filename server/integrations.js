@@ -13,11 +13,18 @@ const MAX_SKEW_MS = 5 * 60 * 1000;
 const ERROR_MAP = { invalid_recipient: "RECIPIENT_INVALID", bounced: "RECIPIENT_BOUNCED", mailbox_full: "RECIPIENT_UNAVAILABLE", rate_limited: "PROVIDER_RATE_LIMITED", unauthorized: "PROVIDER_AUTH_FAILED", blocked: "RECIPIENT_BLOCKED" };
 const mapProviderError = (code) => ERROR_MAP[String(code || "").toLowerCase()] || "PROVIDER_ERROR";
 const sign = (secret, timestamp, raw) => crypto.createHmac("sha256", secret).update(`${timestamp}.`).update(raw).digest("hex");
+function webhookKey(tenantId, alias, env = process.env) {
+  if (typeof tenantId !== "string" || !/^[0-9a-f-]{36}$/i.test(tenantId) || !REF.test(alias || "")) return null;
+  const name = "FF_WEBHOOK_" + tenantId.replaceAll("-", "").toUpperCase() + "_" + alias;
+  const value = env[name];
+  return typeof value === "string" && Buffer.byteLength(value) >= 32 ? value : null;
+}
 function verify(endpoint, timestamp, signature, raw, env = process.env) {
   const refs = [endpoint.secret_ref, endpoint.previous_secret_ref].filter(Boolean);
-  const secrets = refs.map((r) => env[r]).filter(Boolean);
+  const secrets = refs.map((r) => webhookKey(endpoint.tenant_id, r, env)).filter(Boolean);
   if (!secrets.length) return "NOT_CONFIGURED";
-  const got = Buffer.from(String(signature || ""), "hex");
+  if (typeof signature !== "string" || !/^[a-f0-9]{64}$/i.test(signature)) return "INVALID";
+  const got = Buffer.from(signature, "hex");
   for (const secret of secrets) {
     const want = Buffer.from(sign(secret, timestamp, raw), "hex");
     if (got.length === want.length && crypto.timingSafeEqual(got, want)) return "OK";
@@ -38,13 +45,13 @@ const identity = { register(a) { identityAdapter = a; }, clear() { identityAdapt
 
 function installIntegrations(route, app, db) {
   const admins = ["owner", "admin"];
-  route("get", "/api/integrations/webhooks", admins, async (c, req, ctx) => (await c.query("SELECT id,provider,channel,secret_ref,previous_secret_ref,active,last_verified_at,created_at FROM webhook_endpoints WHERE tenant_id=$1 ORDER BY created_at DESC", [ctx.tenant_id])).rows.map((r) => ({ ...r, secret_present: !!process.env[r.secret_ref], url_path: `/api/webhooks/${r.id}` })));
+  route("get", "/api/integrations/webhooks", admins, async (c, req, ctx) => (await c.query("SELECT id,provider,channel,secret_ref,previous_secret_ref,active,last_verified_at,created_at FROM webhook_endpoints WHERE tenant_id=$1 ORDER BY created_at DESC", [ctx.tenant_id])).rows.map((r) => ({ ...r, secret_present: !!webhookKey(ctx.tenant_id, r.secret_ref), url_path: `/api/webhooks/${r.id}` })));
   route("post", "/api/integrations/webhooks", admins, async (c, req, ctx) => {
     const b = req.body;
     if (!["EMAIL", "SMS", "LINE", "PUSH"].includes(b.channel) || !REF.test(String(b.secret_ref))) fail(400, "INVALID_WEBHOOK");
     const r = await c.query("INSERT INTO webhook_endpoints(tenant_id,provider,channel,secret_ref,created_by) VALUES($1,$2,$3,$4,$5) RETURNING id", [ctx.tenant_id, text(b.provider, 40), b.channel, b.secret_ref, ctx.user_id]);
     await audit(c, ctx, "webhook.created", r.rows[0].id, { channel: b.channel });
-    return { id: r.rows[0].id, url_path: `/api/webhooks/${r.rows[0].id}`, signature: "HMAC-SHA256 over '<timestamp>.<raw body>' with the secret named by secret_ref; headers X-FindFix-Timestamp and X-FindFix-Signature (hex)" };
+    return { id: r.rows[0].id, url_path: `/api/webhooks/${r.rows[0].id}`, signature: "HMAC-SHA256 over '<timestamp>.<raw body>' with the provisioned tenant webhook key; headers X-FindFix-Timestamp and X-FindFix-Signature (hex)" };
   });
   // Rotation boundary: the new secret takes over and the old one stays valid only until the next rotation or an explicit clear.
   route("post", "/api/integrations/webhooks/:id/rotate", admins, async (c, req, ctx) => {

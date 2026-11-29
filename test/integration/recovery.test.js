@@ -49,6 +49,7 @@ test("signing-key rotation with bounded grace and verified backup without key ma
       const file = path.join(dir, ".env");
       fs.writeFileSync(file, "NODE_ENV=test\nCONTEXT_SIGNING_KEY=" + "a".repeat(64) + "\nPORT=3210\n");
       const key = "b".repeat(64), tmp = prepareEnvFile(file, key);
+      assert.throws(() => prepareEnvFile(file, original), { code: "EEXIST" });
       assert.match(fs.readFileSync(file, "utf8"), /a{64}/, "original untouched until rename");
       assert.equal(fs.readFileSync(tmp, "utf8"), "NODE_ENV=test\nCONTEXT_SIGNING_KEY=" + key + "\nPORT=3210\n");
       fs.rmSync(dir, { recursive: true, force: true });

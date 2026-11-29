@@ -18,6 +18,7 @@ const pct = (sorted, p) => (sorted.length ? Math.round(sorted[Math.min(sorted.le
 async function run() {
   process.env.TRACKING_LINK_KEY ||= crypto.randomBytes(32).toString("hex");
   const h = await harness();
+  const mailbox = require("../test/support/waitlist-mailbox")();
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();
   const results = [], checks = [];
@@ -51,13 +52,13 @@ async function run() {
 
     // 1. waitlist submissions: per-address anti-abuse limit protects the store (429 is expected after the budget); stored rows must equal 201s
     const before = (await admin.query("SELECT count(*)::int n FROM waitlist_entries")).rows[0].n;
-    await scenario("waitlist submissions (distinct contacts)", 60 * SCALE, 10, (i) => h.request("POST", "/api/public/waitlist", { kind: "TECHNICIAN", name: "ช่าง " + i, contact: `lt${i}-${crypto.randomUUID().slice(0, 6)}@example.test`, consent_processing: true, notice_version: 1, website: "" }), "per-address limit 20/hour");
+    await scenario("waitlist submissions (distinct contacts)", 60 * SCALE, 10, (i) => mailbox.submit(h, { kind: "TECHNICIAN", name: "ช่าง " + i, contact: `lt${i}-${crypto.randomUUID().slice(0, 6)}@example.test`, consent_processing: true, notice_version: 1, website: "" }), "per-address limit 20/hour");
     const wl = results.at(-1).statuses;
     const stored = (await admin.query("SELECT count(*)::int n FROM waitlist_entries")).rows[0].n - before;
     check("waitlist: stored rows equal accepted (201) requests, rest throttled, no 5xx", stored === (wl[201] || 0) && !Object.keys(wl).some((s) => /^5/.test(s)), `stored ${stored}, ${JSON.stringify(wl)}`);
     await admin.query("DELETE FROM auth_limits");
     const same = crypto.randomUUID().slice(0, 6) + "@example.test";
-    await scenario("waitlist: same contact x10 concurrently", 10, 10, () => h.request("POST", "/api/public/waitlist", { kind: "TECHNICIAN", name: "ซ้ำ", contact: same, consent_processing: true, notice_version: 1, website: "" }), "deduplication under concurrency");
+    await scenario("waitlist: same contact x10 concurrently", 10, 10, () => mailbox.submit(h, { kind: "TECHNICIAN", name: "ซ้ำ", contact: same, consent_processing: true, notice_version: 1, website: "" }), "deduplication under concurrency");
     check("waitlist: one record for one contact under concurrent submission", (await admin.query("SELECT count(*)::int n FROM waitlist_entries WHERE contact_value=$1", [same])).rows[0].n === 1);
 
     // 2. concurrent founding approvals: capacity must hold
@@ -136,7 +137,7 @@ async function run() {
     if (!report.all_checks_pass) process.exitCode = 1;
   } finally {
     await admin.end();
-    await h.close();
+    mailbox.close(); await h.close();
   }
 }
 withTestDatabase(run).catch((e) => { console.error(e.stack || e.message); process.exitCode = 1; });

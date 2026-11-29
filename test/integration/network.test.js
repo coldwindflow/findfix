@@ -7,6 +7,7 @@ const { randomUUID } = require("node:crypto");
 const { Client } = require("pg");
 const { harness } = require("./helpers");
 
+const commandRace = require("../support/command-race");
 const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 test("network: onboarding, marketplace award, internal assignment, managed service, exchange, isolation", async (t) => {
   const h = await harness();
@@ -180,7 +181,8 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       assert.equal(JSON.stringify(cmp).includes("owner_tenant_id"), false);
       assert.equal((await req("GET", `/api/consumer/requests/${request.id}/quotes`, undefined, consumer2)).status, 404, "another consumer cannot see the request");
       assert.equal((await req("POST", `/api/consumer/requests/${request.id}/select`, { quotation_id: quoteB.id }, consumer2)).status, 409);
-      const sel = await ok("POST", `/api/consumer/requests/${request.id}/select`, { quotation_id: quoteB.id }, consumer);
+      const selections = await commandRace("provider award", () => req("POST", `/api/consumer/requests/${request.id}/select`, { quotation_id: quoteB.id }, consumer));
+      const sel = selections.find(r => r.status === 201).data;
       engagement = sel.engagement_id;
       award = sel.award_id;
       assert.equal((await req("POST", `/api/consumer/requests/${request.id}/select`, { quotation_id: quoteI.id }, consumer)).status, 409, "a request is awarded once");
@@ -336,8 +338,7 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       assert.equal(detail.offers.length, 2);
       assert.equal(detail.eligible_providers.length, 3);
       // concurrent award attempts for different offers: exactly one wins
-      const race = await Promise.all([offerB, offerC].map((o) => req("POST", `/api/exchange/transfers/${transfer.id}/award`, { offer_id: o.id, accept_hours: 2 }, A.owner)));
-      assert.deepEqual(race.map((r) => r.status).sort(), [201, 409]);
+      const race = await commandRace("job exchange", i => req("POST", `/api/exchange/transfers/${transfer.id}/award`, { offer_id: [offerB, offerC][i % 2].id, accept_hours: 2 }, A.owner));
       const winner = race.find((r) => r.status === 201).data;
       const st = (await admin.query("SELECT status,engagement_id FROM job_transfers WHERE id=$1", [transfer.id])).rows[0];
       assert.deepEqual([st.status, st.engagement_id], ["AWARDED", winner.engagement_id]);

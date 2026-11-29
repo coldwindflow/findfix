@@ -49,8 +49,8 @@ test("cdp foundation: verified identity linking, consent/withdrawal/suppression,
       await pok("POST", "/api/platform/cdp/purposes", { code: "reminders", name: "เตือนบริการ", category: "SERVICE_REMINDER", requires_consent: false });
       assert.equal((await req("POST", "/api/platform/cdp/purposes", { code: "x2", name: "x", category: "OTHER" }, P)).status, 400);
       const priv = await ok("GET", "/api/network/privacy", undefined, U, 200);
-      assert.equal(priv.identifiers[0].verified, true);
-      assert.equal(priv.identifiers[0].verification_method, "ACCOUNT_LOGIN");
+      assert.equal(priv.identifiers[0].verified, false);
+      assert.equal(priv.identifiers[0].verification_method, null);
       const stored = (await admin.query("SELECT value_hash FROM cdp_identifiers WHERE profile_id=$1", [priv.profile_id])).rows[0].value_hash;
       assert.match(stored, /^[0-9a-f]{64}$/);
       assert.notEqual(stored, email, "no raw email in the platform profile");
@@ -157,6 +157,7 @@ test("cdp foundation: verified identity linking, consent/withdrawal/suppression,
       const exp = await ok("GET", "/api/network/privacy/export", undefined, U, 200);
       assert.ok(exp.identifiers.length >= 2 && exp.links.length >= 2 && exp.consents.length === 3 && exp.audit.length > 5);
       assert.equal(JSON.stringify(exp).includes(email), false, "the export never contains other people's data or raw hashes of others");
+      await ok("POST", "/api/network/privacy/link-codes", { tenant_id: A.tenant_id }, U);
       const rq = await ok("POST", "/api/network/privacy/requests", { kind: "DELETION", details: "ขอลบข้อมูลโปรไฟล์ของฉัน" }, U);
       await ok("POST", "/api/network/privacy/requests", { kind: "ACCESS" }, U);
       assert.equal((await req("POST", "/api/network/privacy/requests", { kind: "SELL" }, U)).status, 400);
@@ -167,6 +168,7 @@ test("cdp foundation: verified identity linking, consent/withdrawal/suppression,
       await pok("POST", `/api/platform/cdp/requests/${rq.id}/handle`, { action: "start" }, 201);
       const done = await pok("POST", `/api/platform/cdp/requests/${rq.id}/handle`, { action: "complete", note: "ยืนยันตัวตนแล้ว (สังเคราะห์)" });
       assert.equal(done.status, "COMPLETED");
+      assert.equal((await admin.query("SELECT count(*)::int n FROM cdp_link_codes WHERE profile_id=$1", [t.profile])).rows[0].n, 0);
       assert.equal((await h.request("POST", `/api/platform/cdp/requests/${rq.id}/handle`, { action: "reject" }, P)).data.error, "CDP_REQUEST_FINAL");
       const gone = await req("GET", "/api/network/privacy", undefined, U);
       assert.equal(gone.status, 410, "an erased profile is gone");

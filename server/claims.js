@@ -11,13 +11,13 @@ const staff = ["owner", "admin", "dispatcher"];
 const decider = ["owner", "admin"];
 
 const log = (db, claimId, actorKind, actorId, event, detail = {}) => db.query("INSERT INTO claim_events(claim_id,actor_kind,actor_id,event,detail) VALUES($1,$2,$3,$4,$5)", [claimId, actorKind, actorId, event, detail]);
-async function load(db, id) {
-  const c = (await db.query("SELECT * FROM claims WHERE id=$1", [uuid(id)])).rows[0];
+async function load(db, id, networkOnly = false) {
+  const c = (await db.query("SELECT * FROM claims WHERE id=$1 AND (NOT $2::boolean OR engagement_id IS NOT NULL)", [uuid(id), networkOnly])).rows[0];
   if (!c) fail(404, "NOT_FOUND");
   return c;
 }
-async function detail(db, id) {
-  const c = await load(db, id);
+async function detail(db, id, networkOnly = false) {
+  const c = await load(db, id, networkOnly);
   const q = async (sql) => (await db.query(sql, [c.id])).rows;
   return {
     ...c,
@@ -187,18 +187,18 @@ function installPlatformClaims(proute, audit) {
   const read = ["admin", "support"], write = ["admin"];
   const who = (ctx) => ({ actor: ctx.user_id, evidenceKind: "PLATFORM", staffKind: "PLATFORM", deciderKind: "PLATFORM" });
   proute("get", "/api/platform/network/claims", read, async (client, req) => (await client.query("SELECT id,claim_type,severity,subject,status,filed_at,escalated_at,engagement_id FROM claims WHERE engagement_id IS NOT NULL AND ($1::text IS NULL OR status=$1) ORDER BY (severity='URGENT_SAFETY') DESC,filed_at DESC LIMIT 200", [req.query.status ? String(req.query.status) : null])).rows);
-  proute("get", "/api/platform/network/claims/:id", read, async (client, req) => detail(client, req.params.id));
-  proute("post", "/api/platform/network/claims/:id/evidence", write, async (client, req, ctx) => asEvent(client, async () => ops.evidence(client, await load(client, req.params.id), who(ctx), req.body)));
-  proute("post", "/api/platform/network/claims/:id/investigation", write, async (client, req, ctx) => asEvent(client, async () => ops.investigate(client, await load(client, req.params.id), who(ctx), req.body)));
+  proute("get", "/api/platform/network/claims/:id", read, async (client, req) => detail(client, req.params.id, true));
+  proute("post", "/api/platform/network/claims/:id/evidence", write, async (client, req, ctx) => asEvent(client, async () => ops.evidence(client, await load(client, req.params.id, true), who(ctx), req.body)));
+  proute("post", "/api/platform/network/claims/:id/investigation", write, async (client, req, ctx) => asEvent(client, async () => ops.investigate(client, await load(client, req.params.id, true), who(ctx), req.body)));
   proute("post", "/api/platform/network/claims/:id/resolve", write, async (client, req, ctx) => asEvent(client, async () => {
-    const c = await load(client, req.params.id);
+    const c = await load(client, req.params.id, true);
     const out = await ops.resolve(client, c, who(ctx), req.body);
     await recordQuality(client, c, req.body.outcome, req.body.responsible_party);
     await audit(client, ctx, "network.claim_resolved", null, { claim: c.id, outcome: req.body.outcome });
     return out;
   }));
-  proute("post", "/api/platform/network/claims/:id/appeal/decide", write, async (client, req, ctx) => asEvent(client, async () => ops.decideAppeal(client, await load(client, req.params.id), who(ctx), req.body)));
-  proute("post", "/api/platform/network/claims/:id/close", write, async (client, req, ctx) => asEvent(client, async () => ops.close(client, await load(client, req.params.id), who(ctx))));
+  proute("post", "/api/platform/network/claims/:id/appeal/decide", write, async (client, req, ctx) => asEvent(client, async () => ops.decideAppeal(client, await load(client, req.params.id, true), who(ctx), req.body)));
+  proute("post", "/api/platform/network/claims/:id/close", write, async (client, req, ctx) => asEvent(client, async () => ops.close(client, await load(client, req.params.id, true), who(ctx))));
   proute("get", "/api/platform/network/reviews", read, async (client) => (await client.query("SELECT id,engagement_id,rating,body,status,created_at FROM reviews WHERE engagement_id IS NOT NULL ORDER BY (status='PENDING_MODERATION') DESC,created_at DESC LIMIT 200")).rows);
   proute("post", "/api/platform/network/reviews/:id/moderate", write, async (client, req, ctx) => {
     if (!["PUBLISHED", "HIDDEN"].includes(req.body.status)) fail(400, "INVALID_STATUS");

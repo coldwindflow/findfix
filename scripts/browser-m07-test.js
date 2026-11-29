@@ -30,6 +30,7 @@ async function run() {
   const failures = path.resolve(process.env.FF_FAILURE_DIR || ".local/browser-failures");
   fs.mkdirSync(failures, { recursive: true });
   const h = await harness();
+  const mailbox = require("../test/support/waitlist-mailbox")();
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();
   const browser = await chromium.launch({ headless: true });
@@ -87,6 +88,7 @@ async function run() {
     await lp.keyboard.press("Space");
     await lp.getByRole("button", { name: "ส่งข้อมูล" }).focus();
     await lp.keyboard.press("Enter");
+    await mailbox.confirmPage(lp);
     await lp.locator("#join-done").waitFor({ state: "visible" });
     assert.equal(await lp.evaluate(() => document.activeElement.id), "join-done", "focus moves to the result message");
     assert.equal((await admin.query("SELECT count(*)::int n FROM waitlist_consents WHERE purpose='WAITLIST_MARKETING'")).rows[0].n, 0, "marketing consent stays off unless chosen");
@@ -178,6 +180,8 @@ async function run() {
     // ---------------------------------------------------------------- 5. offline behaviour, service worker shell, logout cache clearing
     step = "offline";
     await a.evaluate(() => navigator.serviceWorker.ready);
+    await a.evaluate(async () => { await caches.open("other-app"); await fetch("/styles.css?case=private"); });
+    assert.equal(await a.evaluate(async () => !!await caches.match("/styles.css?case=private")), false);
     const cached = await a.evaluate(async () => { const out = []; for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) out.push(new URL(r.url).pathname); return out; });
     assert.ok(cached.length > 0 && cached.every((u) => !u.startsWith("/api/")), `only static files are cached: ${cached.join(",")}`);
     await a.context().setOffline(true);
@@ -196,8 +200,8 @@ async function run() {
     await a.locator("nav[aria-label='เมนูหลัก']").waitFor();
     await a.getByRole("button", { name: "ออกจากระบบ" }).click();
     await a.locator("#app").waitFor();
-    await a.waitForFunction(async () => (await caches.keys()).length === 0, null, { timeout: 5000 });
-    assert.equal(await a.evaluate(async () => (await caches.keys()).length), 0, "logout leaves no cache on the device");
+    await a.waitForFunction(async () => !(await caches.keys()).some(k => k.startsWith("findfix-shell-")), null, { timeout: 5000 });
+    assert.deepEqual(await a.evaluate(() => caches.keys()), ["other-app"], "logout removes every FindFix shell cache and preserves sibling apps");
 
     for (const [k] of [["real_billing_enabled"]]) assert.equal((await admin.query("SELECT value FROM platform_settings WHERE key=$1", [k])).rows[0].value, false);
     fs.writeFileSync(path.join(dir, "m07-accessibility.json"), JSON.stringify({ note: "Automated: structural checks + WCAG 2 text contrast from rendered styles + keyboard-only landing flow + dialog focus/Escape. Manual screen-reader and real-device testing NOT performed.", pages: audit }, null, 2));
@@ -210,6 +214,7 @@ async function run() {
     throw e;
   } finally {
     await browser.close();
+    mailbox.close();
     await h.close();
     await admin.end();
   }

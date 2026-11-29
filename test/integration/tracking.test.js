@@ -61,6 +61,7 @@ test("public tracking: minimal projection, capability tokens, revocation, expiry
       assert.ok(url, confirmation.body);
       assert.equal(new URL(url).search, "", "token is never in the query string");
       assert.equal(await urlOf(A.owner, jobA), url, "the same job always yields the same link");
+      assert.equal((await admin.query("SELECT count(*)::int n FROM notifications WHERE position($1 in body)>0 OR position($1 in subject)>0", [tokenOf(url)])).rows[0].n, 0);
       const r = await publicRead(tokenOf(url), true);
       assert.equal(r.status, 200);
       assert.equal(r.headers.get("cache-control"), "no-store");

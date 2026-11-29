@@ -33,20 +33,15 @@ async function signedContext(
 // The current signed context is re-signed with an 'event' claim around `work`, then restored. Only code holding the signing key can do this.
 async function withEvent(db, event, work) {
   if (!/^[a-z_]{3,30}$/.test(event)) throw new Error("Invalid event");
-  const raw = (await db.query("SELECT current_setting('app.context',true) AS c")).rows[0].c;
-  if (!raw) throw new Error("A signed context is required");
-  const base = JSON.parse(raw);
-  const previous = base.event;
-  delete base.event;
-  const fresh = (extra = {}) => ({ ...base, ...extra, expires: Math.floor(Date.now() / 1000) + 90 });
-  await setSigned(db, fresh({ event }));
+  const base = (await db.query("SELECT public.request_context() AS context")).rows[0].context;
+  if (!base) throw new Error("A verified signing context is required");
+  await setSigned(db, { ...base, event });
   try {
     const result = await work();
-    await setSigned(db, fresh(previous ? { event: previous } : {}));
+    await setSigned(db, base);
     return result;
   } catch (error) {
-    // The transaction is rolled back by the caller; never let cleanup mask the original error.
-    await setSigned(db, fresh(previous ? { event: previous } : {})).catch(() => {});
+    await setSigned(db, base).catch(() => {});
     throw error;
   }
 }

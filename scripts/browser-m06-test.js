@@ -22,6 +22,7 @@ async function run() {
   const failures = path.resolve(process.env.FF_FAILURE_DIR || ".local/browser-failures");
   fs.mkdirSync(failures, { recursive: true });
   const h = await harness();
+  const mailbox = require("../test/support/waitlist-mailbox")();
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();
   const browser = await chromium.launch({ headless: true });
@@ -161,6 +162,7 @@ async function run() {
     assert.equal(await lp.locator("#join-done").isHidden(), true, "the browser blocks submission without the required consent");
     await lp.getByLabel(/ฉันยอมรับให้เก็บชื่อและช่องทางติดต่อ/).check();
     await lp.getByRole("button", { name: "ส่งข้อมูล" }).click();
+    await mailbox.confirmPage(lp);
     await lp.locator("#join-done").waitFor({ state: "visible" });
     const manageCode = (await lp.locator("#manage-code").textContent()).trim();
     assert.match(manageCode, /^[A-Za-z0-9_-]{20,}$/);
@@ -178,6 +180,7 @@ async function run() {
     await friend.getByLabel(/ฉันยอมรับให้เก็บชื่อและช่องทางติดต่อ/).check();
     await friend.getByLabel(/ฉันต้องการรับข่าวสาร/).check();
     await friend.getByRole("button", { name: "ส่งข้อมูล" }).click();
+    await mailbox.confirmPage(friend);
     await friend.locator("#join-done").waitFor({ state: "visible" });
     const ref = (await admin.query("SELECT referred_by,source FROM waitlist_entries WHERE contact_value='shop@example.test'")).rows[0];
     assert.equal(ref.referred_by, entry.id, "referral attribution through the link");
@@ -190,8 +193,9 @@ async function run() {
     await dup.getByText("เปิดรับลงทะเบียนความสนใจแล้ว").first().waitFor();
     await dup.getByLabel("ชื่อที่ใช้เรียก").fill("ซ้ำ"); await dup.getByLabel("อีเมลหรือเบอร์โทร").fill("+66 81 222 3333"); await dup.getByLabel(/ฉันยอมรับให้เก็บชื่อและช่องทางติดต่อ/).check();
     await dup.getByRole("button", { name: "ส่งข้อมูล" }).click();
-    await dup.getByText("ข้อมูลของคุณอยู่ในรายการแล้ว").waitFor();
-    assert.equal(await dup.locator("#done-codes").isHidden(), true, "no manage code and no hint that it existed");
+    await mailbox.confirmPage(dup);
+    await dup.getByText("รับข้อมูลแล้ว หากเคยลงทะเบียนกรุณาใช้รหัสจัดการจากครั้งแรก").waitFor();
+    assert.equal(await dup.locator("#done-codes").isHidden(), true, "a verified repeat never replaces the original management credential");
     assert.equal((await admin.query("SELECT count(*)::int n FROM waitlist_entries WHERE contact_value='0812223333'")).rows[0].n, 1);
     // data-subject rights through the page: export, withdraw marketing, delete with an in-page confirmation
     await lp.getByLabel("รหัสจัดการข้อมูล").fill(manageCode);
@@ -392,6 +396,7 @@ async function run() {
     throw e;
   } finally {
     await browser.close();
+    mailbox.close();
     await h.close();
     await admin.end();
   }
