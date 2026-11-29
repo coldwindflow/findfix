@@ -216,3 +216,9 @@ BEGIN
  IF NEW IS NOT DISTINCT FROM OLD THEN RETURN NEW; END IF;
  RAISE EXCEPTION 'POLICY_TRANSITION_INVALID' USING ERRCODE='23514';
 END $$;
+
+CREATE POLICY notify_tracking_read ON tracking_links FOR SELECT TO findfix_app USING(
+ tenant_id=(public.request_context()->>'tenant')::uuid AND public.request_context()->>'kind'='system' AND public.request_context()->>'scope'='notify'
+ AND EXISTS(SELECT 1 FROM public.notifications n WHERE n.tenant_id=tracking_links.tenant_id AND n.entity_id=tracking_links.job_id
+  AND n.recipient_kind='customer' AND n.status='queued' AND n.channel<>'IN_APP')
+);

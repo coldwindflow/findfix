@@ -557,7 +557,7 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
           ["name", "quantity"],
         );
         const results = await commandRace("urgent dispatch acceptance", i =>
-          h.request("POST", `/api/jobs/${urgent.id}/offer`, { accept: true }, [tech, tech2][i % 2], { "Idempotency-Key": randomUUID() })
+          h.request("POST", `/api/jobs/${urgent.id}/offer`, { accept: true, expected_version: offers.find(o => o.job_id === urgent.id).job_version }, [tech, tech2][i % 2], { "Idempotency-Key": randomUUID() })
         );
         assert.equal(results.filter((r) => r.status === 201).length, 1);
         assert.equal(

@@ -1,3 +1,4 @@
+DROP POLICY notify_tracking_read ON tracking_links;
 CREATE OR REPLACE FUNCTION public.policy_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE actor uuid:=public.platform_actor();
 BEGIN

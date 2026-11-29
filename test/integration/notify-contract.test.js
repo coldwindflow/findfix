@@ -74,6 +74,11 @@ test("a registered synthetic in-memory adapter satisfies the same contract", asy
   registerAdapter("SMS", synthetic);
   try {
     assert.equal(channelState("SMS", { enabled: true, mode: "provider" }, { FINDFIX_SMS_API_KEY: "x" }), "ready");
+    const tenant = "12345678-0000-4000-8000-000000000001";
+    const setting = { enabled: true, mode: "provider", secret_ref: "TEXT", tenant_id: tenant };
+    const env = { FF_NOTIFY_12345678000040008000000000000001_SMS_TEXT: "fixture" };
+    assert.equal(channelState("SMS", setting, env), "ready");
+    assert.equal(channelState("SMS", { ...setting, tenant_id: "12345678-0000-4000-8000-000000000002" }, env), "not_configured");
     assert.equal(channelState("SMS", { enabled: true, mode: "provider" }, {}), "not_configured", "credentials are still required");
   } finally {
     unregisterAdapter("SMS");

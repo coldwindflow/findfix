@@ -136,6 +136,45 @@ test("public tracking: minimal projection, capability tokens, revocation, expiry
       assert.deepEqual(events, ["tracking.link_revoked", "tracking.link_issued"]);
     });
 
+    await t.test("delivery resolves only the job reference and migration 053 invalidates archived bearer links", async () => {
+      const { registerAdapter, unregisterAdapter } = require("../../server/notify/providers");
+      const { deliverDue } = require("../../server/notify");
+      const field = "FF_NOTIFY_" + A.owner.tenant_id.replaceAll("-", "").toUpperCase() + "_EMAIL_FIXTURE";
+      process.env[field] = crypto.randomBytes(32).toString("hex");
+      const sent = [];
+      registerAdapter("EMAIL", { name: "local-tracking-fixture", async send({ notification }) {
+        sent.push(notification); return { providerRef: notification.id };
+      } });
+      try {
+        const setting = await ok("PATCH", "/api/notification-channels/EMAIL", { enabled: true, mode: "provider", secret_ref: "FIXTURE" }, A.owner, 200);
+        assert.equal(setting.state, "ready");
+        const job = await A.book();
+        const link = await urlOf(A.login, job);
+        const bearer = tokenOf(link);
+        await deliverDue(h.db);
+        assert.ok(sent.some(n => n.entity_id === job.id && n.body.includes(link)));
+        assert.equal((await admin.query("SELECT count(*)::int n FROM notifications WHERE strpos(body,$1)>0", [bearer])).rows[0].n, 0);
+        const id = sent.find(n => n.entity_id === job.id).id;
+        const fs = require("node:fs");
+        await admin.query("BEGIN");
+        try {
+          await admin.query(fs.readFileSync("migrations/rollback/053_security_boundaries.down.sql", "utf8"));
+          await admin.query("ALTER TABLE notifications DISABLE TRIGGER notifications_guard");
+          await admin.query("UPDATE notifications SET body=$2 WHERE id=$1", [id, link]);
+          await admin.query("ALTER TABLE notifications ENABLE TRIGGER notifications_guard");
+          await admin.query("INSERT INTO notification_sandbox(tenant_id,notification_id,channel,subject,body) VALUES($1,$2,'EMAIL',$3,$3)", [A.owner.tenant_id, id, link]);
+          await admin.query(fs.readFileSync("migrations/053_security_boundaries.sql", "utf8"));
+          assert.equal((await admin.query("SELECT revoked_at IS NOT NULL AS revoked FROM tracking_links WHERE token_hash=$1", [crypto.createHash("sha256").update(bearer).digest("hex")])).rows[0].revoked, true);
+          for (const table of ["notifications", "notification_sandbox"]) {
+            assert.equal((await admin.query("SELECT count(*)::int n FROM " + table + " WHERE strpos(body,$1)>0 OR strpos(subject,$1)>0", [bearer])).rows[0].n, 0);
+          }
+        } finally { await admin.query("ROLLBACK"); }
+      } finally {
+        unregisterAdapter("EMAIL");
+        delete process.env[field];
+      }
+    });
+
     await t.test("links expire, ticket access follows ownership, and the feature is off without a key", async () => {
       const job = await A.book();
       const token = tokenOf(await urlOf(A.login, job));

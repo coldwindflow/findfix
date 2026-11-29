@@ -61,10 +61,10 @@ export async function integrationsView(ctx) {
     el("li", {}, `ยืนยันตัวตนผู้ให้บริการ (KYC): ${status.identity_verification.state === "ready" ? "มีตัวตรวจสอบ" : "ไม่ได้ตั้งค่า — ยังไม่มีกระบวนการ/ผู้ให้บริการที่ได้รับอนุมัติ ไม่มีการตรวจสอบจริง"}`))));
   root.append(list("Webhook รับผลการส่ง (ลงลายมือชื่อ HMAC-SHA256, ตรวจเวลา และกันรับซ้ำ)", ["ผู้ให้บริการ", "ช่องทาง", "ตัวแปรลับปัจจุบัน", "ตัวแปรลับเดิม (ระหว่างหมุนเวียน)", "สถานะตัวแปร", "สถานะ", "รับล่าสุด"], hookRows(hooks),
     "ยังไม่มี endpoint", small("เพิ่ม endpoint", () => dialog("เพิ่ม webhook endpoint", [field("ชื่อผู้ให้บริการ (a-z 0-9 - _)", "provider", { pattern: "[a-z0-9_\\-]{2,40}" }), select("ช่องทาง", "channel", Object.entries(channelName).map(([value, label]) => ({ value, label }))),
-      field("ชื่อตัวแปรสภาพแวดล้อมที่เก็บความลับ (ตัวพิมพ์ใหญ่)", "secret_ref", { pattern: "[A-Z][A-Z0-9_]{2,63}" })],
+      field("ชื่ออ้างอิงกุญแจ webhook ขององค์กร (ตัวพิมพ์ใหญ่)", "secret_ref", { pattern: "[A-Z][A-Z0-9_]{2,63}" })],
     async (d) => { const r = await command("/integrations/webhooks", d); return `สร้างแล้ว · URL: /api/webhooks/${r.id}`; }, "สร้าง", refresh), "primary")));
   if (hooks.length) root.append(card("จัดการ endpoint", el("div", { class: "stack" }, ...hooks.map((h) => el("div", { class: "row" }, el("span", {}, `${h.provider} · ${channelName[h.channel] || h.channel} · /api/webhooks/${h.id}`),
-    row(h.active ? small("หมุนเวียนความลับ", () => dialog("หมุนเวียนความลับ", [field("ชื่อตัวแปรใหม่", "secret_ref", { pattern: "[A-Z][A-Z0-9_]{2,63}" })], (d) => command(`/integrations/webhooks/${h.id}/rotate`, d), "หมุนเวียน", refresh)) : null,
+    row(h.active ? small("หมุนเวียนความลับ", () => dialog("หมุนเวียนความลับ", [field("ชื่ออ้างอิงกุญแจใหม่", "secret_ref", { pattern: "[A-Z][A-Z0-9_]{2,63}" })], (d) => command(`/integrations/webhooks/${h.id}/rotate`, d), "หมุนเวียน", refresh)) : null,
       h.active && h.previous_secret_ref ? small("เลิกใช้ความลับเดิม", async () => { await command(`/integrations/webhooks/${h.id}/retire-previous`, {}); toast("เลิกใช้ความลับเดิมแล้ว"); await refresh(); }) : null,
       h.active ? small("ปิด endpoint", () => confirmDialog("ปิด endpoint นี้?", "ผู้ให้บริการจะส่งผลการส่งมาที่นี่ไม่ได้อีก และกลับมาเปิดใหม่ไม่ได้ (ต้องสร้างใหม่)", "ปิด endpoint", async () => { await command(`/integrations/webhooks/${h.id}/deactivate`, {}); toast("ปิดแล้ว"); await refresh(); }), "danger") : null))))));
   return root;

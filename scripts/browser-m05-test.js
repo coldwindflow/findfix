@@ -160,7 +160,7 @@ async function run() {
     await a.getByRole("button", { name: "เพิ่ม endpoint" }).click();
     const hook = dlg(a, "เพิ่ม webhook endpoint");
     await hook.getByLabel("ชื่อผู้ให้บริการ (a-z 0-9 - _)").fill("contract-email");
-    await hook.getByLabel("ชื่อตัวแปรสภาพแวดล้อมที่เก็บความลับ (ตัวพิมพ์ใหญ่)").fill("BROWSER_HOOK_SECRET");
+    await hook.getByLabel("ชื่ออ้างอิงกุญแจ webhook ขององค์กร (ตัวพิมพ์ใหญ่)").fill("BROWSER_HOOK_SECRET");
     await hook.getByRole("button", { name: "สร้าง", exact: true }).click();
     await a.getByText("ไม่พบ (endpoint ปิดการทำงาน)").first().waitFor();
     assert.equal((await admin.query("SELECT count(*)::int n FROM webhook_endpoints WHERE tenant_id=$1", [owner.tenant_id])).rows[0].n, 1);

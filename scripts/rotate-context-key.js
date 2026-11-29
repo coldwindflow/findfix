@@ -15,7 +15,6 @@ async function rotate({ ownerUrl, currentKey, newKey, graceMinutes = 10 }) {
   if (!Number.isInteger(graceMinutes) || graceMinutes < 1 || graceMinutes > 60) throw new Error("Grace period must be 1-60 minutes");
   const db = new Client({ connectionString: ownerUrl });
   await db.connect();
-  let commitStarted = false;
   try {
     await db.query("BEGIN");
     const row = (await db.query("SELECT secret=decode($1,'hex') AS matches FROM authz.context_key WHERE singleton FOR UPDATE", [currentKey])).rows[0];
@@ -26,10 +25,8 @@ async function rotate({ ownerUrl, currentKey, newKey, graceMinutes = 10 }) {
         secret=decode($1,'hex'), rotated_at=now() WHERE singleton`,
       [newKey, graceMinutes],
     );
-    commitStarted = true;
     await db.query("COMMIT");
   } catch (e) {
-    if (commitStarted) e.rotationOutcomeUnknown = true;
     await db.query("ROLLBACK").catch(() => {});
     throw e;
   } finally {
@@ -48,11 +45,35 @@ function prepareEnvFile(file, newKey) {
   return tmp;
 }
 
+// Recovery inspection returns labels, never key material. Stop rotation processes first.
+async function inspectRotation(ownerUrl, file) {
+  const keyFrom = target => {
+    const key = fs.readFileSync(target, "utf8").match(/^CONTEXT_SIGNING_KEY=([a-f0-9]{64})\s*$/m)?.[1];
+    if (!key) throw new Error("Invalid rotation configuration");
+    return key;
+  };
+  const keys = [keyFrom(file), keyFrom(file + ".rotating")];
+  const client = new Client({ connectionString: ownerUrl });
+  await client.connect();
+  try {
+    const row = (await client.query("SELECT secret=decode($1,'hex') AS installed, secret=decode($2,'hex') AS staged FROM authz.context_key WHERE singleton", keys)).rows[0];
+    if (row?.installed === true && row.staged === false) return "installed";
+    if (row?.staged === true && row.installed === false) return "staged";
+    throw new Error("No unique matching configuration. Preserve both files for operator recovery.");
+  } finally {
+    await client.end();
+  }
+}
+
 if (require.main === module) {
   (async () => {
     config();
     const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, "").split("=")));
     const envFile = path.resolve(args["env-file"] || ".env");
+    if (Object.hasOwn(args, "inspect")) {
+      console.log("Database matches " + await inspectRotation(process.env.MIGRATION_DATABASE_URL, envFile) + " configuration");
+      return;
+    }
     const graceMinutes = Number(args["grace-minutes"] || 10);
     const fileKey = fs.readFileSync(envFile, "utf8").match(/^CONTEXT_SIGNING_KEY=([a-f0-9]{64})\s*$/m)?.[1];
     if (fileKey !== process.env.CONTEXT_SIGNING_KEY) throw new Error("Loaded environment does not match the env file; run with --env-file pointing at the same file");
@@ -61,8 +82,7 @@ if (require.main === module) {
     try {
       await rotate({ ownerUrl: process.env.MIGRATION_DATABASE_URL, currentKey: fileKey, newKey, graceMinutes });
     } catch (e) {
-      if (!e.rotationOutcomeUnknown) fs.rmSync(tmp, { force: true });
-      else console.error("Database commit outcome unknown. Keep the staged file and follow the rotation recovery procedure.");
+      console.error("Rotation stopped. Keep the staged configuration and run --inspect before recovery.");
       throw e;
     }
     try {
@@ -77,4 +97,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { rotate, prepareEnvFile };
+module.exports = { rotate, prepareEnvFile, inspectRotation };

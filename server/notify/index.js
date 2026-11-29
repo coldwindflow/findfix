@@ -59,7 +59,7 @@ async function enqueue(db, ctx, { type, job, vars, entityId = job.id, key, notBe
     const state = channelState(target.channel, setting);
     const template = await templateFor(db, ctx.tenant_id, type, target.channel);
     const customerAudience = def.audience === "customer";
-    const content = target.channel === "IN_APP" && customerAudience ? vars : { ...vars, tracking_url: (vars.tracking_url || "").split("#")[0] };
+    const content = customerAudience ? vars : { ...vars, tracking_url: (vars.tracking_url || "").split("#")[0] };
     // No ON CONFLICT: its arbiter check would apply the inbox SELECT policy to rows planned for other users. A duplicate key means already planned.
     await db.query("SAVEPOINT plan_notification");
     let inserted = 0;
@@ -209,7 +209,12 @@ async function deliverTenant(db, tenantId, limit) {
       } else {
         await client.query("SAVEPOINT delivery");
         try {
-          const r = await deliver(client, ctx, n.channel, setting, n);
+          let message = n;
+          if (n.channel !== "IN_APP" && setting?.mode !== "sandbox" && n.recipient_kind === "customer") {
+            const [rendered] = await hooks.renderInbox(client, ctx, [n]);
+            message = { ...n, subject: rendered.subject, body: rendered.body };
+          }
+          const r = await deliver(client, ctx, n.channel, setting, message);
           await client.query("RELEASE SAVEPOINT delivery");
           const now = new Date();
           await settle(client, ctx, n, r.delivered ? "delivered" : "sent", r.reason || null, { provider: r.provider, providerRef: r.providerRef, sentAt: now, deliveredAt: r.delivered ? now : null });
@@ -259,11 +264,12 @@ function installNotifications(route) {
     if (ref && !/^[A-Z][A-Z0-9_]{2,63}$/.test(ref)) fail(400, "INVALID_SECRET_REF");
     const r = await db.query(
       `INSERT INTO notification_channel_settings(tenant_id,channel,enabled,mode,secret_ref,updated_by) VALUES($1,$2,$3,$4,$5,$6)
-       ON CONFLICT(tenant_id,channel) DO UPDATE SET enabled=EXCLUDED.enabled,mode=EXCLUDED.mode,secret_ref=EXCLUDED.secret_ref,updated_by=EXCLUDED.updated_by,version=notification_channel_settings.version+1,updated_at=now() RETURNING channel,enabled,mode,version`,
+       ON CONFLICT(tenant_id,channel) DO UPDATE SET enabled=EXCLUDED.enabled,mode=EXCLUDED.mode,secret_ref=EXCLUDED.secret_ref,updated_by=EXCLUDED.updated_by,version=notification_channel_settings.version+1,updated_at=now() RETURNING tenant_id,channel,enabled,mode,version,secret_ref`,
       [ctx.tenant_id, channel, b.enabled, mode, ref, ctx.user_id],
     );
     await audit(db, ctx, "notification.channel_saved", ctx.tenant_id, { channel, enabled: b.enabled, mode });
-    return { ...r.rows[0], state: channelState(channel, r.rows[0]) };
+    const { tenant_id, secret_ref, ...result } = r.rows[0];
+    return { ...result, state: channelState(channel, r.rows[0]) };
   });
   route("get", "/api/notification-templates", admins, async (db, req, ctx) => {
     const rows = (await db.query("SELECT event_type,channel,subject,body,version,active FROM notification_templates WHERE tenant_id=$1 AND locale='th'", [ctx.tenant_id])).rows;

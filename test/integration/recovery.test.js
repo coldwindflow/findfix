@@ -8,7 +8,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { Client } = require("pg");
 const { harness } = require("./helpers");
-const { rotate, prepareEnvFile } = require("../../scripts/rotate-context-key");
+const { rotate, prepareEnvFile, inspectRotation } = require("../../scripts/rotate-context-key");
 const { backup, verifyRestore } = require("../../scripts/backup");
 
 test("signing-key rotation with bounded grace and verified backup without key material", async (t) => {
@@ -53,6 +53,28 @@ test("signing-key rotation with bounded grace and verified backup without key ma
       assert.match(fs.readFileSync(file, "utf8"), /a{64}/, "original untouched until rename");
       assert.equal(fs.readFileSync(tmp, "utf8"), "NODE_ENV=test\nCONTEXT_SIGNING_KEY=" + key + "\nPORT=3210\n");
       fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    await t.test("recovery identifies the authoritative file on either side of commit", async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ff-key-state-"));
+      const file = path.join(dir, ".env"), url = process.env.MIGRATION_DATABASE_URL;
+      const next = crypto.randomBytes(32).toString("hex");
+      try {
+        fs.writeFileSync(file, "CONTEXT_SIGNING_KEY=" + original + "\n", { mode: 0o600 });
+        const staged = prepareEnvFile(file, next);
+        assert.equal(await inspectRotation(url, file), "installed");
+        assert.throws(() => prepareEnvFile(file, original), { code: "EEXIST" });
+        await rotate({ ownerUrl: url, currentKey: original, newKey: next });
+        assert.equal(await inspectRotation(url, file), "staged");
+        fs.renameSync(staged, file);
+        await admin.query("UPDATE authz.context_key SET previous_valid_until=now()-interval '1 second'");
+        process.env.CONTEXT_SIGNING_KEY = fs.readFileSync(file, "utf8").trim().split("=")[1];
+        assert.equal((await session()).status, 200);
+      } finally {
+        await admin.query("UPDATE authz.context_key SET secret=decode($1,'hex'),previous_secret=NULL,previous_valid_until=NULL WHERE singleton", [original]);
+        process.env.CONTEXT_SIGNING_KEY = original;
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     await t.test("verified backup excludes the signing key, preserves definer ownership and restores identical data", async () => {

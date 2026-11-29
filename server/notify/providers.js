@@ -2,7 +2,7 @@
 // Channel provider boundaries. Only IN_APP (the persisted inbox) and the local sandbox can handle a message by themselves.
 // EMAIL, SMS, LINE and PUSH go through an adapter that is present only when the operator configures a gateway endpoint
 // (FINDFIX_<CHANNEL>_GATEWAY_URL) AND the credentials exist; otherwise they stay inactive and report that state truthfully.
-// Credentials are read from the environment by NAME (settings.secret_ref) and never stored or logged.
+// The operator provides a default per channel or a tenant-specific alias.
 const { createHttpGatewayAdapter, validEndpoint } = require("./adapters/http-gateway");
 
 const BOUNDARIES = {
@@ -31,11 +31,19 @@ function sandboxAllowed(env = process.env) {
   return env.NODE_ENV !== "production";
 }
 // disabled | not_configured | provider_not_implemented | sandbox | ready
+function providerSecret(channel, setting, env) {
+  const standard = BOUNDARIES[channel]?.defaultSecret;
+  if (!standard) return undefined;
+  const alias = setting?.secret_ref;
+  if (!alias || alias === standard) return env[standard];
+  if (!/^[A-Z][A-Z0-9_]{2,63}$/.test(alias) || !/^[0-9a-f-]{36}$/i.test(setting.tenant_id || "")) return undefined;
+  return env["FF_NOTIFY_" + setting.tenant_id.replaceAll("-", "").toUpperCase() + "_" + channel + "_" + alias];
+}
 function channelState(channel, setting, env = process.env) {
   if (channel === "IN_APP") return !setting || setting.enabled !== false ? "ready" : "disabled";
   if (!setting || !setting.enabled) return "disabled";
   if (setting.mode === "sandbox") return sandboxAllowed(env) ? "sandbox" : "not_configured";
-  const secret = env[setting.secret_ref || BOUNDARIES[channel]?.defaultSecret];
+  const secret = providerSecret(channel, setting, env);
   if (!secret) return "not_configured";
   return adapterFor(channel, env) ? "ready" : "provider_not_implemented";
 }
@@ -52,7 +60,7 @@ async function deliver(db, ctx, channel, setting, notification, env = process.en
   }
   const adapter = state === "ready" ? adapterFor(channel, env) : null;
   if (adapter) {
-    const secret = env[setting.secret_ref || BOUNDARIES[channel].defaultSecret];
+    const secret = providerSecret(channel, setting, env);
     const result = await adapter.send({ secret, config: setting.config, notification });
     // "sent" means the provider accepted it; delivery is only claimed when a provider receipt says so (none is implemented).
     return { provider: adapter.name || BOUNDARIES[channel].name, providerRef: String(result.providerRef), delivered: false };

@@ -74,7 +74,8 @@ test("monetization: scoped admin, two-person approval, effective dates, rollback
       assert.equal((await p(AP, "PATCH", `/api/platform/policies/${self.id}`, { note: "reviewer contributed" })).status, 200);
       assert.equal((await p(AP, "POST", `/api/platform/policies/${self.id}/approve`, {})).data.error, "POLICY_APPROVAL_NOT_ALLOWED");
       assert.equal((await p(NO, "POST", `/api/platform/policies/${self.id}/approve`, {})).data.error, "SCOPE_REQUIRED");
-      await p(AP, "POST", `/api/platform/policies/${self.id}/reject`, { note: "duplicate of v1" });
+      await scope(NO, "MONETIZATION_APPROVE");
+      assert.equal((await p(NO, "POST", `/api/platform/policies/${self.id}/reject`, { note: "duplicate of v1" })).status, 201);
       assert.equal((await p(AP, "POST", `/api/platform/policies/${t.v1.id}/activate`, { effective_from: new Date(Date.now() - 3600000).toISOString() })).data.error, "POLICY_NOT_RETROACTIVE");
       const a = await activate(t.v1.id);
       assert.equal(a.status, 201, JSON.stringify(a.data));
