@@ -28,10 +28,24 @@ export async function publicProfilePanel(io, refresh) {
       p && ["DRAFT", "REJECTED", "UNPUBLISHED"].includes(p.status) ? small("ส่งตรวจเพื่อเผยแพร่", () => io.send("/network/public-profile/submit", {}).then(() => { toast("ส่งให้ผู้ดูแลตรวจแล้ว"); return refresh(); }).catch((e) => toast(e.message)), "primary") : null,
       p && ["PUBLISHED", "PENDING_REVIEW"].includes(p.status) ? small("ยกเลิกการเผยแพร่", () => confirmDialog("ยกเลิกการเผยแพร่?", "โปรไฟล์จะหายจากหน้าสาธารณะทันที ส่งตรวจใหม่ได้ภายหลัง", "ยกเลิกการเผยแพร่", async () => { await io.send("/network/public-profile/unpublish", {}); await refresh(); }), "danger") : null,
       p ? small("เพิ่มผลงาน", () => dialog("เพิ่มผลงาน", [field("ชื่อผลงาน", "title", { maxlength: 120 }), field("รายละเอียด", "description", { required: false, maxlength: 1000 }), field("วันที่ทำงาน", "done_on", { type: "date", required: false })], (d) => io.send("/network/public-profile/portfolio", { title: d.title, description: d.description, done_on: d.done_on || undefined }), "บันทึก", refresh)) : null),
-    p ? list("ผลงาน", ["ชื่อ", "รายละเอียด", ""], v.portfolio.map((i) => [i.title, i.description || "-", small("ลบ", () => confirmDialog("ลบผลงานนี้?", i.title, "ลบ", async () => { await io.send(`/network/public-profile/portfolio/${i.id}/remove`, {}); await refresh(); }), "danger")]), "ยังไม่มีผลงาน") : null,
+    p ? el("div", { class: "stack", "data-completeness": v.completeness.required_missing.length ? "incomplete" : "complete" }, el("h3", {}, "ความครบถ้วนของโปรไฟล์"),
+      el("ul", { class: "plain-list" }, v.completeness.items.map((i) => el("li", {}, `${i.done ? "✓" : "✗"} ${i.label}`))), el("p", { class: "hint" }, "เป็นรายการตรวจข้อเท็จจริงของข้อมูลคุณ ไม่ใช่คะแนน และไม่มีผลต่ออันดับการแสดงผล")) : null,
+    p ? list("ผลงาน", ["ชื่อ", "รายละเอียด", "รูปภาพ", ""], v.portfolio.map((i) => [i.title, i.description || "-", el("div", { class: "stack" }, ...v.images.filter((m) => m.item_id === i.id).map((m) => el("span", {}, `${m.status === "APPROVED" ? "ผ่านการตรวจ" : m.status === "REJECTED" ? "ไม่ผ่าน" + (m.review_note ? ": " + m.review_note : "") : "รอตรวจ"} · ${Math.round(m.size_bytes / 1024)} KB `, small("ลบรูป", () => confirmDialog("ลบรูปนี้?", "รูปจะถูกลบถาวร", "ลบรูป", async () => { await io.send(`/network/public-profile/images/${m.id}/remove`, {}); await refresh(); }), "danger"))), small("เพิ่มรูป", () => addImage(io, i.id, refresh))), small("ลบ", () => confirmDialog("ลบผลงานนี้?", i.title, "ลบ", async () => { await io.send(`/network/public-profile/portfolio/${i.id}/remove`, {}); await refresh(); }), "danger")]), "ยังไม่มีผลงาน") : null,
     v.history.length ? list("ประวัติการตรวจสอบ", ["เวลา", "เหตุการณ์", "โดย"], v.history.slice(0, 8).map((h) => [when(h.at), h.action, h.actor_kind === "PLATFORM" ? "ผู้ดูแลแพลตฟอร์ม" : "คุณ"]), "-") : null));
 }
 
+// Images go to the server as base64; the SERVER decides the type from the file signature (PNG, JPEG, WebP only, at most 1 MB) and keeps the image private until a moderator approves it.
+function addImage(io, itemId, refresh) {
+  dialog("เพิ่มรูปผลงาน", [el("label", { class: "field" }, "ไฟล์รูป (PNG, JPEG หรือ WebP ไม่เกิน 1 MB)", el("input", { type: "file", name: "file", accept: "image/png,image/jpeg,image/webp", required: true }))], async (d, form) => {
+    const file = form.querySelector('input[type="file"]').files[0];
+    if (!file) throw new Error("เลือกไฟล์รูปก่อน");
+    if (file.size > 1000000) throw new Error("ไฟล์ใหญ่เกิน 1 MB");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = ""; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    await io.send(`/network/public-profile/portfolio/${itemId}/images`, { data_base64: btoa(bin) });
+    return "อัปโหลดแล้ว รูปจะแสดงต่อสาธารณะหลังผู้ดูแลตรวจอนุมัติ";
+  }, "อัปโหลด", refresh);
+}
 export async function foundingPanel(io, refresh) {
   let v;
   try { v = await io.get("/network/founding"); } catch (e) { return card("โครงการ Founding Technician", el("p", { class: "hint", role: "status" }, "ยังแสดงไม่ได้: " + e.message)); }

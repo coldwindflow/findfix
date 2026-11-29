@@ -145,7 +145,7 @@ async function showDetail(slug, opener) {
     const h = document.createElement("h2"); h.textContent = d.name;
     const about = document.createElement("p"); about.textContent = d.about;
     const q = document.createElement("p"); q.textContent = d.qualifications.length ? "คุณวุฒิที่ตรวจสอบแล้ว: " + d.qualifications.map((x) => x.name).join(", ") : "ยังไม่มีคุณวุฒิที่ตรวจสอบแล้ว";
-    const works = document.createElement("ul"); for (const w of d.portfolio) { const li = document.createElement("li"); li.textContent = w.title + (w.description ? " — " + w.description : ""); works.append(li); }
+    const works = document.createElement("ul"); for (const w of d.portfolio) { const li = document.createElement("li"); li.textContent = w.title + (w.description ? " — " + w.description : ""); for (const imgId of w.images || []) { const img = document.createElement("img"); img.src = "/api/public/providers/" + encodeURIComponent(slug) + "/images/" + imgId; img.alt = "ผลงาน: " + w.title; img.className = "lp-preview"; li.append(img); } works.append(li); }
     const report = document.createElement("button"); report.type = "button"; report.className = "btn small danger"; report.textContent = "รายงานข้อมูลที่ไม่ถูกต้อง";
     const note = document.createElement("p"); note.setAttribute("role", "status");
     report.addEventListener("click", async () => { try { await call("/api/public/providers/" + encodeURIComponent(slug) + "/report", { method: "POST", body: { reason: "INACCURATE" } }); note.textContent = "ส่งรายงานให้ผู้ดูแลแล้ว ขอบคุณ"; } catch (e) { note.textContent = e.message; } });

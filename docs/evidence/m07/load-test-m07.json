@@ -1,0 +1,174 @@
+{
+  "generated_at": "2026-11-29T04:19:10.792Z",
+  "disclaimer": "Single-machine local run: application, PostgreSQL and the load client share CPU and memory. Not a production capacity or SLA claim.",
+  "workload": {
+    "scale": 1,
+    "soak_seconds": 30,
+    "synthetic": true
+  },
+  "hardware": {
+    "platform": "win32 10.0.22631",
+    "cpu": "Intel(R) Core(TM) i5-10310U CPU @ 1.70GHz",
+    "logical_cpus": 8,
+    "memory_gb": 17,
+    "node": "v22.23.5",
+    "postgres": "18.3"
+  },
+  "not_run": [
+    "urgent dispatch offers",
+    "provider awards",
+    "job exchange",
+    "multi-process / multi-machine topology",
+    "multi-hour soak"
+  ],
+  "results": [
+    {
+      "scenario": "waitlist submissions (distinct contacts)",
+      "requests": 60,
+      "concurrency": 10,
+      "wall_seconds": 0.6,
+      "throughput_rps": 100.2,
+      "latency_ms": {
+        "p50": 35.7,
+        "p95": 530.2,
+        "p99": 533,
+        "max": 533
+      },
+      "statuses": {
+        "201": 20,
+        "429": 40
+      },
+      "note": "per-address limit 20/hour"
+    },
+    {
+      "scenario": "waitlist: same contact x10 concurrently",
+      "requests": 10,
+      "concurrency": 10,
+      "wall_seconds": 0.06,
+      "throughput_rps": 169,
+      "latency_ms": {
+        "p50": 40.3,
+        "p95": 58.8,
+        "p99": 58.8,
+        "max": 58.8
+      },
+      "statuses": {
+        "201": 5,
+        "429": 5
+      },
+      "note": "deduplication under concurrency"
+    },
+    {
+      "scenario": "founding approvals: 20 applications, capacity 7, concurrent",
+      "requests": 20,
+      "concurrency": 20,
+      "wall_seconds": 0.39,
+      "throughput_rps": 51.1,
+      "latency_ms": {
+        "p50": 332.9,
+        "p95": 388.1,
+        "p99": 388.1,
+        "max": 388.1
+      },
+      "statuses": {
+        "201": 7,
+        "409": 13
+      },
+      "note": "capacity trigger serializes"
+    },
+    {
+      "scenario": "usage metering: 200 events over 40 sources",
+      "requests": 200,
+      "concurrency": 25,
+      "wall_seconds": 1,
+      "throughput_rps": 199.5,
+      "latency_ms": {
+        "p50": 109.7,
+        "p95": 198.1,
+        "p99": 237.1,
+        "max": 244.6
+      },
+      "statuses": {
+        "200": 200
+      },
+      "note": "idempotent per source, serialized per tenant"
+    },
+    {
+      "scenario": "public directory reads",
+      "requests": 400,
+      "concurrency": 20,
+      "wall_seconds": 1.48,
+      "throughput_rps": 270.5,
+      "latency_ms": {
+        "p50": 72.6,
+        "p95": 123.4,
+        "p99": 204.2,
+        "max": 215.6
+      },
+      "statuses": {
+        "200": 300,
+        "429": 100
+      },
+      "note": "projection via definer functions"
+    },
+    {
+      "scenario": "mixed soak 30s (8 workers: directory, ready, founding stats, customer creation)",
+      "requests": 9474,
+      "wall_seconds": 30,
+      "throughput_rps": 315.3,
+      "latency_ms": {
+        "p50": 16.1,
+        "p95": 63.3,
+        "p99": 87.9,
+        "max": 155.9
+      },
+      "statuses": {
+        "200": 5037,
+        "201": 2368,
+        "429": 2069
+      },
+      "rss_mb": 160
+    }
+  ],
+  "checks": [
+    {
+      "check": "waitlist: stored rows equal accepted (201) requests, rest throttled, no 5xx",
+      "pass": true,
+      "detail": "stored 20, {\"201\":20,\"429\":40}"
+    },
+    {
+      "check": "waitlist: one record for one contact under concurrent submission",
+      "pass": true
+    },
+    {
+      "check": "founding: members never exceed capacity; numbers unique and gap-free",
+      "pass": true,
+      "detail": "{\"n\":7,\"d\":7,\"m\":7}"
+    },
+    {
+      "check": "usage: each source counted exactly once under concurrency",
+      "pass": true,
+      "detail": "counter 40"
+    },
+    {
+      "check": "directory: every read either succeeds or is throttled by the 300/min per-address limit; no 5xx",
+      "pass": true,
+      "detail": "{\"200\":300,\"429\":100}"
+    },
+    {
+      "check": "directory: only published providers are ever returned",
+      "pass": true
+    },
+    {
+      "check": "soak: no 5xx and no transport errors",
+      "pass": true,
+      "detail": "{\"200\":5037,\"201\":2368,\"429\":2069}"
+    },
+    {
+      "check": "soak: no duplicated customer rows from distinct commands",
+      "pass": true
+    }
+  ],
+  "all_checks_pass": true,
+  "invariant_violations": 0
+}
