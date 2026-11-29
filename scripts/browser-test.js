@@ -359,7 +359,7 @@ async function run() {
     await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
     await tech.reload();
     await nav(tech, "หน้าแรกช่าง");
-    const history = tech.getByRole("heading", { name: "ประวัติงานที่เสร็จแล้ว" }).locator("..");
+    const history = tech.locator("section.card").filter({ has: tech.getByRole("heading", { name: "ประวัติงานที่เสร็จแล้ว" }) });
     await history.getByText("ลูกค้ายืนยันแล้ว", { exact: true }).waitFor();
     await tech.screenshot({ path: path.join(dir, "technician-history-mobile.png"), fullPage: true });
     await nav(tech, "งานด่วนที่เสนอ");
