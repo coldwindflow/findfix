@@ -1,0 +1,79 @@
+{
+  "note": "Automated: structural checks + WCAG 2 text contrast from rendered styles + overflow at 320/360/390/430/768/1024/1440. Manual screen-reader and real-device testing NOT performed.",
+  "widths": [
+    320,
+    360,
+    390,
+    430,
+    768,
+    1024,
+    1440
+  ],
+  "pages": [
+    {
+      "page": "business-dashboard",
+      "issues": 0,
+      "contrast_checked": 128
+    },
+    {
+      "page": "business-calendar",
+      "issues": 0,
+      "contrast_checked": 62
+    },
+    {
+      "page": "business-jobs",
+      "issues": 0,
+      "contrast_checked": 73
+    },
+    {
+      "page": "partner-home",
+      "issues": 0,
+      "contrast_checked": 45
+    },
+    {
+      "page": "partner-calendar",
+      "issues": 0,
+      "contrast_checked": 29
+    },
+    {
+      "page": "partner-profile",
+      "issues": 0,
+      "contrast_checked": 38
+    },
+    {
+      "page": "partner-offers",
+      "issues": 0,
+      "contrast_checked": 31
+    },
+    {
+      "page": "customer-home-new",
+      "issues": 0,
+      "contrast_checked": 31
+    },
+    {
+      "page": "customer-home",
+      "issues": 0,
+      "contrast_checked": 31
+    },
+    {
+      "page": "customer-booking",
+      "issues": 0,
+      "contrast_checked": 32
+    },
+    {
+      "page": "storefront",
+      "issues": 0,
+      "contrast_checked": 24
+    },
+    {
+      "page": "platform-console",
+      "issues": 0,
+      "contrast_checked": 50
+    },
+    {
+      "page": "auth-login",
+      "issues": 0,
+      "contrast_checked": 15
+    }
+  ]
+}

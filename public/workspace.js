@@ -56,6 +56,7 @@ function editor(title, fields, save) {
 }
 const option = (rows, label = "name") =>
   rows.map((r) => ({ value: r.id, label: r[label] }));
+let savedBoardDay = null;
 export async function dashboard(ctx) {
   if (ctx.session.role === "accountant")
     return el(
@@ -113,10 +114,12 @@ export async function dashboard(ctx) {
 
   // Dispatch day-board: lanes per technician; block position = real start time and duration. Opening a block opens the real job.
   const FROM = 7 * 60, TO = 21 * 60, hours = (TO - FROM) / 60;
-  let boardDay = today;
+  // keep the chosen day while the dashboard refreshes after a job dialog closes
+  let boardDay = savedBoardDay && savedBoardDay.at === today ? savedBoardDay.day : today;
   const boardBox = el("div", { class: "board" });
   const boardTitle = el("strong", {});
   const paintBoard = () => {
+    savedBoardDay = { at: today, day: boardDay };
     boardTitle.textContent = new Date(boardDay + "T12:00:00Z").toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) + (boardDay === today ? " (วันนี้)" : "");
     const dayJobs = live.filter((j) => dayKey(j.start_at) === boardDay);
     const lanes = techs.map((t) => [t.name, dayJobs.filter((j) => j.technician_id === t.id)]);

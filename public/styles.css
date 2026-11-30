@@ -1515,3 +1515,4 @@ button.kpi:hover { border-color: #c3d3e8; box-shadow: var(--shadow-2); }
 .store .btn[type="submit"], .store form .btn { width: 100%; }
 .store footer { text-align: center; padding-top: 12px; }
 @media (max-width: 900px) { .console-group { flex: 0 0 auto; } }
+.kpi-icon.green { color: #0f6b2e; }

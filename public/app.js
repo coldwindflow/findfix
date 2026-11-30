@@ -159,7 +159,7 @@ export async function navigate(view = current) {
     el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"),
   );
   try {
-    const content = await views[view]({ navigate, session, isCurrent: () => version === renderVersion });
+    const content = await views[view]({ navigate, session, from: view, isCurrent: () => version === renderVersion });
     if (version === renderVersion) main.replaceChildren(content);
   } catch (error) {
     if (version !== renderVersion) return;

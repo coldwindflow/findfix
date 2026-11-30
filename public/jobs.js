@@ -680,8 +680,9 @@ export async function showJob(id, ctx) {
     dialog.addEventListener(
       "close",
       () =>
+        // hubs return to where the person came from; the list pages keep their original refresh target
         ctx.navigate(
-          role === "customer" || role === "technician" ? "jobs" : "calendar",
+          ["dashboard", "techhome", "techcalendar", "techprofile", "custhome"].includes(ctx.from) ? ctx.from : role === "customer" || role === "technician" ? "jobs" : "calendar",
         ),
       { once: true },
     );
