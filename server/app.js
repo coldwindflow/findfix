@@ -86,6 +86,7 @@ function createApp(db, config, dependencies = {}) {
   require("./agreements").installAgreements(route);
   require("./workforce").installWorkforce(route);
   require("./network").installNetwork(app, db, route);
+  require("./marketplace").installMarketplace(app, db, route);
   require("./exchange").installExchange(route);
   require("./claims").installClaims(route, app, db);
   require("./cdp").installCdp(route, app, db);

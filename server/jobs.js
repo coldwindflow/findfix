@@ -229,7 +229,8 @@ async function createBooking(db, ctx, b, extra = {}) {
     if(ctx.role==="customer" && fee !== (b.after_hours_satang??0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
     eligible=eligible.filter(t=>t.after_hours_satang===fee);
     const tech = mode === "scheduled" ? eligible[0].id : null;
-    const source = ctx.role === "customer" ? "OWN" : b.source || "OWN";
+    // A customer books OWN unless trusted server code (never the request body) passes the acquisition channel, e.g. a Marketplace instant booking.
+    const source = ctx.role === "customer" ? extra.source || "OWN" : b.source || "OWN";
     if (!CHANNELS.includes(source)) fail(400, "INVALID_SOURCE");
     // A repeat booking with the original business is always an OWN job (the database also enforces this).
     const rebook_of = b.rebook_of ? uuid(b.rebook_of) : null;
