@@ -44,7 +44,12 @@ async function shell() {
   Object.assign(views, net.views, ops.views, m06.views);
   const tabs = [["tenants", "กิจการ"], ["plans", "แพ็กเกจ"], ["planreq", "คำขอเปลี่ยนแพ็กเกจ"], ["billing", "การเรียกเก็บเงิน"], ...net.tabs.slice(1), ...ops.tabs, ...m06.tabs, ["settings", "การตั้งค่าแพลตฟอร์ม"], ["audit", "ประวัติการดำเนินการ"], ["health", "สถานะระบบ"]];
   const panel = el("div", { class: "stack console-panel" });
-  const nav = el("nav", { "aria-label": "เมนูแพลตฟอร์ม" }, tabs.map(([key, label]) => el("button", { class: "btn small", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label)));
+  const groups = [["ภาพรวม", ["analytics", "health"]], ["กิจการและแพ็กเกจ", ["tenants", "plans", "planreq", "billing"]], ["เครือข่ายผู้ให้บริการ", ["providers", "moderation", "managed", "netclaims"]], ["การเปิดตัวและการเติบโต", ["waitlist", "founding"]], ["นโยบายและสิทธิ์", ["policies", "settings"]], ["ระบบและความปลอดภัย", ["privacy", "audit", "worker", "integrations"]]];
+  const known = new Set(groups.flatMap(([, keys]) => keys));
+  const leftover = tabs.filter(([key]) => !known.has(key)).map(([key]) => key);
+  if (leftover.length) groups.push(["อื่น ๆ", leftover]);
+  const button1 = ([key, label]) => el("button", { class: "btn small", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label);
+  const nav = el("nav", { "aria-label": "เมนูแพลตฟอร์ม" }, groups.map(([title, keys]) => { const items = keys.map((k) => tabs.find(([key]) => key === k)).filter(Boolean); return items.length ? el("div", { class: "console-group" }, el("p", { class: "nav-caption" }, title), items.map(button1)) : null; }));
   root.replaceChildren(el("main", { id: "main", class: "console-layout" }, el("div", { class: "row spread console-header" }, el("div", { class: "console-brand" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("h1", {}, "FindFix Platform Console")), el("div", { class: "row" }, el("small", {}, `สิทธิ์: ${role === "admin" ? "ผู้ดูแล" : "อ่านอย่างเดียว"}`), button("ออกจากระบบ", run(async () => { await api("/logout", { method: "POST", body: {} }); csrf = null; login(); }), "ghost small"))), nav, panel));
   async function draw() {
     nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.tab === tab)));

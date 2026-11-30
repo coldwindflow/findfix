@@ -352,7 +352,7 @@ export async function booking(ctx) {
       0,
     );
     summary.replaceChildren(
-      el("div", { class: "eyebrow" }, "BOOKING SUMMARY"),
+      
       el("h2", {}, "สรุปรายการ"),
       el("hr", { class: "divider" }),
       surcharge ? el("p",{}, "ค่าบริการนอกเวลา "+money(surcharge)) : el("span"),

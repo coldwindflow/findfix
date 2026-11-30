@@ -1483,3 +1483,34 @@ button.kpi:hover { border-color: #c3d3e8; box-shadow: var(--shadow-2); }
 }
 .more-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .more-links .btn { justify-content: flex-start; }
+.content { width: 100%; }
+.content[data-view="booking"] .step, .steps .step { border-radius: 10px; text-align: center; padding: 10px 6px; }
+.field input, .field select, .field textarea, .form input, .form select { font-size: 15px; }
+.field > span, .field label { font-size: 13px; }
+.console-group { display: grid; gap: 2px; }
+.console-group + .console-group { margin-top: 12px; }
+.console-layout nav .nav-caption { padding: 4px 10px 2px; color: #b9cde8; font-size: 12px; font-weight: 700; }
+@media (max-width: 900px) { .console-group { display: flex; gap: 4px; margin: 0; } .console-group + .console-group { margin: 0 0 0 8px; } .console-layout nav .nav-caption { display: none; } }
+.console-panel .card > h2:first-child, .console-panel .card-head h2 { font-size: 18px; }
+.console-panel th { white-space: normal; }
+
+/* Tenant storefront (server-rendered): premium minimal. Business branding colour comes from the tenant theme; FindFix branding stays in the footer. */
+.store { background: var(--bg); }
+.store-main { display: grid; gap: 20px; padding: clamp(16px, 4vw, 40px) clamp(14px, 4vw, 32px) 56px; margin: 0 auto; }
+.store-main > * { grid-column: 1 / -1; min-width: 0; }
+.store-main > .card { grid-column: auto; align-self: start; }
+@media (max-width: 900px) { .store-main > .card { grid-column: 1 / -1; } }
+@media (min-width: 901px) { .store-main { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.store-main .store-head { display: flex; align-items: center; gap: 16px; border-top-width: 6px; box-shadow: var(--shadow-2); }
+.store-main .store-head h1 { font-size: clamp(24px, 4vw, 38px); line-height: 1.25; }
+.store-logo { border-radius: 16px; object-fit: contain; border: 1px solid var(--line); background: white; }
+.store-main > h2:not([id]) { font-size: clamp(20px, 3vw, 28px); margin-bottom: -8px; }
+.store-main section > h2 { margin-bottom: 12px; }
+.store-services { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.store-services li { display: grid; gap: 4px; padding: 16px; background: white; border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-1); }
+.store-services li strong { font-size: 16px; }
+.store-services li small { color: var(--text-2); font-size: 13px; }
+.store .ticket { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 6px 16px; background: white; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px; margin: 0; }
+.store .ticket dt { font-weight: 600; } .store .ticket dd { margin: 0; color: var(--text-2); }
+.store .btn[type="submit"], .store form .btn { width: 100%; }
+.store footer { text-align: center; padding-top: 12px; }
