@@ -40,7 +40,17 @@ async function run() {
     return page;
   };
   const nav = async (page, label) => { await require("./lib/nav").go(page, label); await page.locator("#main h1, #main h2").first().waitFor(); await page.waitForLoadState("networkidle"); };
-  const shot = async (page, product, name) => { fs.mkdirSync(path.join(dir, product), { recursive: true }); await page.screenshot({ path: path.join(dir, product, name), fullPage: true }); };
+  // Screenshots are taken after animations settle, with the viewport grown to the page height so fixed bars (bottom navigation) sit at the bottom like on a real device.
+  const shot = async (page, product, name) => {
+    fs.mkdirSync(path.join(dir, product), { recursive: true });
+    await page.waitForTimeout(450);
+    const vp = page.viewportSize();
+    const height = await page.evaluate(() => Math.min(document.documentElement.scrollHeight, 2600));
+    if (height > vp.height) await page.setViewportSize({ width: vp.width, height });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(dir, product, name) });
+    await page.setViewportSize(vp);
+  };
   const a11y = async (page, label) => { await page.waitForTimeout(400); const r = await auditPage(page); audit.push({ page: label, issues: r.out.length, contrast_checked: r.checked }); assert.deepEqual(r.out, [], `${label}: accessibility issues`); };
   const widths = async (page, label) => {
     for (const width of WIDTHS) {

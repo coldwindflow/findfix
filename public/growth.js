@@ -1,6 +1,7 @@
 // M05 Phases C and D (UI): customer growth for the shop's own customers: segments, campaigns on the shared notification pipeline, acquisition attribution, conversions and reward boundaries.
 // Promotional delivery and rewards are inactive until separately approved; the page says so instead of hiding the controls.
 import { api, command } from "./api.js";
+import { kpiTile } from "./ui.js";
 import { el, card, select, field, check, dialog, confirmDialog, list, row, small, opts, when, baht, satang, labelOf, toast } from "./m04kit.js";
 
 const kindName = { SERVICE_DUE: "ถึงรอบบริการ", INACTIVE: "ไม่ได้ใช้บริการนาน", REPEAT: "ลูกค้าประจำ", QUOTE_FOLLOW_UP: "ใบเสนอราคาที่รอการตัดสินใจ" };
@@ -32,6 +33,12 @@ export async function growthView(ctx) {
   const root = el("div", { class: "stack" }, el("h1", {}, "การเติบโตและความสัมพันธ์ลูกค้า"));
   root.append(el("p", { class: "hint" }, "ใช้กับลูกค้าของร้านคุณเท่านั้น และส่งผ่านระบบแจ้งเตือนเดียวกับส่วนอื่น ระบบตรวจความยินยอม การถอนความยินยอม ความถี่ และช่วงเวลาห้ามส่ง “ตอนส่งจริง” ทุกข้อความ การส่งข้อความส่งเสริมการขายและรางวัลยังไม่เปิดใช้ จนกว่าจะได้รับอนุมัติแยกต่างหาก"));
 
+  // Growth overview: counts of what exists in this business, plus the analytics already computed by the API when available. No invented rates.
+  root.append(el("div", { class: "kpi-row", role: "group", "aria-label": "ภาพรวมการเติบโต" },
+    kpiTile("◎", "", "กลุ่มลูกค้า", segments.length, "กลุ่มที่บันทึกไว้"),
+    kpiTile("↗", "", "แคมเปญ", campaigns.length, "ทั้งหมดในร้านนี้"),
+    overview ? kpiTile("⟳", "green", "ลูกค้ากลับมาซ้ำ", pct(overview.repeat.repeat_rate_bp), overview.repeat.repeat_customers + "/" + overview.repeat.customers + " ราย") : kpiTile("⟳", "", "ลูกค้ากลับมาซ้ำ", "-", "ยังไม่มีข้อมูล"),
+    kpiTile("✓", "green", "ยอดแปลงเป็นงาน", overview ? String(overview.conversions.reduce((n, c) => n + c.conversions, 0)) : "-", "หนึ่งงานนับครั้งเดียว")));
   if (settings) {
     root.append(card("ข้อจำกัดการส่งของร้าน", el("div", { class: "stack" },
       el("p", {}, settings.kill_switch ? "สวิตช์หยุดฉุกเฉิน: เปิดอยู่ — ไม่มีแคมเปญใดส่งข้อความ" : "สวิตช์หยุดฉุกเฉิน: ปิด"),

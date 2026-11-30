@@ -1,4 +1,4 @@
-import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal, money } from "./ui.js";
+import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal, money, kpiTile } from "./ui.js";
 import { api, post, command } from "./api.js";
 
 const kindName = { QUOTATION: "ใบเสนอราคา", INVOICE: "ใบแจ้งหนี้", TAX_INVOICE: "ใบกำกับภาษี", RECEIPT: "ใบเสร็จรับเงิน", CREDIT_NOTE: "ใบลดหนี้" };
@@ -202,6 +202,20 @@ export async function financeView(ctx) {
   let tab = "documents";
   const refresh = () => draw();
   const tabs = [["documents", "เอกสาร"], ["receivables", "ลูกหนี้ค้างชำระ"], ["profit", "ต้นทุนและกำไร"], ["settings", "ตั้งค่าเอกสาร"]].filter(([k]) => canManage || k === "documents" || k === "receivables");
+  // FindFix Pay overview: real figures only (30-day summary and receivables from the finance API); hidden if the role cannot read them. Nothing here moves money.
+  const overview = el("div", { class: "kpi-row", "aria-label": "ภาพรวมการเงิน 30 วัน", role: "group" });
+  (async () => {
+    try {
+      const local = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: ctx.session.timezone });
+      const [rec, sum] = await Promise.all([api("/finance/receivables"), api(`/finance/summary?from=${local(Date.now() - 29 * 86400000)}&to=${local(Date.now())}`)]);
+      const x = sum.totals;
+      overview.replaceChildren(
+        kpiTile("฿", "", "รายได้สุทธิ 30 วัน", money(x.net_revenue_satang), "ตามใบแจ้งหนี้ ไม่รวม VAT"),
+        kpiTile("◷", "gold", "ลูกหนี้ค้างชำระ", money(rec.total_outstanding_satang), `${rec.invoices.length} ใบแจ้งหนี้`, () => { tab = "receivables"; draw(); }),
+        kpiTile("▥", "", "ต้นทุนตรง 30 วัน", money(x.direct_costs_satang), "จากต้นทุนงานที่บันทึก", () => { tab = "profit"; draw(); }),
+        kpiTile("✓", "green", "กำไรขั้นต้น 30 วัน", money(x.gross_profit_satang), "รายได้สุทธิหักต้นทุนที่บันทึก", () => { tab = "profit"; draw(); }));
+    } catch { overview.hidden = true; }
+  })();
   const bar = el("div", { class: "row", role: "tablist" }, tabs.map(([key, label]) => el("button", { class: "btn small", role: "tab", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label)));
   async function draw() {
     bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
@@ -253,7 +267,7 @@ export async function financeView(ctx) {
           async (data, node) => { err.textContent = ""; try { await api("/finance-settings", { method: "PUT", body: { ...data, vat_registered: node.elements.vat_registered.checked, prices_include_vat: node.elements.prices_include_vat.checked, quote_follow_up_days: Number(data.quote_follow_up_days) } }); toast("บันทึกการตั้งค่าเอกสารแล้ว"); } catch (e) { err.textContent = e.code === "TAX_PROFILE_INCOMPLETE" ? "ต้องกรอกชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีให้ครบก่อนเปิดใช้ VAT" : e.code === "INVALID_TAX_ID" ? "เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง" : e.message; throw e; } })));
     },
   };
-  root.append(el("h1", {}, canManage ? "การเงินและเอกสาร" : "เอกสาร"), bar, panel);
+  root.append(el("h1", {}, canManage ? "การเงินและเอกสาร" : "เอกสาร"), ...(canManage ? [overview] : []), bar, panel);
   await draw();
   return root;
 }

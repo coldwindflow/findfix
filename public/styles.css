@@ -1516,3 +1516,5 @@ button.kpi:hover { border-color: #c3d3e8; box-shadow: var(--shadow-2); }
 .store footer { text-align: center; padding-top: 12px; }
 @media (max-width: 900px) { .console-group { flex: 0 0 auto; } }
 .kpi-icon.green { color: #0f6b2e; }
+.details dd small { display: block; font-weight: 400; color: var(--text-2); }
+@media (max-width: 480px) { .board-grid { grid-template-columns: 92px minmax(0, 1fr); } .board-name { padding: 8px; font-size: 13px; } }

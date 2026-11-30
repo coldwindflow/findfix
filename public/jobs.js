@@ -119,9 +119,8 @@ export async function showJob(id, ctx) {
     ];
     const progressIndex = progress.indexOf(job.state);
     body.append(
-      ticketBlock(job, ctx),
-      rebookButton(job, ctx),
-      financeActions(job, ctx),
+      // Element.append(null) would print the text "null", so absent blocks are filtered out
+      ...[ticketBlock(job, ctx), rebookButton(job, ctx), financeActions(job, ctx)].filter(Boolean),
       el(
         "div",
         { class: "row spread" },

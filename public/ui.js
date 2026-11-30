@@ -320,3 +320,9 @@ export const icon = (name) => {
   const p = document.createElementNS(ns, "path"); p.setAttribute("d", ICONS[name] || ICONS.spark); svg.append(p);
   return svg;
 };
+// KPI tile shared by the Business, Pay and Growth overviews. Values must be passed as already-formatted text from real API data.
+export const kpiTile = (iconText, tone, label, value, note, onclick) =>
+  el(onclick ? "button" : "div", { class: "kpi", type: onclick ? "button" : undefined, onclick },
+    el("span", { class: `kpi-icon ${tone}`, "aria-hidden": true }, iconText),
+    el("span", { class: "kpi-label" }, label), el("span", { class: "kpi-value" }, String(value)),
+    note ? el("span", { class: "kpi-note" }, note) : null);
