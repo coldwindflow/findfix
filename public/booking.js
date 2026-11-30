@@ -580,8 +580,16 @@ export async function booking(ctx) {
         next.disabled = true;
       });
       renderSlots();
-      body.replaceChildren(
-        form(
+      // Date strip: the next 14 days as one-tap chips that fill the same date field and search the real availability.
+      const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: ctx.session.timezone });
+      const plus = (n) => new Date(new Date(todayKey + "T12:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10);
+      const strip = el("div", { class: "date-strip", role: "group", "aria-label": "เลือกวันที่รับบริการ" }, Array.from({ length: 14 }, (_, i) => {
+        const k = plus(i), d = new Date(k + "T12:00:00Z");
+        return el("button", { type: "button", class: "date-chip", "aria-pressed": String(k === date), "aria-label": d.toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }),
+          onclick: () => { const input = dateField.querySelector("input"); input.value = k; input.dispatchEvent(new Event("change", { bubbles: true })); dateForm.requestSubmit(); } },
+          el("small", {}, d.toLocaleDateString("th-TH", { weekday: "short", timeZone: "UTC" })), el("strong", {}, String(Number(k.slice(8)))), el("small", {}, d.toLocaleDateString("th-TH", { month: "short", timeZone: "UTC" })));
+      }));
+      const dateForm = form(
           [dateField],
           async () => {
             availability = await post("/availability", {
@@ -600,7 +608,10 @@ export async function booking(ctx) {
             render();
           },
           "ค้นหาเวลาว่าง",
-        ),
+        );
+      body.replaceChildren(
+        strip,
+        dateForm,
         el("div", { class: "section-space" }, slots),
         el(
           "div",

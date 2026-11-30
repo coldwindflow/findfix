@@ -1,4 +1,4 @@
-import { el, button, field, form, toast, card, empty, roleName, modal } from "./ui.js";
+import { el, button, field, form, toast, card, empty, roleName, modal, icon } from "./ui.js";
 import { api, post, session, setSession } from "./api.js";
 import {
   dashboard,
@@ -26,14 +26,14 @@ import {b2bView} from "./b2b.js";
 import {workforceView} from "./workforce.js";
 import {claimsView} from "./claims.js";
 import {networkView} from "./network.js";
-import { customerHomeView } from "./customerhome.js";
+import { customerHomeView, providerView } from "./customerhome.js";
 import {techHomeView, techCalendarView, techProfileView} from "./techhome.js";
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); // installable shell; no offline writes
 import {automationView, integrationsView} from "./automation.js";
 import {growthView} from "./growth.js";
 import {insightsView} from "./insights.js";
 import {repHomeView, repJobsView, repAssetsView, repBillingView, repActivityView, corporateView} from "./rep.js";
-const views = {custhome:customerHomeView,techhome:techHomeView,techcalendar:techCalendarView,techprofile:techProfileView,automation:automationView,integrations:integrationsView,growth:growthView,insights:insightsView,rep:repHomeView,repjobs:repJobsView,repassets:repAssetsView,repbilling:repBillingView,repactivity:repActivityView,corporate:corporateView,b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+const views = {custhome:customerHomeView,provider:providerView,techhome:techHomeView,techcalendar:techCalendarView,techprofile:techProfileView,automation:automationView,integrations:integrationsView,growth:growthView,insights:insightsView,rep:repHomeView,repjobs:repJobsView,repassets:repAssetsView,repbilling:repBillingView,repactivity:repActivityView,corporate:corporateView,b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -207,10 +207,12 @@ function moreSheet(menu) {
         el("span", { class: "nav-icon", "aria-hidden": true }, labels[key][0]), labels[key][1])))))));
   return dialog;
 }
+// Phone-app tab icons for the Partner and customer apps (line icons that look the same on every device).
+const navIcons = { custhome: "home", booking: "plus-circle", jobs: "list", locations: "user", techhome: "home", techcalendar: "calendar", techprofile: "user" };
 function appNavigation(menu, personal) {
   const pinned = personal ? [] : pinnedKeys(menu);
   const pick = key => el("button", { "data-nav": key, class: pinned.includes(key) ? "nav-pin" : "", onclick: () => navigate(key) },
-    el("span", { class: "nav-icon", "aria-hidden": true }, labels[key][0]), labels[key][1]);
+    el("span", { class: "nav-icon", "aria-hidden": true }, personal && navIcons[key] ? icon(navIcons[key]) : labels[key][0]), labels[key][1]);
   const group = (links, title, className = "nav-group") => links.length
     ? el("div", { class: className }, title ? el("p", { class: "nav-caption" }, title) : null, links.map(pick))
     : null;
@@ -283,6 +285,7 @@ function shell() {
               el("strong", {}, session.name),
               el("div", { class: "role" }, roleName[session.role]),
             ),
+            session.role === "customer" ? el("button", { type: "button", class: "bell-btn", "aria-label": "การแจ้งเตือน", onclick: () => navigate("notifications") }, icon("bell"), el("span", { class: "bell-count", hidden: true })) : null,
             button("ออกจากระบบ", signOut, "ghost small logout-btn"),
             el("button", { class: "account-btn", "aria-label": "บัญชีของฉัน", "aria-haspopup": "dialog", onclick: accountSheet }, session.name.slice(0, 1)),
           ),
@@ -296,6 +299,10 @@ function shell() {
   if (session.role === "customer" && new URLSearchParams(location.search).get("store") && menu.includes("booking")) current = "booking";
   navigate(current);
   applyTheme();
+  if (session.role === "customer" && menu.includes("notifications")) api("/notifications").then((rows) => {
+    const n = (Array.isArray(rows) ? rows : []).filter((r) => !r.read_at).length, c = document.querySelector(".bell-count");
+    if (c && n) { c.textContent = n > 9 ? "9+" : String(n); c.hidden = false; document.querySelector(".bell-btn")?.setAttribute("aria-label", `การแจ้งเตือน ${n} รายการที่ยังไม่อ่าน`); }
+  }).catch(() => {});
 }
 // Tenant branding for the signed-in portal: colours, business name and logo. The FindFix logo and platform branding stay as they are.
 async function applyTheme() {

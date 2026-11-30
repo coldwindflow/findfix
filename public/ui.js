@@ -311,6 +311,18 @@ const ICONS = {
   home: "M3 11 12 3l9 8M5 10v10h14V10",
   plug: "M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0zM12 17v5",
   spark: "M12 3l2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7z",
+  calendar: "M4 5h16v16H4z M8 3v4 M16 3v4 M4 10h16",
+  list: "M8 6h13 M8 12h13 M8 18h13 M3.5 6h.01 M3.5 12h.01 M3.5 18h.01",
+  user: "M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2 M12 11a4 4 0 100-8 4 4 0 000 8z",
+  search: "M11 19a8 8 0 100-16 8 8 0 000 16z M21 21l-4.3-4.3",
+  "plus-circle": "M12 22a10 10 0 100-20 10 10 0 000 20z M12 8v8 M8 12h8",
+  pin: "M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z M12 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z",
+  grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z",
+  clock: "M12 22a10 10 0 100-20 10 10 0 000 20z M12 6v6l4 2",
+  shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4",
+  chevron: "M9 18l6-6-6-6",
+  flag: "M5 21V4 M5 4h12l-2 4 2 4H5",
+  doc: "M7 3h8l4 4v14H7z M15 3v4h4 M10 13h6 M10 17h6",
 };
 export const icon = (name) => {
   const ns = "http://www.w3.org/2000/svg";

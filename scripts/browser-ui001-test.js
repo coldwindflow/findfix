@@ -167,10 +167,12 @@ async function run() {
     // ------------------------------------------------------------ customer app (Marketplace role): home, booking
     step = "customer";
     const c = await open(customer, { width: 390, height: 844 }, "customer");
-    await c.locator(".hero").waitFor();
+    await c.locator(".mk-hero").waitFor();
     await c.getByRole("button", { name: "เพิ่มข้อมูลและสถานที่" }).first().waitFor();
-    assert.equal(await c.locator(".cat").count(), 2, "only real, active services are listed");
-    assert.match(await c.locator(".cat").first().innerText(), /เริ่มต้น ฿/);
+    assert.equal(await c.locator(".mk-service").count(), 2, "only real, active services are listed");
+    assert.match(await c.locator(".mk-service").first().innerText(), /เริ่มต้น ฿/);
+    await c.getByLabel("ค้นหาบริการ").fill("ไม่มีบริการนี้"); await c.getByText("ไม่พบบริการที่ค้นหา").waitFor(); await c.getByLabel("ค้นหาบริการ").fill("");
+    await c.locator(".mk-provider").click(); await c.locator(".pv-head").waitFor(); assert.equal(await c.locator(".pv-row").count(), 2, "provider profile lists the same real services"); await c.getByRole("button", { name: "กลับหน้าหลัก" }).click(); await c.locator(".mk-hero").waitFor();
     await a11y(c, "customer-home-new"); await shot(c, "marketplace", "home-new-customer-mobile.png");
     await must("POST", "/api/customer-profile", { name: "คุณสมศรี ใจดี", phone: "0899999999" }, customer, 201);
     await must("POST", "/api/sites", { name: "คอนโด สุขุมวิท 101", address: "88 สุขุมวิท 101 กรุงเทพฯ" }, customer, 201);

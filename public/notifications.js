@@ -1,4 +1,5 @@
-import { el, button, card, empty, toast, select, check, table, datetime, area, field } from "./ui.js";
+import { chips } from "./kit.js";
+import { el, button, card, empty, toast, select, check, table, datetime, area, field, icon } from "./ui.js";
 import { api } from "./api.js";
 
 const channelNames = { IN_APP: "ในแอป", EMAIL: "อีเมล", SMS: "SMS", LINE: "LINE OA", PUSH: "Push" };
@@ -28,21 +29,22 @@ const eventNames = {
 const send = (path, method, body) => api(path, { method, body });
 
 function inbox(rows, refresh) {
-  if (!rows.length) return empty("ยังไม่มีการแจ้งเตือน", "เมื่อมีการจอง นัดหมาย หรือความคืบหน้าของงาน ข้อความจะแสดงที่นี่");
-  return el(
-    "ul",
-    { class: "stack plain-list", "aria-label": "กล่องข้อความ" },
-    rows.map((n) =>
-      el(
-        "li",
-        { class: "card" + (n.read_at ? "" : " unread") },
-        el("strong", {}, n.subject || eventNames[n.event_type] || n.event_type),
-        el("p", {}, n.body),
-        el("small", {}, datetime(n.created_at)),
-        n.read_at ? null : button("ทำเครื่องหมายว่าอ่านแล้ว", async () => { await send(`/notifications/${n.id}/read`, "POST", {}); await refresh(); }, "ghost small"),
-      ),
-    ),
-  );
+  if (!rows.length) return empty("ยังไม่มีการแจ้งเตือน", "เมื่อมีการจอง นัดหมาย หรือความคืบหน้า ข้อความจะแสดงที่นี่");
+  let filter = "all";
+  const wrap = el("div", { class: "stack" }), bar = el("div"), list = el("div");
+  const unread = rows.filter((r) => !r.read_at).length;
+  function paint() {
+    bar.replaceChildren(chips("กรองการแจ้งเตือน", [{ value: "all", label: "ทั้งหมด", count: rows.length }, { value: "unread", label: "ยังไม่อ่าน", count: unread }], filter, (v) => { filter = v; paint(); }));
+    const shown = rows.filter((r) => filter === "all" || !r.read_at);
+    list.replaceChildren(shown.length ? el("ul", { class: "stack plain-list msg-list", "aria-label": "กล่องข้อความ" }, shown.map((m) =>
+      el("li", { class: "card msg" + (m.read_at ? "" : " unread") },
+        el("span", { class: "msg-ic", "aria-hidden": true }, icon("bell")),
+        el("div", { class: "msg-main" }, el("strong", {}, m.subject || eventNames[m.event_type] || m.event_type), el("p", {}, m.body), el("small", {}, datetime(m.created_at)),
+          m.read_at ? null : button("ทำเครื่องหมายว่าอ่านแล้ว", async () => { await send(`/notifications/${m.id}/read`, "POST", {}); await refresh(); }, "small"))))) : empty("ไม่มีรายการที่ยังไม่อ่าน", "ข้อความทั้งหมดถูกอ่านแล้ว"));
+  }
+  paint();
+  wrap.append(bar, list);
+  return wrap;
 }
 function channelsCard(channels, refresh) {
   return card(

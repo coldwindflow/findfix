@@ -21,6 +21,7 @@ import {
 import { api, post, command } from "./api.js";
 import { financeActions } from "./finance.js";
 import { head, satang } from "./workspace.js";
+import { bookingCard } from "./customerhome.js";
 import { tzOf, dayKeyOf, addDays, thaiDate, lineName, chips, agendaItem } from "./kit.js";
 const staff = (role) => ["owner", "admin", "dispatcher"].includes(role);
 export async function jobs(ctx) {
@@ -46,7 +47,14 @@ export async function jobs(ctx) {
   }
   const tz = tzOf(ctx), today = dayKeyOf(Date.now(), tz);
   const isStaff = staff(ctx.session.role);
-  const groups = [
+  const isCustomer = ctx.session.role === "customer";
+  const groups = isCustomer ? [
+    ["all", "ทั้งหมด", () => true],
+    ["wait", "รอดำเนินการ", (x) => ["SEARCHING", "ADMIN_FALLBACK", "CONFIRMED"].includes(x.state)],
+    ["run", "กำลังให้บริการ", (x) => ["EN_ROUTE", "IN_PROGRESS", "PAUSED", "COMPLETION_SUBMITTED"].includes(x.state)],
+    ["done", "เสร็จสิ้น", (x) => x.state === "ACCEPTED"],
+    ["cancel", "ยกเลิก", (x) => x.state === "CANCELLED"],
+  ] : [
     ["all", "ทั้งหมด", () => true],
     ["act", "ต้องดำเนินการ", (x) => ["SEARCHING", "ADMIN_FALLBACK"].includes(x.state) || (isStaff && !x.technician_id && x.state !== "CANCELLED")],
     ["run", "กำลังดำเนินการ", (x) => ["EN_ROUTE", "IN_PROGRESS", "PAUSED", "COMPLETION_SUBMITTED"].includes(x.state)],
@@ -62,6 +70,10 @@ export async function jobs(ctx) {
     chipBox.replaceChildren(chips("กรองงานตามสถานะ", groups.map(([value, label, fn]) => ({ value, label, count: data.filter(fn).length })), filter, (v) => { filter = v; paint(); }));
     const fn = groups.find((g) => g[0] === filter)[2];
     const rows = data.filter((x) => fn(x) && (!term || text(x).includes(term)));
+    if (isCustomer) {
+      out.replaceChildren(rows.length ? el("ul", { class: "bk-list" }, rows.sort((a, b) => new Date(b.start_at) - new Date(a.start_at)).map((x) => bookingCard(x, ctx))) : empty("ไม่พบการจอง", data.length ? "ลองเปลี่ยนตัวกรองหรือคำค้น" : "เมื่อคุณจองบริการ รายการจะแสดงที่นี่"));
+      return;
+    }
     const upcoming = rows.filter((x) => dayKeyOf(x.start_at, tz) >= today).sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
     const past = rows.filter((x) => dayKeyOf(x.start_at, tz) < today).sort((a, b) => new Date(b.start_at) - new Date(a.start_at));
     const section = (title, list) => {
@@ -78,7 +90,7 @@ export async function jobs(ctx) {
   paint();
   return el("div", { class: "stack" },
     head(
-      ctx.session.role === "technician" ? "งานของฉัน" : "งานบริการ",
+      ctx.session.role === "technician" ? "งานของฉัน" : isCustomer ? "การจองของฉัน" : "งานบริการ",
       "สถานะปัจจุบันและข้อมูลการให้บริการ",
       ctx.session.role !== "technician"
         ? button("＋ จองบริการ", () => ctx.navigate("booking"), "primary")

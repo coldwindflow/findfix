@@ -314,7 +314,7 @@ async function run() {
     await customer.getByRole("navigation").waitFor();
     await nav(customer, "งานบริการ");
     await customer
-      .locator(".agenda")
+      .locator(".bk-list")
       .getByText("ลูกค้ายืนยันแล้ว", { exact: true })
       .waitFor({ state: "visible" });
     await owner.keyboard.press("Tab");
