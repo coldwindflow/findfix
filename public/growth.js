@@ -1,3 +1,4 @@
+import { regroup } from "./kit.js";
 // M05 Phases C and D (UI): customer growth for the shop's own customers: segments, campaigns on the shared notification pipeline, acquisition attribution, conversions and reward boundaries.
 // Promotional delivery and rewards are inactive until separately approved; the page says so instead of hiding the controls.
 import { api, command } from "./api.js";
@@ -109,5 +110,6 @@ export async function growthView(ctx) {
       (d) => command("/growth/reward-policies", { name: d.name, trigger_kind: d.trigger_kind, amount_satang: d.amount ? satang(d.amount) : undefined }), "บันทึกร่าง", refresh)) : null),
     list("สิทธิ์ที่บันทึกไว้", ["นโยบาย", "ประเภท", "จำนวน", "เมื่อ", "เหตุผล", ""], rewards.map((r) => [r.policy, r.kind === "ELIGIBLE" ? "มีสิทธิ์" : "ยกเลิกสิทธิ์", baht(r.amount_satang), when(r.recorded_at), r.reason || "-",
       admin && r.kind === "ELIGIBLE" ? small("ยกเลิกสิทธิ์", () => dialog("ยกเลิกสิทธิ์รางวัล", [field("เหตุผล", "reason")], (d) => command(`/growth/rewards/${r.id}/reverse`, d), "ยกเลิกสิทธิ์", refresh), "danger") : null]), "ยังไม่มีสิทธิ์ที่บันทึก"))));
+  regroup(root, [{"id":"audience","label":"กลุ่มลูกค้าและแคมเปญ","titles":["กลุ่มลูกค้า","แคมเปญ"]},{"id":"results","label":"ผลลัพธ์และแหล่งที่มา","titles":["ผลลัพธ์","ลูกค้าตามแหล่งที่มา","ยอดแปลง","แหล่งที่มาของลูกค้า","สรุป"]},{"id":"partners","label":"พันธมิตรและรางวัล","titles":["พันธมิตร","รหัสแนะนำ","รางวัล"]}]);
   return root;
 }

@@ -1,3 +1,4 @@
+import { regroup } from "./kit.js";
 // M04 Phases D-G: provider network UI. One module for business providers (tenant session) and independent providers (network portal).
 // The network is gated: while it is inactive nothing here can start a transaction, and the page says so.
 import { api, command } from "./api.js";
@@ -98,5 +99,6 @@ export async function networkView(ctx) {
   const root = el("div", { class: "stack" }, el("h1", {}, "เครือข่ายผู้ให้บริการ"));
   root.append(await providerPanels(io, refresh));
   root.append(await exchangeOrigin(ctx, refresh));
+  regroup(root, [{"id":"mine","label":"ผลงานและโปรไฟล์","titles":["ผลงานของฉัน","โปรไฟล์ผู้ให้บริการ","หลักฐานคุณวุฒิ"]},{"id":"jobs","label":"งานในเครือข่าย","titles":["งานที่เปิดให้เสนอราคา","งานที่ได้รับมอบหมาย","งานด่วนที่เปิด"]},{"id":"gov","label":"การระงับและอุทธรณ์","titles":["การระงับและการอุทธรณ์","ความรับผิดชอบ"]}]);
   return root;
 }

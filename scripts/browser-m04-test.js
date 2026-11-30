@@ -93,6 +93,7 @@ async function run() {
     await toastText(a, "บันทึกแล้ว");
     await a.getByRole("button", { name: "อนุมัติ", exact: true }).click();
     await toastText(a, "อนุมัติแม่แบบแล้ว");
+    await a.getByRole("tab", { name: /SLA และการผิด SLA/ }).click();
     await a.getByRole("button", { name: "สร้างนโยบาย SLA" }).click();
     d = dlg(a, "สร้างนโยบาย SLA");
     await d.getByLabel("ชื่อ", { exact: true }).fill("SLA ทดสอบ");
@@ -101,6 +102,7 @@ async function run() {
     await d.getByLabel("ยกระดับระดับ 1 หลังเกินกำหนด (นาที)").fill("15");
     await d.getByRole("button", { name: "บันทึก", exact: true }).click();
     await toastText(a, "บันทึกแล้ว");
+    await a.getByRole("tab", { name: /สัญญาและลูกค้าองค์กร/ }).click();
     await a.getByRole("button", { name: "สร้างสัญญา", exact: true }).click();
     d = dlg(a, "สร้างสัญญาบริการ");
     await d.getByLabel("ชื่อสัญญา").fill("สัญญาบำรุงรักษาทดสอบ");
@@ -133,6 +135,7 @@ async function run() {
     assert.equal(job.price_satang, 40000, "contract price applies through the same booking engine");
     await admin.query("UPDATE jobs SET sla_response_due_at=now()-interval '2 hours' WHERE id=$1", [job.id]);
     await nav(a, "สัญญาองค์กรและ SLA");
+    await a.getByRole("tab", { name: /SLA และการผิด SLA/ }).click();
     await a.getByRole("button", { name: "ตรวจสอบ SLA ตอนนี้" }).click();
     await a.getByText("ผิด SLA", { exact: false }).first().waitFor();
     await a.getByRole("cell", { name: "ตอบรับ", exact: true }).first().waitFor();
@@ -158,6 +161,7 @@ async function run() {
     await t.getByRole("cell", { name: "รอตรวจสอบ" }).waitFor();
     await noOverflow(t, "technician skills mobile");
     await nav(a, "ทักษะและทีมช่าง");
+    await a.getByRole("tab", { name: /^ใบรับรอง$/ }).click();
     await a.getByRole("button", { name: "ยืนยัน", exact: true }).click();
     d = dlg(a, "ยืนยันใบรับรอง (ตรวจเอกสารโดยเจ้าหน้าที่)");
     await d.getByLabel("บันทึกการตรวจสอบ").fill("ตรวจเอกสารต้นฉบับแล้ว (ข้อมูลทดสอบ)");

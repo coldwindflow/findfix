@@ -1,3 +1,4 @@
+import { regroup } from "./kit.js";
 // M05 Phase F (UI): service-level insights for the shop (dispatch, SLA, replacement, cancellation, claims, warranty). Every figure is computed from persisted records
 // and each section prints the definition it uses. A measurement the system does not record is shown as "not recorded", never as zero or an estimate.
 import { api } from "./api.js";
@@ -52,5 +53,6 @@ export async function insightsView(ctx) {
       tile("จะหมดอายุใน 30 วัน", a.warranty.expiring_within_30_days === null ? "ดูเมื่อเลือกทุกสาขา" : String(a.warranty.expiring_within_30_days))),
     Object.keys(a.warranty.requests_by_status).length ? list("คำขอตามสถานะ", ["สถานะ", "จำนวน"], kv(a.warranty.requests_by_status, wStatus)) : el("p", { class: "hint" }, "ไม่มีคำขอรับประกันในช่วงนี้"))));
   if (a.reviews) root.append(card("รีวิว", el("p", {}, a.reviews.published ? `รีวิวที่เผยแพร่ ${a.reviews.published} รายการ คะแนนเฉลี่ย ${a.reviews.average_rating}` : "ยังไม่มีรีวิวที่เผยแพร่ในช่วงนี้")));
+  regroup(root, [{"id":"dispatch","label":"การจ่ายงานและ SLA","titles":["การจ่ายงานให้ช่าง","SLA","การยกเลิกและการส่งต่อ"]},{"id":"quality","label":"เคลมและรีวิว","titles":["เคลมและข้อร้องเรียน","การรับประกัน","รีวิว"]}]);
   return root;
 }

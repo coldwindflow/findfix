@@ -1,5 +1,6 @@
 import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal, money, kpiTile } from "./ui.js";
 import { api, post, command } from "./api.js";
+import { chips } from "./kit.js";
 
 const kindName = { QUOTATION: "ใบเสนอราคา", INVOICE: "ใบแจ้งหนี้", TAX_INVOICE: "ใบกำกับภาษี", RECEIPT: "ใบเสร็จรับเงิน", CREDIT_NOTE: "ใบลดหนี้" };
 const statusName = { ISSUED: "ออกแล้ว", APPROVED: "อนุมัติแล้ว", REJECTED: "ปฏิเสธ", SUPERSEDED: "ถูกแทนที่", VOID: "ยกเลิก" };
@@ -216,7 +217,7 @@ export async function financeView(ctx) {
         kpiTile("✓", "green", "กำไรขั้นต้น 30 วัน", money(x.gross_profit_satang), "รายได้สุทธิหักต้นทุนที่บันทึก", () => { tab = "profit"; draw(); }));
     } catch { overview.hidden = true; }
   })();
-  const bar = el("div", { class: "row", role: "tablist" }, tabs.map(([key, label]) => el("button", { class: "btn small", role: "tab", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label)));
+  const bar = el("div", { class: "tabbar", role: "tablist" }, tabs.map(([key, label]) => el("button", { role: "tab", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label)));
   async function draw() {
     bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     try {
@@ -229,8 +230,17 @@ export async function financeView(ctx) {
   const tabs_ = {
     async documents() {
       const rows = await api("/documents");
-      return card("เอกสารทั้งหมด", el("div", { class: "stack" }, canManage ? button("＋ สร้างใบเสนอราคา", () => quotationForm(ctx, {}, refresh), "primary small") : null,
-        rows.length ? table(["เลขที่", "ประเภท", "ลูกค้า", "สถานะ", "ยอดรวม", "คงค้าง", ""], rows.map((r) => [r.number, kindName[r.kind], r.customer_name, statusName[r.status], money(r.total_satang), r.balance_satang === null ? "-" : money(r.balance_satang), button("เปิด", () => showDocument(r.id, ctx, refresh), "small")])) : empty("ยังไม่มีเอกสาร", "เอกสารที่ออกจะแสดงที่นี่")));
+      let kind = "all", term = "";
+      const out = el("div");
+      const search = el("input", { type: "search", class: "ld-search", placeholder: "ค้นหาเลขที่เอกสารหรือชื่อลูกค้า", "aria-label": "ค้นหาเอกสาร", oninput: (e) => { term = e.target.value.trim().toLowerCase(); paint(); } });
+      const chipBox = el("div");
+      function paint() {
+        chipBox.replaceChildren(chips("กรองประเภทเอกสาร", [{ value: "all", label: "ทั้งหมด", count: rows.length }, ...Object.keys(kindName).filter((k) => rows.some((r) => r.kind === k)).map((k) => ({ value: k, label: kindName[k], count: rows.filter((r) => r.kind === k).length }))], kind, (v) => { kind = v; paint(); }));
+        const shown = rows.filter((r) => (kind === "all" || r.kind === kind) && (!term || `${r.number} ${r.customer_name}`.toLowerCase().includes(term)));
+        out.replaceChildren(shown.length ? table(["เลขที่", "ประเภท", "ลูกค้า", "สถานะ", "ยอดรวม", "คงค้าง", ""], shown.map((r) => [r.number, kindName[r.kind], r.customer_name, statusName[r.status], money(r.total_satang), r.balance_satang === null ? "-" : money(r.balance_satang), button("เปิด", () => showDocument(r.id, ctx, refresh), "small")])) : empty(rows.length ? "ไม่พบเอกสารตามตัวกรอง" : "ยังไม่มีเอกสาร", rows.length ? "ลองเปลี่ยนประเภทหรือคำค้น" : "เอกสารที่ออกจะแสดงที่นี่"));
+      }
+      paint();
+      return card("เอกสารทั้งหมด", el("div", { class: "stack" }, canManage ? button("＋ สร้างใบเสนอราคา", () => quotationForm(ctx, {}, refresh), "primary") : null, search, chipBox, out));
     },
     async receivables() {
       const r = await api("/finance/receivables");

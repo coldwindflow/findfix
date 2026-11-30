@@ -1,3 +1,4 @@
+import { regroup } from "./kit.js";
 // M05 Phases A and E (UI): background automation status/settings/alerts/dead letters, and integration readiness (what is configured vs what has really worked).
 // Nothing here claims a provider is live from configuration alone: the server reports `live` only after a real provider outcome.
 import { api, command } from "./api.js";
@@ -67,5 +68,6 @@ export async function integrationsView(ctx) {
     row(h.active ? small("หมุนเวียนความลับ", () => dialog("หมุนเวียนความลับ", [field("ชื่ออ้างอิงกุญแจใหม่", "secret_ref", { pattern: "[A-Z][A-Z0-9_]{2,63}" })], (d) => command(`/integrations/webhooks/${h.id}/rotate`, d), "หมุนเวียน", refresh)) : null,
       h.active && h.previous_secret_ref ? small("เลิกใช้ความลับเดิม", async () => { await command(`/integrations/webhooks/${h.id}/retire-previous`, {}); toast("เลิกใช้ความลับเดิมแล้ว"); await refresh(); }) : null,
       h.active ? small("ปิด endpoint", () => confirmDialog("ปิด endpoint นี้?", "ผู้ให้บริการจะส่งผลการส่งมาที่นี่ไม่ได้อีก และกลับมาเปิดใหม่ไม่ได้ (ต้องสร้างใหม่)", "ปิด endpoint", async () => { await command(`/integrations/webhooks/${h.id}/deactivate`, {}); toast("ปิดแล้ว"); await refresh(); }), "danger") : null))))));
+  regroup(root, [{"id":"alerts","label":"การแจ้งเตือนงานค้าง","titles":["รายการแจ้งเตือนงานค้าง","ผลการทำงานล่าสุด","ข้อความที่ส่งไม่สำเร็จ"]},{"id":"policy","label":"นโยบายและช่องทาง","titles":["นโยบายของกิจการ","สถานะช่องทาง","ความสามารถที่ยังไม่เปิดใช้","Webhook"]}]);
   return root;
 }

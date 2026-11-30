@@ -1,3 +1,4 @@
+import { regroup } from "./kit.js";
 // M04 Phase B: corporate customers, service agreements, contract pricing, recurring maintenance, SLA, statements.
 import { api, command } from "./api.js";
 import { el, card, select, field, modal, form, toast, guard, dialog, list, row, small, opts, satang, baht, when, day, labelOf } from "./m04kit.js";
@@ -40,6 +41,7 @@ export async function b2bView(ctx) {
 
   root.append(list("รายงานลูกค้าองค์กร", ["ลูกค้า", "สัญญาที่ใช้งาน", "งานตามสัญญา", "เสร็จแล้ว", "SLA ผ่าน", ...(fin ? ["ยอดเรียกเก็บ", "ค้างชำระ"] : [])], report.map((r) => [r.name, r.active_agreements, r.contract_jobs, r.completed_jobs, r.sla_compliance_bp === null ? "-" : `${(r.sla_compliance_bp / 100).toFixed(1)}%`, ...(fin ? [baht(r.billed_satang), baht(r.outstanding_satang)] : [])]), "ยังไม่มีข้อมูล"));
   root.dataset.services = services.length;
+  regroup(root, [{"id":"contracts","label":"สัญญาและลูกค้าองค์กร","titles":["ลูกค้าองค์กร","สัญญาบริการ","แม่แบบสัญญา"]},{"id":"sla","label":"SLA และการผิด SLA","titles":["นโยบาย SLA","การผิด SLA"]},{"id":"maint","label":"บำรุงรักษา","titles":["รอบบำรุงรักษา"]},{"id":"reports","label":"รายงาน","titles":["รายงานลูกค้าองค์กร"]}]);
   return root;
 }
 function representativeDialog(customer, done) {

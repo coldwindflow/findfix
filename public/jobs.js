@@ -68,7 +68,7 @@ export async function jobs(ctx) {
       const byDay = new Map();
       for (const x of list) { const k = dayKeyOf(x.start_at, tz); byDay.set(k, [...(byDay.get(k) || []), x]); }
       return [...byDay].map(([k, items]) => el("section", { class: "job-day" },
-        el("h3", {}, k === today ? "วันนี้" : k === addDays(today, 1) ? "พรุ่งนี้" : thaiDate(k, { weekday: "long", day: "numeric", month: "long" }), el("small", {}, ` · ${items.length} งาน`)),
+        el("h2", {}, k === today ? "วันนี้" : k === addDays(today, 1) ? "พรุ่งนี้" : thaiDate(k, { weekday: "long", day: "numeric", month: "long" }), el("small", {}, ` · ${items.length} งาน`)),
         el("ul", { class: "agenda" }, items.map((x) => agendaItem(x, ctx, (job) => showJob(job.id, ctx))))));
     };
     out.replaceChildren(...(rows.length
@@ -824,16 +824,14 @@ export async function offers(ctx) {
       : empty("ยังไม่มีข้อเสนองาน", "เปิดความพร้อมรับงานแล้วกดรีเฟรชเพื่อตรวจสอบ"),
     button("รีเฟรช", () => ctx.navigate("offers"), "small"),
   );
+  const workDays = el("details", { class: "disclose" }, el("summary", {}, "ตั้งวันทำงานของฉัน"), day);
   return el(
     "div",
-    {},
+    { class: "stack offers-page" },
     head("งานด่วนและความพร้อม", "ตอบรับเฉพาะงานที่คุณพร้อมให้บริการ"),
-    el(
-      "div",
-      { class: "grid two-col" },
-      el("div", { class: "stack" }, list, day),
-      available,
-    ),
+    available,
+    list,
+    workDays,
   );
 }
 

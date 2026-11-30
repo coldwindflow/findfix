@@ -255,6 +255,7 @@ async function run() {
     // ---------------------------------------------------------------- 7. Inventory consumption feeds expenses and profit (UI)
     step = "inventory";
     await nav(ownerPage, "คลังและจัดซื้อ");
+    await ownerPage.getByRole("tab", { name: /สินค้าและคลัง/ }).click();
     await ownerPage.getByRole("button", { name: "＋ เพิ่มคลัง" }).click();
     await dialog(ownerPage, "เพิ่มคลัง/รถช่าง").getByLabel("ชื่อ").fill("คลังกลาง");
     await dialog(ownerPage, "เพิ่มคลัง/รถช่าง").getByRole("button", { name: "บันทึก", exact: true }).click();
@@ -266,6 +267,7 @@ async function run() {
     await itemDialog.getByLabel("แจ้งเตือนเมื่อเหลือไม่เกิน").fill("3");
     await itemDialog.getByRole("button", { name: "บันทึก", exact: true }).click();
     await ownerPage.getByText("เพิ่มสินค้าแล้ว").waitFor();
+    await ownerPage.getByRole("tab", { name: /^สต็อก/ }).click();
     await ownerPage.getByRole("button", { name: "＋ รับสินค้าเข้า" }).click();
     const receive = dialog(ownerPage, "รับสินค้าเข้าคลัง");
     await receive.getByLabel("จำนวน").fill("10");
@@ -312,10 +314,12 @@ async function run() {
     await techPage.getByText("ส่งคำขอลาแล้ว").waitFor();
     await noOverflow(techPage, "technician leave");
     await nav(ownerPage, "สาขาและกำลังคน");
+    await ownerPage.getByRole("tab", { name: /^กำลังคน/ }).click();
     await ownerPage.getByRole("button", { name: "อนุมัติ", exact: true }).first().click();
     await ownerPage.getByText("อนุมัติแล้ว วันดังกล่าวถูกปิดในตารางงาน").waitFor();
     assert.equal((await admin.query("SELECT status FROM leave_requests WHERE tenant_id=$1", [owner.tenant_id])).rows[0].status, "APPROVED");
     await ownerPage.getByText("กำลังคน 7 วันข้างหน้า").waitFor();
+    await ownerPage.getByRole("tab", { name: /^สาขา/ }).click();
     const ownerBranches = await ownerPage.locator("#main").innerText();
     assert.ok(ownerBranches.includes("สาขาบางนา") && ownerBranches.includes("สาขาลาดพร้าว"), ownerBranches.slice(0, 600));
     await noOverflow(ownerPage, "branches desktop");

@@ -1,4 +1,5 @@
 import { el, button, card, empty, toast, select, table, datetime, field, form, modal, money } from "./ui.js";
+import { regroup } from "./kit.js";
 import { api, command } from "./api.js";
 import { termsCards, requestPlanChange } from "./terms.js";
 
@@ -49,5 +50,6 @@ export async function subscriptionView(ctx) {
         m = modal("ให้สิทธิ์ทีมสนับสนุน", form([field("รหัสผู้ใช้แพลตฟอร์ม (UUID)", "platform_user"), field("จำนวนชั่วโมง (1-168)", "hours", { type: "number", min: 1, max: 168, value: 24 })], async (data) => { await command("/support-grants", { platform_user: data.platform_user, hours: Number(data.hours) }); m.close(); toast("ให้สิทธิ์แล้ว"); await refresh(); }));
       }, "small"))));
   }
+  regroup(root, [{"id":"plan","label":"แพ็กเกจและการใช้งาน","titles":["สถานะแพ็กเกจ","การใช้งานเทียบกับขีดจำกัด","ฟีเจอร์ในแพ็กเกจ"]},{"id":"change","label":"เปลี่ยนแพ็กเกจ","titles":["เปลี่ยนแพ็กเกจ"]},{"id":"billing","label":"ใบแจ้งหนี้และประวัติ","titles":["ใบแจ้งหนี้ค่าบริการ","ประวัติแพ็กเกจ"]},{"id":"support","label":"สิทธิ์ทีมสนับสนุน","titles":["การเข้าถึงของทีมสนับสนุน"]}]);
   return root;
 }

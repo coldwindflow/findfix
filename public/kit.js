@@ -29,7 +29,11 @@ export function chips(label, options, value, onChange) {
 }
 
 // Tabs with lazily built panels. items: [{id,label,build:()=>Node|Promise<Node>, badge?}]
+// The selected tab is remembered per page and tab set, so a save that re-renders the page keeps you where you were.
+const tabMemory = new Map();
 export function tabs(items, initial = items[0].id, onChange) {
+  const memKey = (document.querySelector("#main")?.dataset.view || "") + ":" + items.map((i) => i.id).join(",");
+  if (tabMemory.has(memKey) && items.some((i) => i.id === tabMemory.get(memKey))) initial = tabMemory.get(memKey);
   const bar = el("div", { class: "tabbar", role: "tablist" });
   const panel = el("div", { class: "tab-panel", role: "tabpanel", tabindex: 0 });
   const built = new Map();
@@ -46,6 +50,7 @@ export function tabs(items, initial = items[0].id, onChange) {
     } catch (e) {
       if (mine === token) panel.replaceChildren(el("div", { class: "notice error", role: "alert" }, e.message, " ", button("ลองอีกครั้ง", () => { built.delete(id); show(id); }, "small")));
     }
+    tabMemory.set(memKey, id);
     onChange?.(id);
   }
   for (const i of items)
@@ -113,4 +118,26 @@ export function agendaItem(j, ctx, open, { showDate = false, history = false } =
       el("div", { class: "ag-meta" }, el("span", {}, j.customer_name || "ลูกค้า"), history ? null : el("span", { class: unassigned ? "ag-tech none" : "ag-tech" }, j.technician_name || "รอจัดช่าง")),
       el("small", { class: "hint" }, history ? `${money(j.price_satang || 0)} · ${channelLabel(j.source)}` : `${time(j.start_at, tz)}–${time(end, tz)} · ${j.duration_min} นาที · เผื่อเดินทาง ${j.buffer_min ?? 0} นาที · ${channelLabel(j.source)}`)),
     el("div", { class: "ag-side" }, badge(j.state), button("ดูงาน", () => open(j), canAssign ? "small primary" : "small")));
+}
+
+// Progressive disclosure for module pages built as a stack of cards: moves the cards whose heading starts with one of the given titles
+// into tabs (all handlers stay attached); everything else (hints, KPI strips) stays above. Does nothing unless two or more groups have content.
+export function regroup(root, groups, initial, { deep = false } = {}) {
+  const titleOf = (n) => n.querySelector?.("h2")?.textContent?.trim() || "";
+  const buckets = groups.map((g) => ({ ...g, nodes: [] }));
+  const pool = deep ? [...root.querySelectorAll(".card")].filter((c) => !c.parentElement.closest(".card")) : [...root.children];
+  for (const n of pool) {
+    const t = titleOf(n);
+    if (!t || !n.classList?.contains("card")) continue;
+    const b = buckets.find((g) => g.titles.some((x) => t.startsWith(x)));
+    if (b) b.nodes.push(n);
+  }
+  const live = buckets.filter((b) => b.nodes.length);
+  if (live.length < 2) return root;
+  const parents = new Set();
+  live.forEach((b) => b.nodes.forEach((n) => { if (n.parentElement && n.parentElement !== root) parents.add(n.parentElement); n.remove(); }));
+  for (let p of parents) while (p && p !== root && !p.children.length) { const up = p.parentElement; p.remove(); p = up; }
+  const t = tabs(live.map((b) => ({ id: b.id, label: b.label, badge: b.nodes.length > 1 ? b.nodes.length : undefined, build: () => el("div", { class: "stack" }, b.nodes) })), initial && live.some((b) => b.id === initial) ? initial : live[0].id);
+  root.append(t.node);
+  return root;
 }

@@ -27,7 +27,7 @@ import {
 import { api, post, command } from "./api.js";
 import { showJob } from "./jobs.js";
 import { dispatchBoard } from "./scheduler.js";
-import { tabs, facts } from "./kit.js";
+import { tabs, facts, regroup } from "./kit.js";
 export const head = (title, subtitle, action) =>
   el(
     "div",
@@ -276,7 +276,7 @@ export async function catalog(ctx) {
   const hm = (m) => (m ? `${m} นาที` : "กำหนดตามงาน");
   const serviceCards = () => services.length
     ? el("div", { class: "svc-grid" }, services.map((s) => el("article", { class: `svc-card${s.active ? "" : " off"}` },
-        el("div", { class: "row spread" }, el("h3", {}, s.name), el("span", { class: `badge ${s.active ? "green" : "gray"}` }, s.active ? "เปิดให้จอง" : "ปิดรับจอง")),
+        el("div", { class: "row spread" }, el("h2", {}, s.name), el("span", { class: `badge ${s.active ? "green" : "gray"}` }, s.active ? "เปิดให้จอง" : "ปิดรับจอง")),
         el("div", { class: "svc-price" }, money(s.price_satang), el("small", {}, " / หน่วย")),
         facts([["หน่วยแรก", hm(s.first_min)], ["หน่วยถัดไป", hm(s.additional_min)]]),
         el("div", { class: "row" }, button("แก้ไข", () => edit(s), "small")))))
@@ -639,7 +639,7 @@ export async function settings(ctx) {
       },
     );
   }
-  return el(
+  const page = el(
     "div",
     {},
     head(
@@ -807,4 +807,8 @@ export async function settings(ctx) {
       ),
     ),
   );
+  return regroup(page, [
+    { id: "business", label: "ข้อมูลกิจการ", titles: ["ข้อมูลกิจการ", "สาขา"] },
+    { id: "booking", label: "การจองและพื้นที่", titles: ["เปิด / ปิดการจอง", "เขตบริการจากพิกัด"] },
+    { id: "history", label: "ประวัติการทำรายการ", titles: ["ประวัติการทำรายการ"] }], undefined, { deep: true });
 }

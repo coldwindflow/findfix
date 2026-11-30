@@ -1,3 +1,4 @@
+import { regroup } from "./kit.js";
 import { el, button, card, empty, select, table, field, money } from "./ui.js";
 import { api } from "./api.js";
 
@@ -66,5 +67,6 @@ export async function analyticsView(ctx) {
     tile("นัดบริการเกินกำหนด", String(a.reminders.overdue)), tile("ครบกำหนดใน 30 วัน", String(a.reminders.next_30_days)))));
   root.append(card("การใช้วัสดุจากคลัง", a.inventory.items.length ? table(["สินค้า", "จำนวน", ...(fin ? ["มูลค่า"] : [])], a.inventory.items.map((i) => [`${i.sku} ${i.name}`, `${i.qty} ${i.unit}`, ...(fin ? [money(i.value_satang)] : [])])) : empty("ยังไม่มีการเบิกวัสดุเข้างานในช่วงนี้", "")));
   root.append(card("ผลงานรายสาขา", a.branches.length ? table(["สาขา", "งาน", "เสร็จสิ้น", "ยกเลิก", ...(fin ? ["รายได้สุทธิ", "กำไรขั้นต้น"] : [])], a.branches.map((b) => [b.name, b.jobs, b.completed, b.cancelled, ...(fin ? [money(b.revenue_satang), money(b.gross_profit_satang)] : [])])) : empty("ยังไม่มีสาขา", "เพิ่มสาขาในหน้าสาขาและกำลังคน")));
+  regroup(root, [{"id":"money","label":"การเงิน","titles":["การเงิน"]},{"id":"ops","label":"งานและช่าง","titles":["งานและการจอง","ภาระงานช่าง","บริการยอดนิยม"]},{"id":"cust","label":"ลูกค้าและหลังการขาย","titles":["ลูกค้าและหลังการขาย"]}]);
   return root;
 }

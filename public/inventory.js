@@ -1,4 +1,5 @@
 import { el, button, card, empty, toast, select, table, datetime, field, form, modal, money } from "./ui.js";
+import { regroup } from "./kit.js";
 import { api, command } from "./api.js";
 import { toSatang } from "./finance.js";
 
@@ -97,5 +98,6 @@ export async function inventoryView(ctx) {
     suppliers.length ? table(["ชื่อ", "ติดต่อ"], suppliers.map((s) => [s.name, s.contact || "-"])) : empty("ยังไม่มีซัพพลายเออร์", "รายชื่อนี้เป็นของกิจการคุณเอง ไม่เกี่ยวกับเครือข่ายภายนอก"))));
 
   root.append(card("ประวัติการเคลื่อนไหวล่าสุด", movements.length ? table(["เวลา", "ประเภท", "สินค้า", "คลัง", "จำนวน", ...(fin ? ["มูลค่า"] : []), "เหตุผล/อ้างอิง"], movements.map((m) => [datetime(m.created_at), moveName[m.kind] || m.kind, `${m.sku} ${m.item_name}`, m.location_name, (Number(m.qty_delta) > 0 ? "+" : "") + qtyText(m.qty_delta), ...(fin ? [baht(m.value_delta_satang)] : []), m.reason || m.reference || "-"])) : empty("ยังไม่มีการเคลื่อนไหว", "ทุกการรับ เบิก โอน และปรับยอดจะถูกบันทึกถาวรที่นี่")));
+  regroup(root, [{"id":"stock","label":"สต็อก","titles":["สินค้าใกล้หมด","สต็อกคงเหลือ","ประวัติการเคลื่อนไหว"]},{"id":"items","label":"สินค้าและคลัง","titles":["สินค้า","คลังและรถช่าง"]},{"id":"buy","label":"จัดซื้อ","titles":["ใบสั่งซื้อ","ซัพพลายเออร์"]}]);
   return root;
 }

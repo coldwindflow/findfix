@@ -217,6 +217,7 @@ async function run() {
     await a.getByRole("button", { name: "หยุดทันที" }).click();
     await a.getByRole("cell", { name: "หยุดฉุกเฉิน", exact: true }).waitFor();
     assert.equal((await admin.query("SELECT status FROM campaigns WHERE tenant_id=$1", [owner.tenant_id])).rows[0].status, "KILLED");
+    await a.getByRole("tab", { name: /พันธมิตรและรางวัล/ }).click();
     await a.getByText("รางวัลและค่าตอบแทน (ยังไม่เปิดใช้)").first().waitFor();
     await a.getByRole("button", { name: "ร่างนโยบาย" }).click();
     const pol = dlg(a, "ร่างนโยบายรางวัล");

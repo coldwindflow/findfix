@@ -1,4 +1,5 @@
 import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal } from "./ui.js";
+import { regroup } from "./kit.js";
 import { api, command } from "./api.js";
 
 const reqStatus = { OPEN: "รอตรวจสอบ", INSPECTING: "กำลังตรวจสอบ", APPROVED: "อนุมัติ", REJECTED: "ปฏิเสธ", RESOLVED: "แก้ไขแล้ว" };
@@ -113,5 +114,6 @@ export async function serviceView(ctx) {
     const active = services.filter((s) => s.active);
     root.append(rulesCard(active, rules, refresh), policiesCard(active, policies, refresh));
   }
+  regroup(root, [{"id":"warranty","label":"ใบรับประกัน","titles":["ใบรับประกัน","เรื่องแจ้งรับประกัน"]},{"id":"schedule","label":"รอบบริการ","titles":["รอบบริการ"]},{"id":"policy","label":"นโยบายรับประกัน","titles":["นโยบายการรับประกัน"]}]);
   return root;
 }

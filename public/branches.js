@@ -1,4 +1,5 @@
 import { el, button, card, empty, toast, select, check, table, datetime, field, form, modal } from "./ui.js";
+import { regroup } from "./kit.js";
 import { api, command } from "./api.js";
 
 const send = (path, method, body) => api(path, { method, body });
@@ -74,5 +75,6 @@ export async function branchesView(ctx) {
   for (const r of avail) (byTech.get(r.technician_id) ?? byTech.set(r.technician_id, { name: r.name, days: [] }).get(r.technician_id)).days.push(r);
   const dates = [...new Set(avail.map((r) => r.date))];
   root.append(card("กำลังคน 7 วันข้างหน้า", byTech.size ? table(["ช่าง", ...dates.map(dayText)], [...byTech.values()].map((t) => [t.name, ...t.days.map((d) => (d.holiday ? "วันหยุด" : d.on_leave ? "ลา" : d.unavailable ? "ไม่พร้อม" : `${d.jobs} งาน`))])) : empty("ยังไม่มีช่าง", "")));
+  regroup(root, [{"id":"branches","label":"สาขา","titles":["สาขา","สิทธิ์ตามสาขา"]},{"id":"people","label":"กำลังคน","titles":["กำลังคน 7 วัน","การลาและวันไม่พร้อม"]},{"id":"holidays","label":"วันหยุด","titles":["วันหยุดของร้าน"]}]);
   return root;
 }

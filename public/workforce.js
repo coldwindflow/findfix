@@ -1,3 +1,4 @@
+import { regroup } from "./kit.js";
 // M04 Phase C: skills, service requirements, certifications (manual verification), teams, workload and performance evidence.
 import { api, command } from "./api.js";
 import { el, select, field, dialog, list, row, small, opts, day, when, toast } from "./m04kit.js";
@@ -36,5 +37,6 @@ export async function workforceView(ctx) {
   root.append(list("ภาระงาน 30 วันที่ผ่านมา", ["ช่าง", "งาน", "นาทีที่จอง", "นาทีที่ทำงานได้", "การใช้เวลา"], load.rows.map((r) => [r.name, r.jobs, r.booked_minutes, r.available_minutes, bp(r.utilization_bp)]), "ไม่มีข้อมูล"));
   root.append(list("หลักฐานผลงาน (ข้อเท็จจริง ไม่ใช่คะแนน)", ["ช่าง", "รับงาน", "เสร็จ", "ยกเลิก", "คำขอรับประกัน", "ผิด SLA", "ใบรับรองที่ใช้ได้"], perf.rows.map((r) => [r.name, r.assigned, r.completed, r.cancelled, r.warranty_requests, r.sla_breaches, r.valid_certifications]), "ไม่มีข้อมูล"));
   void when; void day;
+  regroup(root, [{"id":"skills","label":"ทักษะ","titles":["รายการทักษะ","ทักษะรายช่าง"]},{"id":"certs","label":"ใบรับรอง","titles":["ใบรับรองและการตรวจสอบ"]},{"id":"teams","label":"ทีมและภาระงาน","titles":["ทีม","ภาระงาน","หลักฐานผลงาน"]}]);
   return root;
 }

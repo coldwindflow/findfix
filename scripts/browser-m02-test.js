@@ -81,10 +81,12 @@ async function run() {
     await ownerPage.getByText("ต้องกรอกชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีให้ครบก่อนเปิดใช้ VAT").waitFor();
     await ownerPage.getByLabel("จดทะเบียนภาษีมูลค่าเพิ่ม (ออกใบกำกับภาษี)").uncheck();
     await nav(ownerPage, "หลังการขาย");
+    await ownerPage.getByRole("tab", { name: /นโยบายรับประกัน/ }).click();
     const policy = ownerPage.locator(`[data-policy-service="${svc.id}"]`);
     await policy.getByLabel("ความคุ้มครอง").fill("รับประกันค่าแรงและอะไหล่ที่เปลี่ยน");
     await policy.getByRole("button", { name: "บันทึกนโยบาย" }).click();
     await ownerPage.getByText("บันทึกนโยบายแล้ว").waitFor();
+    await ownerPage.getByRole("tab", { name: /รอบบริการ/ }).click();
     const rule = ownerPage.locator(`[data-rule-service="${svc.id}"]`);
     await rule.getByLabel("ทุกกี่วัน").fill("90");
     await rule.getByLabel("เตือนล่วงหน้า (วัน คั่นด้วยจุลภาค)").fill("7,1");
