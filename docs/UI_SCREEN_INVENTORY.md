@@ -63,3 +63,31 @@ Material differences and reasons (the reference shows illustrative data; none of
 4. **Booking**: reference has four steps and a month calendar. Here three steps (services and location, date and time, confirm) with a 14-day date strip plus the native date field, slot chips and a summary; dynamic price, quantity, duration, equipment and validation are the server's.
 5. **Hero**: reference carries marketing claims and a photo. Here a text hero with the business name and a booking button; no unverified claims.
 6. **Logo**: the original FindFix logo file (assets/findfix-logo.jpeg) is used directly; nothing was redrawn.
+
+## FINDFIX-MP-001: multi-provider Marketplace (customer)
+
+New customer entry: `/marketplace.html` (hash routes). It is a separate product from the tenant customer app: a network session (X-Actor: network), no business membership. All screens are built on existing APIs; nothing was rewritten in the backend and no migration was added.
+
+| Screen | Route | Classification | Data source / behaviour |
+|---|---|---|---|
+| Discovery home | `#/` | **COMPLETE** | `GET /api/public/providers` (approved public projection): search, region, verified-only, category (client-side), category illustrations, provider cards. Closed notice while the directory switch is off |
+| Provider profile | `#/p/:slug` | **COMPLETE** | `GET /api/public/providers/:slug`: categories, moderated portfolio with approved images, review summary only when real reviews exist, manually verified qualifications, report action; request button only for manually verified providers |
+| Request a quotation | `#/new` | **COMPLETE** | `POST /api/consumer/requests` (channel MARKETPLACE); requires a consumer network session and the network switch |
+| My requests, quotation comparison, selection | `#/requests`, `#/requests/:id` | **COMPLETE** | `/api/consumer/requests`, `/quotes` (lowest price and shortest duration flags, verification, completed and upheld-complaint facts), `/select` (the award) |
+| Selected job | `#/e/:id` | **COMPLETE** | `GET /api/consumer/engagements/:id`: status, provider, price, responsibility snapshot count |
+| Account, sign-in, sign-up | `#/account` | **COMPLETE** | `/api/network/register|login|logout|session` (existing network identity; authentication code unchanged) |
+
+Reused capabilities (implemented and unchanged): public provider directory and profiles (M06/M07), moderation of profiles and portfolio images, manual-review verification, provider eligibility (only manually verified providers may quote), quotation and award engine, responsibility snapshots, scheduling of an awarded job into the provider's own authoritative calendar with source MARKETPLACE and job lineage, fair exposure (directory ordered by publication time then name; no ranking by payment), the per-tenant Marketplace channel switch, consumer claims in the network portal.
+
+Gated (closed by default, verified closed in the journey): platform `network_active`, platform `public_directory_active`, per-tenant `tenant_channels` MARKETPLACE (scheduling returns CHANNEL_INACTIVE until the tenant switch is on).
+
+Not available and why (exact dependencies):
+
+1. **Price list per provider and service variants / equipment type / capacity / quantity at request time**: the request model (`service_requests`) has only category, title, free-text description, region, preferred date/window and contact. Structured fields need a schema and API change plus a policy decision; prices come only from quotations. The tenant booking engine (variants, equipment, quantity, dynamic duration and price) is unchanged and remains the booking path for a customer's own business.
+2. **Live availability and instant booking across providers**: awarded jobs are scheduled by the provider in its own calendar; there is no cross-tenant availability API and none was invented.
+3. **Request addressed to one provider**: requests are open to every eligible provider matching category and region; there is no target-provider column.
+4. **Favourites**: no persistence exists; no button was added.
+5. **Individual review texts**: the public projection exposes count and average only.
+6. **Service photography for categories**: original category illustrations are used and labelled as illustrations; provider photos come only from the moderated portfolio. No external images are hot-linked.
+7. **Secure tracking links, repeat booking, documents and warranty for network jobs**: those exist for tenant jobs (OWN and tenant-scheduled) but are not exposed to a network consumer; claims are reachable through the network portal.
+8. **Entry points**: the page is not linked from the tenant apps or the public website; linking it is a release decision.
