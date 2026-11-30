@@ -85,3 +85,9 @@ M07 FINAL CHECKPOINT (2026-11-29): milestone/07-release-hardening complete local
 ## FINDFIX-SEC-001 takeover checkpoint
 
 Local remediation began at fa02f05 on fix/independent-review-remediation. Migration 053 and application changes span N0, privileged operations, identity erasure, key rotation, tracking, webhook trust, policy approval and static shell caching. Acceptance requires another reviewer. Evidence is under C:/Projects/FindFix-Review-Evidence/SEC-001. All external gates remain closed.
+
+## FINDFIX-SEC-001 reviewer handoff, 2026-11-30
+
+Final implementation `5e366e5`. Code and test checkpoint `bc0fd66`. Migration 053 includes a rollback for schema rehearsal. Legacy credential revocations, erasure cleanup and withdrawal of unsupported verification claims intentionally survive rollback. Restore old backups into isolation, apply the repaired schema and recheck revoked links before serving requests. Reapplication of pre-053 authorization functions requires the environment to remain isolated.
+
+Source and runtime evidence, original finding IDs and distinct release gates are in [the SEC-001 report](docs/SEC001_REMEDIATION.md). Preserve the REVIEW-002 originals. The next approval belongs to the designated separate reviewer. No external gate was activated. Historic entries about missing V3.5 kit or absent dispatch load measurements describe their checkpoint date.

@@ -34,3 +34,17 @@ M07 readiness matrices (2026-11-29). Legend: IMPL = implemented locally; LOCAL =
 | G0-G3 paid SaaS | partial (manual billing only) | yes (manual) | prices, tax-document go-live review, PSP/accounting approval and sandbox reconciliation (T40 incomplete), real_billing_enabled, independent review of 028/031/049/052, restore rehearsal in the target environment. |
 | Transactional marketplace (awards, managed, job exchange, escrow/custody) | partial (local, inactive) | yes (synthetic) | legal/PSP/contract/labor/consumer approvals, KYC process, network_active, dispatch/award/exchange load tests (NOT RUN), independent review of 037-042; no escrow or custody exists. |
 Common blockers: independent review of M01-M07 (none performed), remote CI, production deployment and topology, penetration test, real-device and screen-reader testing, off-host/PITR recovery proof. M07 makes no production-readiness claim.
+
+## SEC-001 release disposition, 2026-11-30
+
+This entry updates the checkpoint-era matrices above. The independent M01–M04 review withheld acceptance. Codex subsequently implemented remediation and reviewed M05–M07 on the combined descendant. Claude Code or another separate reviewer must verify the resulting changes. DOC-003-R1 has been reconciled against the supplied archive. Local dispatch, provider-award and exchange races now have measurements.
+
+| Gate | Status | Still required |
+|---|---|---|
+| N0 prelaunch | CLOSED | Security retest, Founder privacy/legal basis, minimal fields, retention/deletion, anti-spam, marketing notice, scope/budget and approved contact-verification provider. |
+| N1 public network | CLOSED | Independent projection and moderation retest, identity/verification process, image and exposure rules, area readiness. |
+| N2 free tools | CLOSED | Free capability and quota decisions, terms, security/calendar sign-off, physical-device UAT and target restore. |
+| G0–G3 paid SaaS | CLOSED | Paid validation, prices, quotas, tax/accounting, consent, real PSP sandbox reconciliation at T40 and required operational approvals. |
+| Transactional marketplace | CLOSED | Network/security retest, fulfillment, dispute, contract, labor, privacy and PSP approvals. |
+
+Remote CI, off-host restore, PITR, real-device and screen-reader validation remain unverified. The local synthetic evidence does not activate any external channel. Detailed evidence and reviewer handoff are in [SEC001_REMEDIATION.md](docs/SEC001_REMEDIATION.md).
