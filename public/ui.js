@@ -302,3 +302,21 @@ export function siteCoordinates(data) {
 
 export const channelLabel = (source) =>
   ({ OWN: "ร้านรับงานเอง", MARKETPLACE: "ตลาดกลาง FindFix", FINDFIX_MANAGED: "FindFix จัดการให้", JOB_EXCHANGE: "รับงานต่อจากเครือข่าย" })[source] || source;
+// Small monochrome line icons (inline SVG, currentColor) so icons look the same on every device; decorative, hidden from assistive technology.
+const ICONS = {
+  bell: "M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0",
+  bolt: "M13 2 4 14h7l-1 8 9-12h-7z",
+  snow: "M12 2v20M4.9 7l14.2 10M4.9 17 19.1 7M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5",
+  wrench: "M14.7 6.3a4 4 0 0 0 5 5L22 13.6 13.6 22l-3.3-3.3-6-6L6.3 10.7zM2 22l4-4",
+  home: "M3 11 12 3l9 8M5 10v10h14V10",
+  plug: "M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0zM12 17v5",
+  spark: "M12 3l2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7z",
+};
+export const icon = (name) => {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "20"); svg.setAttribute("height", "20"); svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.8"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
+  const p = document.createElementNS(ns, "path"); p.setAttribute("d", ICONS[name] || ICONS.spark); svg.append(p);
+  return svg;
+};

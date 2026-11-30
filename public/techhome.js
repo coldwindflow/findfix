@@ -4,7 +4,7 @@
 // Nothing here is simulated: counts, states, times and offers come from the API; a state that the API cannot tell us (for example urgent readiness) is not displayed.
 import { showJob } from "./jobs.js";
 import { api } from "./api.js";
-import { el, card, empty, badge, datetime, channelLabel, button, time } from "./ui.js";
+import { el, card, empty, badge, datetime, channelLabel, button, time, icon } from "./ui.js";
 
 const closed = new Set(["ACCEPTED", "CANCELLED"]);
 const running = new Set(["EN_ROUTE", "IN_PROGRESS", "PAUSED", "COMPLETION_SUBMITTED"]);
@@ -55,15 +55,15 @@ export async function techHomeView(ctx) {
     el("span", { class: "avatar", "aria-hidden": true }, ctx.session.name.slice(0, 1)),
     el("div", {}, el("p", { class: "hint" }, dayLabel(today)), el("h1", {}, `สวัสดี ${ctx.session.name}`),
       current && running.has(current.state) ? el("span", { class: "status-chip busy" }, "กำลังให้บริการ") : el("span", { class: "status-chip" }, "ไม่มีงานที่กำลังทำ")),
-    el("button", { type: "button", class: "bell", "aria-label": unread ? `การแจ้งเตือน ${unread} รายการที่ยังไม่อ่าน` : "การแจ้งเตือน", onclick: () => ctx.navigate("notifications") }, "🔔", unread ? el("span", { class: "dot", "aria-hidden": true }, String(Math.min(unread, 99))) : null)));
+    el("button", { type: "button", class: "bell", "aria-label": unread ? `การแจ้งเตือน ${unread} รายการที่ยังไม่อ่าน` : "การแจ้งเตือน", onclick: () => ctx.navigate("notifications") }, icon("bell"), unread ? el("span", { class: "dot", "aria-hidden": true }, String(Math.min(unread, 99))) : null)));
   root.append(el("div", { class: "metric-strip", role: "group", "aria-label": "สรุปงานของฉัน" },
     el("div", { class: "m" }, el("strong", {}, String(todays.length)), el("span", {}, "งานวันนี้")),
     el("div", { class: "m" }, el("strong", {}, String(upcoming.length)), el("span", {}, "งานรอทำ")),
     el("div", { class: "m" }, el("strong", {}, String(doneToday)), el("span", {}, "เสร็จวันนี้")),
     el("div", { class: "m" }, el("strong", {}, String(history.length)), el("span", {}, "เสร็จทั้งหมด"))));
   root.append(current ? featured(current, open) : card("งานถัดไป", empty("ยังไม่มีงานที่รอ", "เมื่อมีงานมอบหมายหรือมีข้อเสนองาน จะแสดงที่นี่")));
-  if (pending.length) root.append(el("button", { type: "button", class: "offer-banner", onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, "⚡"), el("span", {}, el("strong", {}, "มีข้อเสนองานรอตอบ"), el("span", {}, `${pending.length} งาน · ตอบรับก่อนหมดเวลา`))));
-  else root.append(el("button", { type: "button", class: "offer-banner", onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, "⚡"), el("span", {}, el("strong", {}, "ความพร้อมรับงานด่วน"), el("span", {}, "ตั้งค่าว่าพร้อมรับงานด่วนหรือไม่ · ไม่มีข้อเสนอรอตอบ"))));
+  if (pending.length) root.append(el("button", { type: "button", class: "offer-banner", onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, icon("bolt")), el("span", {}, el("strong", {}, "มีข้อเสนองานรอตอบ"), el("span", {}, `${pending.length} งาน · ตอบรับก่อนหมดเวลา`))));
+  else root.append(el("button", { type: "button", class: "offer-banner", onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, icon("bolt")), el("span", {}, el("strong", {}, "ความพร้อมรับงานด่วน"), el("span", {}, "ตั้งค่าว่าพร้อมรับงานด่วนหรือไม่ · ไม่มีข้อเสนอรอตอบ"))));
   root.append(el("section", { class: "stack", "aria-labelledby": "next-title" }, el("div", { class: "row spread" }, el("h2", { id: "next-title" }, "งานถัดไป"), button("ดูทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
     others.length ? el("ul", { class: "next-list" }, others.map((j) => jobItem(j, open))) : el("p", { class: "hint" }, "ไม่มีงานอื่นที่รอ")));
   // Today's timeline from real start times.

@@ -26,13 +26,14 @@ import {b2bView} from "./b2b.js";
 import {workforceView} from "./workforce.js";
 import {claimsView} from "./claims.js";
 import {networkView} from "./network.js";
+import { customerHomeView } from "./customerhome.js";
 import {techHomeView, techCalendarView, techProfileView} from "./techhome.js";
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); // installable shell; no offline writes
 import {automationView, integrationsView} from "./automation.js";
 import {growthView} from "./growth.js";
 import {insightsView} from "./insights.js";
 import {repHomeView, repJobsView, repAssetsView, repBillingView, repActivityView, corporateView} from "./rep.js";
-const views = {techhome:techHomeView,techcalendar:techCalendarView,techprofile:techProfileView,automation:automationView,integrations:integrationsView,growth:growthView,insights:insightsView,rep:repHomeView,repjobs:repJobsView,repassets:repAssetsView,repbilling:repBillingView,repactivity:repActivityView,corporate:corporateView,b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+const views = {custhome:customerHomeView,techhome:techHomeView,techcalendar:techCalendarView,techprofile:techProfileView,automation:automationView,integrations:integrationsView,growth:growthView,insights:insightsView,rep:repHomeView,repjobs:repJobsView,repassets:repAssetsView,repbilling:repBillingView,repactivity:repActivityView,corporate:corporateView,b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -53,7 +54,7 @@ const labels = {
   team: ["♧", "ทีมช่าง"],
   settings: ["⚙", "ตั้งค่ากิจการ"],
   booking: ["＋", "จองบริการ"],
-  locations: ["⌂", "ข้อมูลและสถานที่"],
+  locations: ["☺", "ข้อมูลและสถานที่"],
   offers: ["◷", "งานด่วนที่เสนอ"],
   notifications: ["◔", "การแจ้งเตือน"],
   finance: ["฿", "การเงินและเอกสาร"],
@@ -69,6 +70,7 @@ const labels = {
   workforce: ["✦", "ทักษะและทีมช่าง"],
   claims: ["⚑", "เคลมและข้อร้องเรียน"],
   network: ["⛓", "เครือข่ายผู้ให้บริการ"],
+  custhome: ["⌂", "หน้าหลัก"],
   techhome: ["⌂", "หน้าแรกช่าง"],
   techcalendar: ["▦", "ปฏิทิน"],
   techprofile: ["☺", "โปรไฟล์"],
@@ -138,7 +140,7 @@ const menus = {
   ],
   dispatcher: ["dashboard", "calendar", "jobs", "business", "team", "finance", "service", "branches", "inventory", "analytics", "b2b", "workforce", "claims", "network", "insights", "automation", "growth", "corporate", "notifications"],
   technician: ["techhome", "jobs", "techcalendar", "techprofile", "offers", "leave", "inventory", "workforce", "notifications"],
-  customer: ["booking", "jobs", "documents", "service", "claims", "locations", "notifications"],
+  customer: ["custhome", "booking", "jobs", "locations", "documents", "service", "claims", "notifications"],
   accountant: ["dashboard", "finance", "inventory", "analytics", "subscription", "automation", "notifications"],
   representative: ["rep", "repjobs", "repassets", "repbilling", "documents", "claims", "repactivity"],
 };
@@ -189,7 +191,7 @@ const navigationGroups = [
 ];
 const personalNavigation = {
   technician: { primary: ["techhome", "jobs", "techcalendar", "techprofile"], label: "Partner" },
-  customer: { primary: ["booking", "jobs", "service", "locations"], label: "ลูกค้า" },
+  customer: { primary: ["custhome", "booking", "jobs", "locations"], label: "ลูกค้า" },
 };
 function appNavigation(menu, personal) {
   const pick = key => el("button", { "data-nav": key, onclick: () => navigate(key) },
