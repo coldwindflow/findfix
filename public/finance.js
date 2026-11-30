@@ -1,4 +1,4 @@
-import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal, money, kpiTile } from "./ui.js";
+import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal, money, kpiTile, icon } from "./ui.js";
 import { api, post, command } from "./api.js";
 import { chips } from "./kit.js";
 
@@ -284,8 +284,19 @@ export async function financeView(ctx) {
 // Customer view: own quotations, invoices, receipts.
 export async function documentsView(ctx) {
   const rows = await api("/documents");
-  const root = el("div", { class: "stack" }, el("h1", {}, "เอกสารของฉัน"));
   const refresh = () => ctx.navigate("documents");
-  root.append(rows.length ? card("ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จ", table(["เลขที่", "ประเภท", "สถานะ", "ยอดรวม", "คงค้าง", ""], rows.map((r) => [r.number, kindName[r.kind], statusName[r.status], money(r.total_satang), r.balance_satang === null ? "-" : money(r.balance_satang), button("เปิด", () => showDocument(r.id, ctx, refresh), "small")]))) : card("เอกสารของฉัน", empty("ยังไม่มีเอกสาร", "ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จจะแสดงที่นี่")));
+  const root = el("div", { class: "stack" }, el("h1", {}, "เอกสารของฉัน"));
+  if (!rows.length) { root.append(card("ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จ", empty("ยังไม่มีเอกสาร", "ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จที่ร้านออกให้คุณจะแสดงที่นี่"))); return root; }
+  let kind = "all";
+  const bar = el("div"), out = el("div");
+  const paint = () => {
+    bar.replaceChildren(chips("กรองประเภทเอกสาร", [{ value: "all", label: "ทั้งหมด", count: rows.length }, ...Object.keys(kindName).filter((k) => rows.some((r) => r.kind === k)).map((k) => ({ value: k, label: kindName[k], count: rows.filter((r) => r.kind === k).length }))], kind, (v) => { kind = v; paint(); }));
+    out.replaceChildren(el("ul", { class: "bk-list" }, rows.filter((r) => kind === "all" || r.kind === kind).map((r) => el("li", { class: "bk-card" + (r.balance_satang > 0 ? " tone-gold" : ""), "data-document": r.number },
+      el("span", { class: "bk-ic", "aria-hidden": true }, icon("doc")),
+      el("div", { class: "bk-main" }, el("strong", {}, `${kindName[r.kind]} ${r.number}`), el("small", {}, `${statusName[r.status] || r.status} · ยอดรวม ${money(r.total_satang)}`), r.balance_satang > 0 ? el("small", { class: "due" }, `คงค้าง ${money(r.balance_satang)}`) : null),
+      button("เปิด", () => showDocument(r.id, ctx, refresh), "small")))));
+  };
+  paint();
+  root.append(bar, out);
   return root;
 }

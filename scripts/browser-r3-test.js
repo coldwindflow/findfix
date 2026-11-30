@@ -194,7 +194,10 @@ async function run() {
     await screen(t, { label: "งานด่วนที่เสนอ", product: "partner", name: "offers", expect: async (p) => { await p.getByRole("button", { name: "บันทึกความพร้อม" }).waitFor(); await p.locator("summary", { hasText: "ตั้งวันทำงานของฉัน" }).waitFor(); } });
     await screen(t, { label: "การแจ้งเตือน", product: "partner", name: "notifications" });
     const c = await open(customer, { width: 390, height: 844 }, "customer");
-    await screen(c, { label: "หน้าหลัก", product: "marketplace", name: "home" });
+    await screen(c, { label: "หน้าหลัก", product: "marketplace", name: "home", expect: async (p) => { await p.locator(".mk-hero").waitFor(); assert.equal(await p.locator(".mk-service").count(), 2, "real services only"); } });
+    await c.locator(".mk-provider").click();
+    await c.locator(".pv-head").waitFor();
+    await a11y(c, "marketplace/provider"); await widths(c, "marketplace/provider"); await shot(c, "marketplace", "provider.png"); covered.push("marketplace/provider");
     await screen(c, { label: "งานบริการ", product: "marketplace", name: "bookings" });
     await screen(c, { label: "หลังการขาย", product: "marketplace", name: "after-sales" });
     await screen(c, { label: "เอกสารของฉัน", product: "marketplace", name: "documents" });

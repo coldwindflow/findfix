@@ -217,7 +217,7 @@ export async function showJob(id, ctx) {
         ),
       ),
     );
-    const actions = el("div", { class: "row" });
+    const actions = el("div", { class: "row job-actions" });
     body.append(actions);
     function action(label, fn, kind = "primary") {
       actions.append(

@@ -1782,3 +1782,11 @@ button.kpi:hover { border-color: #c3d3e8; box-shadow: var(--shadow-2); }
 .msg-main { display: grid; gap: 4px; min-width: 0; justify-items: start; }
 .msg-main p { margin: 0; overflow-wrap: anywhere; }
 .msg-main small { color: var(--text-2); }
+/* One-handed field work: the job workflow actions stay at the bottom of the sheet on phones */
+@media (max-width: 720px) {
+  dialog .job-actions { position: sticky; bottom: 0; z-index: 2; flex-wrap: wrap; gap: 8px; margin: 0 -20px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -6px 18px #06234d14; }
+  dialog .job-actions .btn { flex: 1 1 140px; min-height: 48px; }
+}
+.bk-main .due { color: #8a5a00; font-weight: 700; }
+.pv-stats > div { background: #1d4a80; }
+.pv-back { background: #2a5a96; }
