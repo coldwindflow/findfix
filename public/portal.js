@@ -27,9 +27,21 @@ function auth(mode = "login", error = "") {
 async function shell() {
   const me = await call("/network/session");
   const tabs = [["home", "ภาพรวม"], ["provider", "ผู้ให้บริการ"], ["requests", "คำขอของฉัน"], ["engagements", "งานของฉัน"], ["claims", "แจ้งปัญหา"], ["privacy", "ข้อมูลส่วนบุคคล"]];
-  const panel = el("div", { class: "stack" });
-  const show = async (key) => { view = key; panel.replaceChildren(el("p", { role: "status" }, "กำลังโหลด…")); try { panel.replaceChildren(await views[key](me, () => show(key))); } catch (e) { panel.replaceChildren(el("p", { class: "error", role: "alert" }, e.message)); } };
-  root.replaceChildren(el("main", { id: "main", class: "stack" }, el("div", { class: "row" }, el("h1", {}, `พอร์ทัลเครือข่าย · ${me.name}`), button("ออกจากระบบ", async () => { await call("/network/logout", { method: "POST", body: {} }); csrf = null; auth(); }, "ghost small")),
+  const panel = el("div", { class: "stack console-panel" });
+  let revision = 0;
+  const show = async (key) => {
+    view = key;
+    const version = ++revision;
+    root.querySelectorAll("[data-tab]").forEach(button => button.setAttribute("aria-current", String(button.dataset.tab === key)));
+    panel.replaceChildren(el("p", { class: "loading", role: "status" }, "กำลังโหลด…"));
+    try {
+      const content = await views[key](me, () => key === view && show(key));
+      if (version === revision) panel.replaceChildren(content);
+    } catch (error) {
+      if (version === revision) panel.replaceChildren(el("p", { class: "error", role: "alert" }, error.message));
+    }
+  };
+  root.replaceChildren(el("main", { id: "main", class: "console-layout" }, el("div", { class: "row spread console-header" }, el("div", { class: "console-brand" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("h1", {}, `พอร์ทัลเครือข่าย · ${me.name}`)), button("ออกจากระบบ", async () => { await call("/network/logout", { method: "POST", body: {} }); csrf = null; auth(); }, "ghost small")),
     el("nav", { "aria-label": "เมนูพอร์ทัล", class: "row" }, tabs.map(([k, l]) => el("button", { class: "btn small", "data-tab": k, type: "button", onclick: () => show(k) }, l))), panel));
   await show(view);
 }

@@ -25,9 +25,9 @@ test("install caches only the shell; update removes older cache versions", async
   const sw = load();
   sw.stores.set("findfix-shell-v1", new Map([["https://app.test/old", "x"]]));
   const install = sw.event({}); sw.listeners.install(install); await Promise.all(install.waits);
-  assert.deepEqual([...sw.stores.get("findfix-shell-v3").keys()].sort(), ["https://app.test/", "https://app.test/assets/findfix-logo.jpeg", "https://app.test/styles.css"]);
+  assert.deepEqual([...sw.stores.get("findfix-shell-v4").keys()].sort(), ["https://app.test/", "https://app.test/assets/findfix-logo.jpeg", "https://app.test/styles.css"]);
   const activate = sw.event({}); sw.listeners.activate(activate); await Promise.all(activate.waits);
-  assert.deepEqual([...sw.stores.keys()], ["findfix-shell-v3"], "the previous version's cache is deleted when the new worker activates");
+  assert.deepEqual([...sw.stores.keys()], ["findfix-shell-v4"], "the previous version's cache is deleted when the new worker activates");
 });
 
 test("private and dynamic requests are never intercepted or cached", async () => {
@@ -47,7 +47,7 @@ test("static allowlisted files are cached after a successful fetch; offline fall
   const e1 = sw.event({ request: req("https://app.test/app.js") }); sw.listeners.fetch(e1);
   assert.equal((await sw.event.last).tag, "network");
   await new Promise((r) => setTimeout(r, 5));
-  assert.ok(sw.stores.get("findfix-shell-v3").has("https://app.test/app.js"));
+  assert.ok(sw.stores.get("findfix-shell-v4").has("https://app.test/app.js"));
   sw.setNetwork(async () => { throw new Error("offline"); });
   const e2 = sw.event({ request: req("https://app.test/app.js") }); sw.listeners.fetch(e2);
   assert.ok(await sw.event.last, "a cached static file is served offline");
@@ -66,7 +66,7 @@ test("a failed response is not cached, and logout clears the FindFix cache", asy
   sw.setNetwork(async () => ({ ok: false, clone() { return this; } }));
   const e = sw.event({ request: req("https://app.test/styles.css") }); sw.listeners.fetch(e); await sw.event.last;
   await new Promise((r) => setTimeout(r, 5));
-  assert.equal(sw.stores.get("findfix-shell-v3").get("https://app.test/styles.css").tag, "shell", "an error response did not overwrite the cached copy");
+  assert.equal(sw.stores.get("findfix-shell-v4").get("https://app.test/styles.css").tag, "shell", "an error response did not overwrite the cached copy");
   sw.stores.set("sibling-app", new Map());
   const m = sw.event({ data: "clear-caches" }); sw.listeners.message(m); await Promise.all(m.waits);
   assert.deepEqual([...sw.stores.keys()], ["sibling-app"], "logout removed the entire FindFix cache and preserved the sibling app");

@@ -1,16 +1,17 @@
 // M06 Phase C: the technician home. One mobile-first page over the existing shared workflow: next job and navigation, today, a 7-day calendar, pending offers, history, leave and profile.
 // Every job here is the same job the dispatcher sees (one calendar, any intake channel); acting on it (travel, check-in, evidence, completion) stays in the "งานบริการ" page that already implements it.
 // Compensation is NOT shown: wage visibility needs an approved authorization policy, so the page says so instead of inventing a view. No GPS tracking and no push are active.
+import { showJob } from "./jobs.js";
 import { api } from "./api.js";
-import { el, card, empty, badge, datetime, time, channelLabel, button } from "./ui.js";
+import { el, card, empty, badge, datetime, channelLabel, button } from "./ui.js";
 
 const closed = new Set(["ACCEPTED", "CANCELLED"]);
 const dayKey = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 const dayLabel = (key) => new Date(key + "T00:00:00+07:00").toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Bangkok" });
 const lines = (j) => (j.snapshot?.lines || []).map((l) => l.name).join(", ") || "งานบริการ";
 const navLink = (j) => el("a", { class: "btn small", href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address || "")}`, target: "_blank", rel: "noopener noreferrer" }, "นำทางไปยังลูกค้า");
-function jobRow(j, open) {
-  return el("li", { class: "card stack", "data-job": j.id },
+function jobRow(j, open, featured = false) {
+  return el("li", { class: "partner-job stack" + (featured ? " partner-featured" : ""), "data-job": j.id },
     el("div", { class: "row spread" }, el("strong", {}, lines(j)), badge(j.state)),
     el("p", {}, `${datetime(j.start_at)} · ${j.duration_min} นาที · ${channelLabel(j.source)}`),
     el("p", { class: "hint" }, `${j.site_name} — ${j.address}`),
@@ -22,15 +23,14 @@ export async function techHomeView(ctx) {
   const mine = jobs; // the server already returns only this technician's jobs
   const upcoming = mine.filter((j) => !closed.has(j.state) && new Date(j.start_at).getTime() + j.duration_min * 60000 >= now).sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
   const next = upcoming[0];
-  const open = () => ctx.navigate("jobs");
-  const root = el("div", { class: "stack" }, el("h1", {}, `สวัสดี ${ctx.session.name}`));
-  root.append(el("p", { class: "hint" }, "หน้านี้แสดงงานเดียวกับที่ผู้จัดงานเห็นจากทุกช่องทาง (ร้านเอง ตลาดกลาง FindFix จัดการ แลกเปลี่ยนงาน) ปฏิทินเดียวกัน การรับ/ปฏิเสธข้อเสนอและการทำงานหน้างานทำในเมนู “งานด่วนที่เสนอ” และ “งานบริการ”"));
+  const open = job => showJob(job.id, ctx);
+  const root = el("div", { class: "stack partner-home" }, el("header", { class: "partner-heading" }, el("span", { class: "avatar", "aria-hidden": true }, ctx.session.name.slice(0, 1)), el("div", {}, el("p", { class: "hint" }, dayLabel(today)), el("h1", {}, `สวัสดี ${ctx.session.name}`))));
   const pending = Array.isArray(offers) ? offers : [];
-  root.append(el("div", { class: "stats metrics" },
-    el("div", { class: "stat" }, el("span", { class: "hint" }, "งานถัดไป"), el("strong", {}, next ? time(next.start_at) : "ไม่มี"), next ? el("small", { class: "hint" }, dayLabel(dayKey(next.start_at))) : null),
+  root.append(next ? el("section", { class: "partner-next", "aria-labelledby": "partner-next-title" }, el("h2", { id: "partner-next-title" }, "งานถัดไป"), el("ul", { class: "plain-list" }, jobRow(next, open, true))) : card("งานถัดไป", empty("ยังไม่มีงานที่รอ", "เมื่อมีงานมอบหมายหรือมีข้อเสนอที่คุณรับ งานจะแสดงที่นี่")));
+  root.append(el("div", { class: "stats metrics partner-metrics" },
+    el("div", { class: "stat" }, el("span", { class: "hint" }, "งานรอดำเนินการ"), el("strong", {}, String(upcoming.length))),
     el("div", { class: "stat" }, el("span", { class: "hint" }, "งานวันนี้"), el("strong", {}, String(upcoming.filter((j) => dayKey(j.start_at) === today).length))),
     el("div", { class: "stat" }, el("span", { class: "hint" }, "ข้อเสนองานรอตอบ"), el("strong", {}, String(pending.length)), pending.length ? button("ดูข้อเสนอ", () => ctx.navigate("offers"), "small primary") : null)));
-  root.append(next ? card("งานถัดไป", el("ul", { class: "plain-list stack" }, jobRow(next, open))) : card("งานถัดไป", empty("ยังไม่มีงานที่รอ", "เมื่อมีงานมอบหมายหรือมีข้อเสนอที่คุณรับ งานจะแสดงที่นี่")));
   const byDay = new Map();
   for (const j of upcoming) { const k = dayKey(j.start_at); if (new Date(k) - new Date(today) <= 7 * 86400000) (byDay.get(k) || byDay.set(k, []).get(k)).push(j); }
   root.append(card("ปฏิทิน 7 วันข้างหน้า", byDay.size ? el("div", { class: "stack" }, [...byDay].map(([k, list]) => el("section", { "aria-label": dayLabel(k) }, el("h3", {}, dayLabel(k)), el("ul", { class: "plain-list stack" }, list.map((j) => jobRow(j, open)))))) : empty("ปฏิทินว่าง", "ไม่มีงานใน 7 วันข้างหน้า")));

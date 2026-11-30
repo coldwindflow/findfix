@@ -1,6 +1,6 @@
 // Only the server's public static responses are eligible for the offline shell.
 const PREFIX = "findfix-shell-";
-const CACHE = PREFIX + "v3";
+const CACHE = PREFIX + "v4";
 const SHELL = ["/", "/styles.css", "/assets/findfix-logo.jpeg"];
 const STATIC = /^\/(?:$|[A-Za-z0-9._-]+\.(?:js|css|html|webmanifest)$|assets\/[A-Za-z0-9._-]+\.(?:jpeg|jpg|png|webp)$)/;
 let generation = 0;

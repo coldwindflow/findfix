@@ -150,6 +150,7 @@ export async function navigate(view = current) {
       b.setAttribute("aria-current", b.dataset.nav === view ? "page" : "false"),
     );
   const main = document.querySelector("#main");
+  main.dataset.view = view;
   main.replaceChildren(
     el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"),
   );
@@ -176,47 +177,45 @@ export async function navigate(view = current) {
     );
   }
 }
+const navigationGroups = [
+  ["งานบริการ", ["dashboard", "calendar", "jobs", "automation", "insights"]],
+  ["ลูกค้าและองค์กร", ["business", "service", "claims", "b2b", "corporate"]],
+  ["ทีมช่าง", ["team", "branches", "workforce"]],
+  ["การเงินและคลัง", ["finance", "inventory", "analytics"]],
+  ["การเติบโต", ["growth", "storefront", "network"]],
+  ["ตั้งค่ากิจการ", ["catalog", "settings", "subscription", "integrations", "notifications"]],
+];
+const personalNavigation = {
+  technician: { primary: ["techhome", "jobs", "offers", "notifications"], label: "Partner" },
+  customer: { primary: ["booking", "jobs", "service", "locations"], label: "ลูกค้า" },
+};
+function appNavigation(menu, personal) {
+  const pick = key => el("button", { "data-nav": key, onclick: () => navigate(key) },
+    el("span", { class: "nav-icon", "aria-hidden": true }, labels[key][0]), labels[key][1]);
+  const group = (links, title, className = "nav-group") => links.length
+    ? el("div", { class: className }, title ? el("p", { class: "nav-caption" }, title) : null, links.map(pick))
+    : null;
+  const grouped = ["owner", "admin", "dispatcher"].includes(session.role);
+  const sections = personal
+    ? [group(personal.primary, null, "nav-primary"), group(menu.filter(key => !personal.primary.includes(key)), null, "nav-secondary")]
+    : grouped ? navigationGroups.map(([title, keys]) => group(keys.filter(key => menu.includes(key)), title)) : [group(menu)];
+  return el("nav", { class: "nav", "aria-label": "เมนูหลัก" }, sections);
+}
 function shell() {
   const menu = menus[session.role] || [];
+  const personal = personalNavigation[session.role];
   root.replaceChildren(
     el(
       "div",
-      { class: "app-shell" },
+      { class: "app-shell", "data-role": session.role },
       el(
         "aside",
         { class: "sidebar" },
-        el(
-          "div",
-          { class: "brand-wrap" },
-          el("img", {
-            src: "/assets/findfix-logo.jpeg",
-            alt: "FindFix",
-            class: "brand",
-          }),
+        el("div", { class: "brand-wrap" },
+          el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix", class: "brand" }),
+          el("span", { class: "workspace-tag" }, personal?.label || "Business"),
         ),
-        el("p", { class: "workspace-tag" }, "SERVICE WORKSPACE"),
-        el(
-          "nav",
-          { class: "nav", "aria-label": "เมนูหลัก" },
-          menu.map((key) =>
-            el(
-              "button",
-              { "data-nav": key, onclick: () => navigate(key) },
-              el(
-                "span",
-                { class: "nav-icon", "aria-hidden": true },
-                labels[key][0],
-              ),
-              labels[key][1],
-            ),
-          ),
-        ),
-        el(
-          "div",
-          { class: "sidebar-foot" },
-          el("strong", {}, "Local Development"),
-          el("small", {}, "พื้นที่ทดสอบ • ข้อมูลสังเคราะห์"),
-        ),
+        appNavigation(menu, personal),
       ),
       el(
         "div",
@@ -227,9 +226,9 @@ function shell() {
           el(
             "div",
             {},
-            el("div", { class: "mobile-title" }, "FindFix"),
+            el("div", { class: "mobile-title" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("span", {}, personal?.label || "Business")),
             el("div", { class: "tenant-name" }, session.tenant_name),
-            el("div", { class: "role" }, `กิจการ / ${session.slug}`),
+            el("div", { class: "role workspace-slug" }, session.slug),
           ),
           el(
             "div",
@@ -359,7 +358,6 @@ function auth(mode = "login", inviteToken = null) {
       el(
         "section",
         { class: "auth-story" },
-        el("div", { class: "eyebrow" }, "FINDFIX / SERVICE OPERATIONS"),
         el("h1", {}, "ทุกงานบริการ", el("br"), "จัดการได้ในที่เดียว"),
         el(
           "p",
@@ -369,9 +367,9 @@ function auth(mode = "login", inviteToken = null) {
         el(
           "div",
           { class: "auth-points" },
-          el("div", { class: "auth-point" }, "01　ปฏิทินเดียวสำหรับทุกงาน"),
-          el("div", { class: "auth-point" }, "02　ข้อมูลแยกเป็นส่วนตัวตามกิจการ"),
-          el("div", { class: "auth-point" }, "03　หลักฐานงานและการยืนยันจากลูกค้า"),
+          el("div", { class: "auth-point" }, "ปฏิทินเดียวสำหรับทุกงาน"),
+          el("div", { class: "auth-point" }, "ข้อมูลแยกเป็นส่วนตัวตามกิจการ"),
+          el("div", { class: "auth-point" }, "หลักฐานงานและการยืนยันจากลูกค้า"),
         ),
       ),
       el(
@@ -418,7 +416,7 @@ function auth(mode = "login", inviteToken = null) {
 }
 async function start() {
   const hash = location.hash;
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + location.search);
   if (hash.startsWith("#invite=")) {
     auth("invite", hash.slice(8));
     return;

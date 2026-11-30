@@ -96,7 +96,7 @@ export async function dashboard(ctx) {
     {},
     head(
       "ภาพรวมกิจการ",
-      "ติดตามงานและจัดวันทำงานให้ทีมของคุณ",
+      ctx.session.tenant_name,
       button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"),
     ),
     el(
@@ -142,10 +142,10 @@ export async function dashboard(ctx) {
           "div",
           { class: "stack" },
           ["owner", "admin"].includes(ctx.session.role)
-            ? button("01  ตั้งค่าบริการและราคา", () => ctx.navigate("catalog"))
-            : button("01  ดูปฏิทินงาน", () => ctx.navigate("calendar")),
-          button("02  เชิญสมาชิกและจัดทีมช่าง", () => ctx.navigate("team")),
-          button("03  เพิ่มลูกค้าและสถานที่", () => ctx.navigate("business")),
+            ? button("ตั้งค่าบริการและราคา", () => ctx.navigate("catalog"))
+            : button("ดูปฏิทินงาน", () => ctx.navigate("calendar")),
+          button("เชิญสมาชิกและจัดทีมช่าง", () => ctx.navigate("team")),
+          button("เพิ่มลูกค้าและสถานที่", () => ctx.navigate("business")),
           el(
             "p",
             { class: "hint" },
@@ -206,15 +206,24 @@ export async function calendar(ctx) {
       timeZone: ctx.session.timezone,
     }),
   });
-  const list = el("div");
+  const technicians = [...new Map(data.filter(job => job.technician_id && job.technician_name).map(job => [job.technician_id, job.technician_name]))]
+    .sort((a, b) => a[1].localeCompare(b[1], "th"));
+  const resource = select("ช่าง", "technician", [
+    { value: "*", label: "ทุกคน" },
+    { value: "-", label: "รอจัดช่าง" },
+    ...technicians.map(([id, name]) => ({ value: id, label: name })),
+  ]);
+  const list = el("div", { class: "dispatch-timeline" });
   function render() {
     const date = dateInput.querySelector("input").value;
+    const selected = resource.querySelector("select").value;
     const rows = data
       .filter(
         (j) =>
           new Date(j.start_at).toLocaleDateString("en-CA", {
             timeZone: ctx.session.timezone,
-          }) === date && j.state !== "CANCELLED",
+          }) === date && j.state !== "CANCELLED" &&
+          (selected === "*" || (selected === "-" ? !j.technician_id : j.technician_id === selected)),
       )
       .sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
     list.replaceChildren(
@@ -229,7 +238,8 @@ export async function calendar(ctx) {
                 el(
                   "div",
                   { class: "calendar-time" },
-                  time(j.start_at, ctx.session.timezone),
+                  el("strong", {}, time(j.start_at, ctx.session.timezone)),
+                  el("small", {}, time(new Date(Date.parse(j.start_at) + j.duration_min * 60000), ctx.session.timezone)),
                 ),
                 el(
                   "div",
@@ -267,6 +277,7 @@ export async function calendar(ctx) {
     );
   }
   dateInput.addEventListener("change", render);
+  resource.addEventListener("change", render);
   render();
   return el(
     "div",
@@ -276,7 +287,7 @@ export async function calendar(ctx) {
       "คิวกลางของกิจการ แสดงระยะเวลาบริการและเวลาเดินทาง",
       button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"),
     ),
-    card(null, el("div", {}, dateInput, list)),
+    card(null, el("div", {}, el("div", { class: "row calendar-filters" }, dateInput, resource), list)),
   );
 }
 export async function business(ctx) {

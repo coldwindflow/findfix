@@ -1,0 +1,89 @@
+{
+  "note": "Structural checks (names, labels, landmarks, headings, table scope, dialog focus) plus WCAG 2 text colour contrast (4.5:1 normal, 3:1 large) computed from rendered styles; gradients/images skipped and counted. Screen-reader behaviour and real-device testing NOT RUN.",
+  "pages": [
+    {
+      "page": "landing-closed",
+      "issues": 0,
+      "contrast_checked": 43,
+      "contrast_skipped": 4
+    },
+    {
+      "page": "landing-done",
+      "issues": 0,
+      "contrast_checked": 38,
+      "contrast_skipped": 4
+    },
+    {
+      "page": "landing-mobile-done",
+      "issues": 0,
+      "contrast_checked": 38,
+      "contrast_skipped": 4
+    },
+    {
+      "page": "platform-waitlist",
+      "issues": 0,
+      "contrast_checked": 71,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "provider-founding-submitted",
+      "issues": 0,
+      "contrast_checked": 118,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "platform-founding",
+      "issues": 0,
+      "contrast_checked": 56,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "provider-public-profile",
+      "issues": 0,
+      "contrast_checked": 147,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "platform-moderation",
+      "issues": 0,
+      "contrast_checked": 45,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "landing-directory-detail",
+      "issues": 0,
+      "contrast_checked": 61,
+      "contrast_skipped": 4
+    },
+    {
+      "page": "technician-home",
+      "issues": 0,
+      "contrast_checked": 60,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "technician-jobs",
+      "issues": 0,
+      "contrast_checked": 27,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "platform-policies",
+      "issues": 0,
+      "contrast_checked": 23,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "tenant-subscription-terms",
+      "issues": 0,
+      "contrast_checked": 152,
+      "contrast_skipped": 0
+    },
+    {
+      "page": "provider-panels-mobile",
+      "issues": 0,
+      "contrast_checked": 144,
+      "contrast_skipped": 0
+    }
+  ]
+}

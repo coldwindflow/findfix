@@ -331,7 +331,7 @@ export async function booking(ctx) {
         (label, i) =>
           el(
             "div",
-            { class: `step ${stage === i + 1 ? "active" : ""}` },
+            { class: `step ${stage === i + 1 ? "active" : ""}`, "aria-current": stage === i + 1 ? "step" : null },
             label,
           ),
       ),

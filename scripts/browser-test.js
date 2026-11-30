@@ -164,6 +164,12 @@ async function run() {
     await fill(customer, "ลองจิจูด (ถ้ามี)", "2.5");
     await saveDialog(customer);
     await nav(customer, "จองบริการ");
+    for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
+      await customer.setViewportSize({ width, height: 844 });
+      await overflow(customer);
+      if ([320, 390, 768, 1440].includes(width)) await customer.screenshot({ path: path.join(dir, `customer-booking-${width}.png`), fullPage: true });
+    }
+    await customer.setViewportSize({ width: 390, height: 844 });
     await customer.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
     const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
     await fill(customer, "วันที่ต้องการรับบริการ", date);
@@ -286,7 +292,11 @@ async function run() {
     });
     await nav(owner, "ปฏิทินงาน");
     await fill(owner, "วันที่", date);
-    await owner.getByText("ช่างทดสอบ", { exact: false }).waitFor();
+    await owner.locator(".dispatch-timeline").getByText("ช่างทดสอบ", { exact: false }).waitFor();
+    await owner.getByLabel("ช่าง", { exact: true }).selectOption("-");
+    await owner.getByText("ไม่มีงานในวันที่เลือก", { exact: true }).waitFor();
+    await owner.getByLabel("ช่าง", { exact: true }).selectOption("*");
+    await owner.locator(".dispatch-timeline").getByText("ช่างทดสอบ", { exact: false }).waitFor();
     await owner.screenshot({
       path: path.join(dir, "calendar-desktop.png"),
       fullPage: true,

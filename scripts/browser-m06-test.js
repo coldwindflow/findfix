@@ -302,7 +302,7 @@ async function run() {
     assert.deepEqual((await menuOf(t)).slice(0, 2), ["หน้าแรกช่าง", "งานบริการ"]);
     await t.locator("#main h1").getByText("สวัสดี").waitFor();
     await t.getByText("นำทางไปยังลูกค้า").first().waitFor();
-    await t.getByText("ร้านเอง").first().waitFor();
+    await t.locator(".partner-featured").getByText(/ร้านรับงานเอง/).waitFor();
     await t.getByText("ยังไม่แสดงข้อมูลค่าตอบแทนในแอปช่าง", { exact: false }).waitFor();
     await t.getByText("การติดตามตำแหน่ง (GPS) และการแจ้งเตือนแบบ push ยังไม่เปิดใช้", { exact: false }).waitFor();
     const destination = new URL(await t.getByRole("link", { name: "นำทางไปยังลูกค้า" }).first().getAttribute("href"));
@@ -310,7 +310,17 @@ async function run() {
     assert.ok(destination.searchParams.get("destination")?.trim());
     await noOverflow(t, "technician home");
     await a11y(t, "technician-home");
+    for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
+      await t.setViewportSize({ width, height: 844 });
+      await noOverflow(t, `technician home at ${width}px`);
+      if ([320, 390, 768, 1440].includes(width)) await shot(t, `partner-home-${width}.png`);
+    }
+    await t.setViewportSize({ width: 390, height: 844 });
     await shot(t, "m06-technician-home-mobile.png");
+    await t.locator(".partner-featured").getByRole("button", { name: "เปิดงาน", exact: true }).click();
+    await t.getByRole("dialog").getByText("นัดหมาย", { exact: true }).waitFor();
+    await shot(t, "partner-job-detail-390.png");
+    await t.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
     assert.equal(await t.locator('link[rel="manifest"]').count(), 1);
     const manifest = await (await t.request.get(origin + "/manifest.webmanifest")).json();
     assert.equal(manifest.display, "standalone");
