@@ -22,9 +22,12 @@ import {
   download,
   roleName,
   channelLabel,
+  kpiTile,
 } from "./ui.js";
 import { api, post, command } from "./api.js";
 import { showJob } from "./jobs.js";
+import { dispatchBoard } from "./scheduler.js";
+import { tabs, facts } from "./kit.js";
 export const head = (title, subtitle, action) =>
   el(
     "div",
@@ -122,31 +125,12 @@ export async function dashboard(ctx) {
     savedBoardDay = { at: today, day: boardDay };
     boardTitle.textContent = new Date(boardDay + "T12:00:00Z").toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) + (boardDay === today ? " (วันนี้)" : "");
     const dayJobs = live.filter((j) => dayKey(j.start_at) === boardDay);
-    const lanes = techs.map((t) => [t.name, dayJobs.filter((j) => j.technician_id === t.id)]);
-    const loose = dayJobs.filter((j) => !j.technician_id || !techs.some((t) => t.id === j.technician_id));
-    if (loose.length) lanes.push(["รอจัดช่าง", loose]);
-    const grid = el("div", { class: "board-grid", style: undefined });
-    grid.append(el("div", { class: "board-hours", "aria-hidden": true }, Array.from({ length: hours }, (_, i) => el("span", {}, `${String(7 + i).padStart(2, "0")}:00`))));
-    grid.firstChild.style.gridColumn = "2";
-    for (const [name, list] of lanes) {
-      grid.append(el("div", { class: "board-name" }, name));
-      const lane = el("div", { class: "board-lane" });
-      lane.style.setProperty("--hours", String(hours));
-      for (const j of list) {
-        const s = Math.max(minuteOf(j.start_at), FROM), e = Math.min(minuteOf(j.start_at) + j.duration_min, TO);
-        const b = el("button", { type: "button", class: `board-block ${j.state === "ACCEPTED" ? "green" : waitingStates.includes(j.state) ? "gold" : ""}`, title: `${lineName(j)} · ${range(j)}`, onclick: () => showJob(j.id, ctx) }, el("span", { class: "b-name" }, lineName(j)), el("small", {}, range(j)));
-        b.style.left = `${((s - FROM) / (TO - FROM)) * 100}%`;
-        b.style.width = `${Math.max(((e - s) / (TO - FROM)) * 100, 4)}%`;
-        lane.append(b);
-      }
-      grid.append(lane);
-    }
     boardBox.replaceChildren(
-      el("div", { class: "row spread", style: undefined }, boardTitle, el("div", { class: "row" },
+      el("div", { class: "row spread" }, boardTitle, el("div", { class: "row" },
         button("‹ วันก่อน", () => { boardDay = addDays(boardDay, -1); paintBoard(); }, "small"),
         button("วันนี้", () => { boardDay = today; paintBoard(); }, "small"),
         button("วันถัดไป ›", () => { boardDay = addDays(boardDay, 1); paintBoard(); }, "small"))),
-      lanes.length ? el("div", { class: "board-scroll", tabindex: 0, role: "region", "aria-label": "ตารางมอบหมายงานตามช่าง" }, grid) : empty("ยังไม่มีทีมช่าง", "เชิญช่างเข้าร่วมทีมเพื่อเริ่มจัดคิว"));
+      dispatchBoard({ jobs: dayJobs, techs, day: boardDay, ctx }));
     boardBox.firstChild.classList.add("board-head");
   };
   paintBoard();
@@ -220,237 +204,6 @@ export const jobTable = (rows, ctx) =>
       ),
     ),
   );
-export async function calendar(ctx) {
-  const data = await api("/jobs");
-  const dateInput = field("วันที่", "date", {
-    type: "date",
-    value: new Date().toLocaleDateString("en-CA", {
-      timeZone: ctx.session.timezone,
-    }),
-  });
-  const technicians = [...new Map(data.filter(job => job.technician_id && job.technician_name).map(job => [job.technician_id, job.technician_name]))]
-    .sort((a, b) => a[1].localeCompare(b[1], "th"));
-  const resource = select("ช่าง", "technician", [
-    { value: "*", label: "ทุกคน" },
-    { value: "-", label: "รอจัดช่าง" },
-    ...technicians.map(([id, name]) => ({ value: id, label: name })),
-  ]);
-  const list = el("div", { class: "dispatch-timeline" });
-  function render() {
-    const date = dateInput.querySelector("input").value;
-    const selected = resource.querySelector("select").value;
-    const rows = data
-      .filter(
-        (j) =>
-          new Date(j.start_at).toLocaleDateString("en-CA", {
-            timeZone: ctx.session.timezone,
-          }) === date && j.state !== "CANCELLED" &&
-          (selected === "*" || (selected === "-" ? !j.technician_id : j.technician_id === selected)),
-      )
-      .sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
-    list.replaceChildren(
-      rows.length
-        ? el(
-            "div",
-            {},
-            rows.map((j) =>
-              el(
-                "div",
-                { class: "calendar-day" },
-                el(
-                  "div",
-                  { class: "calendar-time" },
-                  el("strong", {}, time(j.start_at, ctx.session.timezone)),
-                  el("small", {}, time(new Date(Date.parse(j.start_at) + j.duration_min * 60000), ctx.session.timezone)),
-                ),
-                el(
-                  "div",
-                  { class: "calendar-job" },
-                  el(
-                    "div",
-                    {},
-                    el(
-                      "strong",
-                      {},
-                      j.snapshot.lines.map((l) => l.name).join(", "),
-                    ),
-                    el(
-                      "p",
-                      {},
-                      `${j.customer_name} · ${j.technician_name || "รอจัดช่าง"}`,
-                    ),
-                    el(
-                      "small",
-                      {},
-                      `${j.duration_min} นาที + เวลาเดินทาง ${j.buffer_min} นาที · ${channelLabel(j.source)}`,
-                    ),
-                  ),
-                  el(
-                    "div",
-                    { class: "row" },
-                    badge(j.state),
-                    button("ดูงาน", () => showJob(j.id, ctx), "small"),
-                  ),
-                ),
-              ),
-            ),
-          )
-        : empty("ไม่มีงานในวันที่เลือก", "เลือกวันอื่น หรือสร้างงานใหม่"),
-    );
-  }
-  dateInput.addEventListener("change", render);
-  resource.addEventListener("change", render);
-  render();
-  return el(
-    "div",
-    {},
-    head(
-      "ปฏิทินงาน",
-      "คิวกลางของกิจการ แสดงระยะเวลาบริการและเวลาเดินทาง",
-      button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"),
-    ),
-    card(null, el("div", {}, el("div", { class: "row calendar-filters" }, dateInput, resource), list)),
-  );
-}
-export async function business(ctx) {
-  const [customers, sites, assets] = await Promise.all([
-    api("/customers"),
-    api("/sites"),
-    api("/assets"),
-  ]);
-  const refresh = () => ctx.navigate("business");
-  return el(
-    "div",
-    {},
-    head(
-      "ลูกค้าและสถานที่",
-      "ประวัติลูกค้า สถานที่ให้บริการ และอุปกรณ์",
-      button(
-        "＋ เพิ่มลูกค้า",
-        () =>
-          editor(
-            "เพิ่มลูกค้า",
-            [
-              field("ชื่อลูกค้า", "name"),
-              field("เบอร์โทร", "phone", { required: false, type: "tel" }),
-              field("อีเมล", "email", { required: false, type: "email" }),
-            ],
-            async (data) => {
-              await post("/customers", data);
-              refresh();
-            },
-          ),
-        "primary",
-      ),
-    ),
-    el(
-      "div",
-      { class: "stack" },
-      card(
-        "ลูกค้า",
-        customers.length
-          ? table(
-              ["ชื่อ", "ติดต่อ", "สถานที่"],
-              customers.map((c) => [
-                c.name,
-                el("div", {}, c.phone || "—", el("small", {}, c.email)),
-                sites.filter((s) => s.customer_id === c.id).length,
-              ]),
-            )
-          : empty("ยังไม่มีลูกค้า", "เพิ่มลูกค้าเพื่อเริ่มจัดการงานบริการ"),
-      ),
-      card(
-        "สถานที่ให้บริการ",
-        sites.length
-          ? table(
-              ["สถานที่", "ที่อยู่", "ลูกค้า", "เขตบริการ"],
-              sites.map((s) => [
-                s.name,
-                s.address,
-                customers.find((c) => c.id === s.customer_id)?.name || "—",
-                button(
-                  s.service_zone || "กำหนดเขต",
-                  () =>
-                    editor(
-                      "เขตบริการของสถานที่",
-                      [
-                        field("รหัสเขตบริการ", "service_zone", {
-                          value: s.service_zone || "",
-                          required: false,
-                        }),
-                      ],
-                      async (values) => {
-                        await api(`/sites/${s.id}/zone`, {
-                          method: "PATCH",
-                          body: {
-                            service_zone: values.service_zone,
-                            version: s.version,
-                          },
-                        });
-                        refresh();
-                      },
-                    ),
-                  "small",
-                ),
-              ]),
-            )
-          : empty("ยังไม่มีสถานที่", "เพิ่มลูกค้าก่อน แล้วบันทึกสถานที่ให้บริการ"),
-        customers.length
-          ? button(
-              "＋ เพิ่มสถานที่",
-              () =>
-                editor(
-                  "เพิ่มสถานที่",
-                  [
-                    select("ลูกค้า", "customer_id", option(customers)),
-                    field("ชื่อสถานที่", "name"),
-                    area("ที่อยู่", "address"),
-                    ...coordinateFields(),
-                  ],
-                  async (data) => {
-                    await post("/sites", { ...data, ...siteCoordinates(data) });
-                    refresh();
-                  },
-                ),
-              "small",
-            )
-          : null,
-      ),
-      card(
-        "อุปกรณ์",
-        assets.length
-          ? table(
-              ["อุปกรณ์", "Serial", "สถานที่"],
-              assets.map((a) => [
-                a.name,
-                a.serial || "—",
-                sites.find((s) => s.id === a.site_id)?.name || "—",
-              ]),
-            )
-          : empty("ยังไม่มีอุปกรณ์", "ผูกอุปกรณ์กับสถานที่เพื่อเก็บประวัติงาน"),
-        sites.length
-          ? button(
-              "＋ เพิ่มอุปกรณ์",
-              () =>
-                editor(
-                  "เพิ่มอุปกรณ์",
-                  [
-                    select("สถานที่", "site_id", option(sites)),
-                    field("ชื่อ / รุ่นอุปกรณ์", "name"),
-                    field("Serial", "serial", { required: false }),
-                  ],
-                  async (data) => {
-                    await post("/assets", data);
-                    refresh();
-                  },
-                ),
-              "small",
-            )
-          : null,
-      ),
-    ),
-  );
-}
 export async function catalog(ctx) {
   const [services, presets] = await Promise.all([
     api("/services"),
@@ -520,37 +273,31 @@ export async function catalog(ctx) {
       }
     });
   }
+  const hm = (m) => (m ? `${m} นาที` : "กำหนดตามงาน");
+  const serviceCards = () => services.length
+    ? el("div", { class: "svc-grid" }, services.map((s) => el("article", { class: `svc-card${s.active ? "" : " off"}` },
+        el("div", { class: "row spread" }, el("h3", {}, s.name), el("span", { class: `badge ${s.active ? "green" : "gray"}` }, s.active ? "เปิดให้จอง" : "ปิดรับจอง")),
+        el("div", { class: "svc-price" }, money(s.price_satang), el("small", {}, " / หน่วย")),
+        facts([["หน่วยแรก", hm(s.first_min)], ["หน่วยถัดไป", hm(s.additional_min)]]),
+        el("div", { class: "row" }, button("แก้ไข", () => edit(s), "small")))))
+    : empty("เริ่มจากบริการแรกของคุณ", "ระบุราคาและระยะเวลาเพื่อให้ระบบคำนวณคิวได้ถูกต้อง", button("เพิ่มบริการ", () => edit(), "primary"));
+  const link = (title, text, view, label) => el("div", { class: "cfg-row" }, el("div", {}, el("strong", {}, title), el("div", { class: "hint" }, text)), button(label, () => ctx.navigate(view), "small"));
+  const t = tabs([
+    { id: "services", label: "บริการและราคา", badge: services.length, build: serviceCards },
+    { id: "booking", label: "การจองและเวลา", build: () => el("div", { class: "cfg-list" },
+      link("เวลาทำการ ช่วงงานด่วน และเวลาเผื่อเดินทาง", "กำหนดเวลาทำการ ค่าล่วงเวลา และการจัดคิวของกิจการ", "hours", "ตั้งค่าเวลา"),
+      link("เขตบริการ", "กำหนดเขตบริการต่อสถานที่ของลูกค้า", "business", "จัดการเขต"),
+      link("ใบรับประกันและหลังการขาย", "ระยะรับประกันและข้อกำหนดต่อบริการ", "service", "ตั้งค่า")) },
+  ], "services");
   return el(
     "div",
-    {},
-    head(
-      "บริการและราคา",
-      "กำหนดราคาต่อหน่วยและระยะเวลาบริการของกิจการ",
-      button("＋ เพิ่มบริการ", () => edit(), "primary"),
-    ),
-    card(
-      "รายการบริการ",
-      services.length
-        ? table(
-            ["บริการ", "ราคาต่อหน่วย", "ระยะเวลา", "สถานะ", ""],
-            services.map((s) => [
-              s.name,
-              money(s.price_satang),
-              `${s.first_min} + ${s.additional_min} นาที / หน่วยถัดไป`,
-              el(
-                "span",
-                { class: `badge ${s.active ? "green" : "gray"}` },
-                s.active ? "เปิดให้จอง" : "ปิดรับจอง",
-              ),
-              button("แก้ไข", () => edit(s), "small"),
-            ]),
-          )
-        : empty(
-            "เริ่มจากบริการแรกของคุณ",
-            "ระบุราคาและระยะเวลาเพื่อให้ระบบคำนวณคิวได้ถูกต้อง",
-            button("เพิ่มบริการ", () => edit(), "primary"),
-          ),
-    ),
+    { class: "stack" },
+    head("บริการและราคา", "กำหนดราคาต่อหน่วย ระยะเวลาบริการ และข้อกำหนดการจองของกิจการ", button("＋ เพิ่มบริการ", () => edit(), "primary")),
+    el("div", { class: "kpi-row" },
+      kpiTile("◇", "", "บริการทั้งหมด", services.length, `${services.filter((s) => s.active).length} บริการเปิดให้จอง`),
+      kpiTile("฿", "", "ราคาต่ำสุด", services.length ? money(Math.min(...services.map((s) => s.price_satang))) : "-", "ต่อหน่วย"),
+      kpiTile("฿", "", "ราคาสูงสุด", services.length ? money(Math.max(...services.map((s) => s.price_satang))) : "-", "ต่อหน่วย")),
+    t.node,
   );
 }
 export async function team(ctx) {
@@ -820,79 +567,36 @@ export async function team(ctx) {
         toast("บันทึกวันทำงานแล้ว");
       },
     );
-  return el(
-    "div",
-    {},
-    head(
-      "ทีมและสมาชิก",
-      "เชิญผู้ใช้ กำหนดทักษะ และตั้งค่าความพร้อมของช่าง",
-      canEdit ? button("＋ เชิญสมาชิก", invite, "primary") : null,
-    ),
-    el(
-      "div",
-      { class: "stack" },
-      card(
-        "ทีมช่าง",
-        techs.length
-          ? table(
-              ["ช่าง", "เวลารับคิว", "ความจุ / วัน", "การรับจอง", ""],
-              techs.map((t) => [
-                t.name,
-                `${Math.floor(t.work_start / 60)}:${String(t.work_start % 60).padStart(2, "0")} – ${Math.floor(t.work_end / 60)}:${String(t.work_end % 60).padStart(2, "0")}`,
-                `${t.max_jobs} งาน · ${t.max_units ?? "ไม่จำกัด"} หน่วย`,
-                el(
-                  "span",
-                  { class: `badge ${t.visible ? "green" : "gray"}` },
-                  t.visible ? "รับจองลูกค้า" : "ไม่แสดง",
-                ),
-                canEdit
-                  ? button("แก้ไขการรับงาน", () => editEligibility(t), "small")
-                  : null,
-              ]),
-            )
-          : empty("ยังไม่มีโปรไฟล์ช่าง", "ให้ช่างรับคำเชิญก่อน แล้วกำหนดทักษะและเวลาทำงาน"),
-        el(
-          "div",
-          { class: "row" },
-          techs.length ? button("ตั้งวันทำงาน", workday, "small") : null,
-          canEdit ? button("＋ เพิ่มโปรไฟล์ช่าง", addTech, "small") : null,
-        ),
-      ),
-      card(
-        "สมาชิก",
-        table(
-          ["ชื่อ", "บทบาท", "สถานะ", ""],
-          members.map((m) => [
-            el("div", {}, m.name, el("small", {}, m.email)),
-            roleName[m.role],
-            el(
-              "span",
-              { class: `badge ${m.active ? "green" : "gray"}` },
-              m.active ? "ใช้งาน" : "ระงับ",
-            ),
-            ctx.session.role === "owner" && m.role !== "owner"
-              ? button(
-                  m.active ? "ระงับสิทธิ์" : "เปิดสิทธิ์",
-                  () =>
-                    editor(
-                      m.active ? "ระงับสิทธิ์สมาชิก" : "เปิดสิทธิ์สมาชิก",
-                      [el("p", {}, `ยืนยันเปลี่ยนสิทธิ์ของ ${m.name}`)],
-                      async () => {
-                        await api(`/members/${m.user_id}`, {
-                          method: "PATCH",
-                          body: { active: !m.active },
-                        });
-                        refresh();
-                      },
-                    ),
-                  "small",
-                )
-              : null,
-          ]),
-        ),
-      ),
-    ),
-  );
+  const hhmm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+  const toggleMember = (m) => editor(m.active ? "ระงับสิทธิ์สมาชิก" : "เปิดสิทธิ์สมาชิก", [el("p", {}, `ยืนยันเปลี่ยนสิทธิ์ของ ${m.name}`)],
+    async () => { await api(`/members/${m.user_id}`, { method: "PATCH", body: { active: !m.active } }); refresh(); });
+  const techCards = () => el("div", { class: "stack" },
+    techs.length ? el("div", { class: "tech-grid" }, techs.map((t) => el("article", { class: "tech-card" },
+      el("div", { class: "row" }, el("div", { class: "avatar big", "aria-hidden": true }, t.name.replace(/^ช่าง/, "").slice(0, 1)),
+        el("div", {}, el("strong", {}, t.name), el("div", {}, el("span", { class: `badge ${t.visible ? "green" : "gray"}` }, t.visible ? "รับจองลูกค้า" : "ไม่แสดงให้ลูกค้าจอง")))),
+      facts([["เวลารับคิว", `${hhmm(t.work_start)} – ${hhmm(t.work_end)}`], ["ความจุต่อวัน", `${t.max_jobs} งาน · ${t.max_units ?? "ไม่จำกัด"} หน่วย`], ["วันทำงาน", `${(t.work_days || []).length} วัน / สัปดาห์`]]),
+      canEdit ? el("div", { class: "row" }, button("แก้ไขการรับงาน", () => editEligibility(t), "small")) : null)))
+      : empty("ยังไม่มีโปรไฟล์ช่าง", "ให้ช่างรับคำเชิญก่อน แล้วกำหนดทักษะและเวลาทำงาน"),
+    el("div", { class: "row" }, techs.length ? button("ตั้งวันทำงาน", workday, "small") : null, canEdit ? button("＋ เพิ่มโปรไฟล์ช่าง", addTech, "small") : null));
+  const memberList = () => el("ul", { class: "mini-list" }, members.map((m) => el("li", { class: "mini-item" },
+    el("div", {}, el("strong", {}, m.name), el("small", {}, ` ${m.email}`)),
+    el("div", { class: "row" }, el("span", { class: "badge" }, roleName[m.role]), el("span", { class: `badge ${m.active ? "green" : "gray"}` }, m.active ? "ใช้งาน" : "ระงับ"),
+      ctx.session.role === "owner" && m.role !== "owner" ? button(m.active ? "ระงับสิทธิ์" : "เปิดสิทธิ์", () => toggleMember(m), "small") : null))));
+  const related = () => el("div", { class: "cfg-list" },
+    ...[["สาขาและกำลังคน", "สาขา ความพร้อมกำลังคน 7 วัน และวันหยุด", "branches"], ["ทักษะและทีมช่าง", "ทักษะ ใบรับรอง และทีมย่อย", "workforce"], ["การลาและวันหยุด", "คำขอลา วันหยุดของกิจการ", "leave"]]
+      .map(([title, text, view]) => el("div", { class: "cfg-row" }, el("div", {}, el("strong", {}, title), el("div", { class: "hint" }, text)), button("เปิด", () => ctx.navigate(view), "small"))));
+  const t = tabs([
+    { id: "tech", label: "ทีมช่าง", badge: techs.length, build: techCards },
+    { id: "members", label: "สมาชิกและสิทธิ์", badge: members.length, build: memberList },
+    { id: "related", label: "สาขา ทักษะ และการลา", build: related },
+  ], "tech");
+  return el("div", { class: "stack" },
+    head("ทีมและสมาชิก", "เชิญผู้ใช้ กำหนดทักษะ และตั้งค่าความพร้อมของช่าง", canEdit ? button("＋ เชิญสมาชิก", invite, "primary") : null),
+    el("div", { class: "kpi-row" },
+      kpiTile("♙", "", "ช่างทั้งหมด", techs.length, `${techs.filter((x) => x.visible).length} คนรับจองลูกค้า`),
+      kpiTile("◎", "", "สมาชิกที่ใช้งาน", members.filter((m) => m.active).length, `ทั้งหมด ${members.length} บัญชี`),
+      kpiTile("◷", "", "ความจุต่อวันรวม", techs.reduce((n, x) => n + (x.max_jobs || 0), 0), "งานต่อวัน (ผลรวมของช่าง)")),
+    t.node);
 }
 export async function settings(ctx) {
   const [s, branches, audit, regions] = await Promise.all([

@@ -1,0 +1,116 @@
+// UI-001 workspace kit: small shared building blocks for the redesigned internal screens (no business logic here).
+import { el, button, badge, time, channelLabel, money } from "./ui.js";
+
+export const tzOf = (ctx) => ctx.session.timezone || "Asia/Bangkok";
+export const dayKeyOf = (d, tz) => new Date(d).toLocaleDateString("en-CA", { timeZone: tz });
+export const minuteOf = (d, tz) => {
+  const [h, m] = new Date(d).toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
+  return h * 60 + m;
+};
+export const addDays = (key, n) => new Date(new Date(key + "T12:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10);
+export const thaiDate = (key, opts = { weekday: "long", day: "numeric", month: "long" }) =>
+  new Date(key + "T12:00:00Z").toLocaleDateString("th-TH", { ...opts, timeZone: "UTC" });
+export const lineName = (j) => (j.snapshot?.lines || []).map((l) => l.name).join(", ") || "งานบริการ";
+export const waitingStates = ["SEARCHING", "ADMIN_FALLBACK"];
+export const runningStates = ["EN_ROUTE", "IN_PROGRESS", "PAUSED", "COMPLETION_SUBMITTED"];
+// Visual tone of a job state for stripes and blocks: gold = needs action, blue = scheduled, teal = in progress, green = done.
+export const toneOf = (state) =>
+  waitingStates.includes(state) ? "gold" : runningStates.includes(state) ? "teal" : state === "ACCEPTED" ? "green" : state === "CANCELLED" ? "grey" : "blue";
+
+// Single-row filter chips (scroll sideways on phones). options: [{value,label,count?}]
+export function chips(label, options, value, onChange) {
+  const row = el("div", { class: "chip-row", role: "group", "aria-label": label });
+  const paint = (v) => [...row.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.value === v)));
+  for (const o of options)
+    row.append(el("button", { type: "button", class: "chip-btn", "data-value": o.value, onclick: () => { paint(o.value); onChange(o.value); } },
+      o.label, o.count !== undefined ? el("span", { class: "chip-count" }, String(o.count)) : null));
+  paint(value);
+  return row;
+}
+
+// Tabs with lazily built panels. items: [{id,label,build:()=>Node|Promise<Node>, badge?}]
+export function tabs(items, initial = items[0].id, onChange) {
+  const bar = el("div", { class: "tabbar", role: "tablist" });
+  const panel = el("div", { class: "tab-panel", role: "tabpanel", tabindex: 0 });
+  const built = new Map();
+  let token = 0;
+  async function show(id) {
+    const mine = ++token;
+    [...bar.children].forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+    const item = items.find((i) => i.id === id);
+    panel.setAttribute("aria-labelledby", "tab-" + id);
+    panel.replaceChildren(el("div", { class: "loading", role: "status" }, "กำลังโหลด…"));
+    try {
+      if (!built.has(id)) built.set(id, await item.build());
+      if (mine === token) panel.replaceChildren(built.get(id));
+    } catch (e) {
+      if (mine === token) panel.replaceChildren(el("div", { class: "notice error", role: "alert" }, e.message, " ", button("ลองอีกครั้ง", () => { built.delete(id); show(id); }, "small")));
+    }
+    onChange?.(id);
+  }
+  for (const i of items)
+    bar.append(el("button", { type: "button", role: "tab", id: "tab-" + i.id, "data-id": i.id, onclick: () => show(i.id),
+      onkeydown: (e) => {
+        const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!k) return;
+        const next = items[(items.findIndex((x) => x.id === i.id) + k + items.length) % items.length];
+        show(next.id); bar.querySelector(`[data-id="${next.id}"]`).focus();
+      } }, i.label, i.badge !== undefined ? el("span", { class: "chip-count" }, String(i.badge)) : null));
+  show(initial);
+  return { node: el("div", { class: "tabs" }, bar, panel), show, invalidate: () => built.clear() };
+}
+
+// Master-detail: a searchable list on the left, details on the right; on phones the list and the detail replace each other.
+export function listDetail({ items, row, detail, searchText, searchLabel = "ค้นหา", emptyTitle, emptyHint, selectedId }) {
+  const root = el("div", { class: "list-detail" });
+  const search = el("input", { type: "search", class: "ld-search", placeholder: searchLabel, "aria-label": searchLabel });
+  const list = el("ul", { class: "ld-list" });
+  const pane = el("section", { class: "ld-detail", "aria-live": "polite" });
+  const back = button("‹ กลับไปรายการ", () => root.classList.remove("showing-detail"), "ghost small ld-back");
+  let current = selectedId || null, token = 0;
+  async function open(item) {
+    current = item.id;
+    const mine = ++token;
+    root.classList.add("showing-detail");
+    [...list.children].forEach((li) => li.firstChild.setAttribute("aria-current", String(li.dataset.id === item.id)));
+    pane.replaceChildren(back, el("div", { class: "loading", role: "status" }, "กำลังโหลด…"));
+    try {
+      const node = await detail(item);
+      if (mine === token) pane.replaceChildren(back, node);
+    } catch (e) {
+      if (mine === token) pane.replaceChildren(back, el("div", { class: "notice error", role: "alert" }, e.message));
+    }
+  }
+  function paint() {
+    const term = search.value.trim().toLowerCase();
+    const rows = items.filter((i) => !term || searchText(i).toLowerCase().includes(term));
+    list.replaceChildren(...(rows.length ? rows.map((i) => el("li", { "data-id": i.id },
+      el("button", { type: "button", class: "ld-row", "aria-current": String(i.id === current), onclick: () => open(i) }, row(i)))) : [
+      el("li", { class: "ld-none" }, items.length ? "ไม่พบรายการที่ค้นหา" : emptyTitle || "ยังไม่มีรายการ", emptyHint && !items.length ? el("small", {}, emptyHint) : null)]));
+  }
+  search.addEventListener("input", paint);
+  paint();
+  root.append(el("div", { class: "ld-side" }, search, list), pane);
+  pane.append(el("div", { class: "ld-placeholder" }, "เลือกรายการทางซ้ายเพื่อดูรายละเอียด"));
+  const first = items.find((i) => i.id === current) || (window.matchMedia("(min-width: 901px)").matches ? items[0] : null);
+  if (first) open(first);
+  return root;
+}
+
+// Small label/value grid for detail panes.
+export const facts = (rows) =>
+  el("dl", { class: "facts" }, rows.filter(Boolean).map(([k, v]) => [el("dt", {}, k), el("dd", {}, v ?? "—")]));
+
+const staffRoles = ["owner", "admin", "dispatcher"];
+// One job as an agenda card (time, service, customer, technician, status, quick action). open(job) shows the real job dialog.
+export function agendaItem(j, ctx, open, { showDate = false, history = false } = {}) {
+  const tz = tzOf(ctx), tone = toneOf(j.state), unassigned = !j.technician_id, canAssign = !history && unassigned && staffRoles.includes(ctx.session.role);
+  const end = new Date(new Date(j.start_at).getTime() + j.duration_min * 60000);
+  return el("li", { class: `ag-item tone-${tone}`, "data-job": j.id },
+    el("div", { class: "ag-time" }, el("strong", {}, time(j.start_at, tz)), el("small", {}, showDate ? thaiDate(dayKeyOf(j.start_at, tz), { day: "numeric", month: "short" }) : `${j.duration_min} นาที`)),
+    el("div", { class: "ag-main" },
+      el("strong", {}, lineName(j)),
+      el("div", { class: "ag-meta" }, el("span", {}, j.customer_name || "ลูกค้า"), history ? null : el("span", { class: unassigned ? "ag-tech none" : "ag-tech" }, j.technician_name || "รอจัดช่าง")),
+      el("small", { class: "hint" }, history ? `${money(j.price_satang || 0)} · ${channelLabel(j.source)}` : `${time(j.start_at, tz)}–${time(end, tz)} · ${j.duration_min} นาที · เผื่อเดินทาง ${j.buffer_min ?? 0} นาที · ${channelLabel(j.source)}`)),
+    el("div", { class: "ag-side" }, badge(j.state), button("ดูงาน", () => open(j), canAssign ? "small primary" : "small")));
+}

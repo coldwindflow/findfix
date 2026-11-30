@@ -1,0 +1,82 @@
+// UI-001 Phase B: customer workspace (list-detail). Data: /customers, /sites, /assets, /customers/:id/history, /finance/receivables (when allowed).
+import { el, button, field, select, area, form, modal, toast, empty, money, badge, coordinateFields, siteCoordinates } from "./ui.js";
+import { api, post } from "./api.js";
+import { showJob } from "./jobs.js";
+import { head } from "./workspace.js";
+import { listDetail, tabs, facts, agendaItem, tzOf, lineName } from "./kit.js";
+import { kpiTile } from "./ui.js";
+
+const docKinds = { QUOTATION: "ใบเสนอราคา", INVOICE: "ใบแจ้งหนี้", TAX_INVOICE: "ใบกำกับภาษี", RECEIPT: "ใบเสร็จรับเงิน", CREDIT_NOTE: "ใบลดหนี้" };
+const docStatus = { DRAFT: "ร่าง", ISSUED: "ออกแล้ว", PAID: "ชำระแล้ว", VOID: "ยกเลิก", ACCEPTED: "ลูกค้าตอบรับ", REJECTED: "ลูกค้าปฏิเสธ" };
+const option = (rows) => rows.map((r) => ({ value: r.id, label: r.name }));
+function editor(title, fields, save) {
+  let dialog;
+  const f = form(fields, async (data, node) => { await save(data, node); dialog.close(); toast("บันทึกข้อมูลแล้ว"); });
+  dialog = modal(title, f);
+}
+const list = (rows, map, none) => rows.length ? el("ul", { class: "mini-list" }, rows.map(map)) : empty(none[0], none[1]);
+
+export async function business(ctx) {
+  const [customers, sites, assets, receivables] = await Promise.all([
+    api("/customers"), api("/sites"), api("/assets"), api("/finance/receivables").catch(() => null),
+  ]);
+  const tz = tzOf(ctx);
+  const owes = new Map((receivables?.customers || []).map((c) => [c.customer_id, c.balance_satang]));
+  const refresh = () => ctx.navigate("business");
+  const addCustomer = () => editor("เพิ่มลูกค้า", [field("ชื่อลูกค้า", "name"), field("เบอร์โทร", "phone", { required: false, type: "tel" }), field("อีเมล", "email", { required: false, type: "email" })],
+    async (data) => { await post("/customers", data); refresh(); });
+  const addSite = (customer) => editor("เพิ่มสถานที่", [
+    select("ลูกค้า", "customer_id", option(customers), customer?.id), field("ชื่อสถานที่", "name"), area("ที่อยู่", "address"), ...coordinateFields()],
+  async (data) => { await post("/sites", { ...data, ...siteCoordinates(data) }); refresh(); });
+  const addAsset = (site) => editor("เพิ่มอุปกรณ์", [select("สถานที่", "site_id", option(sites), site?.id), field("ชื่อ / รุ่นอุปกรณ์", "name"), field("Serial", "serial", { required: false })],
+    async (data) => { await post("/assets", data); refresh(); });
+  const setZone = (s) => editor("เขตบริการของสถานที่", [field("รหัสเขตบริการ", "service_zone", { value: s.service_zone || "", required: false })],
+    async (values) => { await api(`/sites/${s.id}/zone`, { method: "PATCH", body: { service_zone: values.service_zone, version: s.version } }); refresh(); });
+
+  async function detail(c) {
+    const mySites = sites.filter((s) => s.customer_id === c.id);
+    const myAssets = assets.filter((a) => mySites.some((s) => s.id === a.site_id));
+    const history = await api(`/customers/${c.id}/history`);
+    const balance = owes.get(c.id) || 0;
+    const t = tabs([
+      { id: "overview", label: "ภาพรวม", build: () => el("div", { class: "stack" },
+        el("div", { class: "kpi-row" },
+          kpiTile("▤", "", "งานทั้งหมด", history.jobs.length, `${history.jobs.filter((j) => j.state === "ACCEPTED").length} งานเสร็จสิ้น`),
+          kpiTile("⌂", "", "สถานที่", mySites.length, `${myAssets.length} อุปกรณ์`),
+          receivables ? kpiTile("฿", balance ? "gold" : "green", "ยอดค้างชำระ", money(balance), balance ? "จากใบแจ้งหนี้ที่ยังไม่ครบ" : "ไม่มียอดค้าง") : null,
+          kpiTile("✓", "green", "ใบรับประกันที่ยังคุ้มครอง", history.warranties.filter((w) => w.in_force).length, `${history.warranties.length} ใบทั้งหมด`)),
+        history.jobs.length ? el("div", {}, el("h3", { class: "sub-h" }, "งานล่าสุด"), el("ul", { class: "agenda" }, history.jobs.slice(0, 3).map((j) => agendaItem({ ...j, snapshot: { lines: [{ name: j.services }] }, duration_min: j.duration_min ?? 0, customer_name: c.name }, ctx, (x) => showJob(x.id, ctx), { showDate: true, history: true })))) : empty("ยังไม่มีงาน", "เมื่อมีการจอง ประวัติงานจะแสดงที่นี่")) },
+      { id: "sites", label: "สถานที่และอุปกรณ์", badge: mySites.length, build: () => el("div", { class: "stack" },
+        el("div", { class: "row spread" }, el("h3", { class: "sub-h" }, "สถานที่ให้บริการ"), button("＋ เพิ่มสถานที่", () => addSite(c), "small")),
+        mySites.length ? mySites.map((s) => el("section", { class: "site-card" },
+          el("div", { class: "row spread" }, el("div", {}, el("strong", {}, s.name), el("div", { class: "hint" }, s.address)), button(s.service_zone ? `เขต: ${s.service_zone}` : "กำหนดเขตบริการ", () => setZone(s), "small")),
+          el("div", { class: "asset-row" }, myAssets.filter((a) => a.site_id === s.id).map((a) => el("span", { class: "asset-chip" }, a.name, a.serial ? el("small", {}, ` · ${a.serial}`) : null)),
+            button("＋ อุปกรณ์", () => addAsset(s), "small ghost")))) : empty("ยังไม่มีสถานที่", "เพิ่มสถานที่เพื่อรับงานของลูกค้ารายนี้")) },
+      { id: "jobs", label: "ประวัติงาน", badge: history.jobs.length, build: () => history.jobs.length
+        ? el("ul", { class: "agenda" }, history.jobs.map((j) => agendaItem({ ...j, snapshot: { lines: [{ name: j.services }] }, duration_min: j.duration_min ?? 0, customer_name: c.name }, ctx, (x) => showJob(x.id, ctx), { showDate: true, history: true })))
+        : empty("ยังไม่มีประวัติงาน", "งานของลูกค้ารายนี้จะแสดงที่นี่") },
+      { id: "docs", label: "เอกสาร", badge: history.documents.length, build: () => list(history.documents, (d) => el("li", { class: "mini-item" },
+        el("div", {}, el("strong", {}, `${docKinds[d.kind] || d.kind} ${d.number || ""}`), el("small", {}, ` ${new Date(d.issued_at).toLocaleDateString("th-TH", { timeZone: tz, day: "numeric", month: "short", year: "numeric" })}`)),
+        el("div", { class: "row" }, el("span", { class: "badge" }, docStatus[d.status] || d.status), el("strong", {}, money(d.total_satang)))), ["ยังไม่มีเอกสาร", "ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จของลูกค้าจะแสดงที่นี่"]) },
+      { id: "warranty", label: "รับประกัน", badge: history.warranties.length, build: () => list(history.warranties, (w) => el("li", { class: "mini-item" },
+        el("div", {}, el("strong", {}, w.service_name || "ใบรับประกัน"), el("small", {}, ` ${w.starts_on} – ${w.expires_on}`)),
+        el("span", { class: `badge ${w.in_force ? "green" : "gray"}` }, w.in_force ? "ยังคุ้มครอง" : "หมดอายุ/ยกเลิก")), ["ยังไม่มีใบรับประกัน", "ใบรับประกันออกจากงานที่ตรวจรับแล้ว"]) },
+    ], "overview");
+    return el("div", { class: "stack" },
+      el("div", { class: "cust-head" },
+        el("div", { class: "avatar big", "aria-hidden": true }, c.name.slice(0, 1)),
+        el("div", {}, el("h2", {}, c.name), el("div", { class: "hint" }, [c.phone, c.email].filter(Boolean).join(" · ") || "ยังไม่มีข้อมูลติดต่อ")),
+        el("div", { class: "row" }, button("＋ สถานที่", () => addSite(c), "small"))),
+      t.node);
+  }
+
+  return el("div", { class: "stack" },
+    head("ลูกค้าและสถานที่", "ลูกค้า สถานที่ให้บริการ อุปกรณ์ ประวัติงาน เอกสาร และใบรับประกันในที่เดียว", button("＋ เพิ่มลูกค้า", addCustomer, "primary")),
+    listDetail({
+      items: customers, searchLabel: "ค้นหาชื่อ เบอร์โทร หรืออีเมล", emptyTitle: "ยังไม่มีลูกค้า", emptyHint: "เพิ่มลูกค้าเพื่อเริ่มจัดการงานบริการ",
+      searchText: (c) => `${c.name} ${c.phone || ""} ${c.email || ""}`,
+      row: (c) => [el("strong", {}, c.name), el("small", {}, c.phone || c.email || "ไม่มีข้อมูลติดต่อ"),
+        el("small", {}, `${sites.filter((s) => s.customer_id === c.id).length} สถานที่${owes.get(c.id) ? ` · ค้างชำระ ${money(owes.get(c.id))}` : ""}`)],
+      detail,
+    }));
+}

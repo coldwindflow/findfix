@@ -230,6 +230,15 @@ async function run() {
         await page.screenshot({ path: path.join(dir, "hours-mobile.png"), fullPage: true });
         // Responsive CRM tables (FF-REVIEW-001 P2-2): customers/locations must not overflow on a phone.
         await go(page, "ลูกค้าและสถานที่");
+        // the customer workspace is list-detail: open each customer's locations until the synthetic site shows
+        const rows = page.locator(".ld-row");
+        await rows.first().waitFor();
+        for (let i = 0, n = await rows.count(); i < n; i++) {
+          await rows.nth(i).click();
+          await page.getByRole("tab", { name: /สถานที่และอุปกรณ์/ }).click();
+          if (await page.getByText("อาคารสำนักงานสังเคราะห์ชั้นสิบสอง").count()) break;
+          if (await page.locator(".ld-back").isVisible()) await page.locator(".ld-back").click();
+        }
         await page.getByText("อาคารสำนักงานสังเคราะห์ชั้นสิบสอง").first().waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, "CRM view overflows on mobile");
         await page.screenshot({ path: path.join(dir, "crm-mobile.png"), fullPage: true });

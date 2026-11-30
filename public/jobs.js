@@ -20,7 +20,8 @@ import {
 } from "./ui.js";
 import { api, post, command } from "./api.js";
 import { financeActions } from "./finance.js";
-import { head, satang, jobTable } from "./workspace.js";
+import { head, satang } from "./workspace.js";
+import { tzOf, dayKeyOf, addDays, thaiDate, lineName, chips, agendaItem } from "./kit.js";
 const staff = (role) => ["owner", "admin", "dispatcher"].includes(role);
 export async function jobs(ctx) {
   let data;
@@ -43,32 +44,39 @@ export async function jobs(ctx) {
       );
     throw e;
   }
-  const search = field("ค้นหางาน", "search", {
-      required: false,
-      placeholder: "ชื่อลูกค้า บริการ หรือสถานะ",
-    }),
-    list = el("div");
-  function render() {
-    const term = search.querySelector("input").value.toLowerCase();
-    const rows = data.filter((j) =>
-      `${j.customer_name} ${j.snapshot.lines.map((l) => l.name)} ${j.state}`
-        .toLowerCase()
-        .includes(term),
-    );
-    list.replaceChildren(
-      rows.length
-        ? jobTable(rows, ctx)
-        : empty(
-            "ไม่พบงานบริการ",
-            data.length ? "ลองใช้คำค้นอื่น" : "เมื่อมีการจอง งานของคุณจะแสดงที่นี่",
-          ),
-    );
+  const tz = tzOf(ctx), today = dayKeyOf(Date.now(), tz);
+  const isStaff = staff(ctx.session.role);
+  const groups = [
+    ["all", "ทั้งหมด", () => true],
+    ["act", "ต้องดำเนินการ", (x) => ["SEARCHING", "ADMIN_FALLBACK"].includes(x.state) || (isStaff && !x.technician_id && x.state !== "CANCELLED")],
+    ["run", "กำลังดำเนินการ", (x) => ["EN_ROUTE", "IN_PROGRESS", "PAUSED", "COMPLETION_SUBMITTED"].includes(x.state)],
+    ["next", "นัดหมายที่จะถึง", (x) => x.state === "CONFIRMED"],
+    ["done", "เสร็จสิ้น", (x) => x.state === "ACCEPTED"],
+    ["cancel", "ยกเลิก", (x) => x.state === "CANCELLED"],
+  ];
+  let filter = "all", term = "";
+  const search = el("input", { type: "search", class: "ld-search", placeholder: "ค้นหาชื่อลูกค้า บริการ ช่าง หรือสถานะ", "aria-label": "ค้นหางาน", oninput: (e) => { term = e.target.value.trim().toLowerCase(); paint(); } });
+  const chipBox = el("div"), out = el("div", { class: "stack" });
+  const text = (x) => `${x.customer_name} ${x.technician_name || ""} ${lineName(x)} ${x.state}`.toLowerCase();
+  function paint() {
+    chipBox.replaceChildren(chips("กรองงานตามสถานะ", groups.map(([value, label, fn]) => ({ value, label, count: data.filter(fn).length })), filter, (v) => { filter = v; paint(); }));
+    const fn = groups.find((g) => g[0] === filter)[2];
+    const rows = data.filter((x) => fn(x) && (!term || text(x).includes(term)));
+    const upcoming = rows.filter((x) => dayKeyOf(x.start_at, tz) >= today).sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
+    const past = rows.filter((x) => dayKeyOf(x.start_at, tz) < today).sort((a, b) => new Date(b.start_at) - new Date(a.start_at));
+    const section = (title, list) => {
+      const byDay = new Map();
+      for (const x of list) { const k = dayKeyOf(x.start_at, tz); byDay.set(k, [...(byDay.get(k) || []), x]); }
+      return [...byDay].map(([k, items]) => el("section", { class: "job-day" },
+        el("h3", {}, k === today ? "วันนี้" : k === addDays(today, 1) ? "พรุ่งนี้" : thaiDate(k, { weekday: "long", day: "numeric", month: "long" }), el("small", {}, ` · ${items.length} งาน`)),
+        el("ul", { class: "agenda" }, items.map((x) => agendaItem(x, ctx, (job) => showJob(job.id, ctx))))));
+    };
+    out.replaceChildren(...(rows.length
+      ? [...section("upcoming", upcoming), past.length ? el("h2", { class: "job-past" }, "ที่ผ่านมา") : null, ...section("past", past)].filter(Boolean)
+      : [empty("ไม่พบงานบริการ", data.length ? "ลองเปลี่ยนตัวกรองหรือคำค้น" : "เมื่อมีการจอง งานของคุณจะแสดงที่นี่")]));
   }
-  search.addEventListener("input", render);
-  render();
-  return el(
-    "div",
-    {},
+  paint();
+  return el("div", { class: "stack" },
     head(
       ctx.session.role === "technician" ? "งานของฉัน" : "งานบริการ",
       "สถานะปัจจุบันและข้อมูลการให้บริการ",
@@ -76,7 +84,8 @@ export async function jobs(ctx) {
         ? button("＋ จองบริการ", () => ctx.navigate("booking"), "primary")
         : null,
     ),
-    card(null, el("div", { class: "stack" }, search, list)),
+    el("div", { class: "sched-toolbar" }, search, chipBox),
+    out,
   );
 }
 async function fileBase64(file) {

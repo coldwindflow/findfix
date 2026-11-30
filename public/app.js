@@ -2,12 +2,12 @@ import { el, button, field, form, toast, card, empty, roleName, modal } from "./
 import { api, post, session, setSession } from "./api.js";
 import {
   dashboard,
-  business,
   catalog,
   team,
   settings,
-  calendar,
 } from "./workspace.js";
+import { calendar } from "./scheduler.js";
+import { business } from "./crm.js";
 import { booking, locations } from "./booking.js";
 import { jobs, offers } from "./jobs.js";
 const root = document.querySelector("#app");

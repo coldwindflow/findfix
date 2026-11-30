@@ -291,12 +291,13 @@ async function run() {
       fullPage: true,
     });
     await nav(owner, "ปฏิทินงาน");
-    await fill(owner, "วันที่", date);
-    await owner.locator(".dispatch-timeline").getByText("ช่างทดสอบ", { exact: false }).waitFor();
-    await owner.getByLabel("ช่าง", { exact: true }).selectOption("-");
-    await owner.getByText("ไม่มีงานในวันที่เลือก", { exact: true }).waitFor();
-    await owner.getByLabel("ช่าง", { exact: true }).selectOption("*");
-    await owner.locator(".dispatch-timeline").getByText("ช่างทดสอบ", { exact: false }).waitFor();
+    await owner.getByLabel("ไปยังวันที่", { exact: true }).fill(date);
+    await owner.locator(".agenda").getByText("ช่างทดสอบ", { exact: false }).first().waitFor();
+    const techFilter = owner.getByRole("group", { name: "กรองตามช่าง" });
+    await techFilter.getByRole("button", { name: /^รอจัดช่าง/ }).click();
+    await owner.getByText("ไม่มีงานตามตัวกรอง", { exact: true }).waitFor();
+    await techFilter.getByRole("button", { name: /^ทุกคน/ }).click();
+    await owner.locator(".agenda").getByText("ช่างทดสอบ", { exact: false }).first().waitFor();
     await owner.screenshot({
       path: path.join(dir, "calendar-desktop.png"),
       fullPage: true,
@@ -312,7 +313,7 @@ async function run() {
     await customer.getByRole("navigation").waitFor();
     await nav(customer, "งานบริการ");
     await customer
-      .locator(".mobile-jobs")
+      .locator(".agenda")
       .getByText("ลูกค้ายืนยันแล้ว", { exact: true })
       .waitFor({ state: "visible" });
     await owner.keyboard.press("Tab");
@@ -407,6 +408,7 @@ async function run() {
     await tech.getByRole("button", { name: "เสนอเวลาอื่น", exact: true }).click();
     await tech.getByText("ส่งเวลาที่เสนอให้ผู้ดูแลแล้ว", { exact: true }).waitFor();
     await nav(owner, "งานบริการ");
+    await owner.getByRole("group", { name: "กรองงานตามสถานะ" }).getByRole("button", { name: /^ต้องดำเนินการ/ }).click();
     await owner
       .getByRole("button", { name: "ดูงาน", exact: true })
       .first()
