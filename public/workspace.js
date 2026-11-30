@@ -284,6 +284,26 @@ export async function catalog(ctx) {
   const link = (title, text, view, label) => el("div", { class: "cfg-row" }, el("div", {}, el("strong", {}, title), el("div", { class: "hint" }, text)), button(label, () => ctx.navigate(view), "small"));
   const t = tabs([
     { id: "services", label: "บริการและราคา", badge: services.length, build: serviceCards },
+    { id: "marketplace", label: "Marketplace", build: async () => {
+      const [cfg, cats] = await Promise.all([api("/marketplace/services"), api("/network/categories")]);
+      const modeLabel = { INSTANT_BOOKING: "จองทันที", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "ทั้งสองแบบ" };
+      return el("div", { class: "stack" },
+        el("div", { class: cfg.marketplace_open ? "hint" : "mp-closed", role: "status", "data-marketplace-open": String(cfg.marketplace_open) },
+          cfg.marketplace_open ? "ช่องทาง Marketplace เปิดสำหรับกิจการนี้ บริการที่เผยแพร่จะแสดงต่อลูกค้า" : "ช่องทาง Marketplace ยังไม่เปิดสำหรับกิจการนี้ การเผยแพร่จะมีผลเมื่อแพลตฟอร์มและกิจการเปิดช่องทาง (บริการไม่ถูกเผยแพร่โดยอัตโนมัติ)"),
+        cfg.services.filter((s) => s.active).length ? cfg.services.filter((s) => s.active).map((s) => {
+          const mode = select("รูปแบบการรับงาน", "mode", Object.entries(modeLabel).map(([value, label]) => ({ value, label })), s.mode);
+          const cat = select("หมวดบริการ", "category_id", cats.map((c) => ({ value: c.id, label: c.name })), s.category_id || "", true);
+          const head = field("ข้อความแนะนำ (ไม่บังคับ)", "headline", { value: s.headline, required: false, maxlength: 160 });
+          const pub = check("เผยแพร่บน Marketplace", "published", s.published);
+          return card(s.name, el("div", { class: "stack" }, el("p", { class: "hint" }, `ราคาต่อหน่วย ${money(s.price_satang)} · ราคาและระยะเวลาจริงคำนวณจากบริการเดิมของกิจการ`), mode, cat, head, pub,
+            button("บันทึก", async () => {
+              try {
+                await api(`/marketplace/services/${s.service_id}`, { method: "PUT", body: { mode: mode.querySelector("select").value, category_id: cat.querySelector("select").value, headline: head.querySelector("input").value, published: pub.querySelector("input").checked } });
+                toast("บันทึกการตั้งค่า Marketplace แล้ว");
+              } catch (e) { toast(e.message); }
+            }, "primary small")));
+        }) : empty("ยังไม่มีบริการที่เปิดใช้งาน", "เพิ่มบริการก่อน แล้วเลือกเผยแพร่บน Marketplace"));
+    } },
     { id: "booking", label: "การจองและเวลา", build: () => el("div", { class: "cfg-list" },
       link("เวลาทำการ ช่วงงานด่วน และเวลาเผื่อเดินทาง", "กำหนดเวลาทำการ ค่าล่วงเวลา และการจัดคิวของกิจการ", "hours", "ตั้งค่าเวลา"),
       link("เขตบริการ", "กำหนดเขตบริการต่อสถานที่ของลูกค้า", "business", "จัดการเขต"),

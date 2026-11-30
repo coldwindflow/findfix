@@ -16,7 +16,7 @@ const regionLabel = { bangkok: "กรุงเทพมหานคร", nontha
 const region = (c) => regionLabel[c] || c;
 const engagementStatus = { AWARDED: "รอผู้ให้บริการตอบรับ", ACCEPTED: "ผู้ให้บริการตอบรับแล้ว", SCHEDULED: "ผู้ให้บริการนัดหมายแล้ว", IN_PROGRESS: "กำลังให้บริการ", COMPLETED: "งานเสร็จสิ้น", CANCELLED: "ยกเลิก", REPLACEMENT_PENDING: "กำลังหาผู้ให้บริการทดแทน" };
 const requestStatus = { OPEN: "เปิดรับใบเสนอราคา", AWARDED: "เลือกผู้ให้บริการแล้ว", CANCELLED: "ยกเลิก", EXPIRED: "หมดอายุ" };
-let csrf = null, me = null;
+let csrf = null, me = null, favs = new Set();
 
 async function call(path, { method = "GET", body, auth = false } = {}) {
   const headers = { "Content-Type": "application/json" };
@@ -30,7 +30,15 @@ async function call(path, { method = "GET", body, auth = false } = {}) {
 }
 async function loadSession() {
   try { me = await call("/network/session", { auth: true }); csrf = me.csrf_token; } catch { me = null; csrf = null; }
+  favs = new Set();
+  if (me?.consumer) try { favs = new Set((await call("/consumer/favorites", { auth: true })).items.map((p) => p.slug)); } catch { /* favourites are optional */ }
 }
+async function toggleFav(slug, btn) {
+  if (!me?.consumer) { go("#/account"); return; }
+  const on = !favs.has(slug);
+  try { await call("/consumer/favorites", { method: "POST", body: { slug, on } }); on ? favs.add(slug) : favs.delete(slug); btn.setAttribute("aria-pressed", String(on)); toast(on ? "เพิ่มในรายการโปรดแล้ว" : "นำออกจากรายการโปรดแล้ว"); } catch (e) { toast(e.message); }
+}
+const favButton = (slug) => el("button", { type: "button", class: "mp-fav", "aria-pressed": String(favs.has(slug)), "aria-label": "รายการโปรด", onclick: (e) => toggleFav(slug, e.currentTarget) }, icon("heart"));
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 const sheet = (title, body) => {
   const d = el("dialog", {}, el("div", { class: "dialog-head" }, el("h2", {}, title), button("×", () => d.close(), "ghost")), el("div", { class: "dialog-body" }, body));
@@ -54,7 +62,7 @@ function providerCard(p) {
   return el("li", {}, el("article", { class: "mp-card", "data-provider": p.slug },
     el("span", { class: "mp-avatar", "aria-hidden": true }, p.name.slice(0, 1)),
     el("div", { class: "mp-card-main" },
-      el("div", { class: "mp-card-head" }, el("h3", {}, p.name), p.verified ? verifiedBadge() : null),
+      el("div", { class: "mp-card-head" }, el("h3", {}, p.name), p.verified ? verifiedBadge() : null, favButton(p.slug)),
       ratingText(p.reviews),
       p.headline ? el("p", {}, p.headline) : null,
       el("div", { class: "mp-chips" }, p.categories.map((c) => el("span", { class: "mp-chip" }, c)), p.regions.map((r) => el("span", { class: "mp-chip alt" }, icon("pin"), region(r)))),
@@ -98,7 +106,16 @@ async function providerView(slug) {
   let d;
   try { d = await call(`/public/providers/${encodeURIComponent(slug)}`); } catch (e) { return shell("#/", el("div", { class: "stack" }, empty("ไม่พบผู้ให้บริการ", "โปรไฟล์นี้ไม่เปิดเผยหรือถูกถอดออกแล้ว"), button("กลับหน้าแรก", () => go("#/"), "primary"))); }
   const cta = () => go(`#/new?from=${encodeURIComponent(slug)}`);
+  let offers = [];
+  try { offers = (await call(`/public/providers/${encodeURIComponent(slug)}/services`)).services; } catch { offers = []; }
+  const modeText = { INSTANT_BOOKING: "จองทันที", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "จองทันทีหรือขอใบเสนอราคา" };
   const t = tabs([
+    ...(offers.length ? [{ id: "offers", label: "บริการที่เปิดจอง", badge: offers.length, build: () => el("ul", { class: "mp-offers" }, offers.map((o) => el("li", { class: "mp-offer", "data-service": o.id },
+      el("div", { class: "mp-offer-main" }, el("strong", {}, o.name), o.headline ? el("p", {}, o.headline) : null,
+        el("div", { class: "mp-chips" }, el("span", { class: "mp-chip" }, o.category), el("span", { class: "mp-chip alt" }, modeText[o.mode]), el("span", { class: "mp-chip alt" }, `เริ่มต้น ${money(o.price_satang)} · ${o.first_min ? o.first_min + " นาที" : "ตามงาน"}`))),
+      el("div", { class: "row" }, o.instant_available && d.verified ? button("จองทันที", () => go(`#/book/${encodeURIComponent(slug)}/${o.id}`), "small primary") : null,
+        d.verified && o.mode !== "INSTANT_BOOKING" ? button("ขอใบเสนอราคา", cta, "small") : null,
+        !o.instant_available && o.mode === "INSTANT_BOOKING" ? el("small", { class: "hint" }, "ยังไม่เปิดให้จองทันที") : null)))) }] : []),
     { id: "services", label: "หมวดบริการ", badge: d.categories.length, build: () => d.categories.length
       ? el("div", { class: "mp-svc-grid" }, d.categories.map((c) => el("div", { class: "mp-svc" }, el("span", { class: "mp-art" }, categoryArt(c)), el("strong", {}, c))))
       : empty("ยังไม่ระบุหมวดบริการ", "") },
@@ -112,12 +129,12 @@ async function providerView(slug) {
       d.qualifications.length ? el("div", {}, el("h2", { class: "sub-h" }, "คุณวุฒิที่เจ้าหน้าที่ตรวจแล้ว"), el("ul", { class: "mini-list" }, d.qualifications.map((q) => el("li", { class: "mini-item" }, el("strong", {}, q.name), q.issuer ? el("small", {}, q.issuer) : null)))) : null,
       el("div", {}, el("h2", { class: "sub-h" }, "พื้นที่ให้บริการ"), el("div", { class: "mp-chips" }, d.regions.map((r) => el("span", { class: "mp-chip alt" }, icon("pin"), region(r))))),
       button("รายงานโปรไฟล์นี้", () => reportDialog(slug), "ghost small")) },
-  ], "services");
+  ], offers.length ? "offers" : "services");
   return shell("#/", el("div", { class: "stack" },
     el("section", { class: "pv-head mp-pv" },
       el("button", { type: "button", class: "pv-back", onclick: () => go("#/"), "aria-label": "กลับ" }, icon("chevron")),
       el("span", { class: "mk-avatar big", "aria-hidden": true }, d.name.slice(0, 1)),
-      el("div", {}, el("h1", {}, d.name), el("div", { class: "mp-pv-meta" }, d.verified ? verifiedBadge() : null, ratingText(d.reviews)), d.headline ? el("small", {}, d.headline) : null)),
+      el("div", {}, el("h1", {}, d.name), el("div", { class: "mp-pv-meta" }, d.verified ? verifiedBadge() : null, ratingText(d.reviews), favButton(slug)), d.headline ? el("small", {}, d.headline) : null)),
     t.node,
     el("div", { class: "pv-cta" }, d.verified ? el("button", { type: "button", class: "btn primary block", onclick: cta }, "ขอใบเสนอราคา") : el("div", { class: "mp-closed", "data-unverified": "true" }, el("strong", {}, "ผู้ให้บริการรายนี้ยังไม่ผ่านการตรวจสอบ"), el("p", {}, "ดูโปรไฟล์ได้ แต่ยังไม่รับคำขอใบเสนอราคาผ่าน Marketplace จนกว่าเจ้าหน้าที่จะตรวจสอบ")))));
 }
@@ -158,6 +175,7 @@ async function accountView() {
   return shell("#/account", el("div", { class: "stack" }, el("h1", {}, "บัญชีของฉัน"),
     el("div", { class: "mini-item" }, el("div", {}, el("strong", {}, me.name), el("small", {}, me.consumer ? " ผู้ใช้บริการ" : " ผู้ให้บริการ"))),
     me.network_active ? null : closedNotice(),
+    favList(),
     me.consumer ? el("a", { class: "mk-link", href: "/portal.html" }, el("span", { class: "mk-link-ic", "aria-hidden": true }, icon("flag")), el("span", {}, "เคลมและข้อร้องเรียนของ Marketplace (พอร์ทัลเครือข่าย)"), el("span", { class: "mk-chev", "aria-hidden": true }, icon("chevron"))) : null,
     button("ออกจากระบบ", async () => { try { await call("/network/logout", { method: "POST", auth: true }); } catch { /* session may already be gone */ } me = null; csrf = null; go("#/"); }, "danger")));
 }
@@ -253,12 +271,72 @@ async function engagementView(id) {
     e.responsibility?.length ? el("p", { class: "hint" }, `บันทึกความรับผิดชอบ ${e.responsibility.length} รายการ (ผู้ให้บริการที่ได้รับงานเป็นผู้ทำสัญญาและรับประกัน)`) : null));
 }
 
+// ---------- instant booking (published services with an instant mode; the tenant's own booking engine decides price, duration and slots)
+async function bookView([slug, serviceId]) {
+  if (!me) return shell("#/", el("div", { class: "stack" }, el("h1", {}, "จองบริการ"), el("p", { class: "hint" }, "เข้าสู่ระบบหรือสมัครใช้งานก่อนจอง"), authBox(() => render())));
+  if (!me.consumer) return shell("#/", el("div", { class: "stack" }, el("h1", {}, "จองบริการ"), empty("บัญชีนี้เป็นบัญชีผู้ให้บริการ", "ใช้บัญชีผู้ใช้บริการเพื่อจอง")));
+  if (!me.network_active) return shell("#/", el("div", { class: "stack" }, el("h1", {}, "จองบริการ"), closedNotice()));
+  const [prov, listing] = await Promise.all([call(`/public/providers/${encodeURIComponent(slug)}`), call(`/public/providers/${encodeURIComponent(slug)}/services`)]);
+  const svc = listing.services.find((x) => x.id === serviceId && x.instant_available);
+  if (!svc || !prov.verified) return shell("#/", el("div", { class: "stack" }, empty("บริการนี้ยังไม่เปิดให้จองทันที", ""), button("กลับโปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "primary")));
+  let qty = 1, date = null, av = null, minute = null;
+  const summary = el("div", { class: "mp-summary", "aria-live": "polite" }), slotsBox = el("div", { class: "slot-grid" }), err = el("p", { class: "error", role: "alert", hidden: true });
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), plus = (n) => new Date(new Date(today + "T12:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10);
+  const paint = () => {
+    summary.replaceChildren(el("dl", { class: "facts" }, el("dt", {}, "บริการ"), el("dd", {}, `${svc.name} × ${qty}`), el("dt", {}, "ผู้ให้บริการ"), el("dd", {}, prov.name),
+      el("dt", {}, "วัน-เวลา"), el("dd", {}, date && minute !== null ? `${date} · ${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}` : "ยังไม่ได้เลือก"),
+      el("dt", {}, "ระยะเวลา"), el("dd", {}, av ? `${av.duration_min} นาที` : "-"),
+      el("dt", {}, "ค่าบริการ"), el("dd", {}, av ? money(av.price_satang + (av.slots.find((s) => s.minute === minute)?.after_hours_satang || 0)) : "-")));
+    slotsBox.replaceChildren(...(av ? (av.slots.length ? av.slots.map((s) => el("button", { type: "button", class: "btn slot", "aria-pressed": String(s.minute === minute), onclick: () => { minute = s.minute; paint(); confirmBtn.disabled = false; } }, s.start)) : [empty("ไม่มีคิวว่างในวันนี้", "ลองเลือกวันอื่น")]) : []));
+  };
+  const load = async () => {
+    err.hidden = true; av = null; minute = null; confirmBtn.disabled = true; paint();
+    if (!date) return;
+    try { av = await call("/consumer/instant/availability", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty } }); } catch (e) { err.textContent = e.message; err.hidden = false; }
+    paint();
+  };
+  const strip = el("div", { class: "date-strip", role: "group", "aria-label": "เลือกวันที่รับบริการ" }, Array.from({ length: 14 }, (_, i) => {
+    const k = plus(i), dt = new Date(k + "T12:00:00Z");
+    return el("button", { type: "button", class: "date-chip", "aria-pressed": "false", "aria-label": dt.toLocaleDateString("th-TH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }),
+      onclick: (e) => { date = k; strip.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); load(); } },
+      el("small", {}, dt.toLocaleDateString("th-TH", { weekday: "short", timeZone: "UTC" })), el("strong", {}, String(Number(k.slice(8)))), el("small", {}, dt.toLocaleDateString("th-TH", { month: "short", timeZone: "UTC" })));
+  }));
+  const qtyInput = el("input", { id: "bk-qty", type: "number", min: 1, max: 20, value: 1, onchange: (e) => { qty = Math.min(20, Math.max(1, Number(e.target.value) || 1)); e.target.value = qty; load(); } });
+  const f = el("form", { class: "form", onsubmit: async (e) => {
+    e.preventDefault(); if (!f.reportValidity() || minute === null || !av) return;
+    const v = Object.fromEntries(new FormData(f)); confirmBtn.disabled = true; err.hidden = true;
+    try {
+      const slot = av.slots.find((s) => s.minute === minute);
+      const r = await call("/consumer/instant/book", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty, minute, quote_fingerprint: av.quote_fingerprint, after_hours_satang: slot.after_hours_satang || 0, contact_name: v.contact_name, contact_phone: v.contact_phone, address: v.address, notes: v.notes || undefined } });
+      toast("จองสำเร็จ"); go(`#/e/${r.engagement_id}`);
+    } catch (x) { err.textContent = x.code === "CUSTOMER_SLOT_STALE" ? "คิวนี้ถูกจองไปแล้ว กรุณาเลือกเวลาอื่น" : x.message; err.hidden = false; await load(); }
+  } },
+    el("label", { class: "field", for: "bk-qty" }, "จำนวน", qtyInput),
+    el("div", {}, el("h2", { class: "sub-h" }, "เลือกวัน"), strip),
+    el("div", {}, el("h2", { class: "sub-h" }, "เลือกเวลา"), slotsBox),
+    el("label", { class: "field", for: "bk-name" }, "ชื่อผู้ติดต่อ", el("input", { id: "bk-name", name: "contact_name", required: true, value: me.name, autocomplete: "name" })),
+    el("label", { class: "field", for: "bk-phone" }, "เบอร์โทร", el("input", { id: "bk-phone", name: "contact_phone", type: "tel", required: true, autocomplete: "tel" })),
+    el("label", { class: "field", for: "bk-addr" }, "ที่อยู่ให้บริการ", el("textarea", { id: "bk-addr", name: "address", rows: 2, required: true })),
+    el("label", { class: "field", for: "bk-notes" }, "หมายเหตุ (ไม่บังคับ)", el("textarea", { id: "bk-notes", name: "notes", rows: 2, maxlength: 1000 })),
+    el("p", { class: "hint" }, "ราคาและระยะเวลาคำนวณโดยระบบของผู้ให้บริการและตรวจซ้ำตอนยืนยัน ยังไม่มีการชำระเงินออนไลน์"),
+    err, el("button", { type: "submit", class: "btn primary block", id: "bk-confirm", disabled: true }, "ยืนยันการจอง"));
+  const confirmBtn = f.querySelector("#bk-confirm");
+  paint();
+  return shell("#/", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ โปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "ghost small")), el("h1", {}, "จองบริการ"), summary, f));
+}
+function favList() {
+  const box = el("section", { class: "stack", "aria-label": "รายการโปรด" }, el("h2", {}, "รายการโปรด"));
+  call("/consumer/favorites", { auth: true }).then((r) => box.append(r.items.length ? el("ul", { class: "mp-list" }, r.items.map(providerCard)) : el("p", { class: "hint" }, "ยังไม่มีผู้ให้บริการที่บันทึกไว้ กดรูปหัวใจที่การ์ดหรือโปรไฟล์"))).catch(() => box.remove());
+  return me.consumer ? box : null;
+}
+
 // ---------- router
 async function render() {
   const [path, query = ""] = (location.hash.slice(1) || "/").split("?"), params = new URLSearchParams(query);
   root.replaceChildren(el("p", { class: "loading", role: "status" }, "กำลังโหลด…"));
   try {
     if (path.startsWith("/p/")) return await providerView(decodeURIComponent(path.slice(3)));
+    if (path.startsWith("/book/")) return await bookView(path.slice(6).split("/").map(decodeURIComponent));
     if (path === "/new") return await newRequestView(params);
     if (path === "/requests") return await requestsView();
     if (path.startsWith("/requests/")) return await requestDetailView(path.slice(10));

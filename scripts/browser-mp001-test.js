@@ -169,6 +169,55 @@ async function run() {
     assert.deepEqual([lineage.original_channel, lineage.receiving_channel], ["MARKETPLACE", "MARKETPLACE"], "acquisition provenance preserved");
     await m.reload(); await m.getByText("ผู้ให้บริการนัดหมายแล้ว").first().waitFor();
 
+    // ------------------------------------------------------------ tenant-configurable service publication and INSTANT booking through the real UI
+    step = "instant booking"; const P1 = P.p1;
+    const octx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
+    await octx.addCookies([{ name: "ff_session", value: P1.tenant.owner.cookie.split("=")[1], url: origin, httpOnly: true, sameSite: "Strict" }]);
+    const op = await octx.newPage();
+    op.on("pageerror", (e) => errors.push("owner: " + e.message));
+    await op.goto(origin + "/"); await op.locator(".app-shell").waitFor();
+    await require("./lib/nav").go(op, "บริการและราคา");
+    await op.getByRole("tab", { name: "Marketplace" }).click();
+    await op.getByText("บริการไม่ถูกเผยแพร่โดยอัตโนมัติ").or(op.getByText("บริการที่เผยแพร่จะแสดงต่อลูกค้า")).first().waitFor();
+    assert.equal(await op.locator("[data-marketplace-open]").getAttribute("data-marketplace-open"), "true", "the tenant channel switch was opened for this synthetic provider");
+    assert.equal((await (await h.request("GET", `/api/public/providers/${P1.slug}/services`)).data.services).length, 0, "private by default: nothing published yet");
+    await op.getByLabel("รูปแบบการรับงาน").selectOption({ label: "ทั้งสองแบบ" });
+    await op.getByLabel("หมวดบริการ").selectOption({ label: "ล้างและซ่อมแอร์" });
+    await op.getByLabel("ข้อความแนะนำ (ไม่บังคับ)").fill("ล้างแอร์ผนังทุกยี่ห้อ");
+    await op.getByLabel("เผยแพร่บน Marketplace").check();
+    await op.getByRole("button", { name: "บันทึก", exact: true }).click();
+    await op.getByText("บันทึกการตั้งค่า Marketplace แล้ว").waitFor();
+    await a11y(op, "marketplace service settings"); await shot(op, "owner-marketplace-settings-desktop.png");
+    await octx.close();
+    const published = (await h.request("GET", `/api/public/providers/${P1.slug}/services`)).data.services;
+    assert.deepEqual([published.length, published[0].mode, published[0].instant_available], [1, "BOTH", true]);
+    await m.goto(origin + `/marketplace.html#/p/${P1.slug}`); await m.reload();
+    await m.locator(".mp-offer").waitFor();
+    assert.match(await m.locator(".mp-offer").innerText(), /ล้างแอร์ผนังทุกยี่ห้อ/);
+    await a11y(m, "provider services"); await shot(m, "provider-services-mobile.png");
+    await m.locator(".mp-offer").getByRole("button", { name: "จองทันที" }).click();
+    await m.getByRole("heading", { name: "จองบริการ" }).waitFor();
+    await m.locator(".date-chip").nth(2).click();
+    await m.locator(".slot-grid .slot").first().waitFor();
+    await m.locator(".slot-grid .slot").first().click();
+    await m.getByLabel("เบอร์โทร").fill("0811113333");
+    await m.getByLabel("ที่อยู่ให้บริการ").fill("12 ถนนสมมติ นนทบุรี");
+    await a11y(m, "instant booking"); await widths(m, "instant booking"); await shot(m, "instant-booking-mobile.png");
+    await m.getByRole("button", { name: "ยืนยันการจอง" }).click();
+    await m.getByRole("heading", { name: "งานที่เลือกแล้ว" }).waitFor();
+    await m.getByText("ผู้ให้บริการนัดหมายแล้ว").first().waitFor();
+    await shot(m, "instant-booked-mobile.png");
+    const instant = (await admin.query("SELECT j.source,e.original_channel,e.origin_evidence->>'via' AS via FROM jobs j JOIN engagements e ON e.id=j.engagement_id WHERE e.origin_evidence->>'via'='instant_booking'")).rows;
+    assert.deepEqual(instant, [{ source: "MARKETPLACE", original_channel: "MARKETPLACE", via: "instant_booking" }], "the instant booking is attributed to MARKETPLACE");
+    assert.equal((await admin.query("SELECT count(*)::int n FROM jobs WHERE source='OWN'")).rows[0].n, 0, "no Marketplace booking was recorded as OWN");
+    // favourites through the UI
+    await m.goto(origin + "/marketplace.html#/"); await m.reload(); await m.locator(".mp-card").first().waitFor();
+    await m.locator(`.mp-card[data-provider="${P1.slug}"] .mp-fav`).click();
+    await m.getByText("เพิ่มในรายการโปรดแล้ว").waitFor();
+    await m.goto(origin + "/marketplace.html#/account"); await m.reload();
+    await m.locator(`.mp-card[data-provider="${P1.slug}"]`).waitFor();
+    await shot(m, "account-favorites-mobile.png");
+
     // ------------------------------------------------------------ privacy and tenant isolation
     step = "isolation";
     const other = await ok("POST", "/api/network/register", { email: "mp-other@example.test", password: PASSWORD, name: "ลูกค้ารายอื่น", role: "consumer" }, undefined, 201);

@@ -1859,3 +1859,17 @@ body.mp { background: var(--bg, #f8f9fb); }
 .mp-quote-price { font-size: 26px; font-weight: 800; color: var(--navy); font-variant-numeric: tabular-nums; }
 .mp-quote-price small { font-size: 14px; font-weight: 500; color: var(--text-2); }
 .mp-auth { max-width: 460px; }
+
+.mp-fav { margin-left: auto; display: inline-grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 50%; background: #fff; color: var(--text-2); cursor: pointer; }
+.mp-fav svg { width: 20px; height: 20px; }
+.mp-fav[aria-pressed="true"] { color: #d93025; border-color: #f0b8b3; background: #fff1f0; }
+.mp-fav[aria-pressed="true"] svg { fill: currentColor; }
+.mp-fav:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.mp-pv .mp-fav { background: #2a5a96; border-color: #5b86bd; color: #fff; }
+.mp-offers { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.mp-offer { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.mp-offer-main { display: grid; gap: 6px; }
+.mp-offer p { margin: 0; color: var(--text-2); }
+.mp-summary { padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.mp-main .form > *, .mp-main .stack > *, .mp-main .form-grid > * { min-width: 0; }
+.mp-main .date-strip { max-width: 100%; }
