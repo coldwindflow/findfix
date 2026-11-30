@@ -13,17 +13,17 @@
     {
       "page": "business-dashboard",
       "issues": 0,
-      "contrast_checked": 132
+      "contrast_checked": 130
     },
     {
       "page": "business-calendar",
       "issues": 0,
-      "contrast_checked": 19
+      "contrast_checked": 56
     },
     {
       "page": "business-jobs",
       "issues": 0,
-      "contrast_checked": 30
+      "contrast_checked": 54
     },
     {
       "page": "partner-home",
@@ -43,7 +43,7 @@
     {
       "page": "partner-offers",
       "issues": 0,
-      "contrast_checked": 30
+      "contrast_checked": 31
     },
     {
       "page": "customer-home-new",

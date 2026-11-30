@@ -1,0 +1,170 @@
+{
+  "generated_for": "FINDFIX-UI-001-R3",
+  "note": "automated structural + WCAG contrast audit on synthetic data; not a manual screen-reader review",
+  "screens": [
+    "business/calendar-day-today",
+    "business/calendar-week",
+    "business/jobs",
+    "business/crm-customers",
+    "business/catalog",
+    "business/team",
+    "business/branches",
+    "business/workforce",
+    "pay/finance",
+    "pay/inventory",
+    "growth/growth",
+    "pro/contracts",
+    "business/analytics",
+    "business/quality",
+    "business/after-sales",
+    "business/subscription",
+    "network/network",
+    "business/settings",
+    "business/automation",
+    "partner/jobs",
+    "partner/calendar",
+    "partner/offers",
+    "partner/notifications",
+    "marketplace/home",
+    "marketplace/bookings",
+    "marketplace/after-sales",
+    "marketplace/documents"
+  ],
+  "audits": [
+    {
+      "page": "business/calendar-day-today",
+      "issues": 0,
+      "contrast_checked": 107
+    },
+    {
+      "page": "business/calendar-after-filters",
+      "issues": 0,
+      "contrast_checked": 107
+    },
+    {
+      "page": "business/jobs",
+      "issues": 0,
+      "contrast_checked": 103
+    },
+    {
+      "page": "business/crm-customers",
+      "issues": 0,
+      "contrast_checked": 87
+    },
+    {
+      "page": "business/catalog",
+      "issues": 0,
+      "contrast_checked": 98
+    },
+    {
+      "page": "business/team",
+      "issues": 0,
+      "contrast_checked": 91
+    },
+    {
+      "page": "business/branches",
+      "issues": 0,
+      "contrast_checked": 86
+    },
+    {
+      "page": "business/workforce",
+      "issues": 0,
+      "contrast_checked": 81
+    },
+    {
+      "page": "pay/finance",
+      "issues": 0,
+      "contrast_checked": 90
+    },
+    {
+      "page": "pay/inventory",
+      "issues": 0,
+      "contrast_checked": 83
+    },
+    {
+      "page": "growth/growth",
+      "issues": 0,
+      "contrast_checked": 95
+    },
+    {
+      "page": "pro/contracts",
+      "issues": 0,
+      "contrast_checked": 79
+    },
+    {
+      "page": "business/analytics",
+      "issues": 0,
+      "contrast_checked": 123
+    },
+    {
+      "page": "business/quality",
+      "issues": 0,
+      "contrast_checked": 102
+    },
+    {
+      "page": "business/after-sales",
+      "issues": 0,
+      "contrast_checked": 83
+    },
+    {
+      "page": "business/subscription",
+      "issues": 0,
+      "contrast_checked": 78
+    },
+    {
+      "page": "network/network",
+      "issues": 0,
+      "contrast_checked": 70
+    },
+    {
+      "page": "business/settings",
+      "issues": 0,
+      "contrast_checked": 82
+    },
+    {
+      "page": "business/automation",
+      "issues": 0,
+      "contrast_checked": 81
+    },
+    {
+      "page": "partner/jobs",
+      "issues": 0,
+      "contrast_checked": 43
+    },
+    {
+      "page": "partner/calendar",
+      "issues": 0,
+      "contrast_checked": 27
+    },
+    {
+      "page": "partner/offers",
+      "issues": 0,
+      "contrast_checked": 31
+    },
+    {
+      "page": "partner/notifications",
+      "issues": 0,
+      "contrast_checked": 21
+    },
+    {
+      "page": "marketplace/home",
+      "issues": 0,
+      "contrast_checked": 28
+    },
+    {
+      "page": "marketplace/bookings",
+      "issues": 0,
+      "contrast_checked": 17
+    },
+    {
+      "page": "marketplace/after-sales",
+      "issues": 0,
+      "contrast_checked": 20
+    },
+    {
+      "page": "marketplace/documents",
+      "issues": 0,
+      "contrast_checked": 16
+    }
+  ]
+}

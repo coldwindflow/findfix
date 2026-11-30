@@ -101,6 +101,7 @@ async function run() {
     await fill(owner, "ชื่อสาขา", "สาขาทดสอบ");
     await fill(owner, "ที่อยู่", "สถานที่สังเคราะห์สำหรับทดสอบ");
     await saveDialog(owner);
+    await owner.getByRole("tab", { name: /การจองและพื้นที่/ }).click();
     await owner.getByLabel("เปิดรับจองล่วงหน้า", { exact: true }).check();
     await owner
       .getByLabel("จำกัดงานด่วนตามเขตบริการของสถานที่", { exact: true })
