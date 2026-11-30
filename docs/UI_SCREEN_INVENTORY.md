@@ -34,16 +34,32 @@ Founder visual acceptance: **PENDING for every row**. Evidence = `docs/evidence/
 | Partner | `techhome`, `techcalendar`, `techprofile` | technician | **COMPLETE** | Home/Jobs/Calendar/Profile app, bottom navigation, real counts; UI + R3 journeys |
 | Partner | `offers` งานด่วนที่เสนอ | technician | PARTIAL | readiness first, offers as cards, work days disclosed; actions unchanged; R3 `partner/offers` |
 | Partner | `leave`, `workforce` (own), `notifications` | technician | DESIGN SYSTEM ONLY | R3 `partner/notifications` audited |
-| Partner | job dialog (accept, travel, check-in, evidence, completion) | technician, staff | DESIGN SYSTEM ONLY | bottom sheet on mobile; workflow logic untouched |
-| Marketplace (customer app) | `custhome` หน้าหลัก | customer | **COMPLETE** | real services, own bookings; UI + R3 |
-| Marketplace | `booking`, `locations` | customer, staff | PARTIAL | stepper/cards restyled (v2); availability and price server-side |
-| Marketplace | `claims`, `documents`, `service`, `notifications` | customer | DESIGN SYSTEM ONLY | |
+| Partner | job dialog (accept, travel, check-in, evidence, completion) | technician, staff | PARTIAL (R4) | bottom sheet; workflow actions stay pinned at the bottom for one-handed use; evidence `r4/partner-job-sheet.png`; workflow logic untouched |
+| Marketplace (customer app) | `custhome` หน้าหลัก | customer | **COMPLETE** (R4) | hero, search over real services, service tiles with real prices and durations, provider card, booking cards, link rows, bell with unread count; evidence `r4/marketplace/home*.png` |
+| Marketplace | `provider` โปรไฟล์ผู้ให้บริการ (new) | customer | **COMPLETE** (R4) | the customer's business: real services list, completed-job count, shop link, sticky book button; no rating or verification claims (none exist in the backend); `r4/marketplace/provider*.png` |
+| Marketplace | `booking` จองบริการ | customer, staff | PARTIAL (R4) | 3-step flow kept; step 2 has a 14-day date strip that fills the same date field and searches real availability, slot chips, summary below on phones; equipment, quantity, duration and pricing unchanged; `r4/marketplace/booking-*.png` |
+| Marketplace | `jobs` การจองของฉัน (customer) | customer | **COMPLETE** (R4) | booking cards with service icon, status chips (all / waiting / in service / done / cancelled) |
+| Marketplace | `locations` | customer | DESIGN SYSTEM ONLY | |
+| Marketplace | `documents` เอกสารของฉัน | customer | **COMPLETE** (R4) | document cards with kind chips and outstanding balance; opens the real document |
+| Marketplace | `claims`, `service` | customer | DESIGN SYSTEM ONLY / PARTIAL (service tabs) | |
+| All roles | `notifications` inbox | all | PARTIAL (R4) | message cards with unread filter; channel/template/queue cards for staff unchanged |
 | Storefront | `/s/:slug` | public | **COMPLETE** | hero, services, hours, availability and booking; UI journey |
 | Platform Admin | `/platform.html` | platform staff | PARTIAL | six-section navigation; panel contents DESIGN SYSTEM ONLY |
-| Auth | login / register / invitation | all | **COMPLETE** (login) / DESIGN SYSTEM ONLY (register, invitation) | e-mail + password login (needs independent security acceptance) |
+| Auth | login / register / invitation | all | **COMPLETE** | same two-panel design for all three modes; `r4/public/register-*.png`; e-mail + password login still needs independent security acceptance |
 | Shell | desktop sidebar, mobile top bar + bottom tab bar, account sheet, "เพิ่มเติม" sheet | all | **COMPLETE** | UI + R3 journeys |
 | Public | `/join.html` landing, waitlist (collection OFF), directory | public | DESIGN SYSTEM ONLY | not redesigned in R3 |
 | Public | `/track.html` | public | DESIGN SYSTEM ONLY | |
-| Commercial website | `FindFix-UI-Web` (Astro) | public | UNTOUCHED (Codex CSS checkpoint only) | 67/67 website tests PASS at checkpoint; own design language kept |
+| Commercial website | `FindFix-UI-Web` (Astro) | public | UNTOUCHED in R4 (checkpoint `d97d094`) | exclusive ownership confirmed (worktree clean); build + 67/67 tests PASS; hero reviewed and already professional; pricing and contact pages are release-gated on Founder-supplied facts (PreviewSlot), so they are not filled here |
 | Not a screen | Apple / LINE / Google sign-in | — | BLOCKED | needs provider credentials, redirect-URI registration and Founder approval; no buttons added |
 | Not a screen | LINE Seed Sans TH font; Growth/Pay/Pro/Partner product logos | — | BLOCKED (assets) | Noto Sans Thai and the FindFix logo are used |
+
+## Marketplace vs the Founder reference (R4)
+
+Material differences and reasons (the reference shows illustrative data; none of it is copied):
+
+1. **Service photography**: reference uses photos. The backend has no service images and none can be invented, so tiles use line icons. Dependency: a service-image upload/storage feature.
+2. **Cross-provider search, provider cards with ratings, job counts, "FindFix Verified", favourites (heart), promotions**: not in the backend and release-gated. The app shows only the customer's own business, its real services and the customer's completed-job count. No rating, review count or verification text is shown.
+3. **Bottom navigation**: reference has five tabs (home, bookings, favourites, notifications, account). Here four tabs (หน้าหลัก, จองบริการ, งานบริการ, ข้อมูลและสถานที่) plus a notification bell with unread count in the header; no favourites feature exists, and the labels are exercised by existing workflow tests.
+4. **Booking**: reference has four steps and a month calendar. Here three steps (services and location, date and time, confirm) with a 14-day date strip plus the native date field, slot chips and a summary; dynamic price, quantity, duration, equipment and validation are the server's.
+5. **Hero**: reference carries marketing claims and a photo. Here a text hero with the business name and a booking button; no unverified claims.
+6. **Logo**: the original FindFix logo file (assets/findfix-logo.jpeg) is used directly; nothing was redrawn.

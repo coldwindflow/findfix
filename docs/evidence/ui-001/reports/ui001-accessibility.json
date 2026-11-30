@@ -28,22 +28,22 @@
     {
       "page": "partner-home",
       "issues": 0,
-      "contrast_checked": 44
+      "contrast_checked": 40
     },
     {
       "page": "partner-calendar",
       "issues": 0,
-      "contrast_checked": 28
+      "contrast_checked": 24
     },
     {
       "page": "partner-profile",
       "issues": 0,
-      "contrast_checked": 37
+      "contrast_checked": 33
     },
     {
       "page": "partner-offers",
       "issues": 0,
-      "contrast_checked": 31
+      "contrast_checked": 27
     },
     {
       "page": "customer-home-new",
@@ -58,7 +58,7 @@
     {
       "page": "customer-booking",
       "issues": 0,
-      "contrast_checked": 29
+      "contrast_checked": 25
     },
     {
       "page": "storefront",
