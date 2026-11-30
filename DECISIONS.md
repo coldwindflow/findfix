@@ -112,3 +112,9 @@ M07 independent-review requirements (highest risk first): 052 definers (public_p
 ## FINDFIX-SEC-001 and DOC-003-R1
 
 Founder authorized Codex to take over local remediation at fa02f05 under the feature freeze. Formal acceptance of these changes belongs to a separate reviewer. The V3.5 kit supplied the official ADR-V3-019 through ADR-V3-021 references. External acquisition, policy activation, billing, marketplace, and deployment gates stay closed.
+
+## UI-001 product UI decisions (2026-11-30) | implementer: Claude Code
+1. One shared frontend (vanilla modules, one stylesheet); products (Partner, customer app, Business, Pay, Growth, Pro, Storefront, Platform) are role-based shells, not separate codebases and not new frameworks.
+2. Nothing shown is simulated: Partner shows no availability toggle because the API cannot report a technician's urgent readiness; wage figures stay withheld; GPS and push stay inactive; the customer app lists only real active services and never promises availability, ratings or verification.
+3. Fonts: LINE Seed Sans TH is not bundled (no licensed file); Noto Sans Thai/Leelawadee stack is used. Founder decision needed to supply the licensed font and approved original Partner/Growth/Pay/Pro logos.
+4. Founder visual acceptance is required before UI-001 is considered accepted; automated tests are not visual acceptance.
