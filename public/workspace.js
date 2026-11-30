@@ -134,7 +134,7 @@ export async function dashboard(ctx) {
       lane.style.setProperty("--hours", String(hours));
       for (const j of list) {
         const s = Math.max(minuteOf(j.start_at), FROM), e = Math.min(minuteOf(j.start_at) + j.duration_min, TO);
-        const b = el("button", { type: "button", class: `board-block ${j.state === "ACCEPTED" ? "green" : waitingStates.includes(j.state) ? "gold" : ""}`, title: `${lineName(j)} · ${range(j)}`, onclick: () => showJob(j.id, ctx) }, `${lineName(j)} ${range(j)}`);
+        const b = el("button", { type: "button", class: `board-block ${j.state === "ACCEPTED" ? "green" : waitingStates.includes(j.state) ? "gold" : ""}`, title: `${lineName(j)} · ${range(j)}`, onclick: () => showJob(j.id, ctx) }, el("span", { class: "b-name" }, lineName(j)), el("small", {}, range(j)));
         b.style.left = `${((s - FROM) / (TO - FROM)) * 100}%`;
         b.style.width = `${Math.max(((e - s) / (TO - FROM)) * 100, 4)}%`;
         lane.append(b);

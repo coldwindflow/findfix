@@ -13,52 +13,52 @@
     {
       "page": "business-dashboard",
       "issues": 0,
-      "contrast_checked": 128
+      "contrast_checked": 132
     },
     {
       "page": "business-calendar",
       "issues": 0,
-      "contrast_checked": 62
+      "contrast_checked": 19
     },
     {
       "page": "business-jobs",
       "issues": 0,
-      "contrast_checked": 73
+      "contrast_checked": 30
     },
     {
       "page": "partner-home",
       "issues": 0,
-      "contrast_checked": 45
+      "contrast_checked": 44
     },
     {
       "page": "partner-calendar",
       "issues": 0,
-      "contrast_checked": 29
+      "contrast_checked": 28
     },
     {
       "page": "partner-profile",
       "issues": 0,
-      "contrast_checked": 38
+      "contrast_checked": 37
     },
     {
       "page": "partner-offers",
       "issues": 0,
-      "contrast_checked": 31
+      "contrast_checked": 30
     },
     {
       "page": "customer-home-new",
       "issues": 0,
-      "contrast_checked": 31
+      "contrast_checked": 28
     },
     {
       "page": "customer-home",
       "issues": 0,
-      "contrast_checked": 31
+      "contrast_checked": 28
     },
     {
       "page": "customer-booking",
       "issues": 0,
-      "contrast_checked": 32
+      "contrast_checked": 29
     },
     {
       "page": "storefront",
@@ -73,7 +73,7 @@
     {
       "page": "auth-login",
       "issues": 0,
-      "contrast_checked": 15
+      "contrast_checked": 14
     }
   ]
 }

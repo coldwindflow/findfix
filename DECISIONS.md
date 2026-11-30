@@ -118,3 +118,5 @@ Founder authorized Codex to take over local remediation at fa02f05 under the fea
 2. Nothing shown is simulated: Partner shows no availability toggle because the API cannot report a technician's urgent readiness; wage figures stay withheld; GPS and push stay inactive; the customer app lists only real active services and never promises availability, ratings or verification.
 3. Fonts: LINE Seed Sans TH is not bundled (no licensed file); Noto Sans Thai/Leelawadee stack is used. Founder decision needed to supply the licensed font and approved original Partner/Growth/Pay/Pro logos.
 4. Founder visual acceptance is required before UI-001 is considered accepted; automated tests are not visual acceptance.
+
+2026-12-01 UI-001: (1) Sign-in uses e-mail + password; business code is optional and only disambiguates multi-business accounts; the business list is returned only after the password verifies. (2) Social sign-in (Apple/LINE/Google) deferred: requires provider credentials and Founder approval; no placeholder buttons. (3) Mobile navigation for staff roles: three pinned destinations + "เพิ่มเติม" sheet; Partner/customer keep their four-tab bar.

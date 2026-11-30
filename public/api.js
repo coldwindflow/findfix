@@ -4,7 +4,7 @@ export const setSession = (value) => {
 };
 const messages = {
   AUTH_REQUIRED: "กรุณาเข้าสู่ระบบอีกครั้ง",
-  INVALID_CREDENTIALS: "อีเมล รหัสผ่าน หรือรหัสกิจการไม่ถูกต้อง",
+  INVALID_CREDENTIALS: "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
   PASSWORD_12_TO_128: "รหัสผ่านต้องยาว 12–128 ตัวอักษร",
   ALREADY_EXISTS: "ข้อมูลนี้มีอยู่แล้ว กรุณาตรวจสอบอีกครั้ง",
   CUSTOMER_SLOT_STALE: "เวลานี้ไม่ว่างแล้ว กรุณาเลือกเวลาใหม่",

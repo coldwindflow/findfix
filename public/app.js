@@ -1,4 +1,4 @@
-import { el, button, field, form, toast, card, empty, roleName } from "./ui.js";
+import { el, button, field, form, toast, card, empty, roleName, modal } from "./ui.js";
 import { api, post, session, setSession } from "./api.js";
 import {
   dashboard,
@@ -193,8 +193,23 @@ const personalNavigation = {
   technician: { primary: ["techhome", "jobs", "techcalendar", "techprofile"], label: "Partner" },
   customer: { primary: ["custhome", "booking", "jobs", "locations"], label: "ลูกค้า" },
 };
+// Mobile app shell: the first three destinations stay in the bottom bar, everything else opens from "เพิ่มเติม".
+function pinnedKeys(menu) {
+  const preferred = ["dashboard", "calendar", "jobs"].filter(key => menu.includes(key));
+  return preferred.length === 3 ? preferred : menu.slice(0, 3);
+}
+function moreSheet(menu) {
+  const grouped = ["owner", "admin", "dispatcher"].includes(session.role);
+  const groups = grouped ? navigationGroups.map(([title, keys]) => [title, keys.filter(key => menu.includes(key))]) : [[null, menu]];
+  const dialog = modal("เมนูทั้งหมด", el("div", { class: "more-sheet" }, groups.filter(([, keys]) => keys.length).map(([title, keys]) =>
+    el("section", {}, title ? el("h3", {}, title) : null, el("div", { class: "more-grid" }, keys.map(key =>
+      el("button", { class: "more-item", "data-more": key, onclick: () => { dialog.close(); navigate(key); } },
+        el("span", { class: "nav-icon", "aria-hidden": true }, labels[key][0]), labels[key][1])))))));
+  return dialog;
+}
 function appNavigation(menu, personal) {
-  const pick = key => el("button", { "data-nav": key, onclick: () => navigate(key) },
+  const pinned = personal ? [] : pinnedKeys(menu);
+  const pick = key => el("button", { "data-nav": key, class: pinned.includes(key) ? "nav-pin" : "", onclick: () => navigate(key) },
     el("span", { class: "nav-icon", "aria-hidden": true }, labels[key][0]), labels[key][1]);
   const group = (links, title, className = "nav-group") => links.length
     ? el("div", { class: className }, title ? el("p", { class: "nav-caption" }, title) : null, links.map(pick))
@@ -203,7 +218,27 @@ function appNavigation(menu, personal) {
   const sections = personal
     ? [group(personal.primary, null, "nav-primary"), group(menu.filter(key => !personal.primary.includes(key)), null, "nav-secondary")]
     : grouped ? navigationGroups.map(([title, keys]) => group(keys.filter(key => menu.includes(key)), title)) : [group(menu)];
-  return el("nav", { class: "nav", "aria-label": "เมนูหลัก" }, sections);
+  const more = personal ? null : el("button", { class: "nav-more", "aria-haspopup": "dialog", onclick: () => moreSheet(menu) },
+    el("span", { class: "nav-icon", "aria-hidden": true }, "☰"), "เพิ่มเติม");
+  return el("nav", { class: "nav", "aria-label": "เมนูหลัก" }, sections, more);
+}
+async function signOut() {
+  try {
+    await post("/logout", {});
+    if ("caches" in window) await caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("findfix-shell-")).map(k => caches.delete(k)))).catch(() => {});
+    navigator.serviceWorker?.controller?.postMessage("clear-caches");
+    setSession(null);
+    auth();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+function accountSheet() {
+  const dialog = modal("บัญชีของฉัน", el("div", { class: "account-sheet" },
+    el("div", { class: "row" }, el("div", { class: "avatar", "aria-hidden": true }, session.name.slice(0, 1)),
+      el("div", {}, el("strong", {}, session.name), el("div", { class: "role" }, roleName[session.role]))),
+    el("p", { class: "hint" }, session.tenant_name),
+    button("ออกจากระบบ", () => { dialog.close(); signOut(); }, "danger")));
 }
 function shell() {
   const menu = menus[session.role] || [];
@@ -248,21 +283,8 @@ function shell() {
               el("strong", {}, session.name),
               el("div", { class: "role" }, roleName[session.role]),
             ),
-            button(
-              "ออกจากระบบ",
-              async () => {
-                try {
-                  await post("/logout", {});
-                  if ("caches" in window) await caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("findfix-shell-")).map(k => caches.delete(k)))).catch(() => {});
-                  navigator.serviceWorker?.controller?.postMessage("clear-caches");
-                  setSession(null);
-                  auth();
-                } catch (e) {
-                  toast(e.message);
-                }
-              },
-              "ghost small",
-            ),
+            button("ออกจากระบบ", signOut, "ghost small logout-btn"),
+            el("button", { class: "account-btn", "aria-label": "บัญชีของฉัน", "aria-haspopup": "dialog", onclick: accountSheet }, session.name.slice(0, 1)),
           ),
         ),
         el("main", { id: "main", class: "content", tabindex: -1 }),
@@ -290,6 +312,19 @@ async function applyTheme() {
       }
     }
   } catch { /* the default platform look stays */ }
+}
+// One account can belong to several businesses: after the password is verified the person picks which one to open.
+function chooseBusiness(credentials, tenants) {
+  const dialog = modal("เลือกกิจการ", el("div", { class: "stack" },
+    el("p", { class: "hint" }, "บัญชีนี้เข้าถึงได้หลายกิจการ เลือกกิจการที่ต้องการเปิด"),
+    tenants.map((t) => button(`${t.name} (${t.slug})`, async () => {
+      try {
+        await post("/login", { ...credentials, slug: t.slug });
+        dialog.close();
+        setSession(await api("/session"));
+        shell();
+      } catch (e) { toast(e.message); }
+    }, "ghost"))));
 }
 function auth(mode = "login", inviteToken = null) {
   const heading =
@@ -328,7 +363,6 @@ function auth(mode = "login", inviteToken = null) {
     ];
   else
     items = [
-      field("รหัสกิจการ", "slug", { autocomplete: "organization", value: new URLSearchParams(location.search).get("store") || "" }),
       field("อีเมล", "email", { type: "email", autocomplete: "username" }),
       field("รหัสผ่าน", "password", {
         type: "password",
@@ -338,14 +372,16 @@ function auth(mode = "login", inviteToken = null) {
   const f = form(
     items,
     async (data) => {
-      await post(
+      const store = mode === "login" ? new URLSearchParams(location.search).get("store") : null;
+      const result = await post(
         mode === "register"
           ? "/register"
           : mode === "invite"
             ? "/invitations/accept"
             : "/login",
-        { ...data, ...(inviteToken ? { token: inviteToken } : {}) },
+        { ...data, ...(store ? { slug: store } : {}), ...(inviteToken ? { token: inviteToken } : {}) },
       );
+      if (result?.tenant_selection_required) return chooseBusiness(data, result.tenants);
       setSession(await api("/session"));
       shell();
     },

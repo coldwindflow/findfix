@@ -1,4 +1,5 @@
 "use strict";
+const { go } = require("./lib/nav.js");
 // M01-R1 browser E2E: owner configures tenant-owned working hours and overtime in the real UI,
 // backed by the real API and PostgreSQL; customer availability reflects the saved policy.
 const { chromium } = require("@playwright/test");
@@ -51,7 +52,7 @@ async function run() {
       page.on("pageerror", (e) => errors.push(vp + ": " + e.message));
       page.on("console", (m) => m.type() === "error" && errors.push(vp + ": " + m.text()));
       await page.goto(origin);
-      await page.locator('[data-nav="settings"]').first().click();
+      await go(page, "ตั้งค่ากิจการ");
       await page.getByRole("button", { name: "เวลาทำการและการจัดคิว" }).click();
       await page.getByRole("heading", { name: "เวลาทำการและการจัดคิว" }).waitFor();
       if (vp === "desktop") {
@@ -140,7 +141,7 @@ async function run() {
         assert.ok(tue.includes("20:00") && !tue.includes("19:30"));
         // 6. Policy survives reload and is rendered from the database.
         await page.reload();
-        await page.locator('[data-nav="settings"]').first().click();
+        await go(page, "ตั้งค่ากิจการ");
         await page.getByRole("button", { name: "เวลาทำการและการจัดคิว" }).click();
         await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
         assert.equal(await page.getByLabel("เวลาปกติ เริ่ม 1").inputValue(), "09:00");
@@ -228,7 +229,7 @@ async function run() {
         await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
         await page.screenshot({ path: path.join(dir, "hours-mobile.png"), fullPage: true });
         // Responsive CRM tables (FF-REVIEW-001 P2-2): customers/locations must not overflow on a phone.
-        await page.locator('[data-nav="business"]').first().click();
+        await go(page, "ลูกค้าและสถานที่");
         await page.getByText("อาคารสำนักงานสังเคราะห์ชั้นสิบสอง").first().waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, "CRM view overflows on mobile");
         await page.screenshot({ path: path.join(dir, "crm-mobile.png"), fullPage: true });

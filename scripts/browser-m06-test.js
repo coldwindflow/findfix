@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const { go } = require("./lib/nav.js");
 const { Client } = require("pg");
 const { harness } = require("../test/integration/helpers");
 const { withTestDatabase } = require("./test-database");
@@ -43,7 +44,7 @@ async function run() {
     return page;
   };
   const tenantPage = (s, vp = { width: 1280, height: 900 }, name = "tenant") => open([["ff_session", s.cookie.split("=")[1]]], vp, name);
-  const nav = async (page, label) => { await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: label, exact: true }).click(); await page.locator("#main h1").first().waitFor(); await page.waitForLoadState("networkidle"); };
+  const nav = async (page, label) => { await go(page, label); await page.locator("#main h1").first().waitFor(); await page.waitForLoadState("networkidle"); };
   const dlg = (page, name) => page.getByRole("dialog").filter({ has: page.getByRole("heading", { name }) });
   const toastText = (page, text) => page.locator("#toast").getByText(text).first().waitFor();
   const noOverflow = async (page, label) => {

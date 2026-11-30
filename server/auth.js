@@ -138,7 +138,7 @@ function installAuth(app, db, route, origin) {
           return fn(client, req, res);
         });
         if (res.locals.sessionSecret) cookie(res, res.locals.sessionSecret);
-        res.status(201).json(result);
+        res.status(res.locals.status || 201).json(result);
       } catch (e) {
         next(e);
       }
@@ -182,17 +182,26 @@ function installAuth(app, db, route, origin) {
     );
     return session;
   });
+  // Sign in with e-mail + password. The business code is optional: it is only needed to choose between businesses when the same
+  // person belongs to several. Tenant identity always comes from an active membership, never from the request alone, and the
+  // list of businesses is revealed only after the password has been verified.
   publicPost("/api/login", async (client, req, res) => {
+    const slug = typeof req.body.slug === "string" && req.body.slug.trim() ? text(req.body.slug, 50) : null;
     const r = await client.query(
-      `SELECT u.id,u.password_hash,m.tenant_id FROM users u JOIN memberships m ON m.user_id=u.id
-      JOIN tenants t ON t.id=m.tenant_id WHERE u.email=$1 AND t.slug=$2 AND m.active AND t.status<>'closed'`,
-      [email(req.body.email), text(req.body.slug, 50)],
+      `SELECT u.id,u.password_hash,m.tenant_id,t.slug,t.name FROM users u JOIN memberships m ON m.user_id=u.id
+      JOIN tenants t ON t.id=m.tenant_id WHERE u.email=$1 AND ($2::text IS NULL OR t.slug=$2) AND m.active AND t.status<>'closed'
+      ORDER BY t.name,t.slug`,
+      [email(req.body.email), slug],
     );
     const match = await passwordMatches(
       req.body.password,
       r.rows[0]?.password_hash,
     );
     if (!match || !r.rowCount) fail(401, "INVALID_CREDENTIALS");
+    if (r.rowCount > 1) {
+      res.locals.status = 200;
+      return { tenant_selection_required: true, tenants: r.rows.map((t) => ({ slug: t.slug, name: t.name })) };
+    }
     return newSession(client, res, r.rows[0], r.rows[0].tenant_id);
   });
   publicPost("/api/invitations/accept", async (client, req, res) => {

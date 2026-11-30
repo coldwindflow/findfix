@@ -1518,3 +1518,74 @@ button.kpi:hover { border-color: #c3d3e8; box-shadow: var(--shadow-2); }
 .kpi-icon.green { color: #0f6b2e; }
 .details dd small { display: block; font-weight: 400; color: var(--text-2); }
 @media (max-width: 480px) { .board-grid { grid-template-columns: 92px minmax(0, 1fr); } .board-name { padding: 8px; font-size: 13px; } }
+
+/* DESIGN SYSTEM v3: app shell. Desktop = calm sidebar; mobile = compact top bar + bottom tab bar for every role. */
+.account-btn, .nav-more { display: none; }
+.nav button { font-weight: 500; }
+.nav button[aria-current="page"] { font-weight: 700; }
+.sidebar .nav-caption { letter-spacing: .02em; font-weight: 600; opacity: .8; }
+.page-head h1 { font-weight: 700; letter-spacing: -.01em; }
+.more-sheet { display: grid; gap: 16px; }
+.more-sheet h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.more-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.more-item { display: grid; justify-items: center; gap: 4px; padding: 12px 6px; min-height: 76px; border: 1px solid var(--border); border-radius: 14px; background: #fff; color: var(--navy); font: inherit; font-size: 12.5px; line-height: 1.3; text-align: center; cursor: pointer; }
+.more-item:hover, .more-item:focus-visible { background: #eaf2ff; border-color: #1457a8; }
+.more-item .nav-icon { font-size: 22px; color: var(--blue); }
+.account-sheet { display: grid; gap: 14px; }
+@media (max-width: 720px) {
+  .app-shell .topbar { min-height: 52px; height: auto; padding: 6px 14px; gap: 10px; align-items: center; }
+  .app-shell .topbar > div:first-child { min-width: 0; flex: 1 1 auto; }
+  .app-shell .topbar .mobile-title { gap: 8px; }
+  .app-shell .topbar .mobile-title img { width: 54px; height: 28px; }
+  .app-shell .topbar .mobile-title span { display: none; }
+  .app-shell .topbar .tenant-name { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 52vw; overflow-wrap: normal; }
+  .app-shell .topbar > .row > div, .app-shell .topbar > .row .avatar, .app-shell .topbar .logout-btn { display: none; }
+  .app-shell .topbar > .row { gap: 0; padding: 0; }
+  .app-shell .account-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--navy); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .app-shell .account-btn:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .app-shell .content, .app-shell:is([data-role="technician"], [data-role="customer"]) .content { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  /* Business / staff roles: bottom tab bar (3 pinned destinations + "เพิ่มเติม") */
+  .app-shell:not([data-role="technician"]):not([data-role="customer"]) .sidebar { padding: 0; border: 0; background: transparent; }
+  .app-shell:not([data-role="technician"]):not([data-role="customer"]) .nav {
+    position: fixed; inset: auto 0 0; z-index: 8; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; overflow: visible;
+    background: #fff; padding: 4px 2px calc(4px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); box-shadow: 0 -4px 18px #06234d12;
+  }
+  .app-shell:not([data-role="technician"]):not([data-role="customer"]) .nav .nav-group { display: contents; }
+  .app-shell:not([data-role="technician"]):not([data-role="customer"]) .nav button:not(.nav-pin):not(.nav-more) { display: none; }
+  .app-shell:not([data-role="technician"]):not([data-role="customer"]) .nav button.nav-pin,
+  .app-shell .nav button.nav-more {
+    display: flex; flex-direction: column; justify-content: center; align-items: center; min-height: 56px; padding: 3px 2px; gap: 1px;
+    white-space: normal; text-align: center; line-height: 1.25; color: var(--navy); font-size: 12px; background: transparent; width: auto;
+  }
+  .app-shell .nav button.nav-pin[aria-current="page"], .app-shell .nav button.nav-pin:hover, .app-shell .nav button.nav-more:hover { color: #104b99; background: #eaf2ff; }
+  .app-shell .nav button.nav-more { display: flex; }
+  .app-shell .nav button.nav-pin .nav-icon, .app-shell .nav button.nav-more .nav-icon { font-size: 20px; line-height: 1; }
+  .more-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* v3 polish: board blocks show service + time on two lines; compact board header; single-row filters and tighter team rows on phones */
+.board-block { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; white-space: nowrap; }
+.board-block .b-name, .board-block small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.board-block small { font-size: 10.5px; font-weight: 500; opacity: .85; }
+.board-head { padding: 4px 4px 12px; }
+.board-head > strong, .board-head > :first-child { font-size: 15px; }
+@media (max-width: 720px) {
+  .segmented { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; border-radius: 14px; scrollbar-width: none; }
+  .segmented button { flex: 0 0 auto; white-space: nowrap; }
+  .next-item { padding: 10px 12px; gap: 10px; }
+  .next-item .avatar { width: 34px; height: 34px; }
+  .kpi { padding: 12px 14px; }
+  .page-head h1 { font-size: 22px; }
+  .page-head .hint, .page-head p { font-size: 13px; }
+}
+@media (max-width: 720px) {
+  .app-shell .sidebar { padding: 0; border: 0; background: transparent; min-height: 0; }
+  .board-grid { min-width: 1000px; }
+  .board-name { position: sticky; left: 0; z-index: 2; background: #fff; box-shadow: 1px 0 0 var(--line); }
+}
+
+/* v3 sign-in: e-mail + password only, full-width primary action */
+.auth-form .form-actions { display: block; }
+.auth-form .form-actions .btn { width: 100%; min-height: 48px; }
+.auth-form .field input { min-height: 48px; }
+.auth-form img.brand { width: 150px; height: auto; max-height: 90px; object-fit: contain; }

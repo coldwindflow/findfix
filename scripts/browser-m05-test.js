@@ -3,6 +3,7 @@
 // and a structural accessibility audit of every page visited: background automation, integration readiness, customer growth, the corporate representative portal
 // (request -> approval -> booking -> claim), service-level insights, provider analytics and the platform console. Nothing is sent, charged or verified for real.
 const { chromium } = require("@playwright/test");
+const { go } = require("./lib/nav.js");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -43,7 +44,7 @@ async function run() {
     return page;
   };
   const tenantPage = (session, viewport = { width: 1280, height: 900 }, name = "tenant") => open([["ff_session", session.cookie.split("=")[1]]], viewport, name);
-  const nav = async (page, label) => { await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: label, exact: true }).click(); await page.locator("#main h1").first().waitFor(); await page.waitForLoadState("networkidle"); };
+  const nav = async (page, label) => { await go(page, label); await page.locator("#main h1").first().waitFor(); await page.waitForLoadState("networkidle"); };
   const dlg = (page, name) => page.getByRole("dialog").filter({ has: page.getByRole("heading", { name }) });
   const toastText = (page, text) => page.locator("#toast").getByText(text).first().waitFor();
   const noOverflow = async (page, label) => {
@@ -75,7 +76,7 @@ async function run() {
     audit.push({ page: label, issues: issues.length });
     assert.deepEqual(issues, [], `${label}: accessibility issues`);
   };
-  const menuOf = async (page) => { await page.locator('nav[aria-label="เมนูหลัก"] button').first().waitFor(); return page.evaluate(() => [...document.querySelectorAll('nav[aria-label="เมนูหลัก"] button')].map((b) => b.lastChild.textContent.trim())); };
+  const menuOf = async (page) => { await page.locator('nav[aria-label="เมนูหลัก"] button:not(.nav-more)').first().waitFor(); return page.evaluate(() => [...document.querySelectorAll('nav[aria-label="เมนูหลัก"] button:not(.nav-more)')].map((b) => b.lastChild.textContent.trim())); };
   const tab = async (page, label) => { await page.locator("[data-tab]").filter({ hasText: label }).first().click(); await page.waitForTimeout(200); await page.waitForLoadState("networkidle"); };
   let step = "setup";
   try {
