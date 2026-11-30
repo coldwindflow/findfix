@@ -22,16 +22,13 @@ h1, .h2 { letter-spacing: -0.018em; }
 }
 .site-header::before { height: 2px; }
 
-/* Hero atmosphere: a whisper of light behind the house + fine dot grid */
-.hero { position: relative; overflow: hidden; background:
-  radial-gradient(48% 60% at 78% 38%, rgba(0, 91, 197, .09), transparent 70%),
-  radial-gradient(24% 30% at 92% 12%, rgba(255, 193, 7, .10), transparent 70%),
-  linear-gradient(180deg, #fff 0%, #fbfcfe 60%, #f3f7fd 100%); }
-.hero::before { display: none; content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(6,35,77,.10) 1px, transparent 1.2px); background-size: 22px 22px; mask-image: radial-gradient(55% 60% at 75% 40%, #000, transparent 75%); -webkit-mask-image: radial-gradient(55% 60% at 75% 40%, #000, transparent 75%); opacity: .55; }
+/* Keep the hero legible with the same light surfaces as the product. */
+.hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(165deg, var(--paper), var(--paper-2));
+}
 .hero > .wrap { position: relative; }
-/* FF-WEB-004: the masked dot grid tripled raster work on load (45–74ms vs 14–26ms, traced);
-   it is drawn only on desktop-class devices, where it is visible and cheap. */
-@media (hover: hover) and (pointer: fine) { .hero::before { display: block; } }
 
 /* Headline: blur-in, phrase by phrase (transform/filter only — text is never hidden) */
 /* FF-WEB-004: transform-only (compositor) — a filter animation on large text repainted every frame during load */
