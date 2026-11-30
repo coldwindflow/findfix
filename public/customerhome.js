@@ -32,7 +32,7 @@ export async function customerHomeView(ctx) {
   if (history.length) root.append(el("section", { class: "stack", "aria-labelledby": "hist-title" }, el("h2", { id: "hist-title" }, "บริการที่เสร็จแล้ว"),
     el("ul", { class: "next-list" }, history.map((j) => el("li", { class: "next-item" }, el("div", { class: "when" }, "✓"), el("div", {}, el("strong", {}, (j.snapshot?.lines || []).map((l) => l.name).join(", ") || "งานบริการ"), el("div", { class: "hint" }, datetime(j.start_at))), button("ดูงาน", () => showJob(j.id, ctx), "small"))))));
   root.append(el("section", { class: "stack", "aria-labelledby": "more-title" }, el("h2", { id: "more-title" }, "เอกสารและหลังการขาย"), el("div", { class: "more-links" },
-    ...[["documents", "เอกสารของฉัน"], ["service", "หลังการขายและรับประกัน"], ["claims", "เคลมและข้อร้องเรียน"], ["notifications", "การแจ้งเตือน"]].map(([k, l]) => button(l, () => ctx.navigate(k), "small")))));
+    ...[["documents", "เอกสารของฉัน"], ["service", "หลังการขาย"], ["claims", "เคลมและข้อร้องเรียน"], ["notifications", "การแจ้งเตือน"]].map(([k, l]) => button(l, () => ctx.navigate(k), "small")))));
   root.append(el("p", { class: "hint" }, "เวลาว่างและราคาสุดท้ายคำนวณโดยระบบหลังคุณเลือกบริการและสถานที่ ยังไม่มีการชำระเงินออนไลน์ในแอปนี้"));
   return root;
 }

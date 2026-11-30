@@ -47,7 +47,7 @@ async function run() {
     return page;
   };
   const tenantPage = (session, viewport = { width: 1280, height: 900 }, name = "tenant") => open([["ff_session", session.cookie.split("=")[1]]], viewport, name);
-  const nav = async (page, label) => { await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click(); await page.locator("#main h1").first().waitFor(); };
+  const nav = async (page, label) => { await require("./lib/nav").go(page, label); await page.locator("#main h1").first().waitFor(); };
   const dlg = (page, name) => page.getByRole("dialog").filter({ has: page.getByRole("heading", { name }) });
   const toastText = (page, text) => page.locator("#toast").getByText(text).first().waitFor();
   const noOverflow = async (page, label) => {

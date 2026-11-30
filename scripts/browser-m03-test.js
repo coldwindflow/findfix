@@ -60,7 +60,7 @@ async function run() {
     return page;
   };
   const nav = async (page, label) => {
-    await page.getByRole("navigation").getByRole("button", { name: label, exact: true }).click();
+    await require("./lib/nav").go(page, label);
     await page.locator("#main h1").first().waitFor();
   };
   const noOverflow = async (page, label) => {
