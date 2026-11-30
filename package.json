@@ -21,6 +21,7 @@
     "test:browser:m05": "node --env-file=.env scripts/browser-m05-test.js",
     "test:browser:m06": "node --env-file=.env scripts/browser-m06-test.js",
     "test:browser:m07": "node --env-file=.env scripts/browser-m07-test.js",
+    "test:browser:mp001": "node --env-file=.env scripts/browser-mp001-test.js",
     "test:browser:r3": "node --env-file=.env scripts/browser-r3-test.js",
     "test:browser:ui001": "node --env-file=.env scripts/browser-ui001-test.js",
     "load:m07": "node --env-file=.env scripts/load-test-m07.js",

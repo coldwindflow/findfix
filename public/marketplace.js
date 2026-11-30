@@ -1,0 +1,276 @@
+// FindFix Marketplace (customer): discover published providers, read their public profile, request quotations, compare and choose.
+// Built only on existing APIs: /api/public/providers (approved public projection), /api/consumer/* (network session), the award flow on the provider side.
+// Nothing here is invented: no rating without published reviews, no "verified" without manual review, no price list (prices come from quotations), no live availability
+// (a provider schedules the awarded job in its own calendar). The directory and requests stay closed until the platform opens the network.
+import { el, button, toast, icon, money, empty } from "./ui.js";
+import { categoryArt } from "./category-art.js";
+import { tabs } from "./kit.js";
+
+const root = document.querySelector("#app");
+const messages = {
+  NETWORK_INACTIVE: "Marketplace ยังไม่เปิดให้ส่งคำขอ", INVALID_CREDENTIALS: "อีเมลหรือรหัสผ่านไม่ถูกต้อง", ALREADY_EXISTS: "อีเมลนี้มีบัญชีอยู่แล้ว",
+  REQUEST_STATE_INVALID: "คำขอนี้เปลี่ยนสถานะแล้ว กรุณารีเฟรช", QUOTATION_EXPIRED: "ใบเสนอราคานี้หมดอายุแล้ว", TOO_MANY_REQUESTS: "ทำรายการถี่เกินไป กรุณารอสักครู่", TOO_MANY_ATTEMPTS: "ลองหลายครั้งเกินไป กรุณารอสักครู่",
+  AUTH_REQUIRED: "กรุณาเข้าสู่ระบบ", INVALID_EMAIL: "อีเมลไม่ถูกต้อง", NOT_FOUND: "ไม่พบข้อมูล",
+};
+const regionLabel = { bangkok: "กรุงเทพมหานคร", nonthaburi: "นนทบุรี", "pathum-thani": "ปทุมธานี", "samut-prakan": "สมุทรปราการ", "chiang-mai": "เชียงใหม่", phuket: "ภูเก็ต", "khon-kaen": "ขอนแก่น", "chon-buri": "ชลบุรี" };
+const region = (c) => regionLabel[c] || c;
+const engagementStatus = { AWARDED: "รอผู้ให้บริการตอบรับ", ACCEPTED: "ผู้ให้บริการตอบรับแล้ว", SCHEDULED: "ผู้ให้บริการนัดหมายแล้ว", IN_PROGRESS: "กำลังให้บริการ", COMPLETED: "งานเสร็จสิ้น", CANCELLED: "ยกเลิก", REPLACEMENT_PENDING: "กำลังหาผู้ให้บริการทดแทน" };
+const requestStatus = { OPEN: "เปิดรับใบเสนอราคา", AWARDED: "เลือกผู้ให้บริการแล้ว", CANCELLED: "ยกเลิก", EXPIRED: "หมดอายุ" };
+let csrf = null, me = null;
+
+async function call(path, { method = "GET", body, auth = false } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (auth || me) headers["X-Actor"] = "network";
+  if (csrf && method !== "GET") headers["X-CSRF-Token"] = csrf;
+  if (method !== "GET") headers["Idempotency-Key"] = crypto.randomUUID();
+  const r = await fetch(`/api${path}`, { method, credentials: "same-origin", headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(messages[data.error] || `ทำรายการไม่สำเร็จ (${data.error || r.status})`), { code: data.error, status: r.status });
+  return data;
+}
+async function loadSession() {
+  try { me = await call("/network/session", { auth: true }); csrf = me.csrf_token; } catch { me = null; csrf = null; }
+}
+const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
+const sheet = (title, body) => {
+  const d = el("dialog", {}, el("div", { class: "dialog-head" }, el("h2", {}, title), button("×", () => d.close(), "ghost")), el("div", { class: "dialog-body" }, body));
+  d.querySelector(".dialog-head button").setAttribute("aria-label", "ปิดหน้าต่าง");
+  document.body.append(d); d.addEventListener("close", () => d.remove()); d.showModal(); return d;
+};
+
+// ---------- shared pieces
+function shell(active, content) {
+  const nav = [["#/", "home", "หน้าแรก"], ["#/requests", "list", "คำขอของฉัน"], ["#/account", "user", "บัญชี"]];
+  root.replaceChildren(el("div", { class: "mp-shell" },
+    el("header", { class: "mp-top" },
+      el("a", { href: "#/", class: "mp-brand", "aria-label": "FindFix Marketplace หน้าแรก" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("span", { class: "mp-pill" }, "Marketplace")),
+      el("nav", { class: "mp-links", "aria-label": "เมนูหลัก" }, nav.map(([h, , l]) => el("a", { href: h, "aria-current": String(active === h) }, l)))),
+    el("main", { id: "main", class: "mp-main", tabindex: -1 }, content),
+    el("nav", { class: "mp-bottom", "aria-label": "เมนูล่าง" }, nav.map(([h, i, l]) => el("a", { href: h, "aria-current": String(active === h) }, el("span", { "aria-hidden": true }, icon(i)), l)))));
+}
+const verifiedBadge = () => el("span", { class: "mp-verified", title: "ผ่านการตรวจสอบโดยเจ้าหน้าที่ FindFix" }, icon("shield"), "ตรวจสอบแล้ว");
+const ratingText = (r) => (r ? el("span", { class: "mp-rating" }, `★ ${Number(r.average).toFixed(1)}`, el("small", {}, ` (${r.count} รีวิว)`)) : el("span", { class: "mp-norating" }, "ยังไม่มีรีวิว"));
+function providerCard(p) {
+  return el("li", {}, el("article", { class: "mp-card", "data-provider": p.slug },
+    el("span", { class: "mp-avatar", "aria-hidden": true }, p.name.slice(0, 1)),
+    el("div", { class: "mp-card-main" },
+      el("div", { class: "mp-card-head" }, el("h3", {}, p.name), p.verified ? verifiedBadge() : null),
+      ratingText(p.reviews),
+      p.headline ? el("p", {}, p.headline) : null,
+      el("div", { class: "mp-chips" }, p.categories.map((c) => el("span", { class: "mp-chip" }, c)), p.regions.map((r) => el("span", { class: "mp-chip alt" }, icon("pin"), region(r)))),
+      el("div", { class: "row" }, button("ดูโปรไฟล์", () => go(`#/p/${encodeURIComponent(p.slug)}`), "small"), p.verified ? button("ขอใบเสนอราคา", () => go(`#/new?from=${encodeURIComponent(p.slug)}`), "small primary") : el("small", { class: "hint" }, "ยังไม่เปิดรับคำขอผ่าน Marketplace (ยังไม่ผ่านการตรวจสอบ)")))));
+}
+const closedNotice = () => el("div", { class: "mp-closed", role: "status", "data-marketplace": "closed" }, el("strong", {}, "Marketplace ยังไม่เปิดให้บริการ"), el("p", {}, "ผู้ให้บริการและการส่งคำขอจะเปิดเมื่อแพลตฟอร์มอนุญาตเท่านั้น ระหว่างนี้คุณจองบริการกับร้านที่คุณเป็นลูกค้าอยู่ได้ตามปกติ"));
+
+// ---------- home / discovery
+async function homeView() {
+  const first = await call("/public/providers?limit=50");
+  if (!first.open) return shell("#/", el("div", { class: "stack" }, el("section", { class: "mk-hero" }, el("small", {}, "FindFix Marketplace"), el("h1", {}, "ค้นหาช่างและผู้ให้บริการ"), el("p", {}, "เปรียบเทียบใบเสนอราคาและเลือกผู้ให้บริการที่เหมาะกับคุณ")), closedNotice()));
+  const all = first.items;
+  const cats = [...new Set(all.flatMap((p) => p.categories))], regions = [...new Set(all.flatMap((p) => p.regions))].sort();
+  const f = { q: "", region: "", verified: false, cat: "" };
+  const list = el("ul", { class: "mp-list", "aria-live": "polite" }), count = el("h2", { class: "mp-count" }), catRow = el("div", { class: "mp-cats", role: "group", "aria-label": "หมวดบริการ" });
+  let timer, fetched = all;
+  const paintCats = () => catRow.replaceChildren(...cats.map((c) => el("button", { type: "button", class: "mp-cat", "aria-pressed": String(f.cat === c), onclick: () => { f.cat = f.cat === c ? "" : c; paintCats(); paint(); } }, el("span", { class: "mp-art" }, categoryArt(c)), el("span", {}, c))));
+  const paint = () => {
+    const rows = fetched.filter((p) => !f.cat || p.categories.includes(f.cat));
+    count.textContent = `พบผู้ให้บริการ ${rows.length} ราย`;
+    list.replaceChildren(...(rows.length ? rows.map(providerCard) : [el("li", {}, empty("ไม่พบผู้ให้บริการ", "ลองเปลี่ยนคำค้น พื้นที่ หรือหมวดบริการ"))]));
+  };
+  const refetch = async () => {
+    const qs = new URLSearchParams({ limit: "50", ...(f.q ? { q: f.q } : {}), ...(f.region ? { region: f.region } : {}), ...(f.verified ? { verified: "true" } : {}) });
+    try { fetched = (await call(`/public/providers?${qs}`)).items; paint(); } catch (e) { toast(e.message); }
+  };
+  const search = el("input", { type: "search", class: "mk-search-input", placeholder: "ค้นหาชื่อผู้ให้บริการหรือบริการ", "aria-label": "ค้นหาผู้ให้บริการ", oninput: (e) => { f.q = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(refetch, 250); } });
+  const regionSel = el("select", { "aria-label": "พื้นที่ให้บริการ", class: "mp-select", onchange: (e) => { f.region = e.target.value; refetch(); } }, el("option", { value: "" }, "ทุกพื้นที่"), regions.map((r) => el("option", { value: r }, region(r))));
+  const verifiedBtn = el("button", { type: "button", class: "chip-btn", "aria-pressed": "false", onclick: (e) => { f.verified = !f.verified; e.currentTarget.setAttribute("aria-pressed", String(f.verified)); refetch(); } }, icon("shield"), "เฉพาะที่ตรวจสอบแล้ว");
+  paintCats(); paint();
+  return shell("#/", el("div", { class: "stack" },
+    el("section", { class: "mk-hero" }, el("small", {}, "FindFix Marketplace"), el("h1", {}, "ค้นหาช่างและผู้ให้บริการ"), el("p", {}, "ดูโปรไฟล์ที่เปิดเผยข้อมูลได้ เปรียบเทียบใบเสนอราคา แล้วเลือกผู้ให้บริการที่เหมาะกับคุณ")),
+    el("div", { class: "mk-search" }, icon("search"), search),
+    el("div", { class: "mp-filters" }, regionSel, verifiedBtn),
+    el("section", { class: "stack", "aria-labelledby": "cat-h" }, el("h2", { id: "cat-h" }, "หมวดบริการ"), catRow, el("p", { class: "hint" }, "ภาพประกอบหมวดหมู่ ไม่ใช่ภาพผลงานของผู้ให้บริการ")),
+    el("section", { class: "stack" }, count, list)));
+}
+
+// ---------- provider profile
+async function providerView(slug) {
+  let d;
+  try { d = await call(`/public/providers/${encodeURIComponent(slug)}`); } catch (e) { return shell("#/", el("div", { class: "stack" }, empty("ไม่พบผู้ให้บริการ", "โปรไฟล์นี้ไม่เปิดเผยหรือถูกถอดออกแล้ว"), button("กลับหน้าแรก", () => go("#/"), "primary"))); }
+  const cta = () => go(`#/new?from=${encodeURIComponent(slug)}`);
+  const t = tabs([
+    { id: "services", label: "หมวดบริการ", badge: d.categories.length, build: () => d.categories.length
+      ? el("div", { class: "mp-svc-grid" }, d.categories.map((c) => el("div", { class: "mp-svc" }, el("span", { class: "mp-art" }, categoryArt(c)), el("strong", {}, c))))
+      : empty("ยังไม่ระบุหมวดบริการ", "") },
+    { id: "work", label: "ผลงาน", badge: d.portfolio.length || undefined, build: () => d.portfolio.length
+      ? el("ul", { class: "mp-work" }, d.portfolio.map((w) => el("li", { class: "mp-work-item" },
+          w.images?.length ? el("div", { class: "mp-photos" }, w.images.map((id) => el("img", { src: `/api/public/providers/${encodeURIComponent(slug)}/images/${id}`, alt: `ภาพผลงาน: ${w.title}`, loading: "lazy" }))) : null,
+          el("strong", {}, w.title), w.description ? el("p", {}, w.description) : null, w.done_on ? el("small", {}, `งานเมื่อ ${w.done_on}`) : null)))
+      : empty("ยังไม่มีผลงานที่เผยแพร่", "ผู้ให้บริการยังไม่ได้เพิ่มผลงานที่ผ่านการตรวจ") },
+    { id: "reviews", label: "รีวิว", build: () => el("div", { class: "stack" }, d.reviews ? el("div", { class: "mp-reviews" }, el("strong", {}, `★ ${Number(d.reviews.average).toFixed(1)}`), el("span", {}, `จาก ${d.reviews.count} รีวิวที่ตีพิมพ์แล้ว`)) : empty("ยังไม่มีรีวิว", "คะแนนจะแสดงเมื่อมีรีวิวจากงานที่เสร็จสิ้นจริง"), el("p", { class: "hint" }, "แสดงเฉพาะคะแนนรวมจากรีวิวที่ตีพิมพ์แล้ว")) },
+    { id: "about", label: "รายละเอียด", build: () => el("div", { class: "stack" }, el("p", {}, d.about || "-"),
+      d.qualifications.length ? el("div", {}, el("h2", { class: "sub-h" }, "คุณวุฒิที่เจ้าหน้าที่ตรวจแล้ว"), el("ul", { class: "mini-list" }, d.qualifications.map((q) => el("li", { class: "mini-item" }, el("strong", {}, q.name), q.issuer ? el("small", {}, q.issuer) : null)))) : null,
+      el("div", {}, el("h2", { class: "sub-h" }, "พื้นที่ให้บริการ"), el("div", { class: "mp-chips" }, d.regions.map((r) => el("span", { class: "mp-chip alt" }, icon("pin"), region(r))))),
+      button("รายงานโปรไฟล์นี้", () => reportDialog(slug), "ghost small")) },
+  ], "services");
+  return shell("#/", el("div", { class: "stack" },
+    el("section", { class: "pv-head mp-pv" },
+      el("button", { type: "button", class: "pv-back", onclick: () => go("#/"), "aria-label": "กลับ" }, icon("chevron")),
+      el("span", { class: "mk-avatar big", "aria-hidden": true }, d.name.slice(0, 1)),
+      el("div", {}, el("h1", {}, d.name), el("div", { class: "mp-pv-meta" }, d.verified ? verifiedBadge() : null, ratingText(d.reviews)), d.headline ? el("small", {}, d.headline) : null)),
+    t.node,
+    el("div", { class: "pv-cta" }, d.verified ? el("button", { type: "button", class: "btn primary block", onclick: cta }, "ขอใบเสนอราคา") : el("div", { class: "mp-closed", "data-unverified": "true" }, el("strong", {}, "ผู้ให้บริการรายนี้ยังไม่ผ่านการตรวจสอบ"), el("p", {}, "ดูโปรไฟล์ได้ แต่ยังไม่รับคำขอใบเสนอราคาผ่าน Marketplace จนกว่าเจ้าหน้าที่จะตรวจสอบ")))));
+}
+function reportDialog(slug) {
+  const reasons = [["INACCURATE", "ข้อมูลไม่ถูกต้อง"], ["MISLEADING_VERIFICATION", "แสดงการตรวจสอบที่ไม่เป็นจริง"], ["INAPPROPRIATE", "เนื้อหาไม่เหมาะสม"], ["IMPERSONATION", "แอบอ้าง"], ["OTHER", "อื่น ๆ"]];
+  const sel = el("select", { "aria-label": "เหตุผล" }, reasons.map(([v, l]) => el("option", { value: v }, l)));
+  const d = sheet("รายงานโปรไฟล์", el("div", { class: "stack" }, sel, button("ส่งรายงาน", async () => { try { await call(`/public/providers/${encodeURIComponent(slug)}/report`, { method: "POST", body: { reason: sel.value } }); d.close(); toast("ส่งรายงานแล้ว ขอบคุณที่ช่วยตรวจสอบ"); } catch (e) { toast(e.message); } }, "primary")));
+}
+
+// ---------- account
+function authBox(then) {
+  let mode = "login";
+  const box = el("div", { class: "stack mp-auth" });
+  const draw = (error = "") => {
+    const email = el("input", { type: "email", name: "email", required: true, autocomplete: "username", id: "mp-email" }), pass = el("input", { type: "password", name: "password", required: true, minlength: mode === "register" ? 12 : 1, autocomplete: mode === "register" ? "new-password" : "current-password", id: "mp-pass" });
+    const name = el("input", { name: "name", required: true, id: "mp-name", autocomplete: "name" }), phone = el("input", { name: "phone", type: "tel", id: "mp-phone", autocomplete: "tel" });
+    const f = el("form", { class: "form", onsubmit: async (e) => {
+      e.preventDefault(); if (!f.reportValidity()) return;
+      try {
+        const r = await call(mode === "register" ? "/network/register" : "/network/login", { method: "POST", auth: true, body: mode === "register" ? { email: email.value, password: pass.value, name: name.value, phone: phone.value || undefined, role: "consumer" } : { email: email.value, password: pass.value } });
+        csrf = r.csrf_token; await loadSession(); then();
+      } catch (err) { draw(err.message); }
+    } },
+      mode === "register" ? el("label", { class: "field", for: "mp-name" }, "ชื่อ", name) : null,
+      el("label", { class: "field", for: "mp-email" }, "อีเมล", email),
+      el("label", { class: "field", for: "mp-pass" }, mode === "register" ? "รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)" : "รหัสผ่าน", pass),
+      mode === "register" ? el("label", { class: "field", for: "mp-phone" }, "เบอร์โทร (ไม่บังคับ)", phone) : null,
+      error ? el("p", { class: "error", role: "alert" }, error) : null,
+      el("button", { type: "submit", class: "btn primary block" }, mode === "register" ? "สร้างบัญชีผู้ใช้บริการ" : "เข้าสู่ระบบ"));
+    box.replaceChildren(el("div", { class: "segmented", role: "group", "aria-label": "โหมดบัญชี" }, el("button", { type: "button", "aria-pressed": String(mode === "login"), onclick: () => { mode = "login"; draw(); } }, "เข้าสู่ระบบ"), el("button", { type: "button", "aria-pressed": String(mode === "register"), onclick: () => { mode = "register"; draw(); } }, "สมัครใช้งาน")), f,
+      el("p", { class: "hint" }, "บัญชี Marketplace แยกจากบัญชีร้านค้า ใช้เพื่อส่งคำขอและเลือกผู้ให้บริการเท่านั้น"));
+  };
+  draw();
+  return box;
+}
+async function accountView() {
+  if (!me) return shell("#/account", el("div", { class: "stack" }, el("h1", {}, "บัญชีของฉัน"), authBox(() => go("#/account"))));
+  return shell("#/account", el("div", { class: "stack" }, el("h1", {}, "บัญชีของฉัน"),
+    el("div", { class: "mini-item" }, el("div", {}, el("strong", {}, me.name), el("small", {}, me.consumer ? " ผู้ใช้บริการ" : " ผู้ให้บริการ"))),
+    me.network_active ? null : closedNotice(),
+    me.consumer ? el("a", { class: "mk-link", href: "/portal.html" }, el("span", { class: "mk-link-ic", "aria-hidden": true }, icon("flag")), el("span", {}, "เคลมและข้อร้องเรียนของ Marketplace (พอร์ทัลเครือข่าย)"), el("span", { class: "mk-chev", "aria-hidden": true }, icon("chevron"))) : null,
+    button("ออกจากระบบ", async () => { try { await call("/network/logout", { method: "POST", auth: true }); } catch { /* session may already be gone */ } me = null; csrf = null; go("#/"); }, "danger")));
+}
+
+// ---------- request a quotation
+async function newRequestView(params) {
+  if (!me) return shell("#/requests", el("div", { class: "stack" }, el("h1", {}, "ขอใบเสนอราคา"), el("p", { class: "hint" }, "เข้าสู่ระบบหรือสมัครใช้งานก่อนส่งคำขอ"), authBox(() => render())));
+  if (!me.consumer) return shell("#/requests", el("div", { class: "stack" }, el("h1", {}, "ขอใบเสนอราคา"), empty("บัญชีนี้เป็นบัญชีผู้ให้บริการ", "ใช้บัญชีผู้ใช้บริการเพื่อส่งคำขอ")));
+  if (!me.network_active) return shell("#/requests", el("div", { class: "stack" }, el("h1", {}, "ขอใบเสนอราคา"), closedNotice()));
+  const [cats, dir] = await Promise.all([call("/consumer/categories", { auth: true }), call("/public/providers?limit=50")]);
+  const from = params.get("from"), prov = from ? dir.items.find((p) => p.slug === from) : null;
+  const regions = prov ? prov.regions : [...new Set(dir.items.flatMap((p) => p.regions))].sort();
+  const preCat = prov && prov.categories.length === 1 ? cats.find((c) => prov.categories.includes(c.name)) : null; // several categories: the customer chooses
+  const field = (id, label, node) => el("label", { class: "field", for: id }, label, node);
+  const category = el("select", { id: "rq-cat", name: "category_id", required: true }, el("option", { value: "" }, "เลือกหมวดบริการ"), cats.map((c) => el("option", { value: c.id, selected: preCat?.id === c.id }, c.name)));
+  const reg = regions.length ? el("select", { id: "rq-region", name: "region_code", required: true }, regions.map((r) => el("option", { value: r }, region(r)))) : el("input", { id: "rq-region", name: "region_code", required: true, pattern: "[a-z0-9-]+", placeholder: "เช่น bangkok" });
+  const err = el("p", { class: "error", role: "alert", hidden: true });
+  const f = el("form", { class: "form", onsubmit: async (e) => {
+    e.preventDefault(); if (!f.reportValidity()) return;
+    const v = Object.fromEntries(new FormData(f));
+    try {
+      const r = await call("/consumer/requests", { method: "POST", body: { category_id: v.category_id, title: v.title, description: v.description || undefined, region_code: v.region_code, preferred_date: v.preferred_date || undefined, preferred_window: v.preferred_window, contact_name: v.contact_name, contact_phone: v.contact_phone, address_text: v.address_text } });
+      toast("ส่งคำขอแล้ว ผู้ให้บริการที่ตรงเงื่อนไขจะเสนอราคา"); go(`#/requests/${r.id}`);
+    } catch (x) { err.textContent = x.message; err.hidden = false; }
+  } },
+    prov ? el("div", { class: "mp-from" }, el("strong", {}, `จากโปรไฟล์ ${prov.name}`), el("small", {}, "คำขอจะเปิดให้ผู้ให้บริการที่ผ่านการตรวจสอบและตรงหมวดกับพื้นที่ทุกรายเสนอราคา ไม่ได้ส่งถึงรายเดียว")) : null,
+    field("rq-cat", "หมวดบริการ", category),
+    field("rq-title", "ต้องการให้ทำอะไร", el("input", { id: "rq-title", name: "title", required: true, maxlength: 160, placeholder: "เช่น ล้างแอร์ 2 เครื่อง" })),
+    field("rq-desc", "รายละเอียด (ไม่บังคับ)", el("textarea", { id: "rq-desc", name: "description", rows: 3, maxlength: 2000 })),
+    field("rq-region", "พื้นที่", reg),
+    el("div", { class: "form-grid" }, field("rq-date", "วันที่สะดวก (ไม่บังคับ)", el("input", { id: "rq-date", name: "preferred_date", type: "date" })),
+      field("rq-window", "ช่วงเวลา", el("select", { id: "rq-window", name: "preferred_window" }, [["ANY", "ไม่ระบุ"], ["MORNING", "ช่วงเช้า"], ["AFTERNOON", "ช่วงบ่าย"], ["EVENING", "ช่วงเย็น"]].map(([v, l]) => el("option", { value: v }, l))))),
+    field("rq-name", "ชื่อผู้ติดต่อ", el("input", { id: "rq-name", name: "contact_name", required: true, value: me.name, autocomplete: "name" })),
+    field("rq-phone", "เบอร์โทร", el("input", { id: "rq-phone", name: "contact_phone", type: "tel", required: true, autocomplete: "tel" })),
+    field("rq-addr", "ที่อยู่ให้บริการ", el("textarea", { id: "rq-addr", name: "address_text", rows: 2, required: true })),
+    el("p", { class: "hint" }, "ที่อยู่และเบอร์โทรจะเปิดให้ผู้ให้บริการที่คุณเลือกเท่านั้น หลังจากคุณเลือกใบเสนอราคา"),
+    err, el("button", { type: "submit", class: "btn primary block" }, "ส่งคำขอ"));
+  return shell("#/requests", el("div", { class: "stack" }, el("h1", {}, "ขอใบเสนอราคา"), f));
+}
+
+// ---------- my requests, quotation comparison, engagements
+async function requestsView() {
+  if (!me) return shell("#/requests", el("div", { class: "stack" }, el("h1", {}, "คำขอของฉัน"), authBox(() => render())));
+  if (!me.consumer) return shell("#/requests", el("div", { class: "stack" }, el("h1", {}, "คำขอของฉัน"), empty("บัญชีนี้เป็นบัญชีผู้ให้บริการ", "")));
+  const [reqs, eng] = await Promise.all([call("/consumer/requests", { auth: true }), call("/consumer/engagements", { auth: true })]);
+  return shell("#/requests", el("div", { class: "stack" }, el("div", { class: "row spread" }, el("h1", {}, "คำขอของฉัน"), button("＋ คำขอใหม่", () => go("#/new"), "primary small")),
+    reqs.length ? el("ul", { class: "bk-list" }, reqs.map((r) => el("li", { class: "bk-card", "data-request": r.id },
+      el("span", { class: "bk-ic", "aria-hidden": true }, icon("doc")),
+      el("div", { class: "bk-main" }, el("strong", {}, r.title), el("small", {}, `${region(r.region_code)} · ${r.quotations} ใบเสนอราคา`), el("span", { class: "badge" }, requestStatus[r.status] || r.status)),
+      button(r.channel === "MARKETPLACE" && r.status === "OPEN" ? "เปรียบเทียบ" : "ดู", () => go(`#/requests/${r.id}`), "small"))))
+      : empty("ยังไม่มีคำขอ", "ค้นหาผู้ให้บริการแล้วกด “ขอใบเสนอราคา”"),
+    eng.length ? el("section", { class: "stack" }, el("h2", {}, "งานที่เลือกแล้ว"), el("ul", { class: "bk-list" }, eng.map((e) => el("li", { class: "bk-card tone-green", "data-engagement": e.id },
+      el("span", { class: "bk-ic", "aria-hidden": true }, icon("shield")),
+      el("div", { class: "bk-main" }, el("strong", {}, money(e.price_satang)), el("small", {}, new Date(e.created_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })), el("span", { class: "badge" }, engagementStatus[e.status] || e.status)),
+      button("ดู", () => go(`#/e/${e.id}`), "small"))))) : null));
+}
+async function requestDetailView(id) {
+  if (!me) return shell("#/requests", authBox(() => render()));
+  const reqs = await call("/consumer/requests", { auth: true }), r = reqs.find((x) => x.id === id);
+  if (!r) return shell("#/requests", empty("ไม่พบคำขอ", ""));
+  let q = null;
+  if (r.channel === "MARKETPLACE") q = await call(`/consumer/requests/${id}/quotes`, { auth: true });
+  const quotes = q?.quotes || [];
+  const choose = (x) => {
+    const d = sheet("ยืนยันการเลือกผู้ให้บริการ", el("div", { class: "stack" },
+      el("p", {}, `เลือก ${x.provider?.display_name || "ผู้ให้บริการ"} ราคา ${money(x.price_satang)}`),
+      el("p", { class: "hint" }, "เมื่อยืนยัน ระบบจะปิดการรับใบเสนอราคาอื่น และผู้ให้บริการจะเห็นที่อยู่และเบอร์โทรของคุณเพื่อนัดหมาย"),
+      button("ยืนยันเลือกรายนี้", async () => { try { const out = await call(`/consumer/requests/${id}/select`, { method: "POST", body: { quotation_id: x.id } }); d.close(); toast("เลือกผู้ให้บริการแล้ว"); go(`#/e/${out.engagement_id}`); } catch (e) { toast(e.message); } }, "primary")));
+  };
+  return shell("#/requests", el("div", { class: "stack" },
+    el("div", { class: "row" }, button("‹ คำขอทั้งหมด", () => go("#/requests"), "ghost small")),
+    el("h1", {}, r.title), el("p", { class: "hint" }, `${region(r.region_code)} · ${requestStatus[r.status] || r.status}`),
+    r.channel !== "MARKETPLACE" ? el("div", { class: "mp-closed" }, "คำขอนี้อยู่ในช่องทางที่ FindFix ดูแล ผู้ดูแลจะติดต่อกลับ") : null,
+    r.status === "OPEN" ? button("ยกเลิกคำขอ", async () => { try { await call(`/consumer/requests/${id}/cancel`, { method: "POST", body: {} }); toast("ยกเลิกคำขอแล้ว"); go("#/requests"); } catch (e) { toast(e.message); } }, "ghost small") : null,
+    r.channel === "MARKETPLACE" ? el("section", { class: "stack" }, el("h2", {}, `ใบเสนอราคา (${quotes.length})`), quotes.length
+      ? el("ul", { class: "mp-quotes" }, quotes.map((x) => el("li", { class: "mp-quote" + (x.status === "SELECTED" ? " picked" : ""), "data-quote": x.id },
+          el("div", { class: "mp-quote-head" }, el("strong", {}, x.provider?.display_name || "ผู้ให้บริการ"), x.provider?.verification === "VERIFIED" && x.provider?.verification_method === "MANUAL_REVIEW" ? verifiedBadge() : null),
+          el("div", { class: "mp-quote-price" }, money(x.price_satang), el("small", {}, ` · ใช้เวลา ${x.duration_min} นาที`)),
+          el("div", { class: "mp-chips" }, x.lowest_price ? el("span", { class: "mp-chip gold" }, "ราคาต่ำสุด") : null, x.shortest_duration ? el("span", { class: "mp-chip gold" }, "ใช้เวลาสั้นที่สุด") : null, x.expired ? el("span", { class: "mp-chip" }, "หมดอายุ") : null),
+          x.provider ? el("small", { class: "hint" }, `งานที่เสร็จแล้วในเครือข่าย ${x.provider.completed} · ข้อร้องเรียนที่ยืนยันแล้ว ${x.provider.upheld_complaints}`) : null,
+          x.notes ? el("p", {}, x.notes) : null,
+          x.status === "SUBMITTED" && !x.expired && r.status === "OPEN" ? button("เลือกรายนี้", () => choose(x), "primary small") : x.status === "SELECTED" ? el("span", { class: "badge green" }, "ที่เลือก") : null)))
+      : empty("ยังไม่มีใบเสนอราคา", "ผู้ให้บริการที่ตรงหมวดและพื้นที่จะเสนอราคาเมื่อเห็นคำขอ")) : null));
+}
+async function engagementView(id) {
+  if (!me) return shell("#/requests", authBox(() => render()));
+  const e = await call(`/consumer/engagements/${id}`, { auth: true });
+  return shell("#/requests", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ คำขอทั้งหมด", () => go("#/requests"), "ghost small")),
+    el("h1", {}, "งานที่เลือกแล้ว"),
+    el("dl", { class: "facts" }, el("dt", {}, "สถานะ"), el("dd", {}, engagementStatus[e.status] || e.status), el("dt", {}, "ผู้ให้บริการ"), el("dd", {}, e.award?.provider?.display_name || "-"),
+      el("dt", {}, "ราคาตามใบเสนอราคา"), el("dd", {}, money(e.price_satang)), el("dt", {}, "ช่องทางที่มา"), el("dd", {}, "Marketplace")),
+    el("p", { class: "hint" }, e.status === "AWARDED" ? "รอผู้ให้บริการตอบรับ หากปฏิเสธ คุณเลือกใบเสนอราคาอื่นได้จากคำขอเดิม" : "ผู้ให้บริการจะนัดหมายเวลากับคุณตามข้อมูลติดต่อที่คุณให้ไว้"),
+    e.responsibility?.length ? el("p", { class: "hint" }, `บันทึกความรับผิดชอบ ${e.responsibility.length} รายการ (ผู้ให้บริการที่ได้รับงานเป็นผู้ทำสัญญาและรับประกัน)`) : null));
+}
+
+// ---------- router
+async function render() {
+  const [path, query = ""] = (location.hash.slice(1) || "/").split("?"), params = new URLSearchParams(query);
+  root.replaceChildren(el("p", { class: "loading", role: "status" }, "กำลังโหลด…"));
+  try {
+    if (path.startsWith("/p/")) return await providerView(decodeURIComponent(path.slice(3)));
+    if (path === "/new") return await newRequestView(params);
+    if (path === "/requests") return await requestsView();
+    if (path.startsWith("/requests/")) return await requestDetailView(path.slice(10));
+    if (path.startsWith("/e/")) return await engagementView(path.slice(3));
+    if (path === "/account") return await accountView();
+    return await homeView();
+  } catch (e) {
+    shell("#/", el("div", { class: "stack" }, el("div", { class: "notice error", role: "alert" }, e.message), button("ลองอีกครั้ง", () => render(), "primary")));
+  } finally {
+    window.scrollTo({ top: 0 });
+  }
+}
+window.addEventListener("hashchange", render);
+await loadSession();
+render();

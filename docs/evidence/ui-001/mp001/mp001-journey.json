@@ -1,0 +1,34 @@
+{
+  "generated_for": "FINDFIX-MP-001",
+  "note": "synthetic database; automated checks only",
+  "audits": [
+    {
+      "page": "marketplace home",
+      "issues": 0
+    },
+    {
+      "page": "provider profile",
+      "issues": 0
+    },
+    {
+      "page": "marketplace home desktop",
+      "issues": 0
+    },
+    {
+      "page": "request form",
+      "issues": 0
+    },
+    {
+      "page": "quotation comparison",
+      "issues": 0
+    },
+    {
+      "page": "engagement",
+      "issues": 0
+    },
+    {
+      "page": "marketplace with review",
+      "issues": 0
+    }
+  ]
+}
