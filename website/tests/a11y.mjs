@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 const base = process.env.BASE || 'http://127.0.0.1:3001';
-const paths = ['/', '/features', '/solutions', '/how-it-works', '/pricing', '/about', '/faq', '/contact', '/does-not-exist'];
+const paths = ['/', '/features', '/solutions', '/how-it-works', '/pricing', '/about', '/faq', '/contact', '/marketplace', '/partner', '/business', '/growth', '/pay', '/pro', '/founding', '/register', '/register/manage', '/privacy', '/registration-terms', '/does-not-exist'];
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const browser = await chromium.launch();
 let total = 0;

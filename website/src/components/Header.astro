@@ -4,7 +4,7 @@ import { brand, nav } from '../content/site.mjs';
 import { firstReady } from '../config/cta.mjs';
 const { path = '/' } = Astro.props;
 const here = (href) => (path === href || path.startsWith(href + '/') ? 'page' : undefined);
-const cta = firstReady('demo', 'signup', 'contact', 'pricing');
+const cta = firstReady('register', 'demo', 'signup', 'contact', 'pricing');
 ---
 <header class="site-header">
   <div class="wrap header-inner">
@@ -21,6 +21,7 @@ const cta = firstReady('demo', 'signup', 'contact', 'pricing');
   </div>
   <nav class="mobile-nav" id="mobile-nav" aria-label="เมนูมือถือ" inert>
     {nav.map((n) => <a class="m-link" href={n.href} aria-current={here(n.href)}>{n.label}<Icon name="arrow" /></a>)}
+    <a class="m-link" href="/how-it-works" aria-current={here('/how-it-works')}>วิธีการทำงาน<Icon name="arrow" /></a>
     <a class="m-link" href="/faq" aria-current={here('/faq')}>คำถามที่พบบ่อย<Icon name="arrow" /></a>
     {cta && <a class="btn btn--primary" href={cta.href}>{cta.label}</a>}
   </nav>

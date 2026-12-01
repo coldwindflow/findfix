@@ -17,4 +17,10 @@ export const legal = {
   termsPath: null,
 };
 
-export const hasContact = () => Boolean(company.email || company.phone || company.lineId);
+// Pre-launch approvals (FND-08 / FND-11). Pages render honestly without them; a production build refuses.
+export const prelaunch = {
+  waitlistApproved: false, // privacy notice text, legal basis, retention and marketing wording approved + collection switched on in the Core App
+  foundingTermsApproved: false, // Founding Technician 1000: terms, eligibility, benefits and limits (none are stated on the site until approved)
+};
+
+export const hasContact =() => Boolean(company.email || company.phone || company.lineId);

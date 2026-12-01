@@ -4,7 +4,7 @@ import * as chromeLauncher from 'chrome-launcher';
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
 const base = process.env.BASE || 'http://127.0.0.1:3001';
-const paths = (process.env.PATHS || '/,/features,/solutions,/how-it-works,/pricing,/about,/faq,/contact').split(',');
+const paths = (process.env.PATHS || '/,/features,/solutions,/how-it-works,/pricing,/about,/faq,/contact,/founding,/register,/business,/marketplace').split(',');
 const chrome = await chromeLauncher.launch({ chromePath: chromium.executablePath(), chromeFlags: ['--headless=new', '--no-sandbox'] });
 const out = [];
 for (const form of (process.env.FORMS || 'mobile,desktop').split(',')) {

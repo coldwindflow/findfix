@@ -46,7 +46,6 @@ export const modules = [
   { id: 'marketing', icon: 'spark', title: 'การตลาดและรายงานขั้นสูง', summary: 'แบ่งกลุ่มลูกค้าและวัดผลแคมเปญ', points: [] },
   { id: 'billing', icon: 'card', title: 'ชำระค่าบริการอัตโนมัติ', summary: 'ชำระค่าบริการแพลตฟอร์มออนไลน์', points: [] },
   { id: 'domain', icon: 'globe', title: 'โดเมนของคุณเอง', summary: 'ใช้ชื่อโดเมนของธุรกิจกับหน้าจอง', points: [] },
-  { id: 'marketplace', icon: 'globe', title: 'Marketplace', summary: 'รับงานเพิ่มจากเครือข่าย FindFix', points: [] },
 ];
 
 export const byId = Object.fromEntries(modules.map((m) => [m.id, m]));

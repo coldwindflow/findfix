@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 import { nav } from '../src/content/site.mjs';
 const base = process.env.BASE || 'http://127.0.0.1:3001';
-const paths = ['/', '/features', '/solutions', '/how-it-works', '/pricing', '/about', '/faq', '/contact'];
+const paths = ['/', '/features', '/solutions', '/how-it-works', '/pricing', '/about', '/faq', '/contact', '/marketplace', '/partner', '/business', '/growth', '/pay', '/pro', '/founding', '/register', '/register/manage', '/privacy', '/registration-terms'];
 const sizes = { desktop: [1440, 900], laptop: [1024, 768], tablet: [820, 1100], mobile: [390, 844], small: [320, 640] };
 const failures = [];
 const ok = (cond, msg) => { if (!cond) failures.push(msg); };

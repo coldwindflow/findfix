@@ -1,0 +1,105 @@
+---
+import Base from '../../layouts/Base.astro';
+import Icon from '../../components/Icon.astro';
+import '../../styles/forms.css';
+---
+<Base title="จัดการข้อมูลการลงทะเบียน" description="ใช้รหัสจัดการข้อมูลเพื่อดาวน์โหลดข้อมูลการลงทะเบียน ถอนหรือให้ความยินยอมรับข่าวสาร หรือลบข้อมูลการลงทะเบียนล่วงหน้ากับ FindFix ได้ด้วยตัวเอง" path="/register/manage">
+  <section class="page-hero">
+    <div class="wrap">
+      <span class="eyebrow">สิทธิในข้อมูลของคุณ</span>
+      <h1><span class="nbd">จัดการข้อมูล</span> <span class="nbd">การลงทะเบียน</span></h1>
+      <p class="lead">ใช้รหัสจัดการข้อมูลที่ได้รับหลังลงทะเบียน เพื่อดาวน์โหลดข้อมูล เปลี่ยนความยินยอมรับข่าวสาร หรือลบข้อมูลของคุณ</p>
+    </div>
+  </section>
+  <section class="sec reg">
+    <div class="wrap" style="max-width:760px">
+      <div class="reg-card" id="mg">
+        <form id="mg-form" class="reg-panel" novalidate>
+          <div class="field">
+            <label for="f-manage">รหัสจัดการข้อมูล</label>
+            <input id="f-manage" name="manage_code" type="text" autocomplete="off" spellcheck="false" maxlength="80" required aria-describedby="mg-hint" />
+            <p class="hint" id="mg-hint">รหัสนี้แสดงเพียงครั้งเดียวหลังลงทะเบียนสำเร็จ FindFix ไม่สามารถแสดงรหัสเดิมซ้ำได้</p>
+          </div>
+          <div class="mg-actions">
+            <button type="submit" class="btn btn--primary" data-act="export">ดูและดาวน์โหลดข้อมูลของฉัน</button>
+            <button type="button" class="btn btn--secondary" data-act="withdraw_marketing">ถอนความยินยอมรับข่าวสาร</button>
+            <button type="button" class="btn btn--secondary" data-act="grant_marketing" hidden>ให้ความยินยอมรับข่าวสาร</button>
+          </div>
+          <details class="notice-more" data-mk-notice hidden><summary>ประกาศเรื่องการรับข่าวสาร</summary><div class="notice" data-notice="marketing"></div></details>
+          <div class="danger">
+            <h2 class="h3">ลบข้อมูลการลงทะเบียน</h2>
+            <p>ข้อมูลส่วนบุคคลของคุณจะถูกลบ และรหัสจัดการข้อมูลจะใช้ไม่ได้อีก การลบไม่สามารถย้อนกลับได้</p>
+            <label class="check"><input type="checkbox" name="confirm_delete" /><span>ฉันเข้าใจและต้องการลบข้อมูลการลงทะเบียนของฉัน</span></label>
+            <button type="button" class="btn btn--danger" data-act="delete" disabled>ลบข้อมูลของฉัน</button>
+          </div>
+        </form>
+        <div class="reg-alert" data-result role="status" tabindex="-1" hidden></div>
+        <div class="export" data-export hidden>
+          <h2 class="h3">ข้อมูลของคุณ</h2>
+          <dl class="codes" data-export-list></dl>
+          <button type="button" class="btn btn--secondary" data-download>ดาวน์โหลดเป็นไฟล์ JSON</button>
+        </div>
+      </div>
+      <p class="mt"><a class="arrow-link" href="/register">กลับไปหน้าลงทะเบียนล่วงหน้า<Icon name="arrow" /></a></p>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import { api, manageErrorMessage } from '../../scripts/waitlist.mjs';
+  const URLS = { manage: '/api/public/waitlist/manage', config: '/api/public/waitlist/config' };
+  const form = document.getElementById('mg-form');
+  const out = document.querySelector('[data-result]');
+  const exp = document.querySelector('[data-export]');
+  const del = form.querySelector('[data-act="delete"]');
+  const grant = form.querySelector('[data-act="grant_marketing"]');
+  let marketingNotice = null, lastExport = null;
+  const KIND = { TECHNICIAN: 'ช่างอิสระ', BUSINESS: 'ธุรกิจบริการ' };
+  const STATUS = { NEW: 'ได้รับข้อมูลแล้ว', CONTACTED: 'ติดต่อแล้ว', INVITED: 'ได้รับเชิญแล้ว', CLOSED: 'ปิดรายการแล้ว' };
+
+  // Marketing consent can be granted only against the notice currently in force.
+  api('GET', URLS.config).then((r) => {
+    if (r.status === 200 && r.data?.open && r.data.marketing_notice) {
+      marketingNotice = r.data.marketing_notice;
+      grant.hidden = false;
+      form.querySelector('[data-mk-notice]').hidden = false;
+      form.querySelector('[data-notice="marketing"]').textContent = marketingNotice.body;
+    }
+  });
+  form.confirm_delete.addEventListener('change', () => { del.disabled = !form.confirm_delete.checked; });
+
+  const say = (msg, ok) => { out.hidden = false; out.textContent = msg; out.classList.toggle('reg-alert--ok', Boolean(ok)); out.focus(); };
+  const row = (k, v) => { const d = document.createElement('div'); const t = document.createElement('dt'); const dd = document.createElement('dd'); t.textContent = k; dd.textContent = v ?? '—'; d.append(t, dd); return d; };
+
+  async function run(action, btn) {
+    const code = String(form.manage_code.value || '').trim();
+    if (!/^[A-Za-z0-9_-]{20,80}$/.test(code)) { say('กรอกรหัสจัดการข้อมูลให้ครบถ้วน'); form.manage_code.focus(); return; }
+    const body = { manage_code: code, action };
+    if (action === 'grant_marketing') body.notice_version = marketingNotice?.version;
+    btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+    const r = await api('POST', URLS.manage, body);
+    btn.disabled = action === 'delete' ? !form.confirm_delete.checked : false; btn.removeAttribute('aria-busy');
+    if (r.status !== 200 || !r.data) { exp.hidden = true; return say(manageErrorMessage(r.status, r.data?.error)); }
+    if (action === 'export') {
+      lastExport = r.data;
+      const e = r.data.entry, list = exp.querySelector('[data-export-list]');
+      list.replaceChildren(row('ประเภท', KIND[e.kind] ?? e.kind), row('ชื่อ', e.name), row('ช่องทางติดต่อ', e.contact), row('จังหวัด', e.province), row('ประเภทงาน', e.trade), row('สถานะ', STATUS[e.status] ?? e.status), row('รหัสอ้างอิง', e.ref_code), row('วันที่ลงทะเบียน', new Date(e.created_at).toLocaleString('th-TH')), row('ความยินยอมรับข่าวสาร', r.data.marketing_consent ? 'ให้ความยินยอม' : 'ไม่ได้ให้ความยินยอม'), row('จำนวนผู้ลงทะเบียนผ่านลิงก์ของคุณ', String(r.data.referrals_made)));
+      exp.hidden = false;
+      return say('โหลดข้อมูลของคุณแล้ว', true);
+    }
+    exp.hidden = true;
+    if (action === 'delete') { form.reset(); del.disabled = true; return say('ลบข้อมูลการลงทะเบียนของคุณแล้ว รหัสจัดการข้อมูลนี้ใช้ไม่ได้อีกต่อไป', true); }
+    return say(r.data.marketing_consent ? 'บันทึกความยินยอมรับข่าวสารแล้ว' : 'ถอนความยินยอมรับข่าวสารแล้ว FindFix จะไม่ส่งข่าวสารการตลาดถึงคุณ', true);
+  }
+
+  form.addEventListener('submit', (e) => { e.preventDefault(); run('export', form.querySelector('[data-act="export"]')); });
+  form.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b && b.type === 'button') run(b.dataset.act, b); });
+  exp.querySelector('[data-download]').addEventListener('click', () => {
+    if (!lastExport) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(lastExport, null, 2)], { type: 'application/json' }));
+    a.download = 'findfix-registration.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+</script>

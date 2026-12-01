@@ -6,21 +6,24 @@ import Faq from '../components/Faq.astro';
 import Cta from '../components/Cta.astro';
 import BrandRoof from '../components/BrandRoof.astro';
 import Windows from '../components/Windows.astro';
-import { home, steps, solutions, faqs } from '../content/site.mjs';
+import { home, solutions, faqs, registerSteps, registerFaqs, founding } from '../content/site.mjs';
+import { products } from '../content/products.mjs';
 import { byId } from '../content/modules.mjs';
-import { isVisible } from '../config/features.mjs';
+import { isVisible, isProductVisible } from '../config/features.mjs';
 import { moduleMedia } from '../config/media.mjs';
 import { firstReady } from '../config/cta.mjs';
 
 // Layout only: each story takes the colour of a logo element (blue roof · green F · gold windows).
 const toneOf = { booking: 'blue', field: 'green', finance: 'gold', customers: 'blue', portal: 'green' };
 const pillarTone = ['blue', 'green', 'gold'];
-const pillarIcon = ['calendar', 'chart', 'spark'];
+const pillarIcon = ['globe', 'route', 'users'];
 const chapters = home.chapters.filter((c) => isVisible(c.module)).map((c) => ({ ...c, m: byId[c.module], media: moduleMedia[c.module] }));
 const pair = home.pair.filter(isVisible).map((id) => ({ m: byId[id], media: moduleMedia[id] }));
-const visibleFaqs = faqs.filter((f) => !f.requires || f.requires.every(isVisible)).slice(0, 5);
-const primary = firstReady('demo', 'signup', 'contact', 'features');
-const secondary = firstReady('how');
+const visibleFaqs = [...registerFaqs.slice(0, 3), ...faqs.filter((f) => !f.requires || f.requires.every(isVisible)).slice(0, 3)];
+const family = products.filter((p) => isProductVisible(p.id));
+const primary = firstReady('register', 'demo', 'signup', 'contact', 'features');
+const secondary = firstReady('founding');
+const foundingCta = firstReady('founding');
 // keep each phrase unbroken; lines wrap only between phrases. `accentLast` colours the final phrase brand blue.
 const nbs = (t, accentLast = false) => { const w = t.split(' '); return w.map((p, i) => `<span class="nb${accentLast && i === w.length - 1 ? ' accent' : ''}">${p}</span>`).join(' '); };
 const faqLd = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: visibleFaqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) };
@@ -43,13 +46,49 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
       </div>
       <h2 class="sr-only">ทำไมต้อง FindFix</h2>
       <div class="pillars">
-        {home.pillars.map((p, i) => <div class={`pillar tone-${pillarTone[i % 3]}`}><span class="tile"><Icon name={pillarIcon[i % 3]} /></span><h3>{p.title}</h3><p>{p.text}</p></div>)}
+        {home.pillars.map((p, i) => <div class={`pillar tone-${pillarTone[i % 3]}`}><span class="tile"><Icon name={pillarIcon[i % 3]} /></span><h3><a class="pillar-link" href={p.href}>{p.title}</a></h3><p>{p.text}</p></div>)}
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="ecosystem">
+    <div class="wrap">
+      <div class="head--split reveal" style="margin-bottom:clamp(2.5rem, 2rem + 2vw, 4rem)">
+        <div><span class="eyebrow">ระบบนิเวศ FindFix</span><h2 class="h2">หนึ่งเครือข่าย สำหรับทุกคนในงานบริการ</h2></div>
+        <p class="lead">แต่ละผลิตภัณฑ์ออกแบบมาเพื่อผู้ใช้แต่ละกลุ่ม และทำงานร่วมกันบนข้อมูลชุดเดียว</p>
+      </div>
+      <div class="family reveal">
+        {family.map((p) => (
+          <a class={`family-card tone-${p.tone}`} href={`/${p.id}`}>
+            <span class="tile"><Icon name={p.icon} /></span>
+            <span class="family-aud">{p.audience}</span>
+            <h3>{p.name}</h3>
+            <p>{p.short}</p>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="sec band founding-band">
+    <div class="wrap founding-band-grid">
+      <div class="reveal">
+        <span class="eyebrow">{founding.eyebrow}</span>
+        <h2 class="h2">{founding.title}</h2>
+        <p class="lead">{founding.lead}</p>
+        {foundingCta && <div class="actions"><a class="btn btn--primary" href={foundingCta.href}>รู้จักโครงการ<Icon name="arrow" /></a></div>}
+      </div>
+      <div class="target target--band reveal" style="--d:120ms">
+        <p class="target-num">{founding.target.value}</p>
+        <p class="target-label">{founding.target.label}</p>
+        <p class="target-note">{founding.target.note}</p>
       </div>
     </div>
   </section>
 
   <section class="sec" id="product">
     <div class="wrap">
+      <div class="head reveal" style="margin-bottom:clamp(3rem, 2rem + 3vw, 5rem)"><span class="eyebrow">FindFix Business</span><h2 class="h2">เครื่องมือบริหารงานที่ใช้ได้จริงทุกวัน</h2></div>
       {chapters.map((c, i) => (
         <article class:list={['chapter', `tone-${toneOf[c.module] ?? 'blue'}`, { 'chapter--flip': i % 2 === 1 }]}>
           <div class="chapter-copy reveal">
@@ -85,11 +124,11 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
   <section class="sec band band--blue" id="how">
     <div class="wrap">
       <div class="head--split reveal" style="margin-bottom:clamp(3rem, 2rem + 3vw, 5rem)">
-        <div><span class="eyebrow">วิธีการทำงาน</span><h2 class="h2">เริ่มต้นง่าย ในไม่กี่ขั้นตอน</h2></div>
-        <p class="lead">ตั้งค่าตามวิธีที่ธุรกิจคุณทำงานอยู่แล้ว แล้วให้ระบบดูแลงานที่เหลือ</p>
+        <div><span class="eyebrow">ลงทะเบียนล่วงหน้า</span><h2 class="h2">ลงทะเบียนง่าย ใช้เวลาไม่ถึงนาที</h2></div>
+        <p class="lead">ฟรี ไม่มีข้อผูกมัด และคุณจัดการหรือลบข้อมูลของตัวเองได้ทุกเมื่อ</p>
       </div>
       <ol class="steps reveal">
-        {steps.map((s) => <li class="step"><span class="n">{s.n}</span><h3>{s.title}</h3><p>{s.text}</p></li>)}
+        {registerSteps.map((s) => <li class="step"><span class="n">{s.n}</span><h3>{s.title}</h3><p>{s.text}</p></li>)}
       </ol>
     </div>
   </section>
@@ -112,7 +151,7 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
     <div class="wrap faq-grid">
       <div class="reveal">
         <span class="eyebrow">คำถามที่พบบ่อย</span>
-        <h2 class="h2">มีคำถามก่อนเริ่มใช้งาน?</h2>
+        <h2 class="h2">มีคำถามก่อนลงทะเบียน?</h2>
         <p class="mt"><a class="arrow-link" href="/faq">ดูคำถามทั้งหมด<Icon name="arrow" /></a></p>
       </div>
       <div class="reveal"><Faq items={visibleFaqs} /></div>

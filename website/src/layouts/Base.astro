@@ -50,7 +50,11 @@ const orgLd = {
     <meta name="twitter:title" content={fullTitle} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <script is:inline>document.documentElement.classList.add('js');</script>
+    <script is:inline>document.documentElement.classList.add('js');
+      // First-touch campaign attribution, kept in this tab only and sent solely with a pre-registration.
+      try { var q = new URLSearchParams(location.search), a = {}, k = ['utm_source', 'utm_medium', 'utm_campaign', 'variant', 'ref'];
+        k.forEach(function (n) { var v = q.get(n); if (v && /^[A-Za-z0-9_.-]{1,40}$/.test(v)) a[n] = v; });
+        if (Object.keys(a).length && !sessionStorage.getItem('ff-attribution')) sessionStorage.setItem('ff-attribution', JSON.stringify(a)); } catch (e) {}</script>
     <script type="application/ld+json" set:html={JSON.stringify(orgLd)} />
     {jsonLd.map((d) => <script type="application/ld+json" set:html={JSON.stringify(d)} />)}
   </head>

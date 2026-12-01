@@ -2,10 +2,11 @@
 //   FINDFIX_RELEASE unset             → preview build (noindex, robots Disallow, review slots visible)
 //   FINDFIX_RELEASE=production        → URL gate + product-claim/readiness gate (strict)
 //   FINDFIX_RELEASE=production-dryrun → URL gate only; used by tests to inspect production output. Never deploy it.
-import { features } from '../src/config/features.mjs';
-import { company, legal } from '../src/config/release.mjs';
+import { features, products } from '../src/config/features.mjs';
+import { company, legal, prelaunch } from '../src/config/release.mjs';
 import { pricing } from '../src/config/pricing.mjs';
 import { modules } from '../src/content/modules.mjs';
+import { products as productContent } from '../src/content/products.mjs';
 import { home, faqs } from '../src/content/site.mjs';
 
 const LOCAL = /^(localhost|127\.|0\.0\.0\.0|\[?::1\]?$|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|.*\.(local|localhost|internal|test|invalid|example)$)/i;
@@ -21,12 +22,16 @@ export function validateSiteUrl(raw) {
 }
 
 /** Every reason the current configuration is not ready for a public launch. Empty array = ready. */
-export function readinessProblems(cfg = { features, company, legal, pricing, modules, home, faqs }) {
+export function readinessProblems(cfg = { features, products, company, legal, prelaunch, pricing, modules, productContent, home, faqs }) {
   const p = [];
   const visible = cfg.modules.filter((m) => cfg.features[m.id]?.visible);
   for (const m of visible) if (cfg.features[m.id].status !== 'live') p.push(`feature "${m.id}" is shown on the site but its status is "${cfg.features[m.id].status}", not "live"`);
+  for (const pr of cfg.productContent.filter((x) => cfg.products[x.id]?.visible)) if (cfg.products[pr.id].status !== 'live') p.push(`product "${pr.id}" is shown on the site but its status is "${cfg.products[pr.id].status}", not "live"`);
+  const statusOf = (id) => (cfg.features[id] ?? cfg.products[id])?.status;
   const claims = [...cfg.home.pillars, ...cfg.faqs].filter((c) => c.requires);
-  for (const c of claims) for (const id of c.requires) if (cfg.features[id]?.status !== 'live') p.push(`claim "${c.title || c.q}" requires "${id}" to be live`);
+  for (const c of claims) for (const id of c.requires) if (statusOf(id) !== 'live') p.push(`claim "${c.title || c.q}" requires "${id}" to be live`);
+  if (!cfg.prelaunch.waitlistApproved) p.push('pre-registration not approved: privacy notice, legal basis, retention and marketing wording (src/config/release.mjs → prelaunch.waitlistApproved)');
+  if (!cfg.prelaunch.foundingTermsApproved) p.push('Founding Technician 1000 terms not approved (src/config/release.mjs → prelaunch.foundingTermsApproved)');
   if (!(cfg.company.email || cfg.company.phone || cfg.company.lineId)) p.push('no confirmed public contact channel (src/config/release.mjs → company)');
   if (!cfg.legal.approved) p.push('legal documents not approved (src/config/release.mjs → legal.approved)');
   if (!['plans', 'contact'].includes(cfg.pricing.mode)) p.push('pricing mode not decided (src/config/pricing.mjs → mode)');

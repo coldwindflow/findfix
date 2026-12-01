@@ -1,0 +1,283 @@
+---
+import Base from '../layouts/Base.astro';
+import Faq from '../components/Faq.astro';
+import Icon from '../components/Icon.astro';
+import { registerSteps, registerFaqs } from '../content/site.mjs';
+import '../styles/forms.css';
+const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้า', 'ประปา', 'ซ่อมบำรุงทั่วไป', 'เครื่องใช้ไฟฟ้า', 'ติดตั้งและรีโนเวต'];
+---
+<Base title="ลงทะเบียนล่วงหน้า" description="ลงทะเบียนล่วงหน้ากับ FindFix สำหรับช่างอิสระและธุรกิจบริการ ฟรี ไม่มีข้อผูกมัด ยืนยันช่องทางติดต่อ แล้วรับรหัสจัดการข้อมูลของคุณทันที" path="/register">
+  <section class="page-hero">
+    <div class="wrap">
+      <span class="eyebrow">ลงทะเบียนล่วงหน้า</span>
+      <h1><span class="nbd">ร่วมเป็นส่วนหนึ่ง</span> <span class="nbd">ของเครือข่าย FindFix</span></h1>
+      <p class="lead">สำหรับช่างอิสระและธุรกิจบริการ ลงทะเบียนแสดงความสนใจได้ฟรี ไม่มีข้อผูกมัดในการซื้อแพ็กเกจหรือบริการใด ๆ</p>
+    </div>
+  </section>
+
+  <section class="sec reg">
+    <div class="wrap reg-grid">
+      <div class="reg-card" id="reg" data-state="loading">
+        <div data-panel="loading" class="reg-panel">
+          <p class="reg-status" role="status">กำลังตรวจสอบสถานะการลงทะเบียน…</p>
+          <noscript><p class="reg-alert">ต้องเปิดใช้ JavaScript ในเบราว์เซอร์เพื่อลงทะเบียน</p></noscript>
+        </div>
+
+        <div data-panel="closed" class="reg-panel" hidden>
+          <h2 class="reg-title" tabindex="-1">ขณะนี้ยังไม่รับข้อมูลลงทะเบียน</h2>
+          <p>ระบบลงทะเบียนล่วงหน้ายังไม่รับข้อมูลในขณะนี้ และไม่มีข้อมูลใดของคุณถูกบันทึก กรุณากลับมาอีกครั้งภายหลัง</p>
+          <p class="reg-links"><a class="arrow-link" href="/founding">รู้จักโครงการช่างผู้ก่อตั้ง<Icon name="arrow" /></a><a class="arrow-link" href="/features">สำรวจผลิตภัณฑ์ FindFix<Icon name="arrow" /></a></p>
+        </div>
+
+        <div data-panel="unavailable" class="reg-panel" hidden>
+          <h2 class="reg-title" tabindex="-1">เชื่อมต่อระบบลงทะเบียนไม่สำเร็จ</h2>
+          <p>ข้อมูลของคุณยังไม่ถูกส่ง ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต แล้วลองอีกครั้ง</p>
+          <button type="button" class="btn btn--primary" data-action="reload">ลองอีกครั้ง</button>
+        </div>
+
+        <form data-panel="form" class="reg-panel" id="reg-form" novalidate hidden>
+          <h2 class="reg-title" tabindex="-1">ข้อมูลการลงทะเบียน</h2>
+          <p class="reg-variant" data-variant hidden>คุณกำลังลงทะเบียนผ่านโครงการช่างผู้ก่อตั้ง</p>
+          <div class="reg-alert" data-error-summary role="alert" tabindex="-1" hidden></div>
+
+          <fieldset class="field" aria-describedby="err-kind">
+            <legend>ลงทะเบียนในฐานะ</legend>
+            <div class="choice-grid">
+              <label class="choice"><input type="radio" name="kind" value="TECHNICIAN" /><span><b>ช่างอิสระ</b><small>รับงานและบริหารงานของตัวเอง</small></span></label>
+              <label class="choice"><input type="radio" name="kind" value="BUSINESS" /><span><b>ธุรกิจบริการ</b><small>มีทีมช่างหรือร้านให้บริการ</small></span></label>
+            </div>
+            <p class="err" id="err-kind" data-err="kind" hidden></p>
+          </fieldset>
+
+          <div class="field">
+            <label for="f-name">ชื่อ หรือชื่อธุรกิจ</label>
+            <input id="f-name" name="name" type="text" autocomplete="name" maxlength="120" required aria-describedby="err-name" />
+            <p class="err" id="err-name" data-err="name" hidden></p>
+          </div>
+          <div class="field">
+            <label for="f-contact">เบอร์มือถือ หรืออีเมล</label>
+            <input id="f-contact" name="contact" type="text" autocomplete="on" maxlength="254" required aria-describedby="hint-contact err-contact" />
+            <p class="hint" id="hint-contact">ใช้ช่องทางเดียวที่ติดต่อคุณได้ เราจะส่งรหัสยืนยัน 6 หลักไปที่ช่องทางนี้</p>
+            <p class="err" id="err-contact" data-err="contact" hidden></p>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="f-province">จังหวัดที่ให้บริการ <span class="opt">(ไม่บังคับ)</span></label>
+              <input id="f-province" name="province" type="text" maxlength="60" autocomplete="address-level1" aria-describedby="err-province" />
+              <p class="err" id="err-province" data-err="province" hidden></p>
+            </div>
+            <div class="field">
+              <label for="f-trade">ประเภทงานหลัก <span class="opt">(ไม่บังคับ)</span></label>
+              <input id="f-trade" name="trade" type="text" maxlength="60" list="trades" aria-describedby="err-trade" />
+              <datalist id="trades">{trades.map((t) => <option value={t} />)}</datalist>
+              <p class="err" id="err-trade" data-err="trade" hidden></p>
+            </div>
+          </div>
+
+          <div class="field">
+            <p class="label" id="notice-label">ประกาศความเป็นส่วนตัวสำหรับการลงทะเบียน</p>
+            <div class="notice" data-notice="processing" tabindex="0" role="region" aria-labelledby="notice-label"></div>
+            <label class="check"><input type="checkbox" name="consent" aria-describedby="err-consent" /><span>ฉันได้อ่านประกาศความเป็นส่วนตัวข้างต้น และยินยอมให้ FindFix เก็บและใช้ข้อมูลนี้ตามที่ระบุ</span></label>
+            <p class="err" id="err-consent" data-err="consent" hidden></p>
+          </div>
+          <div class="field" data-marketing hidden>
+            <details class="notice-more"><summary>ประกาศเรื่องการรับข่าวสาร</summary><div class="notice" data-notice="marketing"></div></details>
+            <label class="check"><input type="checkbox" name="marketing" /><span>รับข่าวสารและข้อเสนอจาก FindFix <span class="opt">(ไม่บังคับ ถอนความยินยอมได้ทุกเมื่อ)</span></span></label>
+          </div>
+          <div class="hp" aria-hidden="true"><label for="f-website">เว็บไซต์</label><input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
+
+          <button type="submit" class="btn btn--primary btn--block" data-submit>ส่งรหัสยืนยัน<Icon name="arrow" /></button>
+          <p class="hint center">การลงทะเบียนไม่มีค่าใช้จ่าย ไม่มีข้อผูกมัด และไม่ใช่การรับประกันงานหรือรายได้</p>
+        </form>
+
+        <form data-panel="otp" class="reg-panel" id="otp-form" novalidate hidden>
+          <h2 class="reg-title" tabindex="-1">ยืนยันช่องทางติดต่อ</h2>
+          <p>เราส่งรหัสยืนยัน 6 หลักไปที่ <b data-otp-to></b> แล้ว กรอกรหัสเพื่อยืนยันว่าเป็นช่องทางของคุณ</p>
+          <div class="reg-alert" data-otp-error role="alert" hidden></div>
+          <div class="field">
+            <label for="f-code">รหัสยืนยัน 6 หลัก</label>
+            <input id="f-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required class="code-input" />
+          </div>
+          <button type="submit" class="btn btn--primary btn--block" data-submit>ยืนยันและลงทะเบียน</button>
+          <div class="reg-secondary">
+            <button type="button" class="btn btn--secondary" data-action="resend">ขอรหัสใหม่</button>
+            <button type="button" class="btn btn--secondary" data-action="edit">แก้ไขข้อมูล</button>
+          </div>
+        </form>
+
+        <div data-panel="done" class="reg-panel" hidden>
+          <span class="done-mark" aria-hidden="true"><Icon name="check" /></span>
+          <h2 class="reg-title" tabindex="-1">ลงทะเบียนเรียบร้อย</h2>
+          <p>เราบันทึกข้อมูลของคุณแล้ว ทีม FindFix จะติดต่อกลับผ่านช่องทางที่คุณยืนยันไว้ เมื่อมีความคืบหน้าการเปิดเครือข่ายในพื้นที่ของคุณ</p>
+          <dl class="codes">
+            <div><dt>รหัสอ้างอิง</dt><dd data-ref></dd></div>
+            <div><dt>รหัสจัดการข้อมูล</dt><dd><code data-manage></code><button type="button" class="btn btn--secondary btn--sm" data-copy="manage">คัดลอก</button></dd></div>
+          </dl>
+          <p class="reg-alert reg-alert--warn">รหัสจัดการข้อมูลแสดงเพียงครั้งเดียว เก็บไว้ในที่ปลอดภัย ใช้รหัสนี้เพื่อดาวน์โหลด แก้ความยินยอม หรือลบข้อมูลของคุณ</p>
+          <div class="field">
+            <p class="label">ลิงก์ชวนเพื่อนช่างและธุรกิจบริการ</p>
+            <div class="copy-row"><code data-ref-link></code><button type="button" class="btn btn--secondary btn--sm" data-copy="ref-link">คัดลอก</button></div>
+          </div>
+          <p class="reg-status" data-copied role="status"></p>
+          <p class="reg-links"><a class="arrow-link" href="/register/manage">จัดการข้อมูลการลงทะเบียน<Icon name="arrow" /></a></p>
+        </div>
+
+        <div data-panel="existing" class="reg-panel" hidden>
+          <span class="done-mark" aria-hidden="true"><Icon name="check" /></span>
+          <h2 class="reg-title" tabindex="-1">ช่องทางนี้ลงทะเบียนไว้แล้ว</h2>
+          <p>ยืนยันช่องทางติดต่อเรียบร้อย ช่องทางนี้มีข้อมูลการลงทะเบียนอยู่แล้ว ข้อมูลเดิมยังคงใช้งานอยู่และไม่มีการสร้างข้อมูลซ้ำ ใช้รหัสจัดการข้อมูลที่ได้รับครั้งแรกเพื่อดูหรือลบข้อมูล</p>
+          <p class="reg-links"><a class="arrow-link" href="/register/manage">จัดการข้อมูลการลงทะเบียน<Icon name="arrow" /></a></p>
+        </div>
+      </div>
+
+      <aside class="reg-aside">
+        <h2 class="h3">หลังลงทะเบียน จะเกิดอะไรขึ้น</h2>
+        <ol class="reg-steps">{registerSteps.map((s) => <li><span class="n">{s.n}</span><div><h3>{s.title}</h3><p>{s.text}</p></div></li>)}</ol>
+        <div class="reg-privacy">
+          <h3>ข้อมูลที่เราเก็บ</h3>
+          <p>ประเภทผู้ลงทะเบียน ชื่อ ช่องทางติดต่อหนึ่งช่องทาง จังหวัดและประเภทงานถ้าคุณกรอก และแหล่งที่มาของลิงก์ที่คุณใช้เข้าเว็บไซต์ ไม่มีการติดตามด้วยเครื่องมือของบุคคลภายนอก</p>
+          <a class="arrow-link" href="/register/manage">ดู แก้ไข หรือลบข้อมูลของฉัน<Icon name="arrow" /></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="sec sec--tint">
+    <div class="wrap faq-grid">
+      <div><span class="eyebrow">คำถามเรื่องการลงทะเบียน</span><h2 class="h2">ก่อนลงทะเบียน</h2></div>
+      <div><Faq items={registerFaqs} /></div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import { KINDS, validate, sourceFrom, refFrom, buildPayload, interpret, api, ATTR_KEY, maskContact } from '../scripts/waitlist.mjs';
+  const W = { config: '/api/public/waitlist/config', submit: '/api/public/waitlist' };
+  const root = document.getElementById('reg');
+  const form = document.getElementById('reg-form');
+  const otpForm = document.getElementById('otp-form');
+  const params = new URLSearchParams(location.search);
+  let stored = {};
+  try { stored = JSON.parse(sessionStorage.getItem(ATTR_KEY) || '{}'); } catch { /* storage blocked */ }
+  let cfg = null, pending = null, challengeId = null;
+
+  const show = (state, focus = true) => {
+    root.dataset.state = state;
+    root.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== state; });
+    if (focus) root.querySelector(`[data-panel="${state}"] .reg-title`)?.focus();
+  };
+  const busy = (el, on, label) => {
+    const b = el.querySelector('[data-submit]');
+    b.disabled = on; b.setAttribute('aria-busy', String(on));
+    if (on) { b.dataset.label = b.textContent; b.textContent = label; } else if (b.dataset.label) b.textContent = b.dataset.label;
+  };
+  const fields = () => {
+    const d = new FormData(form);
+    return { kind: d.get('kind'), name: d.get('name'), contact: d.get('contact'), province: d.get('province'), trade: d.get('trade'), consent: d.get('consent') === 'on', marketing: d.get('marketing') === 'on', website: d.get('website') };
+  };
+  const showErrors = (errs) => {
+    form.querySelectorAll('[data-err]').forEach((p) => { const m = errs[p.dataset.err]; p.hidden = !m; p.textContent = m || ''; });
+    form.querySelectorAll('input[name]').forEach((i) => i.toggleAttribute('aria-invalid', Boolean(errs[i.name])));
+    const sum = form.querySelector('[data-error-summary]');
+    const n = Object.keys(errs).length;
+    sum.hidden = !n; sum.textContent = n ? `กรุณาตรวจสอบข้อมูล ${n} รายการ` : '';
+    if (n) (form.querySelector('[aria-invalid]') || sum).focus();
+  };
+  const formAlert = (msg) => { const sum = form.querySelector('[data-error-summary]'); sum.hidden = !msg; sum.textContent = msg || ''; if (msg) sum.focus?.(); };
+
+  async function loadConfig() {
+    show('loading', false);
+    const r = await api('GET', W.config);
+    if (r.status !== 200 || !r.data) return show('unavailable');
+    if (!r.data.open) return show('closed');
+    cfg = r.data;
+    form.querySelector('[data-notice="processing"]').textContent = cfg.processing_notice.body;
+    const mk = form.querySelector('[data-marketing]');
+    mk.hidden = !cfg.marketing_notice;
+    if (cfg.marketing_notice) form.querySelector('[data-notice="marketing"]').textContent = cfg.marketing_notice.body;
+    show('form', false);
+  }
+
+  async function send(body) {
+    const r = await api('POST', W.submit, body);
+    return interpret(r.status, r.data);
+  }
+
+  function handle(res, from) {
+    if (res.kind === 'challenge') {
+      challengeId = res.challengeId;
+      otpForm.querySelector('[data-otp-to]').textContent = maskContact(pending.contact);
+      otpForm.querySelector('[data-otp-error]').hidden = true;
+      otpForm.reset();
+      show('otp');
+      document.getElementById('f-code').focus();
+      return;
+    }
+    if (res.kind === 'registered') {
+      root.querySelector('[data-ref]').textContent = res.refCode;
+      root.querySelector('[data-manage]').textContent = res.manageCode;
+      root.querySelector('[data-ref-link]').textContent = `${location.origin}/register?ref=${res.refCode}`;
+      try { sessionStorage.removeItem(ATTR_KEY); } catch { /* ignore */ }
+      return show('done');
+    }
+    if (res.kind === 'existing') return show('existing');
+    // errors
+    if (res.action === 'closed') return show('closed');
+    if (res.action === 'notice') { form.querySelector('input[name="consent"]').checked = false; loadConfig().then(() => formAlert(res.message)); return; }
+    if (from === 'otp' && (res.action === 'code' || res.action === 'wait' || res.action === 'retry')) {
+      const e = otpForm.querySelector('[data-otp-error]'); e.hidden = false; e.textContent = res.message; return;
+    }
+    if (from === 'otp') show('form');
+    formAlert(res.message);
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!cfg) return;
+    const f = fields();
+    const errs = validate(f);
+    showErrors(errs);
+    if (Object.keys(errs).length) return;
+    pending = buildPayload(f, cfg, { source: sourceFrom(params, stored), ref: refFrom(params, stored) });
+    busy(form, true, 'กำลังส่ง…');
+    const res = await send(pending);
+    busy(form, false);
+    handle(res, 'form');
+  });
+
+  otpForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = String(new FormData(otpForm).get('code') || '').trim();
+    const err = otpForm.querySelector('[data-otp-error]');
+    if (!/^\d{6}$/.test(code)) { err.hidden = false; err.textContent = 'กรอกรหัสยืนยันเป็นตัวเลข 6 หลัก'; document.getElementById('f-code').focus(); return; }
+    busy(otpForm, true, 'กำลังยืนยัน…');
+    const res = await send({ ...pending, challenge_id: challengeId, code });
+    busy(otpForm, false);
+    handle(res, 'otp');
+  });
+
+  root.addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-action],[data-copy]');
+    if (!a) return;
+    if (a.dataset.action === 'reload') return loadConfig();
+    if (a.dataset.action === 'edit') { show('form'); return; }
+    if (a.dataset.action === 'resend') {
+      a.disabled = true;
+      const res = await send(pending);
+      a.disabled = false;
+      if (res.kind === 'challenge') { challengeId = res.challengeId; const s = otpForm.querySelector('[data-otp-error]'); s.hidden = false; s.textContent = 'ส่งรหัสใหม่แล้ว ใช้รหัสล่าสุดเท่านั้น'; return; }
+      return handle(res, 'otp');
+    }
+    if (a.dataset.copy) {
+      const text = root.querySelector(a.dataset.copy === 'manage' ? '[data-manage]' : '[data-ref-link]').textContent;
+      const out = root.querySelector('[data-copied]');
+      try { await navigator.clipboard.writeText(text); out.textContent = 'คัดลอกแล้ว'; } catch { out.textContent = 'คัดลอกอัตโนมัติไม่ได้ กรุณาเลือกข้อความแล้วคัดลอกเอง'; }
+    }
+  });
+
+  // Pre-select from links such as /register?type=technician (founding campaign uses variant=founding-1000).
+  const type = KINDS[params.get('type')];
+  if (type) { const r = form.querySelector(`input[name="kind"][value="${type}"]`); if (r) r.checked = true; }
+  if ((params.get('variant') ?? stored.variant) === 'founding-1000') form.querySelector('[data-variant]').hidden = false;
+  loadConfig();
+</script>

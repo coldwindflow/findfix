@@ -1,23 +1,28 @@
 # FindFix commercial website
 
 Static Astro site. Local development only; not deployed. Touches nothing outside `website/`.
-Status: **paused at `ff200cd`, waiting for Core Application integration.** Performance gate not passed (needs isolated CI) — see `docs/PENDING_DECISIONS.md`.
-Design: brand-led R3 (awaiting founder approval). Original logo only.
+Status: **pre-launch website complete for review (FINDFIX-WEB-PRELAUNCH-001)** — product family pages, Founding Technician 1000 campaign, pre-registration wired to the existing Core App waitlist API (verified on a synthetic database). All public release gates closed until Founder approval — see `docs/PENDING_DECISIONS.md`.
+Design: brand-led R3 + pre-launch pages (awaiting founder approval). Original logo only.
 
 ```
 npm install
-npm run dev                # http://127.0.0.1:3001
-npm test                   # build + unit/static checks (links, SEO, release gate, production build, contrast, config contracts)
+npm run dev                # http://127.0.0.1:3001 (no API: /register shows its honest "cannot connect" state)
+npm test                   # build + unit/static checks (links, SEO, release gate, production build, contrast, config, waitlist logic)
 npm run build && npm run preview   # then in another shell:
-npm run test:browser       # real Chromium: 5 viewports × 8 pages, nav, mobile menu, keyboard focus, reduced motion
+npm run test:browser       # real Chromium: 5 viewports × 19 pages, nav, mobile menu, keyboard focus, reduced motion
 npm run test:a11y          # axe-core (WCAG 2.0/2.1/2.2 A/AA + best-practice), desktop + mobile + open menu
 npm run lighthouse         # Lighthouse default settings → docs/lighthouse-results.json
-npm run screenshots        # screenshots/{desktop,tablet,mobile}-*.png  (screenshots/before = FF-WEB-001 light, screenshots/r0-dark = FF-WEB-003 dark)
+npm run screenshots        # screenshots/{desktop,tablet,mobile}-*.png
 npm run release:check      # lists every unverified claim / missing launch fact
 SITE_URL=https://<confirmed-domain> npm run build:production   # refuses unless SITE_URL is valid AND release:check is clean
+
+# Pre-registration against the real Core App API (synthetic DB) — setup in docs/INTEGRATION.md §4
+FINDFIX_API_UPSTREAM=http://127.0.0.1:3291 npm run serve:integrated   # site + allowlisted API on http://127.0.0.1:3002
+BASE=http://127.0.0.1:3002 npm run test:browser
+BACKEND_DIR=… SYNTH_ENV=… OUTBOX=… npm run test:register              # 34 checks, screenshots/register/*.png
 ```
 
-Default builds are **preview**: `noindex`, robots Disallow, no sitemap, founder review slots for missing facts. Only `build:production` is indexable and it renders no review slots.
-Configuration map: `docs/PRODUCT_SHOWCASE.md`.
+Default builds are **preview**: `noindex`, robots Disallow, no sitemap, founder review slots for missing facts, legal pages as marked drafts. Only `build:production` is indexable; it renders no review slots and omits unapproved legal pages.
+Configuration map: `docs/PRODUCT_SHOWCASE.md`. Products: `src/content/products.mjs` + `src/config/features.mjs → products`.
 
-Docs (`docs/`): `PRODUCT_SHOWCASE.md` (how to swap screenshots / add modules), `BRAND_TOKEN_MAPPING.md`, `INTEGRATION.md` (proposed contracts), `PENDING_DECISIONS.md`, `legal/*_DRAFT.md` (unapproved), `lighthouse-*.json`.
+Docs (`docs/`): `PRODUCT_SHOWCASE.md`, `BRAND_TOKEN_MAPPING.md`, `INTEGRATION.md` (waitlist contract, proxy allowlist, Core-owner requirements, N0 checklist), `PENDING_DECISIONS.md`, `legal/*_DRAFT.md` (unapproved), `lighthouse-*.json`.

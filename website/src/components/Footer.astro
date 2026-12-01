@@ -1,27 +1,44 @@
 ---
-import { brand, nav } from '../content/site.mjs';
+import { brand } from '../content/site.mjs';
+import { products } from '../content/products.mjs';
+import { isProductVisible } from '../config/features.mjs';
 import { legal } from '../config/release.mjs';
+import { firstReady } from '../config/cta.mjs';
 const year = new Date().getFullYear();
+// Legal pages exist in preview builds (as reviewable drafts) and in production only once approved (src/pages/[legal].astro).
+const legalPages = legal.approved || import.meta.env.PUBLIC_FINDFIX_RELEASE !== 'production';
+const register = firstReady('register');
 ---
 <footer class="site-footer">
   <div class="wrap">
-    <div class="footer-top">
+    <div class="footer-top footer-top--4">
       <div class="footer-brand">
         <a href="/" aria-label="FindFix หน้าแรก"><img src={brand.logo} alt="FindFix" width="127" height="64" loading="lazy" decoding="async" /></a>
-        <p>แพลตฟอร์มบริหารธุรกิจบริการ จองคิว จัดทีม ดูแลลูกค้า และติดตามรายได้ ในระบบเดียว</p>
+        <p>เครือข่ายที่เชื่อมลูกค้า ช่าง และธุรกิจบริการ พร้อมเครื่องมือบริหารงานครบในระบบเดียว</p>
       </div>
       <div>
         <h2>ผลิตภัณฑ์</h2>
-        <ul>{nav.slice(0, 4).map((n) => <li><a href={n.href}>{n.label}</a></li>)}</ul>
+        <ul>{products.filter((p) => isProductVisible(p.id)).map((p) => <li><a href={`/${p.id}`}>{p.name}</a></li>)}</ul>
+      </div>
+      <div>
+        <h2>เครือข่าย</h2>
+        <ul>
+          <li><a href="/founding">โครงการช่างผู้ก่อตั้ง</a></li>
+          {register && <li><a href={register.href}>{register.label}</a></li>}
+          {register && <li><a href="/register/manage">จัดการข้อมูลการลงทะเบียน</a></li>}
+          <li><a href="/solutions">โซลูชัน</a></li>
+          <li><a href="/pricing">ราคา</a></li>
+        </ul>
       </div>
       <div>
         <h2>บริษัท</h2>
         <ul>
           <li><a href="/about">เกี่ยวกับเรา</a></li>
+          <li><a href="/how-it-works">วิธีการทำงาน</a></li>
           <li><a href="/faq">คำถามที่พบบ่อย</a></li>
           <li><a href="/contact">ติดต่อเรา</a></li>
-          {legal.approved && legal.privacyPath && <li><a href={legal.privacyPath}>นโยบายความเป็นส่วนตัว</a></li>}
-          {legal.approved && legal.termsPath && <li><a href={legal.termsPath}>ข้อกำหนดการใช้บริการ</a></li>}
+          {legalPages && <li><a href="/privacy">นโยบายความเป็นส่วนตัว</a></li>}
+          {legalPages && <li><a href="/registration-terms">เงื่อนไขการลงทะเบียน</a></li>}
         </ul>
       </div>
     </div>

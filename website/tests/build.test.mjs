@@ -9,7 +9,10 @@ import { join } from 'node:path';
 const dist = new URL('../dist/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const prodDir = new URL('../dist-production/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const PROD_SITE = 'https://site.release-test.org';
-const pages = { '/': 'index.html', '/features': 'features.html', '/solutions': 'solutions.html', '/how-it-works': 'how-it-works.html', '/pricing': 'pricing.html', '/about': 'about.html', '/faq': 'faq.html', '/contact': 'contact.html' };
+const pages = { '/': 'index.html', '/features': 'features.html', '/solutions': 'solutions.html', '/how-it-works': 'how-it-works.html', '/pricing': 'pricing.html', '/about': 'about.html', '/faq': 'faq.html', '/contact': 'contact.html', '/marketplace': 'marketplace.html', '/partner': 'partner.html', '/business': 'business.html', '/growth': 'growth.html', '/pay': 'pay.html', '/pro': 'pro.html', '/founding': 'founding.html', '/register': 'register.html', '/register/manage': 'register/manage.html' };
+// Pre-registration pages are the only ones allowed a form/buttons: they post to the real Core App API (tests/register.mjs).
+const FORM_PAGES = new Set(['register.html', 'register/manage.html']);
+const legalPages = { '/privacy': 'privacy.html', '/registration-terms': 'registration-terms.html' };
 const html = (f) => readFileSync(join(dist, f), 'utf8');
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
@@ -28,10 +31,10 @@ test('every page is built with SEO + OG metadata, one h1, th lang', () => {
 });
 
 test('internal links resolve to built pages or assets', () => {
-  const known = new Set(Object.keys(pages));
+  const known = new Set([...Object.keys(pages), ...Object.keys(legalPages)]);
   for (const f of Object.values(pages)) {
     for (const m of html(f).matchAll(/href="(\/[^"#]*)(#[^"]*)?"/g)) {
-      const p = m[1];
+      const p = m[1].split('?')[0];
       if (known.has(p) || existsSync(join(dist, p.slice(1)))) continue;
       assert.fail(`${f}: broken link ${p}`);
     }
@@ -88,10 +91,11 @@ test('production build: indexable, https canonicals/OG, no localhost anywhere, s
 
 test('no invented claims: no prices, reviews, customer stats, or live signup/login controls', () => {
   for (const f of Object.values(pages)) {
+    if (FORM_PAGES.has(f)) continue;
     const text = html(f).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ');
     assert.ok(!/(฿|บาท\s*\/|\d+\s*บาท|THB)/.test(text), `${f} contains a price`);
     assert.ok(!/(รีวิว|ลูกค้ากว่า|กว่า\s*\d+\s*(ร้าน|กิจการ)|\d+\+?\s*กิจการ|5\s*ดาว)/.test(text), `${f} contains review/customer stat`);
-    assert.ok(!/<form[\s>]/.test(html(f)), `${f} contains a form with no backend`);
+    assert.ok(!/<form[\s>]/.test(html(f)), `${f} contains a form outside the pre-registration pages`);
     assert.ok(!/>\s*(สมัครใช้งาน|เข้าสู่ระบบ|เริ่มใช้ฟรี|ทดลองใช้ฟรี)\s*</.test(html(f)), `${f} has a CTA for an unavailable action`);
   }
 });
@@ -100,6 +104,7 @@ test('no placeholder links or dead buttons', () => {
   for (const f of Object.values(pages)) {
     const h = html(f);
     assert.ok(!/href="#"|href=""|href="javascript:/.test(h), `${f} dead link`);
+    if (FORM_PAGES.has(f)) continue;
     for (const b of h.match(/<button[^>]*>/g) || []) assert.match(b, /id="menu-btn"/, `${f} unexpected button ${b}`);
   }
 });
@@ -142,4 +147,36 @@ test('startup script does not read layout synchronously (FF-WEB-004 root cause)'
   const code = script.replace(/\/\/[^\n]*/g, ''); // ignore comments
   // Layout reads are only allowed inside event handlers (pointermove), never at startup.
   assert.ok(!/scrollY|offsetHeight|offsetTop|getComputedStyle/.test(code), 'startup script forces layout');
+});
+
+test('pre-registration forms: real endpoints, honeypot, consent, no success state visible before an API answer', () => {
+  const r = html('register.html');
+  const js = (h) => [...h.matchAll(/<script type="module" src="([^"]+)"/g)].map((m) => readFileSync(join(dist, m[1].slice(1)), 'utf8')).join('\n') + h;
+  assert.ok(js(r).includes('/api/public/waitlist'), 'register page posts to the Core App waitlist API');
+  assert.match(r, /name="website"[^>]*tabindex="-1"/, 'honeypot present and out of tab order');
+  assert.match(r, /name="consent"/);
+  for (const panel of ['done', 'existing', 'otp', 'form', 'closed', 'unavailable']) assert.match(r, new RegExp('data-panel="' + panel + '"[^>]*hidden'), panel + ' panel hidden until the API answers');
+  assert.match(r, /name="kind" value="TECHNICIAN"/); assert.match(r, /name="kind" value="BUSINESS"/);
+  assert.ok(!/value="(CONSUMER|CORPORATE)"/.test(r), 'only applicant types the API supports');
+  assert.ok(js(html('register/manage.html')).includes('/api/public/waitlist/manage'));
+});
+
+test('founding campaign: 1,000 is labelled as a target, no invented benefits or guarantees', () => {
+  const t = visibleText(html('founding.html'));
+  assert.ok(t.includes('1,000') && t.includes('เป้าหมาย') && t.includes('ไม่ใช่จำนวนผู้ลงทะเบียน'));
+  assert.ok(!/(ตลอดชีพ|ฟรีตลอด|การันตี|รับประกันรายได้|รายได้\s*\d)/.test(t), 'invented benefit/guarantee');
+  assert.ok(html('founding.html').includes('variant=founding-1000'), 'campaign attribution on CTAs');
+});
+
+test('legal pages: drafts render only in preview with a review notice; production omits them until approved', () => {
+  for (const f of Object.values(legalPages)) {
+    assert.ok(html(f).includes('data-preview-slot'), f + ' must carry the draft review notice in preview');
+    assert.equal((html(f).match(/<h1[ >]/g) || []).length, 1, f + ' h1');
+    assert.ok(!existsSync(join(prodDir, f)), f + ' must not be built for production while unapproved');
+  }
+  for (const f of Object.values(pages)) assert.ok(!/href="\/(privacy|registration-terms)"/.test(readFileSync(join(prodDir, f), 'utf8')), f + ' links an unapproved legal page in production');
+});
+
+test('structured data is valid JSON-LD on every page', () => {
+  for (const f of Object.values(pages)) for (const m of html(f).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => JSON.parse(m[1]), f);
 });

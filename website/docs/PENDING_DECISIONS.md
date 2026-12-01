@@ -2,11 +2,21 @@
 
 Run `npm run release:check` for the live list; production build refuses until it is empty.
 
-## Checkpoint — 2026-11-27 · status: PAUSED, waiting for Core Application integration
-- Branch `feat/commercial-website`, checkpoint commit **`ff200cd`** (FF-WEB-004 deferred), plus a mobile-menu bug fix after it (backdrop-filter clipped the menu on mouse devices). Not merged, pushed or deployed.
-- Design: R3 (brand-led, refined) is the current design; **founder design approval still pending** (#1).
-- Website work is stopped. Resume only with Core integration (#6–#8) or an explicit new task. No further performance or design changes in the meantime.
-- Resume steps: `npm install` → `npm test` (67/67 at checkpoint) → `npm run build && npm run preview` → `npm run test:browser`, `npm run test:a11y`.
+## Checkpoint — 2026-12-01 · FINDFIX-WEB-PRELAUNCH-001 · status: COMPLETE FOR REVIEW, release gates CLOSED
+- Branch `feat/commercial-website` (start `3df16d9`). Includes cherry-picked `d97d094` (UI-001 website checkpoint from the FindFix-UI-Web worktree: lighter hero, tighter rhythm, 44px small buttons). Not merged, pushed or deployed.
+- New: product family pages (`/marketplace /partner /business /growth /pay /pro`), `/features` as product hub, `/founding` (Founding Technician 1000 — target, not a count), `/register` + `/register/manage` (existing Core waitlist API, OTP-verified), `/privacy` + `/registration-terms` (drafts, preview only), network-first homepage.
+- Verified: `npm test` 78/78 · browser 5 viewports × 19 pages · axe 0 violations (all pages + form/code/success/manage states) · `test:register` 34/34 against the real API on a synthetic DB.
+- Product screenshots: **none used**. The only real captures (`docs/evidence/ui-001/r3|r4` in the Core repo) show test labels ("Synthetic tenant", "ร้านทดสอบ") and sample prices, and FINDFIX-UI-FINAL founder acceptance is pending. Abstract visuals remain until #8.
+- Photography: **none used** — no licensed photography exists in the repo. See #11.
+
+## Pre-launch status (FINDFIX-WEB-PRELAUNCH-001)
+| Item | Status |
+|---|---|
+| Pre-registration API | wired + verified on synthetic DB; production needs Core-owner items B1–B3, B6 (`docs/INTEGRATION.md §3`) |
+| Applicant types | technician, business (API-supported). Corporate customer and consumer **not offered** — needs B4 |
+| Collection in Core App | OFF (owner switch); OTP provider not selected → form correctly shows "not accepting registrations" |
+| Analytics | none; UTM/ref first-touch kept in the visitor's tab and sent only with a registration. Third-party tracking not activated |
+| Lighthouse (dev machine, 2026-12-01) | mobile: all pages except home 96–100; home 70/73/71/76/72/89 (median ≈72, TBT dominated by unattributable work, as in FF-WEB-004); desktop 100 everywhere. `docs/lighthouse-prelaunch*.json`. **Not acceptance evidence** — isolated CI required (#10) |
 
 ## Performance gate — NOT PASSED (FF-WEB-004 deferred)
 | Requirement (mobile homepage, default Lighthouse settings, median of 3) | Last result on dev machine | Status |
@@ -38,3 +48,8 @@ Open finding: in failing runs, an uninstrumented main-thread task at ~1 s (68–
 | 8 | Real product screenshots when Core App ships | `src/config/media.mjs`, `public/product/` |
 | 9 | Approved favicon / transparent logo variant (optional) | `public/`, `Base.astro` |
 | 10 | **Performance gate on isolated CI** (above) | CI pipeline (to be set up with Core Platform) |
+| 11 | **Licensed service photography** (source, licence, model releases) — none exists | `src/config/media.mjs` (add a `photo` kind with licence fields when supplied) |
+| 12 | **Pre-registration approval** (FND-11): privacy notice text, legal basis, retention, marketing wording; OTP provider; collection switch | Core App notices + `src/config/release.mjs → prelaunch.waitlistApproved` |
+| 13 | **Founding Technician 1000 terms** (FND-08): eligibility, benefits, limits — none stated on the site | `src/config/release.mjs → prelaunch.foundingTermsApproved`, `docs/legal/REGISTRATION_TERMS_DRAFT.md` |
+| 14 | Corporate-customer and consumer registration (needs Core change B4) | Core App + `src/config/integration.mjs → waitlist.kinds` |
+| 15 | Product family copy (Marketplace, Partner, Business, Growth, Pay, Pro) verified against the shipped app | `src/content/products.mjs`, `src/config/features.mjs → products` |

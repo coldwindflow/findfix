@@ -411,3 +411,76 @@ a.row:hover h3 { color: var(--ff-blue); }
 .cta-roof.brand-roof { position: absolute; z-index: 0; right: -4%; bottom: -2px; width: min(58%, 760px); height: clamp(90px, 16vw, 260px); margin: 0; opacity: .95; }
 .cta-roof.brand-roof path { stroke-width: clamp(14px, 2.6vw, 40px); }
 @media (max-width: 760px) { .cta-roof.brand-roof { width: 90%; right: -20%; opacity: .35; } }
+
+/* PRELAUNCH-001: product family, founding campaign, product pages, legal */
+.family { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.family-card { display: grid; align-content: start; gap: 0.35rem; padding: 1.6rem 1.5rem 1.7rem; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--paper); color: var(--ink); text-decoration: none; transition: border-color .2s var(--ease), transform .2s var(--ease), box-shadow .2s var(--ease); }
+.family-card:hover { border-color: var(--tone); color: var(--ink); transform: translateY(-2px); box-shadow: var(--shadow); }
+.family-card .tile, .aud-card .tile, .product-name .tile { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--tone); color: #fff; margin-bottom: 0.9rem; }
+.family-card .tile svg, .aud-card .tile svg { width: 22px; height: 22px; }
+.family-aud { font-size: var(--t-sm); font-weight: 600; color: var(--tone-ink); }
+.family-card h2, .family-card h3 { font-size: 1.25rem; line-height: 1.4; color: var(--ff-navy); }
+.family-card p { color: var(--ink-2); font-size: var(--t-sm); text-wrap: pretty; }
+.family-card .arrow-link { margin-top: 0.75rem; }
+.pillar-link { color: inherit; text-decoration: none; }
+.pillar-link:hover { color: var(--ff-blue); }
+.pillars--flat { margin-top: 0; }
+.pillars--flat .pillar { padding-top: 1.75rem; }
+
+.target { position: relative; display: grid; justify-items: start; padding: clamp(1.75rem, 1rem + 3vw, 3rem); border-radius: var(--r-lg); background: var(--ff-navy); color: #fff; overflow: hidden; }
+.target .target-roof.brand-roof { position: absolute; right: -6%; bottom: -2px; width: 80%; height: 46%; margin: 0; opacity: .35; }
+.target > p { position: relative; z-index: 1; }
+@media (max-width: 1000px) { .target .target-roof.brand-roof { display: none; } }
+.target-num { font-size: clamp(3.5rem, 2rem + 6vw, 6.5rem); line-height: 1; font-weight: 700; color: var(--ff-gold); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.target-label { margin-top: 0.75rem; font-size: 1.1rem; font-weight: 600; color: #fff; }
+.target-note { margin-top: 0.5rem; font-size: var(--t-sm); color: #c3d0e4; }
+.target--band { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); }
+.founding-band { position: relative; overflow: hidden; }
+.founding-band .wrap { position: relative; z-index: 1; }
+.founding-band-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: clamp(2rem, 1rem + 4vw, 5rem); align-items: center; }
+.founding-band .eyebrow { color: var(--ff-gold); }
+.founding-band .btn--primary { background: var(--ff-gold); color: var(--ff-navy); box-shadow: none; }
+.founding-band .btn--primary:hover { background: #ffd23f; color: var(--ff-navy); }
+.founding-hero .hero-grid { align-items: stretch; }
+
+.aud { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+.aud-card { padding: clamp(1.5rem, 1rem + 2vw, 2.25rem); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--paper); display: grid; align-content: start; gap: 0.25rem; }
+.aud-card h3 { font-size: 1.35rem; color: var(--ff-navy); }
+.aud-card .points { margin-top: 1rem; margin-bottom: 1.25rem; }
+.cta.band .btn--secondary, .founding-hero .btn--secondary { background: transparent; }
+.cta.band .btn--secondary { color: #fff; border-color: rgba(255,255,255,.5); }
+.cta.band .btn--secondary:hover { color: #fff; border-color: #fff; }
+
+.product-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 1rem + 4vw, 5rem); align-items: center; }
+.product-hero-grid .canvas { aspect-ratio: 4 / 3; }
+.product-hero .actions { margin-top: 2rem; }
+.product-hero .eyebrow::before { display: none !important; }
+.product-name { display: inline-flex !important; align-items: center; gap: 0.75rem; font-size: 1rem; }
+.product-name .tile { margin: 0; width: 36px; height: 36px; border-radius: 10px; }
+.product-name .tile svg { width: 18px; height: 18px; }
+
+.footer-top--4 { grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 0.7fr)); }
+.legal { max-width: 860px; }
+.legal-body { margin-top: 1.5rem; color: var(--ink-2); }
+.legal-body h1 { font-size: clamp(1.9rem, 1.4rem + 2vw, 2.8rem); line-height: 1.25; color: var(--ff-navy); margin-bottom: 1.5rem; }
+.legal-body h2 { font-size: 1.3rem; color: var(--ff-navy); margin: 2.25rem 0 0.75rem; }
+.legal-body h3 { font-size: 1.05rem; color: var(--ink); margin: 1.5rem 0 0.5rem; }
+.legal-body p, .legal-body li { font-size: var(--t-sm); line-height: 1.8; }
+.legal-body ul, .legal-body ol { padding-left: 1.25rem; list-style: disc; display: grid; gap: 0.35rem; }
+.legal-body blockquote { margin: 0 0 1.5rem; padding: 1rem 1.25rem; border-left: 4px solid var(--ff-gold); background: var(--paper-2); border-radius: 0 var(--r) var(--r) 0; }
+.legal-body table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); margin: 0.75rem 0; display: block; overflow-x: auto; }
+.legal-body th, .legal-body td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.legal-body code { font-size: 0.9em; overflow-wrap: anywhere; }
+.legal-page { padding-top: clamp(2.5rem, 2rem + 3vw, 4.5rem); }
+
+@media (max-width: 1000px) {
+  .family { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .founding-band-grid, .product-hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .footer-top--4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .footer-top--4 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .family, .aud { grid-template-columns: minmax(0, 1fr); }
+}

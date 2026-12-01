@@ -1,0 +1,86 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import Faq from '../components/Faq.astro';
+import BrandRoof from '../components/BrandRoof.astro';
+import Windows from '../components/Windows.astro';
+import { founding, registerSteps, registerFaqs } from '../content/site.mjs';
+import { firstReady } from '../config/cta.mjs';
+// Campaign links carry the variant so registrations from this page are attributed to the campaign.
+const withVariant = (href) => href + (href.includes('?') ? '&' : '?') + 'variant=founding-1000';
+const cta = (id) => { const c = firstReady(id); return c && { ...c, href: withVariant(c.href) }; };
+const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="nbd">${w}</span>` : w)).join(' ');
+const tech = cta('registerTech'), biz = cta('registerBiz');
+---
+<Base title={founding.title} description={founding.description} path="/founding">
+  <section class="hero founding-hero">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <span class="eyebrow eyebrow--brand"><Windows />{founding.eyebrow}</span>
+          <h1 set:html={nbd(founding.h1)} />
+          <p class="lead">{founding.lead}</p>
+          <div class="actions">
+            {tech && <a class="btn btn--primary" href={tech.href}>{tech.label}<Icon name="arrow" /></a>}
+            {biz && <a class="btn btn--secondary" href={biz.href}>{biz.label}</a>}
+          </div>
+        </div>
+        <div class="target" aria-describedby="target-note">
+          <BrandRoof class="target-roof" />
+          <p class="target-num">{founding.target.value}</p>
+          <p class="target-label">{founding.target.label}</p>
+          <p class="target-note" id="target-note">{founding.target.note}</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head reveal" style="margin-bottom:clamp(2.5rem, 2rem + 2vw, 3.5rem)"><span class="eyebrow">โอกาสในเครือข่าย</span><h2 class="h2">เติบโตไปพร้อมกับ FindFix</h2></div>
+      <div class="aud reveal">
+        {founding.audiences.map((a) => { const c = cta(a.cta); return (
+          <article class={`aud-card tone-${a.tone}`}>
+            <span class="tile"><Icon name={a.icon} /></span>
+            <h3>{a.title}</h3>
+            <ul class="points">{a.points.map((x) => <li>{x}</li>)}</ul>
+            {c && <a class="arrow-link" href={c.href}>{c.label}<Icon name="arrow" /></a>}
+          </article>
+        ); })}
+      </div>
+    </div>
+  </section>
+
+  <section class="sec band band--blue">
+    <div class="wrap">
+      <div class="head--split reveal" style="margin-bottom:clamp(2.5rem, 2rem + 3vw, 4rem)">
+        <div><span class="eyebrow">ขั้นตอน</span><h2 class="h2">ลงทะเบียนง่าย ใช้เวลาไม่ถึงนาที</h2></div>
+        <p class="lead">ยืนยันช่องทางติดต่อของคุณ แล้วรับรหัสสำหรับจัดการข้อมูลของคุณเองทันที</p>
+      </div>
+      <ol class="steps reveal">{registerSteps.map((s) => <li class="step"><span class="n">{s.n}</span><h3>{s.title}</h3><p>{s.text}</p></li>)}</ol>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap faq-grid">
+      <div class="reveal">
+        <span class="eyebrow">สิ่งที่ควรรู้</span>
+        <h2 class="h2">ชัดเจนตั้งแต่วันแรก</h2>
+        <ul class="points">{founding.facts.map((f) => <li>{f}</li>)}</ul>
+      </div>
+      <div class="reveal"><Faq items={registerFaqs} /></div>
+    </div>
+  </section>
+
+  <section class="sec cta band">
+    <BrandRoof class="cta-roof" />
+    <div class="wrap">
+      <h2 class="h2 reveal">ร่วมเป็นช่างผู้ก่อตั้งเครือข่าย FindFix</h2>
+      <p class="lead reveal">ลงทะเบียนแสดงความสนใจได้ฟรี ไม่มีข้อผูกมัด และลบข้อมูลได้ด้วยตัวเองทุกเมื่อ</p>
+      <div class="actions reveal">
+        {tech && <a class="btn btn--primary" href={tech.href}>{tech.label}<Icon name="arrow" /></a>}
+        {biz && <a class="btn btn--secondary" href={biz.href}>{biz.label}</a>}
+      </div>
+    </div>
+  </section>
+</Base>

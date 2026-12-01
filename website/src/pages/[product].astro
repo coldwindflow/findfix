@@ -1,0 +1,84 @@
+---
+// FindFix product family pages: /marketplace /partner /business /growth /pay /pro (src/content/products.mjs).
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import Media from '../components/Media.astro';
+import Cta from '../components/Cta.astro';
+import { products } from '../content/products.mjs';
+import { modules } from '../content/modules.mjs';
+import { isProductVisible, isVisible } from '../config/features.mjs';
+import { moduleMedia } from '../config/media.mjs';
+import { firstReady } from '../config/cta.mjs';
+
+export function getStaticPaths() {
+  return products.filter((p) => isProductVisible(p.id)).map((p) => ({ params: { product: p.id }, props: { p } }));
+}
+const { p } = Astro.props;
+const ctaFor = { marketplace: 'register', partner: 'registerTech' };
+const primary = firstReady(ctaFor[p.id] ?? 'registerBiz', 'contact', 'features');
+const secondary = firstReady('founding');
+const others = products.filter((x) => x.id !== p.id && isProductVisible(x.id));
+const shown = p.modules ? modules.filter((m) => isVisible(m.id)) : [];
+const major = shown.filter((m) => moduleMedia[m.id]);
+const more = shown.filter((m) => !moduleMedia[m.id]);
+const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="nbd">${w}</span>` : w)).join(' ');
+---
+<Base title={`${p.name} ${p.short}`} description={p.description} path={`/${p.id}`}>
+  <section class={`page-hero product-hero tone-${p.tone}`}>
+    <div class="wrap product-hero-grid">
+      <div>
+        <span class="eyebrow product-name"><span class="tile"><Icon name={p.icon} /></span>{p.name}</span>
+        <h1 set:html={nbd(p.title)} />
+        <p class="lead">{p.lead}</p>
+        <div class="actions">
+          {primary && <a class="btn btn--primary" href={primary.href}>{primary.label}<Icon name="arrow" /></a>}
+          {secondary && <a class="arrow-link" href={secondary.href}>{secondary.label}<Icon name="arrow" /></a>}
+        </div>
+      </div>
+      <div class="reveal" style="--d:120ms"><Media id={p.media} tone={p.tone} /></div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head reveal" style="margin-bottom:clamp(2.5rem, 2rem + 2vw, 3.5rem)"><span class="eyebrow">{p.audience}</span><h2 class="h2">สิ่งที่ {p.name} ช่วยคุณได้</h2></div>
+      <div class={`pillars pillars--flat tone-${p.tone} reveal`}>
+        {p.points.map((x) => <div class="pillar"><h3>{x.title}</h3><p>{x.text}</p></div>)}
+      </div>
+      {p.providerNote && <p class="lead mt reveal">{p.providerNote}</p>}
+    </div>
+  </section>
+
+  {major.length > 0 && (
+    <section class="sec sec--tint" id="capabilities">
+      <div class="wrap">
+        {major.map((m) => (
+          <article class="detail" id={m.id}>
+            <div class="reveal">
+              <h2 class="h2" style="font-size:clamp(1.7rem, 1.3rem + 1.5vw, 2.5rem)">{m.title}</h2>
+              <p class="lead" style="margin-top:1.25rem">{m.summary}</p>
+              <ul class="points">{m.points.map((x) => <li>{x}</li>)}</ul>
+            </div>
+            <div class="reveal" style="--d:120ms"><Media id={moduleMedia[m.id]} /></div>
+          </article>
+        ))}
+        {more.length > 0 && (
+          <div class="index reveal" style="margin-top:clamp(3rem, 2rem + 3vw, 5rem)">
+            {more.map((m) => <div id={m.id}><Icon name={m.icon} class="ic" /><h3>{m.title}</h3><p>{m.summary}</p></div>)}
+          </div>
+        )}
+      </div>
+    </section>
+  )}
+
+  <section class="sec">
+    <div class="wrap">
+      <div class="head reveal" style="margin-bottom:clamp(2rem, 1.5rem + 2vw, 3rem)"><span class="eyebrow">ระบบนิเวศ FindFix</span><h2 class="h2">ทำงานร่วมกันในเครือข่ายเดียว</h2></div>
+      <div class="rows reveal">
+        {others.map((o) => <a class="row" href={`/${o.id}`}><h3>{o.name}</h3><p>{o.short}</p><Icon name="arrow" /></a>)}
+      </div>
+    </div>
+  </section>
+
+  <Cta title="เป็นส่วนหนึ่งของเครือข่าย FindFix" lead="ลงทะเบียนล่วงหน้าได้ฟรี ไม่มีข้อผูกมัด ทีม FindFix จะติดต่อกลับเมื่อมีความคืบหน้าในพื้นที่ของคุณ" />
+</Base>

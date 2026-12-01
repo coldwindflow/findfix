@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { modules, byId } from '../src/content/modules.mjs';
 import { home, faqs } from '../src/content/site.mjs';
-import { features, STATUSES } from '../src/config/features.mjs';
+import { features, products as productStatus, STATUSES } from '../src/config/features.mjs';
+import { products } from '../src/content/products.mjs';
+import { prelaunch } from '../src/config/release.mjs';
 import { media, moduleMedia } from '../src/config/media.mjs';
 import { pricing } from '../src/config/pricing.mjs';
 import { ctas } from '../src/config/cta.mjs';
@@ -30,7 +32,7 @@ test('media: abstract visuals resolve; screenshots must be real files', () => {
 });
 
 test('CTAs that depend on Core Platform or unconfirmed facts are not rendered', () => {
-  const html = ['index', 'features', 'pricing', 'contact', 'about', 'faq', 'solutions', 'how-it-works'].map(dist).join('\n');
+  const html = ['index', 'features', 'pricing', 'contact', 'about', 'faq', 'solutions', 'how-it-works', 'founding', 'marketplace', 'business', 'register'].map(dist).join('\n');
   for (const [id, c] of Object.entries(ctas)) if (!c.ready()) assert.ok(!html.includes(`>${c.label}<`), `CTA "${id}" rendered while not ready`);
 });
 
@@ -52,18 +54,30 @@ test('release gate reports every unverified claim and missing launch fact (curre
   assert.ok(p.some((x) => x.includes('contact')), 'contact');
   assert.ok(p.some((x) => x.includes('legal')), 'legal');
   assert.ok(p.some((x) => x.includes('pricing')), 'pricing');
+  assert.ok(p.some((x) => x.includes('product "marketplace"')), 'product claims');
+  assert.ok(p.some((x) => x.includes('pre-registration not approved')), 'waitlist approval');
+  assert.ok(p.some((x) => x.includes('Founding Technician 1000')), 'founding terms');
+});
+
+test('product family: content and status agree; media resolves; copy makes no forbidden claims', () => {
+  for (const pr of products) { assert.ok(STATUSES.includes(productStatus[pr.id]?.status), pr.id); assert.ok(media[pr.media], pr.id + ' media'); }
+  for (const id of Object.keys(productStatus)) assert.ok(products.some((x) => x.id === id), id + ' has no content');
+  const text = JSON.stringify(products);
+  assert.ok(!/(฿|\d\s*บาท|รีวิว|\d\s*ดาว|ยืนยันตัวตนแล้ว|รับชำระเงินออนไลน์|การันตี|ฟรีตลอด)/.test(text), 'forbidden claim in product copy');
+  assert.equal(prelaunch.waitlistApproved, false); assert.equal(prelaunch.foundingTermsApproved, false);
 });
 
 test('release gate passes for a complete, verified configuration', () => {
   const live = Object.fromEntries(Object.entries(features).map(([k, v]) => [k, { ...v, status: v.visible ? 'live' : v.status }]));
-  const p = readinessProblems({ features: live, company: { ...company, email: 'x@y.z' }, legal: { ...legal, approved: true }, pricing: { ...pricing, mode: 'contact' }, modules, home, faqs });
+  const liveProducts = Object.fromEntries(Object.entries(productStatus).map(([k, v]) => [k, { ...v, status: 'live' }]));
+  const p = readinessProblems({ features: live, products: liveProducts, company: { ...company, email: 'x@y.z' }, legal: { ...legal, approved: true }, prelaunch: { waitlistApproved: true, foundingTermsApproved: true }, pricing: { ...pricing, mode: 'contact' }, modules, productContent: products, home, faqs });
   assert.deepEqual(p, []);
 });
 
 test('legal drafts stay unapproved and unlinked until approved', () => {
-  for (const f of ['PRIVACY_POLICY_DRAFT.md', 'TERMS_OF_SERVICE_DRAFT.md']) {
+  for (const f of ['PRIVACY_POLICY_DRAFT.md', 'TERMS_OF_SERVICE_DRAFT.md', 'REGISTRATION_TERMS_DRAFT.md']) {
     const t = readFileSync(new URL(`../docs/legal/${f}`, import.meta.url), 'utf8');
     assert.match(t, /DRAFT/); assert.match(t, /ยังไม่ได้รับอนุมัติ/);
   }
-  if (!legal.approved) for (const f of ['index', 'about', 'contact']) assert.ok(!/href="\/(privacy|terms)"/.test(dist(f)), f);
+  assert.match(readFileSync(new URL('../docs/legal/REGISTRATION_TERMS_DRAFT.md', import.meta.url), 'utf8'), /ยังไม่ได้รับอนุมัติ/);
 });

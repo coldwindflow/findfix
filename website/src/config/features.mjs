@@ -17,8 +17,18 @@ export const features = {
   marketing: { status: 'planned', visible: false },
   billing: { status: 'planned', visible: false },
   domain: { status: 'planned', visible: false },
-  marketplace: { status: 'planned', visible: false },
+};
+
+// Product family (src/content/products.mjs). Same rule: a visible product must be 'live' before a production release.
+export const products = {
+  marketplace: { status: 'building', visible: true },
+  partner: { status: 'building', visible: true },
+  business: { status: 'building', visible: true },
+  growth: { status: 'building', visible: true },
+  pay: { status: 'building', visible: true },
+  pro: { status: 'building', visible: true },
 };
 
 export const STATUSES = ['live', 'beta', 'building', 'planned'];
 export const isVisible = (id) => Boolean(features[id]?.visible);
+export const isProductVisible = (id) => Boolean(products[id]?.visible);

@@ -1,0 +1,32 @@
+---
+// /privacy and /registration-terms. Content = docs/legal/*.md (single source).
+// Preview builds render the DRAFT with a review notice so the Founder and counsel can read it in context.
+// A production build emits these pages only once legal.approved is true (the drafts are then replaced by the approved text).
+import Base from '../layouts/Base.astro';
+import PreviewSlot from '../components/PreviewSlot.astro';
+import { legal } from '../config/release.mjs';
+
+export function getStaticPaths() {
+  const production = import.meta.env.PUBLIC_FINDFIX_RELEASE === 'production';
+  if (production && !legal.approved) return [];
+  const docs = import.meta.glob('../../docs/legal/*.md', { eager: true });
+  const pick = (f) => docs[`../../docs/legal/${f}`];
+  return [
+    { params: { legal: 'privacy' }, props: { doc: pick('PRIVACY_POLICY_DRAFT.md'), title: 'นโยบายความเป็นส่วนตัว', description: 'นโยบายความเป็นส่วนตัวของ FindFix ข้อมูลที่เราเก็บจากเว็บไซต์และการลงทะเบียนล่วงหน้า วัตถุประสงค์ และสิทธิของเจ้าของข้อมูล' } },
+    { params: { legal: 'registration-terms' }, props: { doc: pick('REGISTRATION_TERMS_DRAFT.md'), title: 'เงื่อนไขการลงทะเบียนล่วงหน้า', description: 'เงื่อนไขการลงทะเบียนล่วงหน้ากับ FindFix สำหรับช่างอิสระและธุรกิจบริการ รวมถึงโครงการช่างผู้ก่อตั้งและการจัดการข้อมูลของคุณ' } },
+  ];
+}
+const { doc, title, description } = Astro.props;
+// The internal approval checklist after the final <hr> is for the Founder/counsel, not for visitors.
+const full = await doc.compiledContent();
+const body = full.slice(0, full.lastIndexOf('<hr>') === -1 ? full.length : full.lastIndexOf('<hr>'));
+---
+<Base title={title} description={description} path={`/${Astro.params.legal}`}>
+  <section class="sec legal-page">
+    <div class="wrap legal">
+      <span class="eyebrow">เอกสารทางกฎหมาย</span>
+      {!legal.approved && <PreviewSlot label="ร่างเอกสาร — รออนุมัติจาก Founder และที่ปรึกษากฎหมาย" hint=" เนื้อหาจาก docs/legal/ ยังไม่ผ่านการอนุมัติ เว็บไซต์จริงจะไม่สร้างหน้านี้จนกว่า legal.approved = true" />}
+      <article class="legal-body" set:html={body} />
+    </div>
+  </section>
+</Base>
