@@ -11,6 +11,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { perfEvidenceProblem } from './release.mjs';
 
 const PROJECT = process.env.CF_PAGES_PROJECT || 'findfix-web';
@@ -70,15 +71,13 @@ else if (cmd === 'candidate') {
   for (const n of [APEX, WWW]) {
     const d = await cf('POST', `/accounts/${account}/pages/projects/${PROJECT}/domains`, { name: n });
     if (!d.ok && !d.errors.join(' ').includes('already')) die(`attach ${n}: ${d.errors.join('; ')}`);
-    if (!(await records(zid, n)).length) { const c = await cf('POST', `/zones/${zid}/dns_records`, { type: 'CNAME', name: n, content: proj.subdomain, proxied: true, comment: 'FindFix website (Cloudflare Pages) — FINDFIX-PUBLIC-LAUNCH-001' }); if (!c.ok) die(`DNS ${n}: ${c.errors.join('; ')}`); console.log(`[deploy] DNS ${n} CNAME → ${proj.subdomain} (proxied)`); }
+    // Pages creates the proxied CNAME itself for a zone in the same account; with a DNS-write token we create it if it is still absent.
+    if (!(await records(zid, n)).length) { const c = await cf('POST', `/zones/${zid}/dns_records`, { type: 'CNAME', name: n, content: proj.subdomain, proxied: true, comment: 'FindFix website (Cloudflare Pages) — FINDFIX-PUBLIC-LAUNCH-001' }); console.log(c.ok ? `[deploy] DNS ${n} CNAME → ${proj.subdomain} (proxied)` : `[deploy] DNS ${n}: not created by this token (${c.errors.join('; ')}) — Pages domain status decides`); }
   }
-  // www → apex, path and query kept (Single Redirect in the dynamic-redirect phase; existing rules are kept).
-  const phase = '/zones/' + zid + '/rulesets/phases/http_request_dynamic_redirect/entrypoint';
-  const cur = await cf('GET', phase);
-  const rule = { description: 'FindFix: www → apex', expression: `(http.host eq "${WWW}")`, action: 'redirect', action_parameters: { from_value: { status_code: 301, preserve_query_string: true, target_url: { expression: `concat("https://${APEX}", http.request.uri.path)` } } } };
-  const rules = (cur.result?.rules || []).filter((r) => r.description !== rule.description).map(({ id, version, last_updated, ref, ...r }) => r);
-  const put = await cf('PUT', phase, { rules: [...rules, rule] });
-  console.log(put.ok ? '[deploy] www → apex redirect rule set' : '[deploy] WARNING redirect rule not set: ' + put.errors.join('; '));
+  for (const n of [APEX, WWW]) { const d = await cf('GET', `/accounts/${account}/pages/projects/${PROJECT}/domains/${n}`); console.log(`[deploy] domain ${n}: ${d.result?.status ?? 'unknown'}${d.result?.verification_data?.error_message ? ' — ' + d.result.verification_data.error_message : ''}; dns: ${(await records(zid, n)).map((r) => r.type + ' → ' + r.content).join(', ') || 'none yet'}`); }
+  // www → apex, path and query kept: a route-bound Worker (workers/www-redirect) — runs only for www.findfix.net/*.
+  const w = spawnSync('npx', ['--yes', 'wrangler@4', 'deploy'], { cwd: fileURLToPath(new URL('../workers/www-redirect/', import.meta.url)), stdio: 'inherit', shell: true, env: { ...process.env, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } });
+  console.log(w.status === 0 ? '[deploy] www → apex redirect Worker deployed on www.findfix.net/*' : '[deploy] WARNING redirect Worker not deployed');
   console.log('[deploy] production deployed. Verify: BASE=https://findfix.net WWW=https://www.findfix.net npm run smoke:public');
 } else if (cmd === 'list') {
   const l = await cf('GET', `/accounts/${account}/pages/projects/${PROJECT}/deployments?env=production`);
