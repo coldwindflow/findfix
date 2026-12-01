@@ -1,7 +1,7 @@
 // Unit tests for the pre-registration client logic (src/scripts/waitlist.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeContact, validate, sourceFrom, refFrom, buildPayload, interpret, maskContact } from '../src/scripts/waitlist.mjs';
+import { normalizeContact, validate, sourceFrom, refFrom, buildPayload, interpret, maskContact, offer, contactCopy, waitText, manageErrorMessage } from '../src/scripts/waitlist.mjs';
 
 test('contact normalisation mirrors the API', () => {
   assert.deepEqual(normalizeContact('081-234-5678'), { kind: 'PHONE', value: '0812345678' });
@@ -41,6 +41,23 @@ test('success is only what the API confirmed', () => {
   assert.equal(interpret(409, { error: 'NOTICE_OUTDATED' }).action, 'notice');
   assert.equal(interpret(429, { error: 'TOO_MANY_REQUESTS' }).action, 'wait');
   for (const [s, d] of [[0, null], [500, { error: 'INTERNAL_ERROR' }], [200, {}], [201, {}], [502, null]]) assert.equal(interpret(s, d).kind, 'error', `${s}`);
+  // N0 Core 9ab462f contract
+  const n0 = { applicant_kinds: ['TECHNICIAN', 'BUSINESS', 'CORPORATE_CUSTOMER', 'CONSUMER'], contact_kinds: ['EMAIL'] };
+  const o = offer(n0);
+  assert.deepEqual(o.kinds, n0.applicant_kinds); assert.deepEqual(o.contactKinds, ['EMAIL']);
+  for (const kind of n0.applicant_kinds) assert.deepEqual(validate({ kind, name: 'x', contact: 'a@b.co', consent: true }, o), {}, kind);
+  assert.match(validate({ kind: 'CONSUMER', name: 'x', contact: '0812345678', consent: true }, o).contact, /อีเมลเท่านั้น/, 'phone refused when only e-mail OTP exists');
+  assert.ok(validate({ kind: 'CONSUMER', name: 'x', contact: 'a@b.co', consent: true }, offer({ applicant_kinds: ['TECHNICIAN'], contact_kinds: ['EMAIL'] })).kind, 'backend list wins');
+  assert.deepEqual(offer({ applicant_kinds: ['TECHNICIAN', 'ROBOT'] }).kinds, ['TECHNICIAN'], 'unknown codes ignored');
+  assert.equal(contactCopy(['EMAIL']).type, 'email');
+  const c = interpret(400, { error: 'CONTACT_KIND_NOT_SUPPORTED', request_id: '4f0441d5-8910-471c-84a4-17f5cb17cb1a' });
+  assert.equal(c.action, 'fix'); assert.equal(c.field, 'contact'); assert.equal(c.requestId, '4f0441d5-8910-471c-84a4-17f5cb17cb1a');
+  assert.equal(interpret(503, { error: 'OTP_DELIVERY_FAILED', request_id: 'abcd1234-0000' }).action, 'retry');
+  assert.match(interpret(503, { error: 'OTP_DELIVERY_FAILED', request_id: 'abcd1234-0000' }).message, /abcd1234/, 'request id shown for support');
+  assert.match(interpret(429, { error: 'TOO_MANY_REQUESTS' }, { retryAfter: '1800' }).message, /30 นาที/);
+  assert.equal(interpret(429, { error: 'OTP_CAPACITY_REACHED' }, { retryAfter: '3600' }).action, 'wait');
+  assert.equal(waitText(45), '45 วินาที'); assert.equal(waitText('x'), 'สักครู่');
+  assert.match(manageErrorMessage(429, 'TOO_MANY_REQUESTS', '120'), /2 นาที/);
 });
 
 test('contact is masked when echoed back', () => {

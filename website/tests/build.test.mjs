@@ -165,7 +165,9 @@ test('pre-registration forms: real endpoints, honeypot, consent, no success stat
   assert.match(r, /name="consent"/);
   for (const panel of ['done', 'existing', 'otp', 'form', 'closed', 'unavailable']) assert.match(r, new RegExp('data-panel="' + panel + '"[^>]*hidden'), panel + ' panel hidden until the API answers');
   assert.match(r, /name="kind" value="TECHNICIAN"/); assert.match(r, /name="kind" value="BUSINESS"/);
-  assert.ok(!/value="(CONSUMER|CORPORATE)"/.test(r), 'only applicant types the API supports');
+  // N0 Core 9ab462f: four kinds exist; the page shows only those the live config lists (applyOffer in the page script).
+  for (const k of ['CORPORATE_CUSTOMER', 'CONSUMER']) assert.match(r, new RegExp(`data-kind="${k}"[^>]*><input type="radio" name="kind" value="${k}"`));
+  assert.ok(!/value="CORPORATE"[ >]/.test(r), 'no unknown kind codes');
   assert.ok(js(html('register/manage.html')).includes('/api/public/waitlist/manage'));
 });
 

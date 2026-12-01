@@ -7,12 +7,12 @@ import { enabledKinds } from '../config/integration.mjs';
 import '../styles/forms.css';
 const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้า', 'ประปา', 'ซ่อมบำรุงทั่วไป', 'เครื่องใช้ไฟฟ้า', 'ติดตั้งและรีโนเวต'];
 ---
-<Base title="ลงทะเบียนล่วงหน้า" description="ลงทะเบียนล่วงหน้ากับ FindFix สำหรับช่างอิสระและธุรกิจบริการ ฟรี ไม่มีข้อผูกมัด ยืนยันช่องทางติดต่อ แล้วรับรหัสจัดการข้อมูลของคุณทันที" path="/register">
+<Base title="ลงทะเบียนล่วงหน้า" description="ลงทะเบียนล่วงหน้ากับ FindFix สำหรับช่าง ธุรกิจบริการ ลูกค้าองค์กร และผู้ใช้บริการทั่วไป ไม่มีค่าใช้จ่าย ไม่มีข้อผูกมัด ยืนยันอีเมลแล้วรับรหัสจัดการข้อมูลของคุณเอง" path="/register">
   <section class="page-hero">
     <div class="wrap">
       <span class="eyebrow">ลงทะเบียนล่วงหน้า</span>
       <h1><span class="nbd">ร่วมเป็นส่วนหนึ่ง</span> <span class="nbd">ของเครือข่าย FindFix</span></h1>
-      <p class="lead">สำหรับช่างอิสระและธุรกิจบริการ ลงทะเบียนแสดงความสนใจได้ฟรี ไม่มีข้อผูกมัดในการซื้อแพ็กเกจหรือบริการใด ๆ</p>
+      <p class="lead">สำหรับช่าง ธุรกิจบริการ ลูกค้าองค์กร และผู้ใช้บริการทั่วไป การลงทะเบียนแสดงความสนใจไม่มีค่าใช้จ่าย และไม่มีข้อผูกมัดในการซื้อแพ็กเกจหรือบริการใด ๆ</p>
     </div>
   </section>
 
@@ -44,20 +44,20 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
           <fieldset class="field" aria-describedby="err-kind">
             <legend>ลงทะเบียนในฐานะ</legend>
             <div class="choice-grid">
-              {enabledKinds.map((k) => <label class="choice"><input type="radio" name="kind" value={k.code} /><span><b>{k.label}</b><small>{k.hint}</small></span></label>)}
+              {enabledKinds.map((k) => <label class="choice" data-kind={k.code}><input type="radio" name="kind" value={k.code} data-name-label={k.nameLabel} /><span><b>{k.label}</b><small>{k.hint}</small></span></label>)}
             </div>
             <p class="err" id="err-kind" data-err="kind" hidden></p>
           </fieldset>
 
           <div class="field">
-            <label for="f-name">ชื่อ หรือชื่อธุรกิจ</label>
+            <label for="f-name" data-name-label>ชื่อ หรือชื่อธุรกิจ/องค์กร</label>
             <input id="f-name" name="name" type="text" autocomplete="name" maxlength="120" required aria-describedby="err-name" />
             <p class="err" id="err-name" data-err="name" hidden></p>
           </div>
           <div class="field">
-            <label for="f-contact">เบอร์มือถือ หรืออีเมล</label>
+            <label for="f-contact" data-contact-label>เบอร์มือถือ หรืออีเมล</label>
             <input id="f-contact" name="contact" type="text" autocomplete="on" maxlength="254" required aria-describedby="hint-contact err-contact" />
-            <p class="hint" id="hint-contact">ใช้ช่องทางเดียวที่ติดต่อคุณได้ เราจะส่งรหัสยืนยัน 6 หลักไปที่ช่องทางนี้</p>
+            <p class="hint" id="hint-contact" data-contact-hint>ใช้ช่องทางเดียวที่ติดต่อคุณได้ เราจะส่งรหัสยืนยัน 6 หลักไปที่ช่องทางนี้</p>
             <p class="err" id="err-contact" data-err="contact" hidden></p>
           </div>
           <div class="field-row">
@@ -151,7 +151,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
 </Base>
 
 <script>
-  import { KINDS, validate, sourceFrom, refFrom, buildPayload, interpret, api, ATTR_KEY, maskContact } from '../scripts/waitlist.mjs';
+  import { KINDS, offer, contactCopy, validate, sourceFrom, refFrom, buildPayload, interpret, api, ATTR_KEY, maskContact } from '../scripts/waitlist.mjs';
   const W = { config: '/api/public/waitlist/config', submit: '/api/public/waitlist' };
   const root = document.getElementById('reg');
   const form = document.getElementById('reg-form');
@@ -159,7 +159,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
   const params = new URLSearchParams(location.search);
   let stored = {};
   try { stored = JSON.parse(sessionStorage.getItem(ATTR_KEY) || '{}'); } catch { /* storage blocked */ }
-  let cfg = null, pending = null, challengeId = null;
+  let cfg = null, avail = offer(null), pending = null, challengeId = null;
 
   const show = (state, focus = true) => {
     root.dataset.state = state;
@@ -191,6 +191,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
     if (r.status !== 200 || !r.data) return show('unavailable');
     if (!r.data.open) return show('closed');
     cfg = r.data;
+    applyOffer(offer(cfg));
     form.querySelector('[data-notice="processing"]').textContent = cfg.processing_notice.body;
     const mk = form.querySelector('[data-marketing]');
     mk.hidden = !cfg.marketing_notice;
@@ -198,9 +199,25 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
     show('form', false);
   }
 
+  // The backend decides which applicant and contact kinds are accepted now (GET config, Core 9ab462f).
+  function applyOffer(o) {
+    avail = o;
+    form.querySelectorAll('[data-kind]').forEach((l) => { const on = o.kinds.includes(l.dataset.kind); l.hidden = !on; const i = l.querySelector('input'); i.disabled = !on; if (!on) i.checked = false; });
+    const copy = contactCopy(o.contactKinds), input = document.getElementById('f-contact');
+    form.querySelector('[data-contact-label]').textContent = copy.label;
+    form.querySelector('[data-contact-hint]').textContent = copy.hint;
+    input.type = copy.type; input.autocomplete = copy.autocomplete; input.inputMode = copy.type === 'email' ? 'email' : copy.type === 'tel' ? 'tel' : 'text';
+    syncNameLabel();
+  }
+  function syncNameLabel() {
+    const k = form.querySelector('input[name="kind"]:checked');
+    form.querySelector('label[data-name-label]').textContent = k?.dataset.nameLabel || 'ชื่อ หรือชื่อธุรกิจ/องค์กร';
+  }
+  form.addEventListener('change', (e) => { if (e.target.name === 'kind') syncNameLabel(); });
+
   async function send(body) {
     const r = await api('POST', W.submit, body);
-    return interpret(r.status, r.data);
+    return interpret(r.status, r.data, r);
   }
 
   function handle(res, from) {
@@ -228,6 +245,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
       const e = otpForm.querySelector('[data-otp-error]'); e.hidden = false; e.textContent = res.message; return;
     }
     if (from === 'otp') show('form');
+    if (res.field) { showErrors({ [res.field]: res.message }); return; }
     formAlert(res.message);
   }
 
@@ -235,7 +253,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
     e.preventDefault();
     if (!cfg) return;
     const f = fields();
-    const errs = validate(f);
+    const errs = validate(f, avail);
     showErrors(errs);
     if (Object.keys(errs).length) return;
     pending = buildPayload(f, cfg, { source: sourceFrom(params, stored), ref: refFrom(params, stored) });

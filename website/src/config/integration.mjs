@@ -14,20 +14,24 @@ export const integration = {
     config: '/api/public/waitlist/config', // GET  → { open, processing_notice, marketing_notice } | { open:false, reason }
     submit: '/api/public/waitlist', //        POST → 202 { challenge_id } (OTP sent) → POST + code → 201 { accepted, ref_code?, manage_code? }
     manage: '/api/public/waitlist/manage', // POST { manage_code, action: export | withdraw_marketing | grant_marketing | delete }
-    // Applicant types the Core API is VERIFIED to accept (server/acquisition.js @ 1e3b82e; unchanged at 344530a).
-    // Add a code here only after it is verified against the Core contract (FINDFIX-N0-CORE-001, requirement B4).
-    verifiedKinds: ['TECHNICIAN', 'BUSINESS'],
+    // Applicant types the Core API is VERIFIED to accept: FINDFIX-N0-CORE-001 @ 9ab462f (migration 056,
+    // server/acquisition.js APPLICANT_KINDS, docs/N0_PREREGISTRATION.md §4–5), verified by tests/register.mjs.
+    verifiedKinds: ['TECHNICIAN', 'BUSINESS', 'CORPORATE_CUSTOMER', 'CONSUMER'],
+    // Before 9ab462f the config answer had no applicant_kinds/contact_kinds; the form then falls back to these.
+    legacyKinds: ['TECHNICIAN', 'BUSINESS'],
+    legacyContactKinds: ['EMAIL', 'PHONE'],
   },
+  coreCommit: '9ab462f',
 };
 
-// Applicant types offered on /register. `enabled` must be a subset of waitlist.verifiedKinds (tests/config.test.mjs).
-// Corporate customer and consumer are prepared but OFF: the Core API rejects them today. Their codes are
-// provisional until FINDFIX-N0-CORE-001 publishes the contract.
+// Applicant types the website knows how to present. The backend is the source of truth at run time: /register
+// shows only the kinds listed in GET config `applicant_kinds` (and only those enabled here). `enabled` must be a
+// subset of waitlist.verifiedKinds (tests/config.test.mjs).
 export const applicantKinds = [
-  { code: 'TECHNICIAN', param: 'technician', label: 'ช่างอิสระ', hint: 'รับงานและบริหารงานของตัวเอง', enabled: true },
-  { code: 'BUSINESS', param: 'business', label: 'ธุรกิจบริการ', hint: 'มีทีมช่างหรือร้านให้บริการ', enabled: true },
-  { code: 'CORPORATE_CUSTOMER', param: 'corporate', label: 'ลูกค้าองค์กร', hint: 'ต้องการบริการช่างสำหรับองค์กรหรืออาคาร', enabled: false },
-  { code: 'CONSUMER', param: 'customer', label: 'ผู้ใช้บริการทั่วไป', hint: 'ต้องการใช้บริการช่างที่บ้านหรือที่พัก', enabled: false },
+  { code: 'TECHNICIAN', param: 'technician', label: 'ช่างอิสระ', hint: 'รับงานและบริหารงานของตัวเอง', nameLabel: 'ชื่อของคุณ', enabled: true },
+  { code: 'BUSINESS', param: 'business', label: 'ธุรกิจบริการ', hint: 'มีทีมช่างหรือร้านให้บริการ', nameLabel: 'ชื่อธุรกิจ', enabled: true },
+  { code: 'CORPORATE_CUSTOMER', param: 'corporate', label: 'ลูกค้าองค์กร', hint: 'ต้องการบริการช่างสำหรับองค์กรหรืออาคาร', nameLabel: 'ชื่อองค์กร', enabled: true },
+  { code: 'CONSUMER', param: 'customer', label: 'ผู้ใช้บริการทั่วไป', hint: 'ต้องการใช้บริการช่างที่บ้านหรือที่พัก', nameLabel: 'ชื่อหรือชื่อเล่น', enabled: true },
 ];
 export const enabledKinds = applicantKinds.filter((k) => k.enabled);
 

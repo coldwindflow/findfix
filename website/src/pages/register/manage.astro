@@ -79,7 +79,7 @@ import '../../styles/forms.css';
     btn.disabled = true; btn.setAttribute('aria-busy', 'true');
     const r = await api('POST', URLS.manage, body);
     btn.disabled = action === 'delete' ? !form.confirm_delete.checked : false; btn.removeAttribute('aria-busy');
-    if (r.status !== 200 || !r.data) { exp.hidden = true; return say(manageErrorMessage(r.status, r.data?.error)); }
+    if (r.status !== 200 || !r.data) { exp.hidden = true; return say(manageErrorMessage(r.status, r.data?.error, r.retryAfter)); }
     if (action === 'export') {
       lastExport = r.data;
       const e = r.data.entry, list = exp.querySelector('[data-export-list]');

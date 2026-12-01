@@ -6,6 +6,7 @@ import Footer from '../components/Footer.astro';
 import { brand } from '../content/site.mjs';
 import { products as productStatus } from '../config/features.mjs';
 import { firstReady } from '../config/cta.mjs';
+import { prelaunch } from '../config/release.mjs';
 import thai400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-400-normal.woff2?url';
 import thai600 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-600-normal.woff2?url';
 import latin400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-400-normal.woff2?url';
@@ -69,7 +70,10 @@ const orgLd = {
     <Header path={clean} />
     <main id="main" tabindex="-1">
       {prelaunchStatus && (
-        <p class="prelaunch-strip"><span class="wrap"><span class="dot" aria-hidden="true"></span><span><b>FindFix กำลังเตรียมเปิดตัว</b> ตอนนี้เปิดรับเฉพาะการลงทะเบียนล่วงหน้า ยังไม่มีการให้บริการหรือรับงานผ่านระบบ</span>{registerCta && clean !== '/register' && <a href={registerCta.href}>ลงทะเบียนล่วงหน้า</a>}</span></p>
+        <p class="prelaunch-strip"><span class="wrap"><span class="dot" aria-hidden="true"></span>{prelaunch.registrationAuthorized
+            ? <span><b>FindFix กำลังเตรียมเปิดตัว</b> ตอนนี้เปิดรับเฉพาะการลงทะเบียนล่วงหน้า ยังไม่มีการให้บริการหรือรับงานผ่านระบบ</span>
+            : <span><b>FindFix กำลังเตรียมเปิดตัว</b> ยังไม่มีการให้บริการหรือรับงานผ่านระบบ การลงทะเบียนล่วงหน้าจะรับข้อมูลเมื่อระบบพร้อม</span>}
+          {registerCta && clean !== '/register' && <a href={registerCta.href}>{prelaunch.registrationAuthorized ? 'ลงทะเบียนล่วงหน้า' : 'ดูสถานะการลงทะเบียน'}</a>}</span></p>
       )}
       <slot />
     </main>

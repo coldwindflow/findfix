@@ -21,6 +21,9 @@ export const legal = {
 export const prelaunch = {
   waitlistApproved: false, // privacy notice text, legal basis, retention and marketing wording approved + collection switched on in the Core App
   foundingTermsApproved: false, // Founding Technician 1000: terms, eligibility, benefits and limits (none are stated on the site until approved)
+  // Founder authorization to OPEN public registration (the Core owner switch is separate and also OFF).
+  // While false the site never says registration is open; /register always shows the real backend state.
+  registrationAuthorized: false,
   productScreensApproved: false, // Founder accepts the FINDFIX-UAT-001 screens shown on product pages (gallery: founder_acceptance pending)
 };
 

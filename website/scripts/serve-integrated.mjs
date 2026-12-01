@@ -16,7 +16,7 @@ const ROOT = resolve(arg('--dir', 'dist'));
 const UPSTREAM = process.env.FINDFIX_API_UPSTREAM ? new URL(process.env.FINDFIX_API_UPSTREAM) : null;
 if (UPSTREAM && !['127.0.0.1', 'localhost'].includes(UPSTREAM.hostname)) throw new Error('FINDFIX_API_UPSTREAM must be loopback for local preview');
 const MAX_BODY = 16 * 1024;
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.json': 'application/json' };
 const allowed = (method, path) => publicApiAllowlist.some(([m, p]) => m === method && p === path);
 
 function proxy(req, res, path) {
@@ -30,7 +30,9 @@ function proxy(req, res, path) {
     const body = Buffer.concat(chunks);
     if (body.length) headers['content-length'] = body.length;
     const up = http.request({ hostname: UPSTREAM.hostname, port: UPSTREAM.port, method: req.method, path, headers, timeout: 15000 }, (r) => {
-      res.writeHead(r.statusCode, { 'Content-Type': r.headers['content-type'] || 'application/json', 'Cache-Control': 'no-store' });
+      const out = { 'Content-Type': r.headers['content-type'] || 'application/json', 'Cache-Control': 'no-store' };
+      for (const h of ['retry-after', 'x-request-id']) if (r.headers[h]) out[h] = r.headers[h]; // N0 contract: Retry-After on 429, request id for support
+      res.writeHead(r.statusCode, out);
       r.pipe(res);
     });
     up.on('timeout', () => up.destroy(new Error('timeout')));

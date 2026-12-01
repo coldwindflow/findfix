@@ -12,7 +12,9 @@ const path = require("node:path");
 const dir = process.env.BACKEND_DIR;
 if (!dir || !fs.existsSync(path.join(dir, "server", "acquisition.js"))) throw new Error("BACKEND_DIR must point at an extracted Core App");
 process.loadEnvFile(process.env.SYNTH_ENV);
-if (!/\/findfix_websynth$/.test(new URL(process.env.DATABASE_URL).pathname)) throw new Error("Refusing: only the findfix_websynth synthetic database is allowed");
+// N0 (Core 9ab462f): the API itself runs as the UNMODIFIED N0 edge process — `node --env-file=<env> <BACKEND_DIR>/server/n0-main.js` —
+// with the real e-mail OTP adapter pointed at tests/integration/otp-gateway-stub.cjs. This script then only sets synthetic DB state.
+if (!/\/findfix_(websynth|n0synth)$/.test(new URL(process.env.DATABASE_URL).pathname)) throw new Error("Refusing: only the findfix_websynth / findfix_n0synth synthetic databases are allowed");
 const need = (m) => require(path.join(dir, m));
 
 async function state(mode) {
