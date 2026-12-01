@@ -2,6 +2,22 @@
 
 Run `npm run release:check` for the live list; production build refuses until it is empty.
 
+## LIVE — 2026-12-02 · https://findfix.net · informational profile · commit `3b7950f`
+| Item | Status | Evidence |
+|---|---|---|
+| Hosting | Cloudflare Workers static assets (free plan), Worker `findfix-site`, version `cc2ad1b2-00da-424d-82e9-74af08d83214`, custom domain `findfix.net`; `findfix-www-redirect` (version `a41baefc-…`) on `www.findfix.net` | `workers/site`, `workers/www-redirect` |
+| Why Workers, not Pages | Pages custom domains need a DNS record the deployment session may not create (OAuth: no DNS-write scope); Worker custom domains let Cloudflare create the records and certificate. Same build, same `_headers`. Pages project `findfix-web` remains (candidate `noindex`; its production alias carries canonical → findfix.net) | — |
+| DNS | apex + www created by Cloudflare for the custom domains; no other record touched (the account's other zones untouched) | 1.1.1.1: findfix.net → 104.21.33.43 / 172.67.141.41 |
+| TLS | certificate `findfix.net`, `*.findfix.net`; HSTS `max-age=31536000` (no includeSubDomains) | smoke |
+| Redirects | http → https 301 (site Worker script); www → apex 301, path + query kept | smoke |
+| Public smoke | **74/74 PASSED** — all 16 public pages × mobile + desktop: 200, no console/CSP errors, no dev data, no overflow; robots/sitemap public pages only; 13 internal/dev paths 404; registration closed; all internal links 200 | `RESOLVE_VIA=1.1.1.1 BASE=https://findfix.net WWW=https://www.findfix.net npm run smoke:public` |
+| Third-party scripts | none. Cloudflare's automatic Web Analytics injection was found live and stopped (`Cache-Control: no-transform` on HTML); it had been blocked by CSP before | smoke: 0 CSP errors |
+| Registration / OTP / Marketplace / payments / Core | disabled: `/register` closed by build, no API on this origin (`/api/*` 404), no Core service deployed | smoke |
+| **Performance** | **DEFERRED / UNVERIFIED** (Founder decision 2026-12-02, informational only). PSI keyless quota 429 again after deployment. N0 and full still require isolated evidence | `npm run perf:isolated -- https://findfix.net` with `PSI_API_KEY` or `%USERPROFILE%\.findfix\psi-api-key` |
+| Rollback | drill executed: rolled back to `21a7ff57`, then forward to `cc2ad1b2` (both recorded in `wrangler deployments list`) | `cd website/workers/site && npx wrangler@4 deployments list` → `npx wrangler@4 rollback <version-id>` |
+| Recovery (take the site offline) | remove the custom domain: Cloudflare dashboard → Workers & Pages → `findfix-site` → Settings → Domains & Routes → remove `findfix.net` (Cloudflare deletes the record it created); same for `findfix-www-redirect`. Nothing else in the zone depends on them | — |
+| Local DNS note | this network's resolver kept a negative cache for findfix.net for a while after launch; public resolvers answer correctly | — |
+
 ## Checkpoint — 2026-12-01 · FINDFIX-N0-WEB-INTEGRATION + FINDFIX-PUBLIC-LAUNCH-001 · status: INFORMATIONAL RELEASE READY EXCEPT 2 BLOCKERS, not deployed
 - Core tested: **FINDFIX-N0-CORE-001 @ `9ab462f`**, the unmodified N0 edge (`server/n0-main.js`) with the real e-mail OTP adapter pointed at a loopback stub, fresh synthetic DB `findfix_n0synth` (private cluster). `test:register` **51/51**: 4 applicant kinds from `config.applicant_kinds`, e-mail only (`contact_kinds`), `CONTACT_KIND_NOT_SUPPORTED`, `OTP_DELIVERY_FAILED`, `Retry-After` wait text, `request_id` reference, duplicate, consent, export/withdraw/delete, kill switch (switch off mid-challenge → closed, no success), route isolation (20 internal paths 404), honeypot.
 - Truthful copy: the 8 claims behind the 10 "requires live" items render their pre-launch wording (`pre`) until the modules are live; no page says registration is open while `prelaunch.registrationAuthorized` is false.
@@ -84,5 +100,6 @@ Earlier evidence kept as-is: `docs/lighthouse-ff004-run1..3.json`, `docs/lightho
 | 15 | Product family copy (Marketplace, Partner, Business, Growth, Pay, Pro) verified against the shipped app | `src/content/products.mjs`, `src/config/features.mjs → products` |
 | 16 | **Accept the FINDFIX-UAT-001 product screens** shown on product pages (synthetic data, labelled) | `src/config/release.mjs → prelaunch.productScreensApproved`, `src/config/media.mjs → productScreens` |
 | 17 | ~~N0 release target~~ — implemented as release profiles A/B/C (FINDFIX-PUBLIC-LAUNCH-001 §7); no approval granted | `scripts/release.mjs` |
-| 18 | **Cloudflare access** for findfix.net (API token or interactive `wrangler login`) | shell env only, never committed |
+| 18 | ~~Cloudflare access~~ — done (Wrangler login); still missing for zone settings: Always Use HTTPS / Web Analytics toggles (handled in the site instead) | — |
 | 19 | Optional: privacy page for the informational site (hosting logs) before legal approval of the full policy | `docs/legal/` |
+| 20 | **PageSpeed Insights API key** (free) to complete the deferred performance verification of the live site |  (outside the repo) |

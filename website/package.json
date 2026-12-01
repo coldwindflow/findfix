@@ -22,7 +22,8 @@
     "build:candidate": "node scripts/build-production.mjs --candidate",
     "perf:isolated": "node tests/perf-isolated.mjs",
     "smoke:public": "node tests/smoke-public.mjs",
-    "deploy:cf": "node scripts/deploy-cloudflare.mjs"
+    "deploy:cf": "node scripts/deploy-cloudflare.mjs",
+    "screenshots:public": "node tests/shots-public.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",
