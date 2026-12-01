@@ -1,7 +1,7 @@
 # FindFix commercial website
 
 Static Astro site. Local development only; not deployed. Touches nothing outside `website/`.
-Status: **LIVE at https://findfix.net (informational profile, 2026-12-02)** — Cloudflare Workers static assets (), www redirect (). Registration closed; performance DEFERRED / UNVERIFIED. N0 and full-product gates closed — see .
+Status: **LIVE at https://findfix.net (informational profile, 2026-12-02)** — Cloudflare Workers static assets (`workers/site`), www redirect (`workers/www-redirect`). Registration closed; performance DEFERRED / UNVERIFIED. N0 and full-product gates closed — see `docs/PENDING_DECISIONS.md`.
 Design: brand-led R3 + pre-launch pages (awaiting founder approval). Original logo only.
 
 ```

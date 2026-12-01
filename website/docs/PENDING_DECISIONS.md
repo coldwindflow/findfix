@@ -102,4 +102,4 @@ Earlier evidence kept as-is: `docs/lighthouse-ff004-run1..3.json`, `docs/lightho
 | 17 | ~~N0 release target~~ — implemented as release profiles A/B/C (FINDFIX-PUBLIC-LAUNCH-001 §7); no approval granted | `scripts/release.mjs` |
 | 18 | ~~Cloudflare access~~ — done (Wrangler login); still missing for zone settings: Always Use HTTPS / Web Analytics toggles (handled in the site instead) | — |
 | 19 | Optional: privacy page for the informational site (hosting logs) before legal approval of the full policy | `docs/legal/` |
-| 20 | **PageSpeed Insights API key** (free) to complete the deferred performance verification of the live site |  (outside the repo) |
+| 20 | **PageSpeed Insights API key** (free) to complete the deferred performance verification of the live site | `%USERPROFILE%\.findfix\psi-api-key` (outside the repo) |
