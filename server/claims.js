@@ -132,7 +132,7 @@ function installClaims(route, app, db) {
   route("post", "/api/claims/:id/appeal/decide", decider, async (client, req, ctx) => ops.decideAppeal(client, await load(client, req.params.id), tenantWho(ctx), req.body));
   route("post", "/api/claims/:id/close", decider, async (client, req, ctx) => ops.close(client, await load(client, req.params.id), tenantWho(ctx)));
   route("post", "/api/reviews", ["customer"], async (client, req, ctx) => {
-    const r = await client.query("INSERT INTO reviews(tenant_id,job_id,author_user_id,rating,body) VALUES($1,$2,$3,$4,$5) RETURNING id,status", [ctx.tenant_id, uuid(req.body.job_id), ctx.user_id, integer(req.body.rating, 1, 5), req.body.body ? text(req.body.body, 2000) : ""]);
+    const r = await client.query("INSERT INTO reviews(tenant_id,job_id,author_user_id,rating,body,display_alias,text_public) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,status", [ctx.tenant_id, uuid(req.body.job_id), ctx.user_id, integer(req.body.rating, 1, 5), req.body.body ? text(req.body.body, 2000) : "", req.body.display_alias ? text(req.body.display_alias, 40) : null, req.body.publish_text === true]);
     return r.rows[0];
   });
   route("get", "/api/reviews", ["customer", ...staff], async (client, req, ctx) => (await client.query("SELECT id,job_id,rating,body,status,created_at,moderation_note FROM reviews WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 200", [ctx.tenant_id])).rows);
@@ -161,7 +161,7 @@ function installClaims(route, app, db) {
   const consumerWho = (ctx) => ({ actor: ctx.user_id, evidenceKind: "CONSUMER", appellantKind: "CONSUMER" });
   net("post", "/api/consumer/claims/:id/evidence", async (client, req, ctx) => asEvent(client, async () => ops.evidence(client, await load(client, req.params.id), consumerWho(ctx), req.body)));
   net("post", "/api/consumer/claims/:id/appeal", async (client, req, ctx) => asEvent(client, async () => ops.appeal(client, await load(client, req.params.id), consumerWho(ctx), req.body)));
-  net("post", "/api/consumer/reviews", async (client, req, ctx) => asEvent(client, async () => (await client.query("INSERT INTO reviews(engagement_id,author_user_id,rating,body) VALUES($1,$2,$3,$4) RETURNING id,status", [uuid(req.body.engagement_id), ctx.user_id, integer(req.body.rating, 1, 5), req.body.body ? text(req.body.body, 2000) : ""])).rows[0]));
+  net("post", "/api/consumer/reviews", async (client, req, ctx) => asEvent(client, async () => (await client.query("INSERT INTO reviews(engagement_id,author_user_id,rating,body,display_alias,text_public) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,status", [uuid(req.body.engagement_id), ctx.user_id, integer(req.body.rating, 1, 5), req.body.body ? text(req.body.body, 2000) : "", req.body.display_alias ? text(req.body.display_alias, 40) : null, req.body.publish_text === true])).rows[0]));
   // ---------- network scope: provider (business staff through the tenant session, independent through the network session) ----------
   const providerWho = (ctx) => ({ actor: ctx.user_id, evidenceKind: "PROVIDER", responderKind: "PROVIDER", appellantKind: "PROVIDER" });
   dual("get", "/api/network/claims", staff, async (client) => (await client.query("SELECT id,claim_type,severity,subject,status,filed_at,engagement_id FROM claims WHERE engagement_id IS NOT NULL ORDER BY (severity='URGENT_SAFETY') DESC,filed_at DESC LIMIT 100")).rows);
@@ -199,7 +199,7 @@ function installPlatformClaims(proute, audit) {
   }));
   proute("post", "/api/platform/network/claims/:id/appeal/decide", write, async (client, req, ctx) => asEvent(client, async () => ops.decideAppeal(client, await load(client, req.params.id, true), who(ctx), req.body)));
   proute("post", "/api/platform/network/claims/:id/close", write, async (client, req, ctx) => asEvent(client, async () => ops.close(client, await load(client, req.params.id, true), who(ctx))));
-  proute("get", "/api/platform/network/reviews", read, async (client) => (await client.query("SELECT id,engagement_id,rating,body,status,created_at FROM reviews WHERE engagement_id IS NOT NULL ORDER BY (status='PENDING_MODERATION') DESC,created_at DESC LIMIT 200")).rows);
+  proute("get", "/api/platform/network/reviews", read, async (client) => (await client.query("SELECT id,engagement_id,rating,body,status,display_alias,text_public,created_at FROM reviews WHERE engagement_id IS NOT NULL ORDER BY (status='PENDING_MODERATION') DESC,created_at DESC LIMIT 200")).rows);
   proute("post", "/api/platform/network/reviews/:id/moderate", write, async (client, req, ctx) => {
     if (!["PUBLISHED", "HIDDEN"].includes(req.body.status)) fail(400, "INVALID_STATUS");
     const r = await client.query("UPDATE reviews SET status=$2,moderated_by=$3,moderated_at=now(),moderation_note=$4 WHERE id=$1 AND engagement_id IS NOT NULL RETURNING id,status,engagement_id", [uuid(req.params.id), req.body.status, ctx.user_id, text(req.body.note, 500)]);

@@ -13,6 +13,39 @@ const { availabilityFor, createBooking, idempotent } = require("./jobs");
 const { calendarLock } = require("./scheduling/core");
 
 const MODES = ["INSTANT_BOOKING", "REQUEST_QUOTATION", "BOTH"];
+const PRICE_KINDS = ["FIXED", "STARTING", "QUOTE_ONLY"];
+const ATTRIBUTE_KINDS = ["TEXT", "NUMBER", "SELECT", "BOOLEAN"];
+// Tenant-defined service attributes: generic definitions only (no trade-specific rule exists in the platform).
+function attributeList(list) {
+  if (!Array.isArray(list) || list.length > 20) fail(400, "INVALID_ATTRIBUTES");
+  const seen = new Set();
+  return list.map((a) => {
+    if (!a || typeof a !== "object" || !/^[a-z][a-z0-9_]{1,39}$/.test(String(a.key)) || seen.has(a.key) || !ATTRIBUTE_KINDS.includes(a.kind)) fail(400, "INVALID_ATTRIBUTES");
+    seen.add(a.key);
+    const num = (v) => (v === undefined || v === null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : fail(400, "INVALID_ATTRIBUTES"));
+    const options = a.kind === "SELECT" ? (Array.isArray(a.options) && a.options.length >= 1 && a.options.length <= 30 ? a.options.map((o) => text(o, 80)) : fail(400, "INVALID_ATTRIBUTES")) : [];
+    const min = a.kind === "NUMBER" ? num(a.min) : null, max = a.kind === "NUMBER" ? num(a.max) : null;
+    if (min !== null && max !== null && min > max) fail(400, "INVALID_ATTRIBUTES");
+    return { key: a.key, label: text(a.label, 80), kind: a.kind, required: a.required === true, unit: a.unit ? text(a.unit, 20) : "", min, max, options };
+  });
+}
+// Validate a customer's answers against the published definitions and return the snapshot that is stored with the request (labels and units included).
+function answers(defs, given) {
+  const input = given && typeof given === "object" && !Array.isArray(given) ? given : {};
+  for (const k of Object.keys(input)) if (!defs.some((d) => d.key === k)) fail(400, "ATTRIBUTE_UNKNOWN");
+  const out = [];
+  for (const d of defs) {
+    const v = input[d.key];
+    if (v === undefined || v === null || v === "") { if (d.required) fail(400, "ATTRIBUTE_REQUIRED"); continue; }
+    let value;
+    if (d.kind === "NUMBER") { value = Number(v); if (!Number.isFinite(value) || (d.min !== null && value < d.min) || (d.max !== null && value > d.max)) fail(400, "ATTRIBUTE_INVALID"); }
+    else if (d.kind === "SELECT") { if (!d.options.includes(v)) fail(400, "ATTRIBUTE_INVALID"); value = v; }
+    else if (d.kind === "BOOLEAN") { if (typeof v !== "boolean") fail(400, "ATTRIBUTE_INVALID"); value = v; }
+    else { if (typeof v !== "string" || v.length > 200) fail(400, "ATTRIBUTE_INVALID"); value = v; }
+    out.push({ key: d.key, label: d.label, kind: d.kind, unit: d.unit, value });
+  }
+  return out;
+}
 const dateText = (v) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(Date.parse(v + "T00:00:00Z"))) fail(400, "INVALID_DATE"); return String(v); };
 
 function installMarketplace(app, db, route) {
@@ -23,10 +56,14 @@ function installMarketplace(app, db, route) {
   // ---- tenant configuration: which services are published to the Marketplace, and how they can be booked (nothing is published by default)
   route("get", "/api/marketplace/services", owner, async (client, req, ctx) => {
     const rows = (await client.query(
-      `SELECT s.id AS service_id,s.name,s.price_satang,s.active,m.category_id,COALESCE(m.mode,'REQUEST_QUOTATION') AS mode,COALESCE(m.published,false) AS published,COALESCE(m.headline,'') AS headline
+      `SELECT s.id AS service_id,s.name,s.price_satang,s.active,m.category_id,COALESCE(m.mode,'REQUEST_QUOTATION') AS mode,COALESCE(m.published,false) AS published,COALESCE(m.headline,'') AS headline,
+         COALESCE(m.price_kind,'STARTING') AS price_kind,m.comparison_group,
+         COALESCE((SELECT jsonb_agg(jsonb_build_object('key',a.key,'label',a.label,'kind',a.kind,'required',a.required,'unit',a.unit,'min',a.min_value,'max',a.max_value,'options',a.options) ORDER BY a.position,a.key)
+           FROM marketplace_service_attributes a WHERE a.tenant_id=s.tenant_id AND a.service_id=s.id),'[]'::jsonb) AS attributes
        FROM services s LEFT JOIN marketplace_services m ON m.tenant_id=s.tenant_id AND m.service_id=s.id WHERE s.tenant_id=$1 ORDER BY s.name`, [ctx.tenant_id])).rows;
     const open = (await client.query("SELECT public.marketplace_tenant_open($1) AS o", [ctx.tenant_id])).rows[0].o;
-    return { marketplace_open: open, services: rows };
+    const groups = (await client.query("SELECT id,code,name,description,category_id FROM service_comparison_groups WHERE active ORDER BY name")).rows;
+    return { marketplace_open: open, services: rows, groups };
   });
   route("put", "/api/marketplace/services/:id", owner, async (client, req, ctx) => {
     const id = uuid(req.params.id), b = req.body || {};
@@ -36,12 +73,28 @@ function installMarketplace(app, db, route) {
     const category = uuid(b.category_id);
     if (!(await client.query("SELECT 1 FROM service_categories WHERE id=$1 AND active", [category])).rowCount) fail(400, "INVALID_CATEGORY");
     const headline = b.headline ? text(b.headline, 160) : "";
+    // Price kind: what the public price means. An instant price is binding (FIXED); a quotation-only service never states a comparable price.
+    const kind = b.price_kind === undefined ? (b.mode === "INSTANT_BOOKING" ? "FIXED" : "STARTING") : b.price_kind;
+    if (!PRICE_KINDS.includes(kind) || (b.mode === "INSTANT_BOOKING" && kind !== "FIXED") || (b.mode === "REQUEST_QUOTATION" && kind === "FIXED")) fail(400, "INVALID_PRICE_KIND");
+    let group = null;
+    if (b.comparison_group) {
+      group = uuid(b.comparison_group);
+      if (!(await client.query("SELECT 1 FROM service_comparison_groups WHERE id=$1 AND active AND category_id=$2", [group, category])).rowCount) fail(400, "INVALID_COMPARISON_GROUP");
+      if (kind === "QUOTE_ONLY") fail(400, "QUOTE_ONLY_NOT_COMPARABLE");
+    }
+    const attrs = b.attributes === undefined ? null : attributeList(b.attributes);
     const r = (await client.query(
-      `INSERT INTO marketplace_services(tenant_id,service_id,category_id,mode,published,headline,published_at,updated_by) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $5 THEN now() END,$7)
-       ON CONFLICT(tenant_id,service_id) DO UPDATE SET category_id=EXCLUDED.category_id,mode=EXCLUDED.mode,published=EXCLUDED.published,headline=EXCLUDED.headline,
+      `INSERT INTO marketplace_services(tenant_id,service_id,category_id,mode,published,headline,price_kind,comparison_group,published_at,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $5 THEN now() END,$9)
+       ON CONFLICT(tenant_id,service_id) DO UPDATE SET category_id=EXCLUDED.category_id,mode=EXCLUDED.mode,published=EXCLUDED.published,headline=EXCLUDED.headline,price_kind=EXCLUDED.price_kind,comparison_group=EXCLUDED.comparison_group,
          published_at=CASE WHEN EXCLUDED.published THEN COALESCE(marketplace_services.published_at,now()) END,updated_by=EXCLUDED.updated_by,updated_at=now()
-       RETURNING service_id,category_id,mode,published,headline`, [ctx.tenant_id, id, category, b.mode, b.published, headline, ctx.user_id])).rows[0];
-    await audit(client, ctx, "marketplace.service_saved", id, { published: r.published, mode: r.mode });
+       RETURNING service_id,category_id,mode,published,headline,price_kind,comparison_group`, [ctx.tenant_id, id, category, b.mode, b.published, headline, kind, group, ctx.user_id])).rows[0];
+    if (attrs) {
+      await client.query("DELETE FROM marketplace_service_attributes WHERE tenant_id=$1 AND service_id=$2", [ctx.tenant_id, id]);
+      for (const [i, a] of attrs.entries())
+        await client.query("INSERT INTO marketplace_service_attributes(tenant_id,service_id,key,label,kind,required,unit,min_value,max_value,options,position) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+          [ctx.tenant_id, id, a.key, a.label, a.kind, a.required, a.unit, a.min, a.max, JSON.stringify(a.options), i]);
+    }
+    await audit(client, ctx, "marketplace.service_saved", id, { published: r.published, mode: r.mode, price_kind: kind, attributes: attrs ? attrs.length : undefined });
     return r;
   });
 
@@ -52,6 +105,35 @@ function installMarketplace(app, db, route) {
       const r = await db.pool.query("SELECT public.marketplace_public_services($1) AS s", [String(req.params.slug).slice(0, 60)]);
       res.set("Cache-Control", "no-store").json({ services: r.rows[0].s });
     } catch (e) { next(e); }
+  });
+
+  const pub = (path, call) => app.get(path, async (req, res, next) => {
+    try {
+      await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
+      res.set("Cache-Control", "no-store").json(await call(req));
+    } catch (e) { next(e); }
+  });
+  const q1 = async (sql, args) => (await db.pool.query(sql, args)).rows[0].v;
+  pub("/api/public/marketplace/groups", async (req) => ({ groups: await q1("SELECT public.marketplace_comparison_groups($1) AS v", [req.query.category ? String(req.query.category).slice(0, 60) : null]) }));
+  pub("/api/public/marketplace/compare", async (req) => {
+    const group = String(req.query.group || "").slice(0, 60);
+    if (!group) fail(400, "GROUP_REQUIRED");
+    return { group, rows: await q1("SELECT public.marketplace_compare($1,$2) AS v", [group, req.query.region ? String(req.query.region).slice(0, 40) : null]),
+      note: "Only services that providers declared as the same configuration are compared. A price is shown only when the provider states one; quotation-only services carry no price." };
+  });
+  pub("/api/public/providers/:slug/reviews", async (req) => ({ reviews: await q1("SELECT public.marketplace_public_reviews($1,20) AS v", [String(req.params.slug).slice(0, 60)]) }));
+
+  // ---- Marketplace customer lifecycle: the consumer opens the EXISTING customer views of a provider they booked (bookings, tracking, documents, warranty, claims, notifications, repeat booking)
+  // without leaving the Marketplace. The network session proves the identity; the server mints the same scoped CUSTOMER session that e-mail login would, and only for a customer membership that exists.
+  net("get", "/api/consumer/my-providers", async (client) => ({ providers: (await client.query("SELECT public.marketplace_my_providers() AS v")).rows[0].v }));
+  net("post", "/api/consumer/bridge", async (client, req, ctx, res) => {
+    await rateLimit(db.pool, `bridge:${ctx.user_id}`, 120, 900, "TOO_MANY_ATTEMPTS");
+    const tenant = (await client.query("SELECT public.marketplace_my_tenant($1) AS t", [text(req.body?.provider_slug, 60)])).rows[0].t;
+    if (!tenant) fail(404, "NOT_FOUND");
+    const holder = { locals: {} };
+    await newSession(client, holder, { id: ctx.user_id }, tenant);
+    require("./auth").cookie(res, holder.locals.sessionSecret);
+    return { ok: true };
   });
 
   // An ephemeral customer of the provider tenant for availability preview: the whole transaction is rolled back, so nothing persists and nothing about the consumer is disclosed.
@@ -187,4 +269,4 @@ function installMarketplace(app, db, route) {
     return { slug, favorite: on };
   });
 }
-module.exports = { installMarketplace };
+module.exports = { installMarketplace, answers, attributeList };

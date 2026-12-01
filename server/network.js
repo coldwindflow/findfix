@@ -255,7 +255,7 @@ function installNetwork(app, db, route) {
   // --- marketplace: provider side ---
   dual("get", "/api/network/requests", withDispatch, async (client) => {
     await requireActive(client);
-    return (await client.query("SELECT request_id AS id,category_id,category_name,title,description,region_code,preferred_date::text,preferred_window,expires_at FROM public.network_open_requests() ORDER BY expires_at")).rows;
+    return (await client.query("SELECT request_id AS id,category_id,category_name,title,description,region_code,preferred_date::text,preferred_window,expires_at,request_mode,requirements FROM public.network_open_requests() ORDER BY expires_at")).rows;
   });
   dual("post", "/api/network/requests/:id/quotations", withDispatch, async (client, req, ctx) => {
     await requireActive(client);
@@ -281,9 +281,33 @@ function installNetwork(app, db, route) {
   });
   net("post", "/api/consumer/requests", async (client, req, ctx) => {
     await requireActive(client);
-    const b = req.body, managed = b.managed === true;
-    const r = await client.query("INSERT INTO service_requests(consumer_user_id,channel,category_id,title,description,region_code,preferred_date,preferred_window,contact_name,contact_phone,address_text,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()+($12::int||' hours')::interval) RETURNING id,status,channel,expires_at",
-      [ctx.user_id, managed ? "FINDFIX_MANAGED" : "MARKETPLACE", uuid(b.category_id), text(b.title, 160), optText(b.description, 2000), code(b.region_code), b.preferred_date ? dateOnly(b.preferred_date) : null, ["MORNING", "AFTERNOON", "EVENING", "ANY"].includes(b.preferred_window) ? b.preferred_window : "ANY", text(b.contact_name, 120), text(b.contact_phone, 40), text(b.address_text, 500), integer(b.hours_open ?? 72, 1, 720)]);
+    const b = req.body, managed = b.managed === true, region = code(b.region_code);
+    if (b.mode !== undefined && !["OPEN_REQUEST", "TARGETED_REQUEST"].includes(b.mode)) fail(400, "INVALID_REQUEST_MODE");
+    const targeted = b.mode === "TARGETED_REQUEST";
+    let category = b.category_id ? uuid(b.category_id) : null, target = null, requirements = {};
+    // Structured request (MP-003): the form comes from a provider's PUBLISHED service; a TARGETED request is addressed to that one provider only. The answers are stored as a snapshot.
+    if (b.provider_slug || b.service || targeted) {
+      if (managed) fail(400, "STRUCTURED_NOT_FOR_MANAGED");
+      const slug = text(b.provider_slug, 60);
+      const tg = (await client.query("SELECT * FROM public.marketplace_request_target($1,$2)", [slug, b.service ? uuid(b.service) : null])).rows[0];
+      if (!tg) fail(404, "NOT_FOUND");
+      if (tg.category_id) category = tg.category_id;
+      if (!category) fail(400, "CATEGORY_REQUIRED");
+      if (b.service) {
+        const svc = (await client.query("SELECT public.marketplace_public_services($1) AS s", [slug])).rows[0].s.find((s) => s.id === b.service);
+        if (!svc) fail(404, "NOT_FOUND");
+        const defs = svc.attributes.map((d) => ({ ...d, min: d.min ?? null, max: d.max ?? null }));
+        requirements = { service: { id: b.service, name: tg.service_name, price_kind: tg.price_kind, price_satang: tg.price_satang }, quantity: integer(b.quantity ?? 1, 1, 99), attributes: require("./marketplace").answers(defs, b.attributes) };
+      }
+      if (targeted) {
+        if (!(await client.query("SELECT 1 FROM public.network_provider_directory($1,$2) WHERE provider_id=$3", [category, region, tg.provider_id])).rowCount) fail(409, "PROVIDER_NOT_MATCHED");
+        target = tg.provider_id;
+      }
+    }
+    if (!category) fail(400, "CATEGORY_REQUIRED");
+    const r = await client.query("INSERT INTO service_requests(consumer_user_id,channel,category_id,title,description,region_code,preferred_date,preferred_window,contact_name,contact_phone,address_text,expires_at,request_mode,target_provider_id,requirements) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()+($12::int||' hours')::interval,$13,$14,$15) RETURNING id,status,channel,expires_at,request_mode",
+      [ctx.user_id, managed ? "FINDFIX_MANAGED" : "MARKETPLACE", category, text(b.title, 160), optText(b.description, 2000), region, b.preferred_date ? dateOnly(b.preferred_date) : null, ["MORNING", "AFTERNOON", "EVENING", "ANY"].includes(b.preferred_window) ? b.preferred_window : "ANY", text(b.contact_name, 120), text(b.contact_phone, 40), text(b.address_text, 500), integer(b.hours_open ?? 72, 1, 720), targeted ? "TARGETED_REQUEST" : "OPEN_REQUEST", target, requirements]);
+    if (target) await client.query("SELECT public.marketplace_notify_targeted($1)", [r.rows[0].id]); // IN_APP only; nothing is sent outside the platform
     return r.rows[0];
   });
   net("get", "/api/consumer/requests", async (client) => (await client.query("SELECT r.id,r.channel,r.title,r.region_code,r.status,r.expires_at,r.created_at,(SELECT count(*)::int FROM provider_quotations q WHERE q.request_id=r.id AND q.status='SUBMITTED') AS quotations FROM service_requests r ORDER BY r.created_at DESC LIMIT 100")).rows);

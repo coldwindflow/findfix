@@ -41,7 +41,7 @@ test("marketplace instant booking: publication, gates, integrity, collisions, at
       assert.equal((await req("GET", "/api/marketplace/services", undefined, P3.session, NET)).status >= 400, true, "an independent provider has no tenant configuration");
       await ok("PUT", `/api/marketplace/services/${svc.id}`, { mode: "REQUEST_QUOTATION", published: true, category_id: cat, headline: "ล้างแอร์ทุกประเภท" }, P1.tenant.owner, 200);
       const [s] = await pub();
-      assert.deepEqual(Object.keys(s).sort(), ["additional_min", "category", "first_min", "headline", "id", "instant_available", "mode", "name", "price_satang"], "an opaque public id and only public facts");
+      assert.deepEqual(Object.keys(s).sort(), ["additional_min", "attributes", "category", "category_code", "first_min", "group", "headline", "id", "instant_available", "mode", "name", "price_kind", "price_satang"], "an opaque public id and only public facts");
       assert.equal(s.instant_available, false);
       assert.notEqual(s.id, svc.id, "the tenant's internal service id is not exposed");
     });

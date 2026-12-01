@@ -19,7 +19,7 @@ function png(w, h, [r, g, b]) {
 }
 
 // req(method, path, body, session, headers) -> { status, data, cookie }
-async function seedMarketplace({ req, admin, tag, day }) {
+async function seedMarketplace({ req, admin, tag, day, second }) {
   const must = async (m, p, b, s, st = 201, hdr = {}) => { const r = await req(m, p, b, s, hdr); if (r.status !== st) throw new Error(`${m} ${p} -> ${r.status} ${JSON.stringify(r.data)}`); return r; };
   const session = (r) => ({ cookie: r.cookie, csrf: r.data.csrf_token });
   const setProvider = async (id, sql) => { await admin.query("ALTER TABLE provider_profiles DISABLE TRIGGER provider_profiles_guard"); try { await admin.query(`UPDATE provider_profiles SET ${sql} WHERE id=$1`, [id]); } finally { await admin.query("ALTER TABLE provider_profiles ENABLE TRIGGER provider_profiles_guard"); } };
@@ -39,6 +39,8 @@ async function seedMarketplace({ req, admin, tag, day }) {
     { key: "p4", kind: "independent", name: "ช่างไฟมืออาชีพ", headline: "งานไฟฟ้าในบ้านและเดินสายไฟ", about: "ตรวจเช็กระบบไฟ เปลี่ยนเบรกเกอร์ ติดตั้งปลั๊ก", cats: ["electrical"], regions: ["nonthaburi"], verified: false, work: [] },
     { key: "p5", kind: "independent", name: "ร่างที่ยังไม่เผยแพร่", headline: "ต้องไม่ปรากฏในไดเรกทอรี", about: "ร่างโปรไฟล์ที่ยังไม่ผ่านการตรวจ", cats: ["repair"], regions: ["bangkok"], verified: false, work: [], publish: false },
   ];
+  // optional second BUSINESS provider (own tenant, own catalogue and price) so that cross-provider comparison can be exercised
+  if (second) defs.splice(1, 0, { key: "p6", kind: "business", name: "แอร์เย็นฉ่ำเซอร์วิส", headline: "ล้างแอร์ผนังราคาประหยัด", about: "ทีมช่างแอร์รับงานในกรุงเทพและนนทบุรี", cats: ["aircon"], regions: ["bangkok", "nonthaburi"], verified: true, work: [], price: 45000, first_min: 90 });
   const out = [];
   for (const d of defs) {
     let s, hdr = {}, tenant = null;
@@ -46,7 +48,7 @@ async function seedMarketplace({ req, admin, tag, day }) {
       const o = await must("POST", "/api/register", { email: `${tag}-${d.key}@example.test`, password: PASSWORD, name: `เจ้าของ ${d.name}`, tenant_name: d.name, slug: `${tag}-${d.key}` });
       s = session(o); tenant = { id: o.data.tenant_id, owner: s };
       await must("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: true }, s, 200);
-      tenant.service = (await must("POST", "/api/services", { name: "ล้างแอร์", price_satang: 60000, first_min: 60, additional_min: 30 }, s)).data;
+      tenant.service = (await must("POST", "/api/services", { name: "ล้างแอร์", price_satang: d.price ?? 60000, first_min: d.first_min ?? 60, additional_min: 30 }, s)).data;
       const branch = (await must("POST", "/api/branches", { name: "สาขาหลัก", address: "Synthetic" }, s)).data;
       const inv = (await must("POST", "/api/invitations", { email: `${tag}-${d.key}-tech@example.test`, role: "technician" }, s)).data;
       const acc = await must("POST", "/api/invitations/accept", { token: new URL(inv.invitation_url).hash.slice(8), name: "ช่างทดสอบ", password: PASSWORD });
