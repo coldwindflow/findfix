@@ -42,6 +42,12 @@ Layers that refuse everything else: (1) the site Worker's three-route allowlist 
 | 11 | Independent security review of the N0 scope; Founder-approved notices activated in Core (`WAITLIST_PROCESSING`; marketing only if D5 says so) | F / reviewer / CORE | Core doc §10 lists the review scope; add `workers/site/index.js`, `workers/otp-gateway/index.js` |
 | 12 | **Founder authorization** → Core owner sets `waitlist_collection_active=true`; website `prelaunch.registrationAuthorized=true`; set `N0_ENABLED="true"`; deploy | F + CORE + WEB | last step, together |
 
+### 3.1 Administration and data lifecycle (confirmed by the Core agent, 2026-12-02)
+- **Administration on the dedicated database:** the platform login needs only a `users` row + an active `platform_admins` row (+ `WAITLIST_ADMIN` scope) — no tenant — but this is **untested** on a tenant-less database. Until a probe proves it, activation of notices, export, erase and purge are done by the database owner (SQL) or by a short-lived operator session in a controlled environment. `n0-isolation-check` deliberately does not allow `users`/`platform_admins` rows yet.
+- **Purge is manual and anonymises in place** (name, contact, hash, province, trade, source, manage token are nulled; consent/event rows remain, without contact data). Someone must run it monthly (retention draft).
+- **Backups:** a point-in-time restore brings back data erased after the backup (no replay exists). Keep backups short-lived (proposal ≤ 35 days) and keep a separate record of erasure requests (reference code + date only) so they can be re-applied after any restore. Do not state in the notice that data is deleted everywhere immediately.
+- **auth_limits** rows (hashed keys) may persist for days at low traffic.
+
 ## 4. Verification after step 12 (first real use is the Founder's own mailbox)
 `/api/public/waitlist/config` → `open:true`, 4 kinds, `contact_kinds:["EMAIL"]` · register with a Founder-owned address, receive the code, finish, export, delete · two different client IPs get separate rate-limit buckets (§2.1) · tunnel hostname without Access token → refused · every non-allowlisted path → 404 · `smoke:public` on findfix.net.
 
