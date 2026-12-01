@@ -1,5 +1,6 @@
 import { regroup } from "./kit.js";
 // M04 Phase B: corporate customers, service agreements, contract pricing, recurring maintenance, SLA, statements.
+import { JOB_STATE } from "./thai.js";
 import { api, command } from "./api.js";
 import { el, card, select, field, modal, form, toast, guard, dialog, list, row, small, opts, satang, baht, when, day, labelOf } from "./m04kit.js";
 
@@ -63,7 +64,7 @@ async function agreementDialog(id, ctx, done) {
     admin && a.status === "DRAFT" ? small("เลือกสถานที่", () => dialog("เลือกสถานที่", [select("สถานที่", "site_id", opts(own))], (d) => api(`/agreements/${id}/sites`, { method: "PUT", body: { site_ids: [...new Set([...a.sites.map((s) => s.site_id), d.site_id])] } }), "บันทึก", reload)) : null));
   body.append(list("รอบบำรุงรักษา", ["สถานที่", "บริการ", "ทุก (วัน)", "ครบกำหนดถัดไป"], a.schedules.map((s) => [own.find((x) => x.id === s.site_id)?.name || s.site_id, s.service_name, s.frequency_days, s.next_due_on]), "ยังไม่มีรอบ",
     admin && a.status === "ACTIVE" ? small("เพิ่มรอบ", () => dialog("เพิ่มรอบบำรุงรักษา", [select("สถานที่", "site_id", opts(own)), select("บริการ", "service_id", opts(services.filter((s) => s.active))), field("ความถี่ (วัน)", "frequency_days", { type: "number", min: 7, max: 730 }), field("ครบกำหนดครั้งแรก", "next_due_on", { type: "date" })], (d) => command(`/agreements/${id}/schedules`, { ...d, frequency_days: Number(d.frequency_days) }), "บันทึก", reload)) : null));
-  body.append(list("ประวัติงานตามสัญญา", ["งาน", "สถานะ", "เวลา", "ราคา", "ตอบรับภายใน", "เสร็จภายใน"], a.history.map((h) => [h.id.slice(0, 8), h.state, when(h.start_at), baht(h.price_satang), when(h.sla_response_due_at), when(h.sla_completion_due_at)]), "ยังไม่มีงาน"));
+  body.append(list("ประวัติงานตามสัญญา", ["รหัสงาน", "สถานะ", "เวลา", "ราคา", "ตอบรับภายใน", "เสร็จภายใน"], a.history.map((h) => [h.id.slice(0, 8), JOB_STATE[h.state] || h.state, when(h.start_at), baht(h.price_satang), when(h.sla_response_due_at), when(h.sla_completion_due_at)]), "ยังไม่มีงาน"));
   if (a.status === "ACTIVE" && ["owner", "admin", "dispatcher"].includes(ctx.session.role))
     body.append(el("div", {}, small("จองงานตามสัญญา", () => dialog("จองงานตามสัญญา", [select("สถานที่", "site_id", opts(a.sites.length ? a.sites.map((s) => ({ id: s.site_id, name: s.name })) : own)), select("บริการ", "service_id", opts(services.filter((s) => s.active))), field("วันที่", "date", { type: "date" }), field("เวลา (HH:MM)", "time", { pattern: "[0-2][0-9]:[0-5][0-9]" }), select("ผู้ประสานงาน", "representative_id", [{ value: "", label: "ไม่ระบุ" }, ...reps.filter((r) => r.active).map((r) => ({ value: r.id, label: `${r.name} (${labelOf(authority, r.authority)})` }))], "", false)],
       async (d) => { const [h, mi] = d.time.split(":").map(Number); await command("/jobs", { date: d.date, minute: h * 60 + mi, site_id: d.site_id, customer_id: a.customer_id, items: [{ service_id: d.service_id, quantity: 1 }], agreement_id: id, representative_id: d.representative_id || undefined }); }, "จอง", reload), "primary")));

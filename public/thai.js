@@ -47,3 +47,5 @@ export const th = (s) => {
   if (s.startsWith("Not active: ")) return "ยังไม่เปิดใช้: " + (STATE[s.slice(12)] || s.slice(12));
   return s;
 };
+export const REGION_LABEL = { bangkok: "กรุงเทพมหานคร", nonthaburi: "นนทบุรี", "pathum-thani": "ปทุมธานี", "samut-prakan": "สมุทรปราการ", "chiang-mai": "เชียงใหม่", phuket: "ภูเก็ต", "khon-kaen": "ขอนแก่น", "chon-buri": "ชลบุรี" };
+export const JOB_STATE = { SEARCHING: "กำลังหาช่าง", ADMIN_FALLBACK: "รอจัดช่าง", CONFIRMED: "ยืนยันแล้ว", EN_ROUTE: "กำลังเดินทาง", IN_PROGRESS: "กำลังทำงาน", PAUSED: "พักงาน", COMPLETION_SUBMITTED: "รอตรวจรับ", ACCEPTED: "เสร็จสิ้น", CANCELLED: "ยกเลิก" };

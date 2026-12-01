@@ -202,7 +202,7 @@ export async function financeView(ctx) {
   const root = el("div", { class: "stack" }), panel = el("div", { class: "stack" });
   let tab = "documents";
   const refresh = () => draw();
-  const tabs = [["documents", "เอกสาร"], ["receivables", "ลูกหนี้ค้างชำระ"], ["profit", "ต้นทุนและกำไร"], ["settings", "ตั้งค่าเอกสาร"]].filter(([k]) => canManage || k === "documents" || k === "receivables");
+  const tabs = [["documents", "เอกสาร"], ["receivables", "ลูกหนี้ค้างชำระ"], ["profit", "ต้นทุนและกำไร"], ["compensation", "ค่าตอบแทนช่าง"], ["settings", "ตั้งค่าเอกสาร"]].filter(([k]) => canManage || k === "documents" || k === "receivables");
   // FindFix Pay overview: real figures only (30-day summary and receivables from the finance API); hidden if the role cannot read them. Nothing here moves money.
   const overview = el("div", { class: "kpi-row", "aria-label": "ภาพรวมการเงิน 30 วัน", role: "group" });
   (async () => {
@@ -264,6 +264,34 @@ export async function financeView(ctx) {
       f.querySelector("input").onchange = t.querySelector("input").onchange = () => load().catch((e) => toast(e.message));
       await load();
       return card("ต้นทุนและกำไร", el("div", { class: "stack" }, el("div", { class: "row" }, f, t), box));
+    },
+    // Manual compensation records (the system never computes or deducts wages). Corrections are explicit reversal records, never edits.
+    async compensation() {
+      const [rows, techs] = await Promise.all([api("/compensation-records"), api("/technicians").catch(() => [])]);
+      const nameOf = Object.fromEntries(techs.map((x) => [x.id, x.name]));
+      const basis = { PER_JOB: "ต่องาน", HOURLY: "รายชั่วโมง", SALARY_ALLOCATION: "จัดสรรจากเงินเดือน", AGREED_AMOUNT: "ตามที่ตกลง", OTHER: "อื่น ๆ" };
+      const payee = { EMPLOYEE: "พนักงาน", PARTNER_PROVIDER: "พาร์ตเนอร์" };
+      const net = rows.filter((r) => r.kind !== "REVERSAL").reduce((a, r) => a + r.amount_satang, 0) - rows.filter((r) => r.kind === "REVERSAL").reduce((a, r) => a + r.amount_satang, 0);
+      const add = async () => {
+        const jobs = (await api("/jobs").catch(() => [])).filter((j) => j.state !== "CANCELLED").slice(0, 100);
+        const day = (j) => new Date(j.start_at).toLocaleDateString("th-TH", { timeZone: ctx.session.timezone, day: "numeric", month: "short" });
+        let m;
+        m = modal("บันทึกค่าตอบแทนช่าง", form([
+          select("ช่าง", "technician_id", techs.map((x) => ({ value: x.id, label: `${x.name}${x.employment_type === "partner" ? " (พาร์ตเนอร์)" : ""}` }))),
+          select("ฐานการคิด", "basis", Object.entries(basis).map(([value, label]) => ({ value, label }))),
+          field("จำนวนเงิน (บาท)", "amount", { inputmode: "decimal" }), field("วันที่เกิดรายการ", "incurred_on", { type: "date", value: new Date().toLocaleDateString("en-CA", { timeZone: ctx.session.timezone }) }),
+          select("งานที่เกี่ยวข้อง (ถ้ามี)", "job_id", [{ value: "", label: "— ไม่ผูกกับงาน —" }, ...jobs.map((j) => ({ value: j.id, label: `${day(j)} · ${j.customer_name}` }))], "", false), field("หมายเหตุ", "note", { required: false })],
+        async (d) => { const t = techs.find((x) => x.id === d.technician_id); await command("/compensation-records", { technician_id: d.technician_id, payee_kind: t?.employment_type === "partner" ? "PARTNER_PROVIDER" : "EMPLOYEE", basis: d.basis, amount_satang: toSatang(d.amount), incurred_on: d.incurred_on, ...(d.job_id ? { job_id: d.job_id } : {}), ...(d.note ? { note: d.note } : {}) }); m.close(); toast("บันทึกแล้ว"); refresh(); }, "บันทึก"));
+      };
+      const reverse = (r) => {
+        let m;
+        m = modal("กลับรายการค่าตอบแทน", form([field("จำนวนที่กลับ (บาท)", "amount", { inputmode: "decimal", value: (r.amount_satang / 100).toFixed(2) }), field("เหตุผล", "reason")],
+          async (d) => { await command(`/compensation-records/${r.id}/reverse`, { amount_satang: toSatang(d.amount), reason: d.reason }); m.close(); toast("กลับรายการแล้ว"); refresh(); }, "กลับรายการ"));
+      };
+      return card("ค่าตอบแทนช่าง (บันทึกด้วยมือ)", el("div", { class: "stack" },
+        el("p", { class: "hint" }, "ระบบไม่คำนวณหรือหักค่าแรงอัตโนมัติ รายการที่บันทึกแล้วแก้ไขไม่ได้ ใช้การกลับรายการเท่านั้น ยอดสุทธิใช้ในรายงานต้นทุนและกำไร"),
+        el("div", { class: "row spread" }, el("strong", {}, `ยอดสุทธิที่แสดง ${money(net)}`), techs.length ? button("＋ บันทึกค่าตอบแทน", add, "primary small") : el("small", { class: "hint" }, "ต้องใช้บัญชีเจ้าของหรือผู้ดูแลเพื่อเลือกช่าง")),
+        rows.length ? table(["วันที่", "ช่าง", "ประเภท", "ฐาน", "จำนวน", "หมายเหตุ", ""], rows.map((r) => [dayOf(r.incurred_on), nameOf[r.technician_id] || r.technician_id.slice(0, 8), payee[r.payee_kind] || r.payee_kind, basis[r.basis] || r.basis, (r.kind === "REVERSAL" ? "−" : "") + money(r.amount_satang), r.kind === "REVERSAL" ? `กลับรายการ: ${r.reason || ""}` : r.note || "-", r.kind === "REVERSAL" ? "" : button("กลับรายการ", () => reverse(r), "small ghost")])) : empty("ยังไม่มีบันทึกค่าตอบแทน", "บันทึกเมื่อจ่ายค่าแรงหรือส่วนแบ่งให้ช่าง เพื่อให้กำไรของงานสะท้อนต้นทุนจริง")));
     },
     async settings() {
       const s = await api("/finance-settings");

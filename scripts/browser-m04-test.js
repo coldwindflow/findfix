@@ -195,7 +195,7 @@ async function run() {
     await d.getByRole("button", { name: "บันทึก", exact: true }).click();
     await b.getByRole("button", { name: "ตั้งพื้นที่" }).click();
     d = dlg(b, "พื้นที่ให้บริการ");
-    await d.getByLabel("รหัสพื้นที่ คั่นด้วยจุลภาค (a-z, 0-9, -)").fill("bkk");
+    await d.getByLabel("พื้นที่อื่น (รหัส a-z, 0-9, - คั่นด้วยจุลภาค)").fill("bkk");
     await d.getByRole("button", { name: "บันทึก", exact: true }).click();
     await b.getByRole("button", { name: "โหมดรับงาน" }).click();
     d = dlg(b, "โหมดรับงาน");
