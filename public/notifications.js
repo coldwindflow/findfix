@@ -128,7 +128,7 @@ export async function notifications(ctx) {
   const refresh = () => ctx.navigate("notifications");
   const mine = await api("/notifications");
   root.append(el("h1", {}, "การแจ้งเตือน"), card("กล่องข้อความของฉัน", inbox(mine, refresh)));
-  if (role === "customer") root.append(await preferencesCard());
+  if (role === "customer") root.append(await preferencesCard().catch((e) => { if (e.code !== "CUSTOMER_PROFILE_REQUIRED") throw e; return card("การตั้งค่าการรับข้อความ", el("p", { class: "hint" }, "บันทึกข้อมูลติดต่อก่อน แล้วจึงตั้งค่าช่องทางรับข้อความได้")); }));
   if (staff) {
     const [channels, queue] = await Promise.all([api("/notification-channels"), api("/notifications?scope=tenant")]);
     root.append(queueCard(queue));

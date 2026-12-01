@@ -1,3 +1,4 @@
+import { th } from "./thai.js";
 export const el = (tag, attrs = {}, ...children) => {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -11,7 +12,7 @@ export const el = (tag, attrs = {}, ...children) => {
   for (const child of children.flat(Infinity)) {
     if (child !== null && child !== undefined)
       node.append(
-        child instanceof Node ? child : document.createTextNode(String(child)),
+        child instanceof Node ? child : document.createTextNode(typeof child === "string" ? th(child) : String(child)),
       );
   }
   return node;

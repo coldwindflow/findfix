@@ -62,7 +62,7 @@ async function run() {
   };
   // One screen: open it, run the screen-specific assertions, audit, check widths, store a screenshot.
   const screen = async (page, { label, product, name, expect }) => {
-    await nav(page, label);
+    try { await nav(page, label); } catch (e) { console.error(`SCREEN ${product}/${name} failed:`, (await page.locator("body").innerText()).slice(0, 500)); throw e; }
     if (expect) await expect(page);
     await a11y(page, `${product}/${name}`);
     await widths(page, `${product}/${name}`);
@@ -207,6 +207,23 @@ async function run() {
     await screen(c, { label: "งานบริการ", product: "marketplace", name: "bookings" });
     await screen(c, { label: "หลังการขาย", product: "marketplace", name: "after-sales" });
     await screen(c, { label: "เอกสารของฉัน", product: "marketplace", name: "documents" });
+    // ------------------------------------------------------------ Phase H (UI-FINAL): screens that had no journey coverage
+    step = "remaining screens";
+    for (const [label, product, name] of [["การเชื่อมต่อภายนอก", "business", "integrations"], ["หน้าร้านและแบรนด์", "business", "storefront"], ["เคลมและข้อร้องเรียน", "business", "claims"], ["การแจ้งเตือน", "business", "notifications"], ["คำขอจากองค์กร", "pro", "corporate"]])
+      await screen(b, { label, product, name });
+    await screen(t, { label: "ทักษะและทีมช่าง", product: "partner", name: "workforce-own" });
+    await screen(t, { label: "คลังและจัดซื้อ", product: "partner", name: "inventory" });
+    await screen(t, { label: "โปรไฟล์", product: "partner", name: "profile" });
+    await screen(t, { label: "หน้าแรกช่าง", product: "partner", name: "home" });
+    await screen(c, { label: "ข้อมูลและสถานที่", product: "marketplace", name: "locations" });
+    await screen(c, { label: "เคลมและข้อร้องเรียน", product: "marketplace", name: "claims" });
+    await screen(c, { label: "การแจ้งเตือน", product: "marketplace", name: "notifications" });
+    for (const [file, product, name, wait] of [["join.html", "public", "join", "main, #app"], ["track.html", "public", "track", "main, #app"], ["portal.html", "public", "portal", "main, #app"], ["platform.html", "platform", "login", "main, #app, form"]]) {
+      const pp = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "th-TH" });
+      pp.on("pageerror", (e) => errors.push(file + ": " + e.message));
+      await pp.goto(origin + "/" + file); await pp.locator(wait).first().waitFor(); await pp.waitForLoadState("networkidle");
+      await a11y(pp, product + "/" + name); await widths(pp, product + "/" + name); await shot(pp, product, name + ".png"); covered.push(product + "/" + name); await pp.close();
+    }
     assert.deepEqual(errors, [], "no console or page errors");
     fs.mkdirSync(path.join(dir, "reports"), { recursive: true });
     fs.writeFileSync(path.join(dir, "reports", "r3-accessibility.json"), JSON.stringify({ generated_for: "FINDFIX-UI-001-R3", note: "automated structural + WCAG contrast audit on synthetic data; not a manual screen-reader review", screens: covered, audits: audit }, null, 2));

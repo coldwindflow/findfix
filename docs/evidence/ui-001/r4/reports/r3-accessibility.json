@@ -30,7 +30,23 @@
     "marketplace/provider",
     "marketplace/bookings",
     "marketplace/after-sales",
-    "marketplace/documents"
+    "marketplace/documents",
+    "business/integrations",
+    "business/storefront",
+    "business/claims",
+    "business/notifications",
+    "pro/corporate",
+    "partner/workforce-own",
+    "partner/inventory",
+    "partner/profile",
+    "partner/home",
+    "marketplace/locations",
+    "marketplace/claims",
+    "marketplace/notifications",
+    "public/join",
+    "public/track",
+    "public/portal",
+    "platform/login"
   ],
   "audits": [
     {
@@ -177,6 +193,86 @@
       "page": "marketplace/documents",
       "issues": 0,
       "contrast_checked": 12
+    },
+    {
+      "page": "business/integrations",
+      "issues": 0,
+      "contrast_checked": 106
+    },
+    {
+      "page": "business/storefront",
+      "issues": 0,
+      "contrast_checked": 103
+    },
+    {
+      "page": "business/claims",
+      "issues": 0,
+      "contrast_checked": 66
+    },
+    {
+      "page": "business/notifications",
+      "issues": 0,
+      "contrast_checked": 123
+    },
+    {
+      "page": "pro/corporate",
+      "issues": 0,
+      "contrast_checked": 68
+    },
+    {
+      "page": "partner/workforce-own",
+      "issues": 0,
+      "contrast_checked": 13
+    },
+    {
+      "page": "partner/inventory",
+      "issues": 0,
+      "contrast_checked": 12
+    },
+    {
+      "page": "partner/profile",
+      "issues": 0,
+      "contrast_checked": 35
+    },
+    {
+      "page": "partner/home",
+      "issues": 0,
+      "contrast_checked": 40
+    },
+    {
+      "page": "marketplace/locations",
+      "issues": 0,
+      "contrast_checked": 21
+    },
+    {
+      "page": "marketplace/claims",
+      "issues": 0,
+      "contrast_checked": 13
+    },
+    {
+      "page": "marketplace/notifications",
+      "issues": 0,
+      "contrast_checked": 14
+    },
+    {
+      "page": "public/join",
+      "issues": 0,
+      "contrast_checked": 43
+    },
+    {
+      "page": "public/track",
+      "issues": 0,
+      "contrast_checked": 2
+    },
+    {
+      "page": "public/portal",
+      "issues": 0,
+      "contrast_checked": 7
+    },
+    {
+      "page": "platform/login",
+      "issues": 0,
+      "contrast_checked": 5
     }
   ]
 }

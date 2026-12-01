@@ -1,3 +1,4 @@
+import { th } from "./thai.js";
 import { regroup } from "./kit.js";
 // M05 Phase F (UI): service-level insights for the shop (dispatch, SLA, replacement, cancellation, claims, warranty). Every figure is computed from persisted records
 // and each section prints the definition it uses. A measurement the system does not record is shown as "not recorded", never as zero or an estimate.
@@ -42,7 +43,7 @@ export async function insightsView(ctx) {
   root.append(card("การยกเลิกและการส่งต่องาน", el("div", { class: "stack" },
     el("div", { class: "stats metrics" }, tile("งานที่ยกเลิก", String(a.cancellation.cancelled), `จาก ${a.cancellation.jobs} งาน`), tile("อัตรายกเลิก", pct(a.cancellation.cancellation_rate_bp)), tile("ส่งต่อเพื่อทดแทนฉุกเฉิน", String(a.replacement_and_transfer.emergency_replacements))),
     a.replacement_and_transfer.by_kind_reason_status.length ? list("การส่งต่อให้เครือข่าย", ["ชนิด", "เหตุผล", "สถานะ", "จำนวน"], a.replacement_and_transfer.by_kind_reason_status.map((r) => [r.kind, r.reason, r.status, r.n])) : el("p", { class: "hint" }, "ไม่มีการส่งต่องานในช่วงนี้"),
-    el("p", { class: "hint" }, a.cancellation.basis + " · " + a.replacement_and_transfer.basis))));
+    el("p", { class: "hint" }, th(a.cancellation.basis) + " · " + th(a.replacement_and_transfer.basis)))));
   root.append(card("เคลมและข้อร้องเรียน", el("div", { class: "stack" },
     el("div", { class: "stats metrics" }, tile("เรื่องที่แจ้ง", String(a.claims.filed))),
     a.claims.filed ? el("div", { class: "stack" }, list("ตามชนิด", ["ชนิด", "จำนวน"], kv(a.claims.by_type, claimType)), list("ตามสถานะ", ["สถานะ", "จำนวน"], kv(a.claims.by_status, claimStatus)),

@@ -1,3 +1,4 @@
+import { th } from "./thai.js";
 import { regroup } from "./kit.js";
 import { el, button, card, empty, select, table, field, money } from "./ui.js";
 import { api } from "./api.js";
@@ -55,7 +56,7 @@ export async function analyticsView(ctx) {
     el("div", { class: "stats metrics" },
       tile("งานในช่วงนี้", String(j.scheduled_in_period)), tile("เสร็จสิ้น", String(j.completed), `อัตราสำเร็จ ${pct(j.completion_rate_bp)}`),
       tile("ยกเลิก", String(j.cancelled), `อัตรายกเลิก ${pct(j.cancellation_rate_bp)}`), tile("การจองใหม่ที่ไม่ถูกยกเลิก", pct(a.bookings.conversion_bp), `${a.bookings.kept}/${a.bookings.created} การจอง`)),
-    el("p", { class: "hint" }, `${j.completion_basis} · ${j.cancellation_basis} · ${a.bookings.conversion_basis}`),
+    el("p", { class: "hint" }, `${th(j.completion_basis)} · ${th(j.cancellation_basis)} · ${th(a.bookings.conversion_basis)}`),
     j.scheduled_in_period ? table(["สถานะ", "จำนวนงาน"], Object.entries(j.by_state).map(([s, n]) => [stateName[s] || s, n])) : empty("ไม่มีงานในช่วงนี้", "ลองเลือกช่วงวันที่อื่น"))));
   root.append(card("ภาระงานช่าง (เวลาที่จองไว้)", a.technicians.length ? bars(a.technicians, (t) => `${t.name} (เสร็จ ${t.completed}/${t.jobs})`, (t) => t.booked_minutes, (v) => `${(v / 60).toFixed(1)} ชม.`) : empty("ยังไม่มีงานที่มอบหมายช่างในช่วงนี้", "")));
   root.append(card("บริการยอดนิยม", a.services.length ? table(["บริการ", "จำนวนงาน", "จำนวนหน่วย"], a.services.map((s) => [s.service, s.jobs, s.units])) : empty("ยังไม่มีข้อมูลบริการ", "")));

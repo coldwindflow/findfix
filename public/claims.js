@@ -36,7 +36,8 @@ const withAmount = (post) => (path, body) => post(path, body.amount !== undefine
 export async function claimsView(ctx) {
   const role = ctx.session.role, refresh = () => ctx.navigate("claims");
   const claims = await api("/claims");
-  const jobs = await api(role === "representative" ? "/rep/jobs" : "/jobs");
+  // a customer who has not saved contact details yet simply has no jobs to refer to (not an error)
+  const jobs = await api(role === "representative" ? "/rep/jobs" : "/jobs").catch((e) => (e.code === "CUSTOMER_PROFILE_REQUIRED" ? [] : Promise.reject(e)));
   const staff = ["owner", "admin", "dispatcher"].includes(role);
   const perms = { evidence: true, respond: staff, investigate: staff, resolve: ["owner", "admin"].includes(role), appeal: ["customer", "representative"].includes(role), decideAppeal: ["owner", "admin"].includes(role), close: ["owner", "admin"].includes(role) };
   const root = el("div", { class: "stack" }, el("h1", {}, ["customer", "representative"].includes(role) ? "แจ้งปัญหาและรีวิว" : "เคลมและข้อร้องเรียน"));
