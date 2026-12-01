@@ -1,0 +1,6 @@
+# SEC-FINAL-001 handoff (author's own agent: NOT an independent review)
+
+* `REPORT.md` — findings (no P0/P1; P2: CRM import, session cookie `Secure`, N0 database/signing-key isolation; P3: accountant payee selection, 200-empty on foreign ids, OTP lock-out/cap, `auth_limits` without RLS), what was verified, what was NOT verified. Severities are unchanged from the original report.
+* `probes/probe-{a,c,d,f,g}.test.js` — executable probes (synthetic data, disposable database). To run: copy them to `test/review/`, then `node --env-file=.env scripts/test-files.js test/review/probe-X.test.js` with `PORT`/`APP_ORIGIN` set to a free loopback port. Each prints `PROBE-OUTPUT` lines; a failed expectation is a finding.
+* `rc001-minimal-remediation.patch` — minimal prototype fixes for the CRM import (server-side validation, de-duplication, idempotency) and for the accountant payee list (`GET /api/compensation-records/payees`). Validated against `probe-a` and the existing cdp/costs/migration-tooling tests (25/25). **Not applied to the Release Candidate**; it is not reviewed and needs its own regression tests (probe-a A3–A5, B1) and an independent reviewer. The Secure-cookie and N0-isolation findings have no patch yet.
+* Contents were checked for secrets and personal data (none; synthetic addresses only).
