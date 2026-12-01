@@ -11,6 +11,8 @@ const { otp } = require("./integrations");
 
 // Anti-abuse limits are operational safeguards, not commercial policy.
 const IP_PER_HOUR = 20, CONTACT_PER_DAY = 5, MANAGE_PER_HOUR = 30;
+const APPLICANT_KINDS = ["TECHNICIAN", "BUSINESS", "CORPORATE_CUSTOMER", "CONSUMER"];
+const OTP_DAILY_CAP = () => { const n = Number(process.env.N0_OTP_DAILY_CAP); return Number.isInteger(n) && n >= 1 && n <= 100000 ? n : 300; };
 const SOURCE_KEYS = ["utm_source", "utm_medium", "utm_campaign", "variant"];
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const refCode = () => Array.from(crypto.randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
@@ -23,6 +25,15 @@ function normalizeContact(raw) {
   if (d.startsWith("66") && d.length >= 11) d = "0" + d.slice(2);
   if (/^0\d{8,9}$/.test(d)) return { kind: "PHONE", value: d };
   return null;
+}
+function clientKey(ip) {
+  let v = String(ip || "unknown").toLowerCase();
+  if (v.startsWith("::ffff:") && v.includes(".")) v = v.slice(7);
+  if (!v.includes(":")) return v;
+  const [head, tail = ""] = v.split("::");
+  const a = head ? head.split(":") : [], b = tail ? tail.split(":") : [];
+  const full = v.includes("::") ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b] : a;
+  return full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 const cleanSource = (s) => Object.fromEntries(SOURCE_KEYS.filter((k) => typeof s?.[k] === "string" && /^[A-Za-z0-9_.-]{1,40}$/.test(s[k])).map((k) => [k, s[k]]));
 const system = (c) => signedContext(c, {}, { kind: "system", scope: "waitlist" });
@@ -49,7 +60,7 @@ function installPublicWaitlist(app, db) {
       const open = await flag(c, "waitlist_collection_active"), n = await activeNotices(c);
       const reason = collectionBlocker(open, n);
       return !reason
-        ? { open: true, processing_notice: { version: n.WAITLIST_PROCESSING.version, body: n.WAITLIST_PROCESSING.body }, marketing_notice: n.WAITLIST_MARKETING ? { version: n.WAITLIST_MARKETING.version, body: n.WAITLIST_MARKETING.body } : null }
+        ? { open: true, applicant_kinds: APPLICANT_KINDS, contact_kinds: otp.contactKinds(), processing_notice: { version: n.WAITLIST_PROCESSING.version, body: n.WAITLIST_PROCESSING.body }, marketing_notice: n.WAITLIST_MARKETING ? { version: n.WAITLIST_MARKETING.version, body: n.WAITLIST_MARKETING.body } : null }
         : { open: false, reason };
     });
     res.json(out);
@@ -58,10 +69,10 @@ function installPublicWaitlist(app, db) {
     const b = req.body || {};
     // Honeypot: bots fill the hidden field; they receive the same success shape and nothing is stored.
     if (typeof b.website === "string" && b.website !== "") return res.status(202).json({ accepted: true });
-    await rateLimit(db.pool, b.challenge_id ? `waitlist:proof:${req.ip}` : `waitlist:ip:${req.ip}`, b.challenge_id ? MANAGE_PER_HOUR : IP_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
+    await rateLimit(db.pool, b.challenge_id ? `waitlist:proof:${clientKey(req.ip)}` : `waitlist:ip:${clientKey(req.ip)}`, b.challenge_id ? MANAGE_PER_HOUR : IP_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
     const contact = normalizeContact(b.contact);
     const kind = b.kind;
-    if (!["TECHNICIAN", "BUSINESS"].includes(kind) || !contact) fail(400, "INVALID_WAITLIST_ENTRY");
+    if (!APPLICANT_KINDS.includes(kind) || !contact) fail(400, "INVALID_WAITLIST_ENTRY");
     const name = text(b.name, 120);
     const province = b.province ? text(b.province, 60) : null, trade = b.trade ? text(b.trade, 60) : null;
     if (b.consent_processing !== true) fail(400, "CONSENT_REQUIRED");
@@ -72,11 +83,13 @@ function installPublicWaitlist(app, db) {
       const reason = collectionBlocker(await flag(c, "waitlist_collection_active"), n);
       if (reason) fail(reason === "COLLECTION_NOT_ACTIVE" ? 403 : reason === "CONTACT_HASH_KEY_REQUIRED" ? 503 : 409, reason);
       if (Number(b.notice_version) !== n.WAITLIST_PROCESSING.version) fail(409, "NOTICE_OUTDATED");
+      if (!otp.contactKinds().includes(contact.kind)) fail(400, "CONTACT_KIND_NOT_SUPPORTED");
       const marketing = b.consent_marketing === true;
       if (marketing && (!n.WAITLIST_MARKETING || Number(b.marketing_notice_version) !== n.WAITLIST_MARKETING.version)) fail(409, "NOTICE_OUTDATED");
       const cHash = idHash("WAITLIST:" + contact.kind, contact.value);
       if (!b.challenge_id) {
         await rateLimit(c, "waitlist:contact:" + cHash, CONTACT_PER_DAY, 86400, "TOO_MANY_REQUESTS");
+        await rateLimit(c, "waitlist:otp:global", OTP_DAILY_CAP(), 86400, "OTP_CAPACITY_REACHED");
         const id = crypto.randomUUID(), code = String(crypto.randomInt(1000000)).padStart(6, "0");
         await c.query("DELETE FROM waitlist_challenges WHERE expires_at<=now()");
         await c.query("INSERT INTO waitlist_challenges(id,contact_hash,code_hash) VALUES($1,$2,$3)", [id, cHash, idHash("WAITLIST_PROOF:" + id, code)]);
@@ -116,7 +129,7 @@ function installPublicWaitlist(app, db) {
   }));
   // Data-subject rights by manage code (no account, no email is sent).
   app.post("/api/public/waitlist/manage", wrap(async (req, res) => {
-    await rateLimit(db.pool, `waitlist:manage:${req.ip}`, MANAGE_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
+    await rateLimit(db.pool, `waitlist:manage:${clientKey(req.ip)}`, MANAGE_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
     const code = typeof req.body?.manage_code === "string" ? req.body.manage_code : "";
     const action = req.body?.action;
     if (!/^[A-Za-z0-9_-]{20,80}$/.test(code) || !["export", "withdraw_marketing", "grant_marketing", "delete"].includes(action)) fail(400, "INVALID_REQUEST");
@@ -199,6 +212,16 @@ function installPlatformAcquisition(proute, audit) {
     await client.query("INSERT INTO waitlist_events(entry_id,action,actor,actor_id,detail) VALUES($1,'status_changed','PLATFORM',$2,$3)", [r.rows[0].id, ctx.user_id, { status: req.body.status }]);
     return { id: r.rows[0].id, status: req.body.status };
   });
+  proute("post", "/api/platform/waitlist/export", write, async (client, req, ctx) => {
+    await needScope(client, S);
+    const kind = req.body.kind ? String(req.body.kind) : null;
+    if (kind && !APPLICANT_KINDS.includes(kind)) fail(400, "INVALID_KIND");
+    const rows = (await client.query(`SELECT e.id,e.kind,e.display_name,e.contact_kind,e.contact_value,e.province,e.trade,e.status,e.source,e.ref_code,e.created_at,
+        COALESCE((SELECT status='GRANTED' FROM waitlist_consents k WHERE k.entry_id=e.id AND k.purpose='WAITLIST_MARKETING' ORDER BY seq DESC LIMIT 1),false) AS marketing_consent
+      FROM waitlist_entries e WHERE e.erased_at IS NULL AND ($1::text IS NULL OR e.kind=$1) ORDER BY e.created_at LIMIT 5000`, [kind])).rows;
+    await audit(client, ctx, "waitlist.export", null, { count: rows.length, kind });
+    return { exported_at: new Date().toISOString(), count: rows.length, rows, note: "Contains personal data. Handle under the approved privacy notice and retention period." };
+  });
   // Erasure on a verified request (the subject's manage code is the normal route; this is for requests received another way).
   proute("post", "/api/platform/waitlist/:id/erase", write, async (client, req, ctx) => {
     await needScope(client, S);
@@ -236,10 +259,13 @@ function installPlatformAcquisition(proute, audit) {
       by_status: await q("SELECT status,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY 1"),
       by_source: await q("SELECT COALESCE(source->>'utm_source','(none)') AS utm_source,COALESCE(source->>'utm_campaign','(none)') AS utm_campaign,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1,2 ORDER BY n DESC,1,2 LIMIT 50"),
       by_day: await q("SELECT (created_at AT TIME ZONE 'UTC')::date::text AS day,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 60"),
+      by_trade: await q("SELECT COALESCE(lower(trim(trade)),'(none)') AS trade,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY n DESC,1 LIMIT 50"),
+      by_province: await q("SELECT COALESCE(trim(province),'(none)') AS province,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY n DESC,1 LIMIT 80"),
+      by_kind_trade: await q("SELECT kind,COALESCE(lower(trim(trade)),'(none)') AS trade,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1,2 ORDER BY n DESC,1,2 LIMIT 100"),
       referrals: (await q("SELECT count(*)::int n FROM waitlist_entries WHERE referred_by IS NOT NULL AND erased_at IS NULL"))[0].n,
       marketing_opt_in: (await q("SELECT count(*)::int n FROM waitlist_entries e WHERE erased_at IS NULL AND (SELECT status FROM waitlist_consents k WHERE k.entry_id=e.id AND k.purpose='WAITLIST_MARKETING' ORDER BY seq DESC LIMIT 1)='GRANTED'"))[0].n,
       definitions: "Counts of stored, non-erased entries (UTC days). Referrals count entries that arrived with another entry's code. Marketing opt-in is the current state of the separate optional consent. No conversion or forecast is computed.",
     };
   });
 }
-module.exports = { installPublicWaitlist, installPlatformAcquisition, normalizeContact };
+module.exports = { installPublicWaitlist, installPlatformAcquisition, normalizeContact, clientKey, APPLICANT_KINDS };

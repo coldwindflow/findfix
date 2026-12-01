@@ -66,11 +66,13 @@ async function rateLimit(db, key, max = 30, windowSeconds = 900, code = "TOO_MAN
   const r = await db.query(
     `INSERT INTO auth_limits(key_hash,expires_at) VALUES($1,now()+$2*interval '1 second')
     ON CONFLICT(key_hash) DO UPDATE SET attempts=CASE WHEN auth_limits.expires_at<now() THEN 1 ELSE auth_limits.attempts+1 END,
-    expires_at=CASE WHEN auth_limits.expires_at<now() THEN now()+$2*interval '1 second' ELSE auth_limits.expires_at END RETURNING attempts`,
+    expires_at=CASE WHEN auth_limits.expires_at<now() THEN now()+$2*interval '1 second' ELSE auth_limits.expires_at END RETURNING attempts,GREATEST(1,ceil(extract(epoch FROM expires_at-now())))::int AS retry_after`,
     [hash(key), windowSeconds],
   );
   if (Math.random() < 0.01) await db.query("DELETE FROM auth_limits WHERE expires_at<now()-interval '1 hour'");
-  if (r.rows[0].attempts > max) fail(429, code);
+  if (r.rows[0].attempts > max) {
+    try { fail(429, code); } catch (e) { e.retryAfter = r.rows[0].retry_after; throw e; }
+  }
 }
 async function context(client, req) {
   await signedContext(

@@ -1,0 +1,49 @@
+"use strict";
+// N0 pre-registration public edge. The ONLY routes this application defines are the three approved pre-registration endpoints and a liveness probe.
+// Tenant CRM, platform administration, Marketplace, payments, static application files and development tooling do not exist here (404), independent of any proxy rule.
+// The waitlist logic itself is the existing server/acquisition.js (OTP, consent, duplicate prevention, rate limits); nothing is duplicated.
+const express = require("express");
+const crypto = require("node:crypto");
+const { installPublicWaitlist } = require("./acquisition");
+
+// Approved external surface (mirrored in the website allowlist and docs/N0_PREREGISTRATION.md).
+const PUBLIC_ROUTES = [["GET", "/api/public/waitlist/config"], ["POST", "/api/public/waitlist"], ["POST", "/api/public/waitlist/manage"]];
+
+function createN0App(db, cfg, log = () => {}) {
+  const app = express();
+  app.disable("x-powered-by");
+  app.enable("case sensitive routing");
+  app.enable("strict routing");
+  app.set("trust proxy", cfg.trustProxy); // explicit addresses only (see n0-config); req.ip is the visitor only when the socket peer is a trusted proxy
+  app.use((req, res, next) => {
+    const id = crypto.randomUUID();
+    res.locals.requestId = id;
+    res.set({
+      "X-Request-Id": id,
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Cache-Control": "no-store",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    });
+    if (req.path === "/healthz" && req.method === "GET") return res.json({ status: "ok" });
+    if (req.headers.host !== new URL(cfg.origin).host) return res.status(403).json({ error: "HOST_REJECTED", request_id: id });
+    if (!["GET", "HEAD"].includes(req.method) && (req.headers.origin !== cfg.origin || !req.is("application/json"))) return res.status(403).json({ error: "ORIGIN_OR_CONTENT_TYPE_REJECTED", request_id: id });
+    next();
+  });
+  app.use(express.json({ limit: "16kb", strict: true }));
+  installPublicWaitlist(app, db);
+  app.use((req, res) => res.status(404).json({ error: "NOT_FOUND", request_id: res.locals.requestId }));
+  app.use((err, req, res, next) => {
+    let status = Number.isInteger(err.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+    let code = status < 500 ? err.code || "BAD_REQUEST" : "INTERNAL_ERROR";
+    if (err.type === "entity.parse.failed") { status = 400; code = "INVALID_JSON"; }
+    if (err.type === "entity.too.large") { status = 413; code = "PAYLOAD_TOO_LARGE"; }
+    if (status === 500 && err.status === 503) { status = 503; code = err.code; }
+    if (status === 500 && err.code === "23514") { status = 400; code = "INVALID_WAITLIST_ENTRY"; }
+    if (status === 429 && Number.isInteger(err.retryAfter)) res.set("Retry-After", String(err.retryAfter));
+    // Redacted: never the body, the contact, the OTP or the message of the underlying error.
+    if (status >= 500) log("error", "request failed", { id: res.locals.requestId, method: req.method, route: req.route?.path || "unmatched", code: err.code || err.name });
+    res.status(status).json({ error: code, request_id: res.locals.requestId });
+  });
+  return app;
+}
+module.exports = { createN0App, PUBLIC_ROUTES };

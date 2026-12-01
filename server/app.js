@@ -181,6 +181,7 @@ function createApp(db, config, dependencies = {}) {
       status = 400;
       code = "INVALID_JSON";
     }
+    if (status === 429 && Number.isInteger(err.retryAfter)) res.set("Retry-After", String(err.retryAfter));
     res.status(status).json({ error: code });
   });
   return app;

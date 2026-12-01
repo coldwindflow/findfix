@@ -37,6 +37,8 @@ const otp = {
   register(adapter) { if (typeof adapter?.send !== "function") throw new Error("Invalid OTP adapter"); otpAdapter = adapter; },
   clear() { otpAdapter = null; },
   state() { return otpAdapter ? { state: "ready", adapter: otpAdapter.name || "custom" } : { state: "not_configured", reason: "No OTP provider is selected or approved" }; },
+  // Contact kinds the active adapter can verify; a custom adapter that does not say otherwise is assumed to handle both.
+  contactKinds() { return otpAdapter ? (otpAdapter.contact_kinds || ["EMAIL", "PHONE"]) : []; },
   async send(args) { if (!otpAdapter) fail(409, "OTP_PROVIDER_NOT_CONFIGURED"); return otpAdapter.send(args); },
 };
 // --- identity verification boundary (providers): reported honestly as inactive until a provider and an approved process exist ---
