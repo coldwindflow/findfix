@@ -91,3 +91,28 @@ Not available and why (exact dependencies):
 6. **Service photography for categories**: original category illustrations are used and labelled as illustrations; provider photos come only from the moderated portfolio. No external images are hot-linked.
 7. **Secure tracking links, repeat booking, documents and warranty for network jobs**: those exist for tenant jobs (OWN and tenant-scheduled) but are not exposed to a network consumer; claims are reachable through the network portal.
 8. **Entry points**: the page is not linked from the tenant apps or the public website; linking it is a release decision.
+
+## FINDFIX-MP-002: Marketplace service lifecycle (supersedes the "Not available" list of MP-001 where noted)
+
+New in this round (migration 054, backward compatible, nothing published by default; rollback in migrations/rollback/054):
+
+| Capability | Where | Classification |
+|---|---|---|
+| Tenant-configurable service publication and booking mode (INSTANT_BOOKING, REQUEST_QUOTATION, BOTH), category and headline per service | Business app, บริการและราคา, tab Marketplace; `GET/PUT /api/marketplace/services` | **COMPLETE** |
+| Public service listing (published services only, opaque ids, no tenant ids) | `GET /api/public/providers/:slug/services`; provider profile tab "บริการที่เปิดจอง" | **COMPLETE** |
+| Instant booking: availability, authoritative price and duration, address, contact, confirmation | `POST /api/consumer/instant/availability`, `/instant/book`; `#/book/:slug/:service` | **COMPLETE** |
+| Customer favourites (private, persistent) | `/api/consumer/favorites`; heart on cards and profile; list on the account page | **COMPLETE** |
+| Customer lifecycle after an instant booking (my bookings, job status, secure tracking, documents, warranty, claims, notifications, repeat booking) | the existing tenant customer app: the consumer becomes a scoped CUSTOMER of that provider and signs in at `/` with the same e-mail and password | **COMPLETE by reuse** (no new auth code) |
+
+How the existing engines are reused: availability is `availabilityFor`; the quote fingerprint, after-hours fee, slot candidates, collision protection and tenant calendar lock are `createBooking` under `calendarLock`; replay protection is the existing `idempotent`. The only change inside the booking engine is that trusted server code (never the request body) may pass the acquisition channel for a customer context. The job gets source MARKETPLACE; engagement, award, responsibility snapshots and job lineage are the quotation flow's own records, so attribution is identical in both paths and nothing is OWN.
+
+Security-sensitive changes to include in the independent review scope: migration 054 policies (`memberships_marketplace_insert`, `marketplace_instant_lineage`, `marketplace_instant_link`, `marketplace_helper` on tenant_channels / consumer_favorites / marketplace_services, `consumer_favorites own`), the SECURITY DEFINER functions `marketplace_tenant_open`, `marketplace_public_services`, `marketplace_booking_target`, `marketplace_favorites`, the new signed-context scope `marketplace-member`, and server/marketplace.js (context switching inside one transaction).
+
+Still NOT done in MP-002 (exact reasons):
+
+1. **Targeted request to one provider and structured request fields (equipment type, capacity, variants)**: needs a change to the quotation data model (`service_requests`) and a decision on how eligible providers are notified. Not started to avoid a second request engine. Service variants, equipment and dynamic duration already work in the tenant booking engine; instant booking currently supports quantity only because the published service is one catalogue line.
+2. **Published individual review texts and review eligibility rules**: the public projection still exposes count and average only. Publishing texts needs a disclosure policy (customer identity, moderation workflow). Reviews remain tied to completed engagements by the existing flow.
+3. **Provider and service comparison view beyond quotation comparison**: the quotation comparison exists; a side-by-side comparison of published instant prices across providers was not built.
+4. **Marketplace-native documents, warranty, claims and tracking screens inside /marketplace.html**: they are reached through the existing tenant customer app (same e-mail and password) and the network portal for claims; no duplicate screens were built.
+5. **Real payments and fee policy**: untouched and closed.
+6. **Service imagery from providers**: unchanged (moderated portfolio only; category illustrations are labelled as illustrations).

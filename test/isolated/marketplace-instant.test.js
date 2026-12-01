@@ -6,7 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { Client } = require("pg");
-const { harness } = require("./helpers");
+const { harness } = require("../integration/helpers");
 const { seedMarketplace, PASSWORD, NET } = require("../../scripts/lib/mp-fixture");
 
 const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });

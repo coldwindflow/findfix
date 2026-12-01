@@ -10,3 +10,4 @@ DROP FUNCTION IF EXISTS public.marketplace_tenant_open(uuid);
 DROP POLICY IF EXISTS marketplace_helper ON tenant_channels;
 REVOKE SELECT ON tenant_channels FROM findfix_authz;
 DROP TABLE IF EXISTS marketplace_services;
+DELETE FROM schema_migrations WHERE name='054_marketplace_services.sql';
