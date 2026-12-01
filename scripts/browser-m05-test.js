@@ -342,7 +342,7 @@ async function run() {
     await p.getByText("แจ้งเตือนงานค้างรายกิจการ").first().waitFor();
     await a11y(p, "platform-worker");
     await tab(p, "การเชื่อมต่อภายนอก");
-    await p.getByText("No provider is selected or approved", { exact: false }).first().waitFor();
+    await p.getByText("ยังไม่ได้เลือกหรืออนุมัติผู้ให้บริการ", { exact: false }).first().waitFor();
     await a11y(p, "platform-integrations");
     await tab(p, "ภาพรวมแพลตฟอร์ม");
     await p.getByText("Aggregates only", { exact: false }).first().waitFor();
