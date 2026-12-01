@@ -14,6 +14,7 @@ if (process.env.RESOLVE_VIA) {
   const hosts = [...new Set([process.env.BASE, process.env.WWW].filter(Boolean).map((u) => new URL(u).hostname))];
   const ip = Object.fromEntries(await Promise.all(hosts.map(async (h) => [h, (await r.resolve4(h))[0]])));
   console.log('  resolved via ' + process.env.RESOLVE_VIA + ': ' + JSON.stringify(ip));
+  console.log('  NOTE: forced resolution proves the ORIGIN works, NOT that real devices can reach the domain — use `npm run check:public-access` (no overrides, external networks) as accessibility evidence.');
   setGlobalDispatcher(new Agent({ connect: { lookup: (h, o, cb) => (ip[h] ? (o?.all ? cb(null, [{ address: ip[h], family: 4 }]) : cb(null, ip[h], 4)) : import('node:dns').then((d) => d.lookup(h, o, cb))) } }));
   chromeArgs.push('--host-resolver-rules=' + Object.entries(ip).map(([h, a]) => `MAP ${h} ${a}`).join(', '));
 }

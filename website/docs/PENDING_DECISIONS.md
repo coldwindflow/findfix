@@ -9,6 +9,22 @@ Run `npm run release:check` for the live list; production build refuses until it
 - Performance: still DEFERRED / UNVERIFIED (PSI keyless quota exhausted; no key; no repo for CI). N0 and full still require isolated evidence.
 - Gate flags in `src/config/release.mjs`: all false.
 
+## INCIDENT — "findfix.net not reachable from a real device / ChatGPT" (2026-12-02, reopened deployment)
+| Question | Finding (evidence) |
+|---|---|
+| Registrar / delegation | Registered 2026-12-01 16:00 UTC at Cloudflare Registrar; registry (RDAP) lists dax/gracie.ns.cloudflare.com; no clientHold/serverHold; zone active, not paused, Free plan |
+| DNSSEC / DS | Unsigned delegation (RDAP `delegationSigned:false`, no DS at the parent) → no DS mismatch possible |
+| Apex + www records | A and AAAA present on both; authoritative, system resolver (home router), Cloudflare, Google and Quad9 all return the same Cloudflare anycast sets (identical on re-query) |
+| Workers custom domains | `findfix.net` → findfix-site and `www.findfix.net` → findfix-www-redirect: enabled, certificates present; apex cert Google Trust Services WE1 (valid to 2027-03-01); TLS 1.2, TLS 1.3 and HTTP/1.1 all 200 |
+| IPv4 / IPv6 | IPv4 200 with default DNS. IPv6: **this development machine has no working IPv6 at all** (Google and Cloudflare IPv6 endpoints also time out) so its IPv6 failure is local; from Thai probes IPv6-only HTTPS is 200 (12/12) |
+| Plain requests, no overrides | curl and Node through the system resolver: apex 200, www 301 → apex, http 301 → https |
+| Independent networks | Globalping probes using their own resolvers: Thailand IPv4 12/12 and IPv6 12/12 (AIS fibre, AIS/AWN mobile, True, KeFF, Siamdata…), eyeball ISPs worldwide 11/12; Thai ISP resolvers all NOERROR with the A record. Crawler identities (ChatGPT-User, OAI-SearchBot, GPTBot) get 200 |
+| **Root cause (most probable, NOT proven for the Founder's device)** | **Negative DNS caching.** Until ≈20:15 UTC the zone had no A/AAAA records for the apex or www (they were created when the Worker custom domains were attached). Resolvers cache that "no data" answer for the SOA minimum, **1800 s**. Direct evidence of the mechanism: this machine's own router resolver returned **IPv6 only, then not-found** for the apex right after the records existed, because I had queried the apex early (before records) — then it recovered by itself. A device, ISP resolver or the AI fetcher that looked the name up in that window sees a failure until its cache expires; some ISP resolvers keep negative answers longer |
+| What was wrong in my earlier report | I called the site "live" on the basis of a smoke test that **forced DNS through 1.1.1.1** — that bypassed exactly the layer that failed. The check script now refuses to treat forced resolution as accessibility evidence |
+| Applied fix | No site or DNS change was needed (nothing was broken at the time of testing). Added `npm run check:public-access` (no overrides + external networks) and a warning in `smoke:public`. All services unchanged: registration closed, `/api/*` 404, no Core service, no CWF/AEON resource touched |
+| Not verifiable from here | The Founder's device and network; ChatGPT's fetcher (its IPs, and any Cloudflare bot/AI-crawler setting on the zone — the available token cannot read zone security settings); Google Safe Browsing (lookup blocked by Google's bot check) |
+| If it still fails for the Founder | Send: the exact browser error text (e.g. ERR_NAME_NOT_RESOLVED / ERR_CONNECTION_TIMED_OUT / certificate warning), which network (Wi-Fi/mobile carrier), the time, and the result of opening the same URL on mobile data. Quick fixes: flush the device DNS cache (Windows `ipconfig /flushdns`; phone: toggle airplane mode), or set the device DNS to 1.1.1.1. For ChatGPT: Cloudflare dashboard → Security → Bots / AI Crawl Control — confirm AI crawlers are not blocked for findfix.net (Founder-side setting) |
+
 ## LIVE — 2026-12-02 · https://findfix.net · informational profile · commit `3b7950f`
 | Item | Status | Evidence |
 |---|---|---|
@@ -17,7 +33,8 @@ Run `npm run release:check` for the live list; production build refuses until it
 | DNS | apex + www created by Cloudflare for the custom domains; no other record touched (the account's other zones untouched) | 1.1.1.1: findfix.net → 104.21.33.43 / 172.67.141.41 |
 | TLS | certificate `findfix.net`, `*.findfix.net`; HSTS `max-age=31536000` (no includeSubDomains) | smoke |
 | Redirects | http → https 301 (site Worker script); www → apex 301, path + query kept | smoke |
-| Public smoke | **74/74 PASSED** — all 16 public pages × mobile + desktop: 200, no console/CSP errors, no dev data, no overflow; robots/sitemap public pages only; 13 internal/dev paths 404; registration closed; all internal links 200 | `RESOLVE_VIA=1.1.1.1 BASE=https://findfix.net WWW=https://www.findfix.net npm run smoke:public` |
+| Public smoke (origin) | 74/74 — all 16 public pages × mobile + desktop … **this run forced DNS through 1.1.1.1, so it proves the origin only, not public reachability** (see the incident below). Re-run without overrides: `BASE=https://findfix.net WWW=https://www.findfix.net npm run smoke:public` | smoke |
+| **Public accessibility** | `npm run check:public-access` — **31/31 PASSED** on 2026-12-02 ≈04:10 ICT: registry, DNSSEC, authoritative + system + 1.1.1.1/8.8.8.8/9.9.9.9 (A and AAAA), plain HTTPS/redirects through the system resolver, and independent networks (12/12 Thai probes IPv4, 12/12 IPv6, 11/12 consumer ISPs worldwide; the one failure is TELUS Canada's own resolver REFUSED) | `tests/public-access.mjs` |
 | Third-party scripts | none. Cloudflare's automatic Web Analytics injection was found live and stopped (`Cache-Control: no-transform` on HTML); it had been blocked by CSP before | smoke: 0 CSP errors |
 | Registration / OTP / Marketplace / payments / Core | disabled: `/register` closed by build, no API on this origin (`/api/*` 404), no Core service deployed | smoke |
 | **Performance** | **DEFERRED / UNVERIFIED** (Founder decision 2026-12-02, informational only). PSI keyless quota 429 again after deployment. N0 and full still require isolated evidence | `npm run perf:isolated -- https://findfix.net` with `PSI_API_KEY` or `%USERPROFILE%\.findfix\psi-api-key` |

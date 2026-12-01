@@ -49,7 +49,7 @@ Layers that refuse everything else: (1) the site Worker's three-route allowlist 
 - **auth_limits** rows (hashed keys) may persist for days at low traffic.
 
 ## 4. Verification after step 12 (first real use is the Founder's own mailbox)
-`/api/public/waitlist/config` → `open:true`, 4 kinds, `contact_kinds:["EMAIL"]` · register with a Founder-owned address, receive the code, finish, export, delete · two different client IPs get separate rate-limit buckets (§2.1) · tunnel hostname without Access token → refused · every non-allowlisted path → 404 · `smoke:public` on findfix.net.
+`/api/public/waitlist/config` → `open:true`, 4 kinds, `contact_kinds:["EMAIL"]` · register with a Founder-owned address, receive the code, finish, export, delete · two different client IPs get separate rate-limit buckets (§2.1) · tunnel hostname without Access token → refused · every non-allowlisted path → 404 · `npm run check:public-access` and `smoke:public` on findfix.net (no DNS overrides; forced resolution is not evidence of public access).
 
 ## 5. Kill switch and rollback
 - **Stop collecting at once:** Core owner sets `waitlist_collection_active=false` (open challenges are deleted); the site then shows the closed state with no deploy. Second layer: set `N0_ENABLED="false"` (or deploy the informational build).

@@ -13,7 +13,13 @@ for (const [name, vp] of [['desktop', { viewport: { width: 1440, height: 900 } }
   for (const p of ['/', '/register', '/pay']) {
     const page = await ctx.newPage();
     await page.goto(base + p, { waitUntil: 'networkidle' });
-    await page.screenshot({ path: `${out}${name}${p === '/' ? '-home' : p.replace('/', '-')}.png`, fullPage: p !== '/' ? false : true });
+    // scroll through the page like a visitor so scroll-triggered sections are revealed before the capture
+    await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 500) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); });
+    await page.waitForTimeout(400);
+    // viewport shots as a visitor sees them (a one-shot full-page grab leaves scroll-revealed sections blank — a capture artifact, verified: 23/23 revealed)
+    const slug = p === '/' ? '-home' : p.replace('/', '-');
+    await page.screenshot({ path: `${out}${name}${slug}.png` });
+    if (p === '/') for (const [tag, frac] of [['mid', 0.4], ['bottom', 0.75]]) { await page.evaluate(async (f) => { const y = Math.floor(document.body.scrollHeight * f); for (let s = 0; s <= y; s += 400) { window.scrollTo(0, s); await new Promise((r) => setTimeout(r, 60)); } }, frac); await page.waitForTimeout(700); await page.screenshot({ path: `${out}${name}${slug}-${tag}.png` }); }
     await page.close();
   }
   await ctx.close();
