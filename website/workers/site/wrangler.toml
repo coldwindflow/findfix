@@ -1,0 +1,16 @@
+# FINDFIX-PUBLIC-LAUNCH-001: the informational website on findfix.net as Workers static assets (free plan) with a minimal http → https redirect script.
+# Serves the production build in website/dist (build:production, profile informational) with its _headers file.
+# The custom domain makes Cloudflare create the DNS record and certificate for findfix.net (no other record is touched).
+# Deploy from this folder: npx wrangler@4 deploy   ·   rollback: npx wrangler@4 rollback   ·   versions: npx wrangler@4 deployments list
+name = "findfix-site"
+main = "index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+routes = [{ pattern = "findfix.net", custom_domain = true }]
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+run_worker_first = true # the script runs first only to redirect http → https (Workers free plan: 100k requests/day)
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"

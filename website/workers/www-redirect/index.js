@@ -1,4 +1,4 @@
-// www.findfix.net → https://findfix.net, path and query kept (301). Bound ONLY to the route www.findfix.net/* (wrangler.toml),
+// www.findfix.net → https://findfix.net, path and query kept (301). Bound ONLY to the custom domain www.findfix.net (wrangler.toml),
 // so it never runs for findfix.net itself. No storage, no logging of requests, no secrets.
 export default {
   fetch(request) {

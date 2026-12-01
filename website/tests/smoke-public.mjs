@@ -3,6 +3,20 @@
 // Checks: HTTPS + redirects (when BASE is https), every public page 200 without console/CSP errors, security headers,
 // robots/sitemap, registration closed, internal routes unreachable, no development/test data, no broken internal links.
 import { chromium } from 'playwright';
+import { Agent, setGlobalDispatcher, fetch } from 'undici';
+import { Resolver } from 'node:dns/promises';
+
+// RESOLVE_VIA=1.1.1.1 — resolve the site's hostnames through that PUBLIC resolver (fetch and Chromium), e.g. while the local
+// network's resolver still holds a negative cache from before the records existed. The certificate and Host/SNI are unchanged.
+const chromeArgs = [];
+if (process.env.RESOLVE_VIA) {
+  const r = new Resolver(); r.setServers([process.env.RESOLVE_VIA]);
+  const hosts = [...new Set([process.env.BASE, process.env.WWW].filter(Boolean).map((u) => new URL(u).hostname))];
+  const ip = Object.fromEntries(await Promise.all(hosts.map(async (h) => [h, (await r.resolve4(h))[0]])));
+  console.log('  resolved via ' + process.env.RESOLVE_VIA + ': ' + JSON.stringify(ip));
+  setGlobalDispatcher(new Agent({ connect: { lookup: (h, o, cb) => (ip[h] ? (o?.all ? cb(null, [{ address: ip[h], family: 4 }]) : cb(null, ip[h], 4)) : import('node:dns').then((d) => d.lookup(h, o, cb))) } }));
+  chromeArgs.push('--host-resolver-rules=' + Object.entries(ip).map(([h, a]) => `MAP ${h} ${a}`).join(', '));
+}
 
 const base = (process.env.BASE || 'https://findfix.net').replace(/\/$/, '');
 const www = process.env.WWW;
@@ -30,7 +44,7 @@ const sm = await get(base + '/sitemap-0.xml'); const smText = sm.status === 200 
 ok(sm.status === 200 && smText.includes(`<loc>${site}/</loc>`) && !smText.includes('/register/manage'), 'sitemap lists public pages only');
 for (const p of INTERNAL) { const r = await get(base + p); ok(r.status === 404, `internal/dev path ${p} → ${r.status}`); }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: chromeArgs });
 const seen = new Set(); const links = new Set();
 for (const vp of [{ width: 390, height: 844, isMobile: true, hasTouch: true }, { width: 1440, height: 900 }]) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.isMobile, hasTouch: vp.hasTouch, locale: 'th-TH' });

@@ -1,6 +1,6 @@
-# FINDFIX-PUBLIC-LAUNCH-001: www → apex redirect (Workers free plan). Deploy: npx wrangler@4 deploy (from this folder)
+# FINDFIX-PUBLIC-LAUNCH-001: www.findfix.net → https://findfix.net (Workers free plan; custom domain, Cloudflare manages its DNS record). Deploy: npx wrangler@4 deploy
 name = "findfix-www-redirect"
 main = "index.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
-routes = [{ pattern = "www.findfix.net/*", zone_name = "findfix.net" }]
+routes = [{ pattern = "www.findfix.net", custom_domain = true }]
