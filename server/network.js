@@ -310,7 +310,7 @@ function installNetwork(app, db, route) {
     if (target) await client.query("SELECT public.marketplace_notify_targeted($1)", [r.rows[0].id]); // IN_APP only; nothing is sent outside the platform
     return r.rows[0];
   });
-  net("get", "/api/consumer/requests", async (client) => (await client.query("SELECT r.id,r.channel,r.title,r.region_code,r.status,r.expires_at,r.created_at,(SELECT count(*)::int FROM provider_quotations q WHERE q.request_id=r.id AND q.status='SUBMITTED') AS quotations FROM service_requests r ORDER BY r.created_at DESC LIMIT 100")).rows);
+  net("get", "/api/consumer/requests", async (client) => (await client.query("SELECT r.id,r.channel,r.request_mode,r.requirements,r.title,r.region_code,r.status,r.expires_at,r.created_at,(SELECT count(*)::int FROM provider_quotations q WHERE q.request_id=r.id AND q.status='SUBMITTED') AS quotations FROM service_requests r ORDER BY r.created_at DESC LIMIT 100")).rows);
   net("post", "/api/consumer/requests/:id/cancel", async (client, req) => {
     const r = await client.query("UPDATE service_requests SET status='CANCELLED',version=version+1 WHERE id=$1 AND status='OPEN' RETURNING id", [uuid(req.params.id)]);
     if (!r.rowCount) fail(409, "REQUEST_STATE_INVALID");

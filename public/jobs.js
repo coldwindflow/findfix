@@ -857,7 +857,7 @@ function ticketBlock(job, ctx) {
     try {
       const t = await api(`/jobs/${job.id}/ticket`);
       const link = el("input", { readonly: true, value: t.tracking_url || "", "aria-label": "ลิงก์ติดตามงาน", class: "tracking-url" });
-      box.replaceChildren(
+      box.replaceChildren(...[
         el("strong", {}, `ตั๋วนัดหมาย · หมายเลขอ้างอิง ${t.reference}`),
         t.tracking_url
           ? el("div", { class: "stack" }, link, el("div", { class: "row" },
@@ -866,7 +866,7 @@ function ticketBlock(job, ctx) {
           : el("p", { class: "hint" }, t.tracking_enabled ? "ลิงก์ติดตามถูกเพิกถอนหรือหมดอายุแล้ว" : "ยังไม่ได้เปิดใช้ลิงก์ติดตามงาน"),
         staff && t.tracking_enabled ? button(t.tracking_url ? "ออกลิงก์ใหม่" : "ออกลิงก์ติดตามใหม่", async () => { await post(`/jobs/${job.id}/tracking-link`, { action: "issue" }); toast("ออกลิงก์ใหม่แล้ว ลิงก์เดิมใช้ไม่ได้"); await draw(); }, "small") : null,
         button("พิมพ์ / บันทึกเป็น PDF", () => window.print(), "ghost small no-print"),
-      );
+      ].filter(Boolean));
     } catch (e) {
       box.replaceChildren(el("p", { class: "error", role: "alert" }, e.message));
     }

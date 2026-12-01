@@ -1803,7 +1803,7 @@ body.mp { background: var(--bg, #f8f9fb); }
 .mp-links a[aria-current="true"] { background: #e8f1ff; }
 .mp-main { width: 100%; max-width: 1100px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-left)) calc(96px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 16px; align-content: start; min-width: 0; }
 .mp-main > .stack { display: grid; gap: 16px; min-width: 0; }
-.mp-bottom { position: fixed; inset: auto 0 0; z-index: 8; display: grid; grid-template-columns: repeat(3, 1fr); background: #fff; border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -4px 18px #06234d12; }
+.mp-bottom { position: fixed; inset: auto 0 0; z-index: 8; display: grid; grid-template-columns: repeat(5, 1fr); background: #fff; border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -4px 18px #06234d12; }
 .mp-bottom a { display: grid; justify-items: center; gap: 2px; min-height: 56px; align-content: center; color: var(--navy); text-decoration: none; font-size: 12px; border-radius: 12px; }
 .mp-bottom a[aria-current="true"] { background: #eaf2ff; color: #104b99; font-weight: 700; }
 .mp-bottom svg { width: 24px; height: 24px; }
@@ -1873,3 +1873,34 @@ body.mp { background: var(--bg, #f8f9fb); }
 .mp-summary { padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
 .mp-main .form > *, .mp-main .stack > *, .mp-main .form-grid > * { min-width: 0; }
 .mp-main .date-strip { max-width: 100%; }
+
+/* FINDFIX-MP-003: comparison, structured request, embedded customer views, reviews, owner attribute editor */
+.mp-bottom a { font-size: 11px; text-align: center; }
+.mp-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.mp-note { margin: 0; padding: 10px 14px; border-radius: 12px; background: #eef5ff; color: #12396f; font-size: 14px; }
+.mp-cmp { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: stretch; }
+.mp-cmp-card { display: grid; align-content: start; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: 0 1px 2px rgba(16, 37, 66, .04); }
+.mp-cmp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mp-cmp-name { font-weight: 700; color: var(--navy); text-decoration: none; }
+.mp-cmp-svc { font-size: 17px; }
+.mp-cmp-scope { margin: 0; color: var(--text-2); }
+.mp-cmp-price { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mp-cmp-amount { font-size: 22px; font-weight: 800; color: var(--navy); }
+.mp-cmp-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
+.mp-cmp-facts dt { color: var(--text-2); }
+.mp-cmp-facts dd { margin: 0; overflow-wrap: anywhere; }
+.mp-modes { border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; display: grid; gap: 8px; }
+.mp-modes legend, .mp-attrs legend { font-weight: 700; padding: 0 6px; }
+.mp-modes .check span { display: grid; gap: 2px; }
+.mp-attrs { border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; display: grid; gap: 10px; }
+.mp-embed { min-width: 0; }
+.mp-embed .tabs, .mp-embed .tabbar { max-width: 100%; }
+.mp-main .tabbar { overflow-x: auto; }
+.mp-reviews { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.mp-review { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.mp-review p { margin: 6px 0 0; }
+.mp-review-form { padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.mk-attrs { padding: 12px; border: 1px dashed var(--line); border-radius: 14px; }
+.mk-attr { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.mp-groups a, .mp-groups a:hover { text-decoration: none; color: inherit; }
+.mp-groups .mk-link > span:nth-child(2) small { display: block; font-weight: 400; color: var(--text-2); }

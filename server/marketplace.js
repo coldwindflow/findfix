@@ -119,7 +119,7 @@ function installMarketplace(app, db, route) {
     const group = String(req.query.group || "").slice(0, 60);
     if (!group) fail(400, "GROUP_REQUIRED");
     return { group, rows: await q1("SELECT public.marketplace_compare($1,$2) AS v", [group, req.query.region ? String(req.query.region).slice(0, 40) : null]),
-      note: "Only services that providers declared as the same configuration are compared. A price is shown only when the provider states one; quotation-only services carry no price." };
+      note: "เปรียบเทียบเฉพาะบริการที่ผู้ให้บริการระบุว่าเป็นรูปแบบเดียวกัน ราคาที่แสดงเป็นราคาที่ผู้ให้บริการแจ้งเอง บริการที่ต้องขอใบเสนอราคาจะไม่แสดงราคา" };
   });
   pub("/api/public/providers/:slug/reviews", async (req) => ({ reviews: await q1("SELECT public.marketplace_public_reviews($1,20) AS v", [String(req.params.slug).slice(0, 60)]) }));
 

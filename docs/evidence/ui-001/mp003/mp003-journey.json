@@ -1,0 +1,86 @@
+{
+  "generated_for": "FINDFIX-MP-003",
+  "note": "synthetic database; automated checks only",
+  "audits": [
+    {
+      "page": "owner marketplace form editor",
+      "issues": 0
+    },
+    {
+      "page": "marketplace home with comparison and results",
+      "issues": 0
+    },
+    {
+      "page": "service comparison",
+      "issues": 0
+    },
+    {
+      "page": "service comparison desktop",
+      "issues": 0
+    },
+    {
+      "page": "provider profile with services",
+      "issues": 0
+    },
+    {
+      "page": "targeted quotation request",
+      "issues": 0
+    },
+    {
+      "page": "open quotation request",
+      "issues": 0
+    },
+    {
+      "page": "instant booking",
+      "issues": 0
+    },
+    {
+      "page": "booking confirmation",
+      "issues": 0
+    },
+    {
+      "page": "my work providers",
+      "issues": 0
+    },
+    {
+      "page": "my bookings",
+      "issues": 0
+    },
+    {
+      "page": "public tracking",
+      "issues": 0
+    },
+    {
+      "page": "my work: เอกสาร",
+      "issues": 0
+    },
+    {
+      "page": "my work: ประกันและหลังการขาย",
+      "issues": 0
+    },
+    {
+      "page": "my work: เคลม",
+      "issues": 0
+    },
+    {
+      "page": "my work: การแจ้งเตือน",
+      "issues": 0
+    },
+    {
+      "page": "my work: จองอีกครั้ง",
+      "issues": 0
+    },
+    {
+      "page": "review form",
+      "issues": 0
+    },
+    {
+      "page": "published review",
+      "issues": 0
+    },
+    {
+      "page": "account with favourites",
+      "issues": 0
+    }
+  ]
+}
