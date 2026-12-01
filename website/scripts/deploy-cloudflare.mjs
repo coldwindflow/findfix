@@ -12,7 +12,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { perfEvidenceProblem } from './release.mjs';
+import { perfEvidenceProblem, performanceDeferred } from './release.mjs';
 
 const PROJECT = process.env.CF_PAGES_PROJECT || 'findfix-web';
 const ZONE = 'findfix.net', APEX = 'findfix.net', WWW = 'www.findfix.net';
@@ -64,7 +64,9 @@ else if (cmd === 'candidate') {
 } else if (cmd === 'production') {
   const dir = opt('--dir', 'dist'); assertBuild(dir, false);
   const perfFile = new URL('../docs/perf-evidence.json', import.meta.url);
-  const perf = perfEvidenceProblem(existsSync(perfFile) ? JSON.parse(readFileSync(perfFile, 'utf8')) : null); if (perf) die(perf);
+  const perf = perfEvidenceProblem(existsSync(perfFile) ? JSON.parse(readFileSync(perfFile, 'utf8')) : null);
+  if (perf && !performanceDeferred(undefined, 'informational')) die(perf);
+  if (perf) console.log('[deploy] performance: DEFERRED / UNVERIFIED (Founder decision, informational profile only) — ' + perf);
   const zid = await check(); const proj = await ensureProject();
   for (const n of [APEX, WWW]) { const rs = await records(zid, n); if (rs.length && !rs.every((r) => r.type === 'CNAME' && r.content === proj.subdomain)) die(`${n} already has DNS records (${rs.map((r) => r.type + ' ' + r.content).join(', ')}); not changing unrelated records — Founder decides`); }
   upload(dir, 'main');

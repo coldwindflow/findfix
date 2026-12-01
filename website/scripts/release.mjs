@@ -12,7 +12,7 @@
 //   full           C — B + every shown module/product and every claim LIVE, product screens accepted, pricing decided (unchanged rules).
 import { existsSync, readFileSync } from 'node:fs';
 import { features, products } from '../src/config/features.mjs';
-import { company, legal, prelaunch } from '../src/config/release.mjs';
+import { company, legal, prelaunch, deferrals } from '../src/config/release.mjs';
 import { pricing } from '../src/config/pricing.mjs';
 import { modules } from '../src/content/modules.mjs';
 import { products as productContent } from '../src/content/products.mjs';
@@ -47,7 +47,7 @@ export function perfEvidenceProblem(ev) {
 }
 const readPerf = () => (existsSync(PERF_FILE) ? JSON.parse(readFileSync(PERF_FILE, 'utf8')) : null);
 
-const DEFAULTS = () => ({ features, products, company, legal, prelaunch, pricing, modules, productContent, home, faqs, perfEvidence: readPerf(), headers: existsSync(HEADERS_SCRIPT) });
+const DEFAULTS = () => ({ features, products, company, legal, prelaunch, deferrals, pricing, modules, productContent, home, faqs, perfEvidence: readPerf(), headers: existsSync(HEADERS_SCRIPT) });
 
 /** Every reason the configuration is not ready for `profile`. Empty array = ready. Default profile: full (unchanged behaviour). */
 export function readinessProblems(cfg = DEFAULTS(), profile = 'full') {
@@ -88,8 +88,19 @@ export function readinessProblems(cfg = DEFAULTS(), profile = 'full') {
   if (cfg.pricing.mode === 'plans' && !atLeast('full')) p.push('prices may only be published with the full product profile');
   if (!cfg.headers) p.push('security headers generator missing (scripts/gen-headers.mjs)');
   const perf = perfEvidenceProblem(cfg.perfEvidence);
-  if (perf) p.push(perf);
+  if (perf && !performanceDeferred(cfg, profile)) p.push(perf);
   return p;
+}
+
+/** A Founder deferral of the performance evidence applies to the informational profile ONLY and is reported, never passed. */
+export function performanceDeferred(cfg = DEFAULTS(), profile) {
+  const d = cfg.deferrals?.informationalPerformance;
+  return profile === 'informational' && d?.decidedBy === 'Founder' && d?.profile === 'informational' && d?.status === 'DEFERRED_UNVERIFIED';
+}
+/** Performance status line for build output, .release.json and reports. */
+export function performanceStatus(cfg = DEFAULTS(), profile) {
+  if (!perfEvidenceProblem(cfg.perfEvidence)) return 'PASSED (isolated runner)';
+  return performanceDeferred(cfg, profile) ? `DEFERRED / UNVERIFIED (Founder decision ${cfg.deferrals.informationalPerformance.date})` : 'NOT VERIFIED';
 }
 
 // Triage label for `npm run release:check` (classification only; it never removes an item).

@@ -34,4 +34,12 @@ export const prelaunch = {
   productScreensApproved: false, // Founder accepts the FINDFIX-UAT-001 screens shown on product pages (gallery: founder_acceptance pending)
 };
 
+// Founder decisions that DEFER a requirement for one profile. A deferral is never a pass: builds and reports show it as
+// DEFERRED / UNVERIFIED, and it does not apply to any other profile (scripts/release.mjs, tests/config.test.mjs).
+export const deferrals = {
+  // 2026-12-02, Founder: publish the informational website before the isolated mobile performance measurement
+  // (PageSpeed Insights quota unavailable). Measure after deployment. N0 and full-product still require the evidence.
+  informationalPerformance: { decidedBy: 'Founder', date: '2026-12-02', status: 'DEFERRED_UNVERIFIED', profile: 'informational' },
+};
+
 export const hasContact =() => Boolean(company.email || company.phone || company.lineId);

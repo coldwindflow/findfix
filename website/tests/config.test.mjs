@@ -6,13 +6,13 @@ import { modules, byId } from '../src/content/modules.mjs';
 import { home, faqs } from '../src/content/site.mjs';
 import { features, products as productStatus, STATUSES } from '../src/config/features.mjs';
 import { products } from '../src/content/products.mjs';
-import { prelaunch } from '../src/config/release.mjs';
+import { prelaunch, deferrals } from '../src/config/release.mjs';
 import { media, moduleMedia, productScreens, screenNotes, screenSource } from '../src/config/media.mjs';
 import { integration, applicantKinds, enabledKinds } from '../src/config/integration.mjs';
 import { pricing } from '../src/config/pricing.mjs';
 import { ctas } from '../src/config/cta.mjs';
 import { company, legal } from '../src/config/release.mjs';
-import { readinessProblems, classifyProblem, TIERS, resolveRelease, perfEvidenceProblem, PERF_GATE } from '../scripts/release.mjs';
+import { readinessProblems, classifyProblem, TIERS, resolveRelease, perfEvidenceProblem, PERF_GATE, performanceDeferred, performanceStatus } from '../scripts/release.mjs';
 
 const vizNames = [...readFileSync(new URL('../src/components/viz/Viz.astro', import.meta.url), 'utf8').matchAll(/name === '(\w+)'/g)].map((m) => m[1]);
 const dist = (f) => readFileSync(new URL(`../dist/${f}.html`, import.meta.url), 'utf8');
@@ -81,8 +81,15 @@ const allGranted = () => ({ features, products: productStatus, modules, productC
   company: { ...company, email: 'x@y.z' }, legal: { ...legal, approved: true }, pricing: { ...pricing, mode: 'contact' },
   prelaunch: Object.fromEntries(Object.keys(prelaunch).map((k) => [k, true])) });
 
-test('release profiles: informational is blocked today only by missing isolated performance evidence', () => {
-  assert.deepEqual(readinessProblems(undefined, 'informational').map((x) => x.split(' (')[0]), ['performance evidence from an isolated runner is missing']);
+test('release profiles: informational passes today ONLY through the recorded Founder performance deferral', () => {
+  assert.deepEqual(readinessProblems(undefined, 'informational'), []);
+  assert.match(performanceStatus(undefined, 'informational'), /^DEFERRED \/ UNVERIFIED/);
+  const base = { ...allGranted(), prelaunch, perfEvidence: null, company, legal, pricing };
+  assert.ok(readinessProblems({ ...base, deferrals: {} }, 'informational').some((x) => /^performance evidence/.test(x)), 'without the deferral the informational gate blocks');
+  assert.ok(readinessProblems({ ...base, deferrals }, 'n0').some((x) => /^performance evidence/.test(x)), 'the deferral never applies to N0');
+  assert.ok(readinessProblems({ ...base, deferrals }, 'full').some((x) => /^performance evidence/.test(x)), 'the deferral never applies to full');
+  assert.equal(performanceDeferred({ deferrals: { informationalPerformance: { ...deferrals.informationalPerformance, profile: 'n0' } } }, 'informational'), false);
+  assert.equal(performanceStatus({ ...base, deferrals, perfEvidence: GOOD_PERF }, 'informational'), 'PASSED (isolated runner)');
 });
 
 test('release profiles: N0 adds every pre-registration requirement and grants none of them', () => {
@@ -99,7 +106,7 @@ test('release profiles: N0 cannot bypass the full-product gate (superset rule)',
   assert.ok(full.some((x) => /^feature ".*" is shown/.test(x)) && full.some((x) => /^product ".*" is shown/.test(x)) && full.some((x) => /^claim ".*" requires/.test(x)) && full.some((x) => x.includes('product screenshots')), 'full still requires live modules, products, claims and accepted screens');
   for (const prof of ['informational', 'n0']) for (const x of readinessProblems(undefined, prof)) assert.ok(readinessProblems(undefined, 'full').includes(x), `${prof} item missing from full: ${x}`);
   assert.throws(() => resolveRelease({ FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: 'n0', SITE_URL: 'https://findfix.net' }), /BLOCKED \(n0\)/);
-  assert.throws(() => resolveRelease({ FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: 'informational', SITE_URL: 'https://findfix.net' }), /performance evidence/);
+  assert.deepEqual(resolveRelease({ FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: 'informational', SITE_URL: 'https://findfix.net' }), { production: true, profile: 'informational', site: 'https://findfix.net' }, 'informational resolves only via the recorded deferral (tested above)');
   assert.throws(() => resolveRelease({ FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: 'admin', SITE_URL: 'https://findfix.net' }), /unknown FINDFIX_PROFILE/);
 });
 

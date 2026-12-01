@@ -5,7 +5,7 @@
 import { spawnSync, execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { validateSiteUrl, readinessProblems, PROFILES } from './release.mjs';
+import { validateSiteUrl, readinessProblems, PROFILES, performanceStatus } from './release.mjs';
 import { headersFile } from './gen-headers.mjs';
 
 const profile = process.env.FINDFIX_PROFILE || 'full';
@@ -20,5 +20,7 @@ if (r.status !== 0) process.exit(r.status ?? 1);
 // A performance candidate is served from a temporary URL: never indexable, whatever the host does.
 writeFileSync(join(out, '_headers'), headersFile(out).replace('/*\n', candidate ? '/*\n  X-Robots-Tag: noindex, nofollow\n' : '/*\n'));
 let commit = null; try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* not a git checkout */ }
-writeFileSync(join(out, '.release.json'), JSON.stringify({ profile, candidate, site: new URL(process.env.SITE_URL).origin, commit, builtAt: new Date().toISOString() }, null, 2));
+const performance = performanceStatus(undefined, profile);
+console.log(`[release] performance: ${performance}`);
+writeFileSync(join(out, '.release.json'), JSON.stringify({ profile, candidate, performance, site: new URL(process.env.SITE_URL).origin, commit, builtAt: new Date().toISOString() }, null, 2));
 console.log(`[release] ${profile}${candidate ? ' (performance candidate)' : ''} build ready in ${out}`);
