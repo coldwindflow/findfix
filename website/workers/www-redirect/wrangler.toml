@@ -1,0 +1,6 @@
+# FINDFIX-PUBLIC-LAUNCH-001: www → apex redirect (Workers free plan). Deploy: npx wrangler@4 deploy (from this folder)
+name = "findfix-www-redirect"
+main = "index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+routes = [{ pattern = "www.findfix.net/*", zone_name = "findfix.net" }]

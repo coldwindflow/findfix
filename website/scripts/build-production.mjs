@@ -17,7 +17,8 @@ const out = process.env.FINDFIX_OUT_DIR || (candidate ? 'dist-candidate' : 'dist
 const env = { ...process.env, FINDFIX_OUT_DIR: out, FINDFIX_PERF_CANDIDATE: candidate ? '1' : '', FINDFIX_RELEASE: 'production', PUBLIC_FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: profile, PUBLIC_FINDFIX_PROFILE: profile };
 const r = spawnSync('npx', ['astro', 'build'], { stdio: 'inherit', shell: true, env });
 if (r.status !== 0) process.exit(r.status ?? 1);
-writeFileSync(join(out, '_headers'), headersFile(out));
+// A performance candidate is served from a temporary URL: never indexable, whatever the host does.
+writeFileSync(join(out, '_headers'), headersFile(out).replace('/*\n', candidate ? '/*\n  X-Robots-Tag: noindex, nofollow\n' : '/*\n'));
 let commit = null; try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* not a git checkout */ }
 writeFileSync(join(out, '.release.json'), JSON.stringify({ profile, candidate, site: new URL(process.env.SITE_URL).origin, commit, builtAt: new Date().toISOString() }, null, 2));
 console.log(`[release] ${profile}${candidate ? ' (performance candidate)' : ''} build ready in ${out}`);
