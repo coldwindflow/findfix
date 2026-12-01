@@ -116,3 +116,28 @@ Still NOT done in MP-002 (exact reasons):
 4. **Marketplace-native documents, warranty, claims and tracking screens inside /marketplace.html**: they are reached through the existing tenant customer app (same e-mail and password) and the network portal for claims; no duplicate screens were built.
 5. **Real payments and fee policy**: untouched and closed.
 6. **Service imagery from providers**: unchanged (moderated portfolio only; category illustrations are labelled as illustrations).
+
+
+## FINDFIX-MP-003: Marketplace final functional closure (supersedes the "Still NOT done in MP-002" list except where stated below)
+
+New in this round (migration 055, backward compatible, rollback in migrations/rollback/055):
+
+| Capability | Where | Classification |
+|---|---|---|
+| Tenant-defined service attributes (generic questions: text, number with range and unit, select, yes/no), price kind (FIXED, STARTING, QUOTE_ONLY) and comparison group per published service | Business app, บริการและราคา, tab Marketplace (question editor); `PUT /api/marketplace/services/:id` | **COMPLETE** |
+| OPEN and TARGETED structured quotation requests (answers stored as a labelled snapshot; a targeted request is visible to and quotable by the selected provider only; IN_APP notification, nothing external) | `POST /api/consumer/requests` (mode, provider_slug, service, attributes, quantity); `#/ask/:slug/:service`; provider inbox shows mode and answers | **COMPLETE** |
+| Cross-provider service comparison (only services that providers declared in the SAME platform comparison group; fixed / starting / quotation-only clearly labelled; verification, review summary, warranty where the provider recorded one, duration, options, booking mode; fair-exposure order) | `/api/public/marketplace/groups`, `/compare`; `#/compare`, `#/compare/:code` | **COMPLETE** (groups are platform reference data: no group exists until the owner role creates one) |
+| Marketplace-native customer lifecycle: my bookings, job status, secure tracking link, documents, warranty, claims, notifications, repeat booking, all through the EXISTING customer views opened inside the Marketplace | `#/mine`, `#/mine/:slug`; `GET /api/consumer/my-providers`, `POST /api/consumer/bridge` | **COMPLETE by reuse** |
+| Review text: consent per review, privacy-preserving alias, moderation, published only while the Founder-controlled switch `review_text_public_active` is on | `/api/public/providers/:slug/reviews`; review form on the booking page; Reviews tab | **COMPLETE, GATED** (switch is off) |
+
+Reused: availabilityFor, createBooking, calendarLock, idempotent, service_requests / provider_quotations / award / engagement flow, tenant customer views (customerHomeView, jobs, booking, documentsView, serviceView, claimsView, notifications), tracking engine, reviews table and moderation, fair_exposure_order, notifications table.
+
+Security-sensitive changes for the independent review (in addition to MP-002 scope): migration 055 (`requests_targeting_guard`, `quotations_targeted_guard`, redefined `network_open_requests`, `marketplace_request_target`, `marketplace_compare`, `marketplace_comparison_groups`, `marketplace_public_services`, `marketplace_public_reviews`, `marketplace_my_providers`, `marketplace_my_tenant`, `marketplace_notify_targeted`, notifications insert policy for the helper role), and especially `POST /api/consumer/bridge`, which mints the same scoped CUSTOMER session that e-mail login creates, but from a network session and only for an existing customer membership (rate limited, no new auth scope).
+
+Still gated or not done (exact reasons):
+1. **Comparison groups have no platform admin screen.** They are reference data created with the owner role (the fixture and the demo seed do this); a platform-admin UI and the policy for who may define a group are Founder decisions.
+2. **Review text publication** is closed by `review_text_public_active=false`. Opening it needs the Founder's disclosure/moderation policy. Reviews previously stored are never published (consent defaults to false).
+3. **Document, warranty and claims authorization** is enforced by the existing tenant customer role (same session the bridge mints); this round adds cross-customer job isolation tests but no new document/warranty-specific tests beyond the existing suites.
+4. Real payments, fees and commission: untouched and closed.
+5. The Marketplace page does not duplicate document, warranty or tracking engines by design.
+
