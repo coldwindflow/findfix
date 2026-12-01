@@ -142,3 +142,26 @@ Still gated or not done (exact reasons):
 4. Real payments, fees and commission: untouched and closed.
 5. The Marketplace page does not duplicate document, warranty or tracking engines by design.
 
+
+## UI-FINAL (2026-12-01): scope freeze, coverage and remaining screens
+
+Method: no new features, no backend engine changes. The R3 journey (`scripts/browser-r3-test.js`) now drives 73 screens in the real application (synthetic data): every screen is opened through the real navigation, audited (structure, accessibility, contrast), checked at 320/390/768/1024/1440 px for horizontal overflow, and photographed (`docs/evidence/ui-001/r4/<product>/`). Screenshots were inspected visually (contact sheets). Founder visual acceptance: **PENDING for every row**.
+
+Newly covered and verified in this slice (previously "DESIGN SYSTEM ONLY" or no journey):
+
+| Product | Screens | Result |
+|---|---|---|
+| Business | integrations, storefront (now three tabs: brand and logo / online store / domain), claims, notifications, corporate requests | audited, photographed; storefront tabs keep every card's logic (M03 journey passes) |
+| Business on a phone | finance, inventory, branches, network, growth, contracts, catalog, settings, customers, analytics at 390 px | audited, photographed; card-head actions no longer squeeze into a vertical sliver |
+| Partner | home, profile, own workforce, inventory, leave (cards), offers, notifications, job list, calendar | audited, photographed; profile card layout fixed |
+| Marketplace customer | locations, claims, notifications | audited, photographed; claims and notifications no longer fail for a customer without saved contact details |
+| Platform Admin | login and all 18 console sections, signed in through the real login with a synthetic platform admin holding every scope | each panel loads without an error state, audited, photographed |
+| Public | /join.html, /track.html, /portal.html (390 px) | audited, photographed (join belongs to the separate commercial-landing agent: not redesigned) |
+
+Defects found by inspection and fixed: customer claims and notifications error state without a contact profile; technician profile card (hint placed in the card header); English formula and policy explanations from the API shown in Thai on screen (display layer only, `public/thai.js`); card-head action wrapping.
+
+Remaining, exactly:
+1. **Commercial landing and pre-registration** (`/join.html`, `FindFix-UI-Web`): assigned to a separate agent; not touched.
+2. Dense staff **tables** (branches, finance documents, inventory) are readable on a phone as cards or scrollable tables but were not individually redesigned.
+3. **Platform Admin** panels are consistent and load, but their content layout (tables of records) is the v2 design system, not individually redesigned.
+4. Blocked, unchanged: Apple / LINE / Google sign-in (credentials and Founder approval), LINE Seed Sans TH and product logos (assets).

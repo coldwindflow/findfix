@@ -224,6 +224,11 @@ async function run() {
       await pp.goto(origin + "/" + file); await pp.locator(wait).first().waitFor(); await pp.waitForLoadState("networkidle");
       await a11y(pp, product + "/" + name); await widths(pp, product + "/" + name); await shot(pp, product, name + ".png"); covered.push(product + "/" + name); await pp.close();
     }
+    // ------------------------------------------------------------ Phase H2 (UI-FINAL): the staff screens on a phone
+    step = "business on a phone";
+    const bm = await open(owner, { width: 390, height: 844 }, "business-mobile");
+    for (const [label, name] of [["การเงินและเอกสาร", "finance"], ["คลังและจัดซื้อ", "inventory"], ["สาขาและกำลังคน", "branches"], ["เครือข่ายผู้ให้บริการ", "network"], ["การเติบโตและลูกค้าสัมพันธ์", "growth"], ["สัญญาองค์กรและ SLA", "contracts"], ["บริการและราคา", "catalog"], ["ตั้งค่ากิจการ", "settings"], ["ลูกค้าและสถานที่", "customers"], ["รายงานและวิเคราะห์", "analytics"]])
+      await screen(bm, { label, product: "business-mobile", name });
     // ------------------------------------------------------------ Phase I (UI-FINAL): the platform console, signed in through its own login page (synthetic platform admin)
     step = "platform console";
     const pa = await h.register("r5p");

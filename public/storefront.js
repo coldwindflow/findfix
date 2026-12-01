@@ -1,5 +1,6 @@
 import { el, button, card, empty, toast, check, field, area, table } from "./ui.js";
 import { api } from "./api.js";
+import { tabs } from "./kit.js";
 
 const send = (path, method, body) => api(path, { method, body });
 const toBase64 = (file) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(",")[1]); r.onerror = () => reject(new Error("อ่านไฟล์ไม่สำเร็จ")); r.readAsDataURL(file); });
@@ -78,9 +79,12 @@ async function domainCard(refresh) {
 }
 export async function storefrontView(ctx) {
   const refresh = () => ctx.navigate("storefront");
-  const root = el("div", { class: "stack" }, el("h1", {}, "หน้าร้านและแบรนด์"));
-  for (const make of [brandingCard, storefrontCard, domainCard]) {
-    try { root.append(await make(refresh)); } catch (e) { root.append(card("ไม่สามารถใช้งานส่วนนี้ได้", el("p", { class: e.code === "PLAN_FEATURE_REQUIRED" ? "hint" : "error", role: "alert" }, e.message))); }
-  }
-  return root;
+  // three independent cards become tabs (one task at a time); every card keeps its own logic and its own error state
+  const part = (make) => async () => { try { return await make(refresh); } catch (e) { return card("ไม่สามารถใช้งานส่วนนี้ได้", el("p", { class: "hint" }, e.message)); } };
+  const t = tabs([
+    { id: "brand", label: "แบรนด์และโลโก้", build: part(brandingCard) },
+    { id: "store", label: "หน้าร้านออนไลน์", build: part(storefrontCard) },
+    { id: "domain", label: "โดเมน", build: part(domainCard) },
+  ], "brand");
+  return el("div", { class: "stack" }, el("h1", {}, "หน้าร้านและแบรนด์"), t.node);
 }

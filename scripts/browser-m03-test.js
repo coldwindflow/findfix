@@ -153,6 +153,7 @@ async function run() {
     await ownerPage.locator("[data-logo-input]").setInputFiles(logoPath);
     await ownerPage.getByRole("button", { name: "อัปโหลดโลโก้" }).click();
     await ownerPage.getByText("อัปโหลดโลโก้แล้ว").waitFor();
+    await ownerPage.getByRole("tab", { name: "หน้าร้านออนไลน์" }).click();
     await ownerPage.getByLabel("เปิดหน้าร้านออนไลน์").check();
     await ownerPage.getByLabel("ให้ลูกค้าสมัครสมาชิกและจองเอง").check();
     await ownerPage.getByLabel("แสดงราคาเริ่มต้นของบริการ").check();
@@ -163,6 +164,7 @@ async function run() {
     await shot(ownerPage, "owner-storefront-settings-desktop.png");
     // an uploaded file that is not an image is refused by the server
     fs.writeFileSync(path.join(dir, "not-image.png"), "MZ-not-an-image");
+    await ownerPage.getByRole("tab", { name: "แบรนด์และโลโก้" }).click();
     await ownerPage.locator("[data-logo-input]").setInputFiles(path.join(dir, "not-image.png"));
     await ownerPage.getByRole("button", { name: "อัปโหลดโลโก้" }).click();
     await ownerPage.getByRole("alert").filter({ hasText: /./ }).first().waitFor();

@@ -47,6 +47,16 @@
     "public/track",
     "public/portal",
     "platform/login",
+    "business-mobile/finance",
+    "business-mobile/inventory",
+    "business-mobile/branches",
+    "business-mobile/network",
+    "business-mobile/growth",
+    "business-mobile/contracts",
+    "business-mobile/catalog",
+    "business-mobile/settings",
+    "business-mobile/customers",
+    "business-mobile/analytics",
     "platform/analytics",
     "platform/health",
     "platform/tenants",
@@ -220,7 +230,7 @@
     {
       "page": "business/storefront",
       "issues": 0,
-      "contrast_checked": 103
+      "contrast_checked": 83
     },
     {
       "page": "business/claims",
@@ -291,6 +301,56 @@
       "page": "platform/login",
       "issues": 0,
       "contrast_checked": 5
+    },
+    {
+      "page": "business-mobile/finance",
+      "issues": 0,
+      "contrast_checked": 35
+    },
+    {
+      "page": "business-mobile/inventory",
+      "issues": 0,
+      "contrast_checked": 32
+    },
+    {
+      "page": "business-mobile/branches",
+      "issues": 0,
+      "contrast_checked": 35
+    },
+    {
+      "page": "business-mobile/network",
+      "issues": 0,
+      "contrast_checked": 19
+    },
+    {
+      "page": "business-mobile/growth",
+      "issues": 0,
+      "contrast_checked": 40
+    },
+    {
+      "page": "business-mobile/contracts",
+      "issues": 0,
+      "contrast_checked": 28
+    },
+    {
+      "page": "business-mobile/catalog",
+      "issues": 0,
+      "contrast_checked": 45
+    },
+    {
+      "page": "business-mobile/settings",
+      "issues": 0,
+      "contrast_checked": 31
+    },
+    {
+      "page": "business-mobile/customers",
+      "issues": 0,
+      "contrast_checked": 20
+    },
+    {
+      "page": "business-mobile/analytics",
+      "issues": 0,
+      "contrast_checked": 72
     },
     {
       "page": "platform/analytics",

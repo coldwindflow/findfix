@@ -1904,3 +1904,8 @@ body.mp { background: var(--bg, #f8f9fb); }
 .mk-attr { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
 .mp-groups a, .mp-groups a:hover { text-decoration: none; color: inherit; }
 .mp-groups .mk-link > span:nth-child(2) small { display: block; font-weight: 400; color: var(--text-2); }
+
+/* UI-FINAL: a card action never squeezes into a vertical sliver next to a long title */
+.card-head { flex-wrap: wrap; row-gap: 8px; }
+.card-head > h2 { flex: 1 1 14rem; min-width: 0; }
+.card-head .btn, .card-head button { white-space: nowrap; flex: 0 0 auto; }
