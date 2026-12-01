@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>ศูนย์ตรวจรับ FindFix</title><link rel="stylesheet" href="center.css"></head>
+<body data-page="home">
+<header><h1>ศูนย์ตรวจรับ FindFix (เฉพาะเครื่องนี้ · ข้อมูลสังเคราะห์)</h1>
+<nav aria-label="เมนูศูนย์ตรวจรับ"><a href="index.html" aria-current="page">เริ่มต้นและบัญชี</a><a href="gallery.html">แกลเลอรีหน้าจอ</a><a href="scenarios.html">สถานการณ์ทดสอบ</a><a href="status.html">สถานะและข้อจำกัด</a></nav></header>
+<main>
+<div class="banner"><strong>การตรวจรับจาก Founder: ยังไม่ผ่าน</strong> — ศูนย์นี้เป็นเครื่องมือสำหรับพัฒนา ไม่ใช่ส่วนของแอป ไม่ข้ามระบบล็อกอิน และไม่ใช่การยืนยันว่าพร้อมใช้งานจริง ยังไม่มีการ deploy ชำระเงินจริง ข้อมูลลูกค้าจริง หรือการส่งแจ้งเตือนภายนอก</div>
+
+<h2>วิธีล็อกอิน</h2>
+<ol>
+<li>เปิดลิงก์ผลิตภัณฑ์ด้านล่าง แล้วล็อกอินด้วยอีเมลและรหัสผ่านของบัญชีที่ต้องการ (ระบบล็อกอินจริง ไม่มีทางลัด)</li>
+<li>รหัสผ่านทุกบัญชีสังเคราะห์: <code id="pw">…</code> (ใช้ได้เฉพาะฐานข้อมูลตรวจรับบนเครื่องนี้)</li>
+<li>ล็อกอินที่หน้า <code>/</code> ใช้ได้ทั้งเจ้าของ พนักงาน ช่าง ลูกค้า และผู้แทนองค์กร ระบบจะแสดงมุมมองตามบทบาท ส่วน Platform Admin ใช้ <code>/platform.html</code> และผู้ใช้ Marketplace ใช้ <code>/marketplace.html</code></li>
+<li>ออกจากระบบก่อนเปลี่ยนบทบาท หรือใช้หน้าต่างส่วนตัวแยกต่อบทบาท</li>
+</ol>
+
+<h2>เปิดแต่ละผลิตภัณฑ์ (แอปจริงที่ http://127.0.0.1:3285)</h2>
+<div class="scroll"><table><thead><tr><th>ผลิตภัณฑ์</th><th>เปิด</th><th>ล็อกอินด้วย</th><th>ดูอะไร</th></tr></thead><tbody>
+<tr><td>Marketplace</td><td><a class="btn" href="http://127.0.0.1:3285/marketplace.html">/marketplace.html</a></td><td>uat-consumer-mp2@example.test</td><td>ค้นหา เปรียบเทียบ จองทันที ขอใบเสนอราคา (มีคำขอเปิดรอเลือกใบเสนอราคา 2 ราย)</td></tr>
+<tr><td>Partner (ช่าง)</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-p1-tech@example.test</td><td>หน้าหลักช่าง งาน ปฏิทิน โปรไฟล์ การลา</td></tr>
+<tr><td>Business</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-p1@example.test (เจ้าของ), uat-dispatcher@example.test</td><td>ปฏิทิน งานบริการ ลูกค้า บริการและราคา ทีมช่าง รายงาน ตั้งค่า</td></tr>
+<tr><td>Pay</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-accountant@example.test</td><td>การเงินและเอกสาร: ใบแจ้งหนี้ การชำระ คืนเงิน ต้นทุนงาน กำไร ใบเสนอราคา</td></tr>
+<tr><td>Inventory</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-accountant@example.test</td><td>คลังและจัดซื้อ: สินค้า สถานที่เก็บ ใบรับสินค้า ใบสั่งซื้อ</td></tr>
+<tr><td>Growth</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-p1@example.test</td><td>การเติบโตและลูกค้าสัมพันธ์ (ส่งภายนอกปิดอยู่)</td></tr>
+<tr><td>Pro</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-p1@example.test · ผู้แทน: uat-rep-requester@example.test, uat-rep-approver@example.test</td><td>สัญญาองค์กร SLA คำขอของผู้แทนและการอนุมัติ</td></tr>
+<tr><td>Network</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-p1@example.test, uat-p6@example.test</td><td>เครือข่ายผู้ให้บริการ การแลกเปลี่ยนงาน (มีงานโอนรอข้อเสนอ)</td></tr>
+<tr><td>Flash Job</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-p1-tech@example.test</td><td>เมนู “งานด่วนที่เสนอ”: มีงานด่วนสถานะกำลังค้นหาช่างและช่างพร้อมรับงาน</td></tr>
+<tr><td>Platform Admin</td><td><a class="btn" href="http://127.0.0.1:3285/platform.html">/platform.html</a></td><td>uat-platform-admin@example.test</td><td>18 ส่วนของคอนโซล (ผู้ดูแลมีทุกสิทธิ์สังเคราะห์)</td></tr>
+<tr><td>Customer App</td><td><a class="btn" href="http://127.0.0.1:3285/">/</a></td><td>uat-customer1@example.test, uat-customer2@example.test</td><td>จองบริการ งาน เอกสาร รับประกัน เคลม แจ้งเตือน</td></tr>
+<tr><td>Tenant Storefront</td><td><a class="btn" href="http://127.0.0.1:3285/s/uat-p1">/s/uat-p1</a></td><td>ไม่ต้องล็อกอินเพื่อดู</td><td>หน้าร้านสาธารณะของร้านสมชายแอร์เซอร์วิส</td></tr>
+<tr><td>Onboarding</td><td><a class="btn" href="http://127.0.0.1:3285/">/ (สมัคร)</a> <a class="btn" href="http://127.0.0.1:3285/join.html">/join.html</a></td><td>สมัครใหม่ด้วยอีเมลสังเคราะห์ หรือใช้ลิงก์คำเชิญด้านล่าง</td><td>สมัครกิจการ ตอบรับคำเชิญ (หน้า /join.html เป็นของ agent เว็บไซต์)</td></tr>
+<tr><td>Public Tracking</td><td>ลิงก์ในส่วนด้านล่าง</td><td>ไม่ต้องล็อกอิน</td><td>ติดตามสถานะงานด้วยลิงก์เฉพาะงาน</td></tr>
+</tbody></table></div>
+
+<h2>ลิงก์เฉพาะ</h2><ul id="links"></ul>
+
+<h2>บัญชีสังเคราะห์ทั้งหมด</h2>
+<p class="mute">ทุกอีเมลเป็นโดเมน example.test ไม่มีกล่องจดหมายจริง ไม่มีการส่งอีเมลหรือข้อความออกไป</p>
+<div id="accounts"></div>
+</main><script src="center.js"></script></body></html>

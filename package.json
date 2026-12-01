@@ -27,7 +27,12 @@
     "load:m07": "node --env-file=.env scripts/load-test-m07.js",
     "preflight": "node --env-file=.env scripts/preflight.js",
     "load": "node --env-file=.env scripts/load-test.js",
-    "rehearse": "node --env-file=.env scripts/preflight.js && node --env-file=.env scripts/backup.js && node --env-file=.env scripts/test-files.js test/integration/rollback.test.js"
+    "rehearse": "node --env-file=.env scripts/preflight.js && node --env-file=.env scripts/backup.js && node --env-file=.env scripts/test-files.js test/integration/rollback.test.js",
+    "uat:setup": "node --env-file=.env scripts/uat-setup.js",
+    "uat:seed": "node --env-file=.env scripts/uat-seed.js",
+    "uat:gallery": "node scripts/uat-gallery.js",
+    "uat:start": "node --env-file=.env scripts/uat-start.js",
+    "uat:flash": "node scripts/uat-flash.js"
   },
   "dependencies": {
     "@fontsource/noto-sans-thai": "5.2.8",

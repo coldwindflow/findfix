@@ -1,0 +1,1910 @@
+{
+ "generated_for": "FINDFIX-UAT-001",
+ "source": "docs/evidence/ui-001 (screenshots from the tested code; none regenerated)",
+ "founder_acceptance": "NOT PASSED — pending for every screen",
+ "count": 73,
+ "screens": [
+  {
+   "id": "business/calendar-day-today",
+   "product": "Business",
+   "name": "ปฏิทินงาน (มุมมองวัน)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "ปฏิทินงาน"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/calendar-day-today.png",
+     "w": 1440,
+     "h": 940
+    }
+   ]
+  },
+  {
+   "id": "business/calendar-week",
+   "product": "Business",
+   "name": "ปฏิทินงาน (มุมมองสัปดาห์)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "ปฏิทินงาน → สัปดาห์"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/calendar-week.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business/jobs",
+   "product": "Business",
+   "name": "งานบริการ",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "งานบริการ"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/jobs.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business/crm-customers",
+   "product": "Business",
+   "name": "ลูกค้าและสถานที่",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "ลูกค้าและสถานที่"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/crm-customers.png",
+     "w": 1440,
+     "h": 900
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/customers.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "business/catalog",
+   "product": "Business",
+   "name": "บริการและราคา",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "บริการและราคา"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/catalog.png",
+     "w": 1440,
+     "h": 900
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/catalog.png",
+     "w": 390,
+     "h": 1113
+    }
+   ]
+  },
+  {
+   "id": "business/team",
+   "product": "Business",
+   "name": "ทีมช่าง",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "ทีมช่าง"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/team.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business/branches",
+   "product": "Business",
+   "name": "สาขาและกำลังคน",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "สาขาและกำลังคน"
+   },
+   "status": "PARTIAL",
+   "limitation": "ฟอร์มภายในแท็บยังเป็นคอมโพเนนต์รุ่นก่อน",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/branches.png",
+     "w": 1440,
+     "h": 900
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/branches.png",
+     "w": 390,
+     "h": 996
+    }
+   ]
+  },
+  {
+   "id": "business/workforce",
+   "product": "Business",
+   "name": "ทักษะและทีมช่าง",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "ทักษะและทีมช่าง"
+   },
+   "status": "PARTIAL",
+   "limitation": "ตารางข้อมูลหนาแน่นยังไม่ออกแบบใหม่รายหน้า",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/workforce.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "pay/finance",
+   "product": "Pay",
+   "name": "การเงินและเอกสาร",
+   "route": {
+    "app": "/",
+    "login": "accountant · uat-accountant@example.test",
+    "menu": "การเงินและเอกสาร"
+   },
+   "status": "PARTIAL",
+   "limitation": "ไม่มีการรับชำระออนไลน์จริง ไม่มี escrow",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/pay/finance.png",
+     "w": 1440,
+     "h": 900
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/finance.png",
+     "w": 390,
+     "h": 969
+    }
+   ]
+  },
+  {
+   "id": "pay/inventory",
+   "product": "Inventory",
+   "name": "คลังและจัดซื้อ",
+   "route": {
+    "app": "/",
+    "login": "accountant · uat-accountant@example.test",
+    "menu": "คลังและจัดซื้อ"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/pay/inventory.png",
+     "w": 1440,
+     "h": 927
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/inventory.png",
+     "w": 390,
+     "h": 1026
+    }
+   ]
+  },
+  {
+   "id": "growth/growth",
+   "product": "Growth",
+   "name": "การเติบโตและลูกค้าสัมพันธ์",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "การเติบโตและลูกค้าสัมพันธ์"
+   },
+   "status": "PARTIAL",
+   "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/growth/growth.png",
+     "w": 1440,
+     "h": 990
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/growth.png",
+     "w": 390,
+     "h": 1208
+    }
+   ]
+  },
+  {
+   "id": "pro/contracts",
+   "product": "Pro",
+   "name": "สัญญาองค์กรและ SLA",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "สัญญาองค์กรและ SLA"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/pro/contracts.png",
+     "w": 1440,
+     "h": 900
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/contracts.png",
+     "w": 390,
+     "h": 954
+    }
+   ]
+  },
+  {
+   "id": "business/analytics",
+   "product": "Business",
+   "name": "รายงานและวิเคราะห์",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "รายงานและวิเคราะห์"
+   },
+   "status": "PARTIAL",
+   "limitation": "สูตรจาก API แสดงเป็นไทยเฉพาะการแสดงผล",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/analytics.png",
+     "w": 1440,
+     "h": 1677
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/analytics.png",
+     "w": 390,
+     "h": 2600
+    }
+   ]
+  },
+  {
+   "id": "business/quality",
+   "product": "Business",
+   "name": "คุณภาพบริการและ SLA",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "คุณภาพบริการและ SLA"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/quality.png",
+     "w": 1440,
+     "h": 1589
+    }
+   ]
+  },
+  {
+   "id": "business/after-sales",
+   "product": "Business",
+   "name": "หลังการขาย (รับประกัน)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "หลังการขาย"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/after-sales.png",
+     "w": 1440,
+     "h": 1359
+    }
+   ]
+  },
+  {
+   "id": "business/subscription",
+   "product": "Business",
+   "name": "แพ็กเกจและบิล",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "แพ็กเกจและบิล"
+   },
+   "status": "PARTIAL",
+   "limitation": "ไม่มีการเก็บเงินจริง",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/subscription.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "network/network",
+   "product": "Network",
+   "name": "เครือข่ายผู้ให้บริการและแลกเปลี่ยนงาน",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "เครือข่ายผู้ให้บริการ"
+   },
+   "status": "PARTIAL",
+   "limitation": "สวิตช์เครือข่ายเปิดเฉพาะฐาน UAT ส่วนโค้ดค่าเริ่มต้นคือปิด",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/network/network.png",
+     "w": 1440,
+     "h": 900
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/network.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "business/settings",
+   "product": "Business",
+   "name": "ตั้งค่ากิจการ",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "ตั้งค่ากิจการ"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/settings.png",
+     "w": 1440,
+     "h": 976
+    },
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/settings.png",
+     "w": 390,
+     "h": 1176
+    }
+   ]
+  },
+  {
+   "id": "business/automation",
+   "product": "Business",
+   "name": "งานอัตโนมัติและแจ้งเตือนงานค้าง",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "งานอัตโนมัติและแจ้งเตือนงานค้าง"
+   },
+   "status": "PARTIAL",
+   "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/automation.png",
+     "w": 1440,
+     "h": 1091
+    }
+   ]
+  },
+  {
+   "id": "partner/jobs",
+   "product": "Partner",
+   "name": "งานของช่าง",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "งานบริการ"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/jobs.png",
+     "w": 390,
+     "h": 889
+    }
+   ]
+  },
+  {
+   "id": "partner/calendar",
+   "product": "Partner",
+   "name": "ปฏิทินช่าง",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "ปฏิทิน"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/calendar.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "partner/offers",
+   "product": "Flash Job",
+   "name": "งานด่วนที่เสนอ (Flash Job)",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "งานด่วนที่เสนอ"
+   },
+   "status": "PARTIAL",
+   "limitation": "การรับงานด่วนจริงต้องทำในวันที่ของงาน",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/offers.png",
+     "w": 390,
+     "h": 869
+    }
+   ]
+  },
+  {
+   "id": "partner/leave",
+   "product": "Partner",
+   "name": "การลา",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "โปรไฟล์ → การลา"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/leave.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "partner/notifications",
+   "product": "Partner",
+   "name": "การแจ้งเตือนของช่าง",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "โปรไฟล์ → การแจ้งเตือน"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/notifications.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "marketplace/home",
+   "product": "Customer App",
+   "name": "หน้าหลักลูกค้า",
+   "route": {
+    "app": "/",
+    "login": "customer · uat-customer1@example.test",
+    "menu": "หน้าหลัก"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/marketplace/home.png",
+     "w": 390,
+     "h": 1333
+    }
+   ]
+  },
+  {
+   "id": "marketplace/provider",
+   "product": "Customer App",
+   "name": "โปรไฟล์ร้านของลูกค้า",
+   "route": {
+    "app": "/",
+    "login": "customer · uat-customer1@example.test",
+    "menu": "ร้าน"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/marketplace/provider.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "marketplace/bookings",
+   "product": "Customer App",
+   "name": "การจองของฉัน",
+   "route": {
+    "app": "/",
+    "login": "customer · uat-customer1@example.test",
+    "menu": "งานบริการ"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/marketplace/bookings.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "marketplace/after-sales",
+   "product": "Customer App",
+   "name": "หลังการขาย",
+   "route": {
+    "app": "/",
+    "login": "customer · uat-customer1@example.test",
+    "menu": "หลังการขาย"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/marketplace/after-sales.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "marketplace/documents",
+   "product": "Customer App",
+   "name": "เอกสารของฉัน",
+   "route": {
+    "app": "/",
+    "login": "customer · uat-customer1@example.test",
+    "menu": "เอกสาร"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/marketplace/documents.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "business/integrations",
+   "product": "Business",
+   "name": "การเชื่อมต่อภายนอก",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "การเชื่อมต่อภายนอก"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/integrations.png",
+     "w": 1440,
+     "h": 947
+    }
+   ]
+  },
+  {
+   "id": "business/storefront",
+   "product": "Business",
+   "name": "แบรนด์ หน้าร้านออนไลน์ และโดเมน",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "หน้าร้านออนไลน์"
+   },
+   "status": "PARTIAL",
+   "limitation": "โดเมนของตัวเองยังไม่เปิดใช้",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/storefront.png",
+     "w": 1440,
+     "h": 1453
+    }
+   ]
+  },
+  {
+   "id": "business/claims",
+   "product": "Business",
+   "name": "เคลมของกิจการ",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "เคลม"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/claims.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business/notifications",
+   "product": "Business",
+   "name": "การแจ้งเตือน",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "การแจ้งเตือน"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/business/notifications.png",
+     "w": 1440,
+     "h": 2600
+    }
+   ]
+  },
+  {
+   "id": "pro/corporate",
+   "product": "Pro",
+   "name": "พอร์ทัลผู้แทนองค์กร",
+   "route": {
+    "app": "/",
+    "login": "representative · uat-rep-requester@example.test",
+    "menu": "หน้าหลักของผู้แทน"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/pro/corporate.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "partner/workforce-own",
+   "product": "Partner",
+   "name": "ทักษะของตัวเอง",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "โปรไฟล์ → ทักษะ"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/workforce-own.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "partner/inventory",
+   "product": "Partner",
+   "name": "คลังรถช่าง",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "โปรไฟล์ → คลัง"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/inventory.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "partner/profile",
+   "product": "Partner",
+   "name": "โปรไฟล์ช่าง",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "โปรไฟล์"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/profile.png",
+     "w": 390,
+     "h": 1662
+    }
+   ]
+  },
+  {
+   "id": "partner/home",
+   "product": "Partner",
+   "name": "หน้าหลักช่าง",
+   "route": {
+    "app": "/",
+    "login": "technician · uat-p1-tech@example.test",
+    "menu": "หน้าหลัก"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/partner/home.png",
+     "w": 390,
+     "h": 1095
+    }
+   ]
+  },
+  {
+   "id": "marketplace/locations",
+   "product": "Customer App",
+   "name": "ข้อมูลและสถานที่",
+   "route": {
+    "app": "/",
+    "login": "customer · uat-customer1@example.test",
+    "menu": "ข้อมูลและสถานที่"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/marketplace/locations.png",
+     "w": 390,
+     "h": 1147
+    }
+   ]
+  },
+  {
+   "id": "marketplace/claims",
+   "product": "Customer App",
+   "name": "เคลมของลูกค้า",
+   "route": {
+    "app": "/",
+    "login": "customer · uat-customer1@example.test",
+    "menu": "เคลม"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/marketplace/claims.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "marketplace/notifications",
+   "product": "Customer App",
+   "name": "การแจ้งเตือนของลูกค้า",
+   "route": {
+    "app": "/",
+    "login": "customer · uat-customer1@example.test",
+    "menu": "การแจ้งเตือน"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/marketplace/notifications.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "public/join",
+   "product": "Onboarding",
+   "name": "หน้าแนะนำและลงทะเบียนล่วงหน้า (/join.html)",
+   "route": {
+    "app": "/join.html",
+    "login": "ไม่ต้องล็อกอิน",
+    "menu": "—"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "เป็นงานของ agent เว็บไซต์ (ไม่ได้ออกแบบใหม่ที่นี่) และการเก็บรายชื่อปิดอยู่",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/public/join.png",
+     "w": 390,
+     "h": 2600
+    }
+   ]
+  },
+  {
+   "id": "public/track",
+   "product": "Public Tracking",
+   "name": "ติดตามงานสาธารณะ",
+   "route": {
+    "app": "/track.html#t=…",
+    "login": "ไม่ต้องล็อกอิน (ลิงก์เฉพาะงาน)",
+    "menu": "ใช้ลิงก์ในหน้า Accounts"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/public/track.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "public/portal",
+   "product": "Public Tracking",
+   "name": "พอร์ทัลผู้แทนองค์กร (/portal.html)",
+   "route": {
+    "app": "/portal.html",
+    "login": "ไม่ต้องล็อกอิน",
+    "menu": "—"
+   },
+   "status": "DESIGN SYSTEM ONLY",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/public/portal.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "platform/login",
+   "product": "Platform Admin",
+   "name": "เข้าสู่ระบบแพลตฟอร์ม",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "—"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/platform/login.png",
+     "w": 390,
+     "h": 844
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/finance",
+   "product": "Pay",
+   "name": "การเงินและเอกสาร (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "accountant · uat-accountant@example.test",
+    "menu": "การเงินและเอกสาร"
+   },
+   "status": "PARTIAL",
+   "limitation": "ไม่มีการรับชำระออนไลน์จริง ไม่มี escrow",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/finance.png",
+     "w": 390,
+     "h": 969
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/pay/finance.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/inventory",
+   "product": "Inventory",
+   "name": "คลังและจัดซื้อ (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "accountant · uat-accountant@example.test",
+    "menu": "คลังและจัดซื้อ"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/inventory.png",
+     "w": 390,
+     "h": 1026
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/pay/inventory.png",
+     "w": 1440,
+     "h": 927
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/branches",
+   "product": "Business",
+   "name": "สาขาและกำลังคน (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "สาขาและกำลังคน"
+   },
+   "status": "PARTIAL",
+   "limitation": "ฟอร์มภายในแท็บยังเป็นคอมโพเนนต์รุ่นก่อน",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/branches.png",
+     "w": 390,
+     "h": 996
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/business/branches.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/network",
+   "product": "Network",
+   "name": "เครือข่ายผู้ให้บริการและแลกเปลี่ยนงาน (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "เครือข่ายผู้ให้บริการ"
+   },
+   "status": "PARTIAL",
+   "limitation": "สวิตช์เครือข่ายเปิดเฉพาะฐาน UAT ส่วนโค้ดค่าเริ่มต้นคือปิด",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/network.png",
+     "w": 390,
+     "h": 844
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/network/network.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/growth",
+   "product": "Growth",
+   "name": "การเติบโตและลูกค้าสัมพันธ์ (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "การเติบโตและลูกค้าสัมพันธ์"
+   },
+   "status": "PARTIAL",
+   "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/growth.png",
+     "w": 390,
+     "h": 1208
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/growth/growth.png",
+     "w": 1440,
+     "h": 990
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/contracts",
+   "product": "Pro",
+   "name": "สัญญาองค์กรและ SLA (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "สัญญาองค์กรและ SLA"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/contracts.png",
+     "w": 390,
+     "h": 954
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/pro/contracts.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/catalog",
+   "product": "Business",
+   "name": "บริการและราคา (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "บริการและราคา"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/catalog.png",
+     "w": 390,
+     "h": 1113
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/business/catalog.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/settings",
+   "product": "Business",
+   "name": "ตั้งค่ากิจการ (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "ตั้งค่ากิจการ"
+   },
+   "status": "PARTIAL",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/settings.png",
+     "w": 390,
+     "h": 1176
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/business/settings.png",
+     "w": 1440,
+     "h": 976
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/customers",
+   "product": "Business",
+   "name": "ลูกค้าและสถานที่ (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "ลูกค้าและสถานที่"
+   },
+   "status": "COMPLETE",
+   "limitation": "",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/customers.png",
+     "w": 390,
+     "h": 844
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/business/crm-customers.png",
+     "w": 1440,
+     "h": 900
+    }
+   ]
+  },
+  {
+   "id": "business-mobile/analytics",
+   "product": "Business",
+   "name": "รายงานและวิเคราะห์ (มือถือ)",
+   "route": {
+    "app": "/",
+    "login": "owner · uat-p1@example.test",
+    "menu": "รายงานและวิเคราะห์"
+   },
+   "status": "PARTIAL",
+   "limitation": "สูตรจาก API แสดงเป็นไทยเฉพาะการแสดงผล",
+   "images": [
+    {
+     "viewport": "mobile",
+     "file": "r4/business-mobile/analytics.png",
+     "w": 390,
+     "h": 2600
+    },
+    {
+     "viewport": "desktop",
+     "file": "r4/business/analytics.png",
+     "w": 1440,
+     "h": 1677
+    }
+   ]
+  },
+  {
+   "id": "platform/analytics",
+   "product": "Platform Admin",
+   "name": "ภาพรวมแพลตฟอร์ม",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → ภาพรวมแพลตฟอร์ม"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/analytics.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/health",
+   "product": "Platform Admin",
+   "name": "สุขภาพระบบ",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → สุขภาพระบบ"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/health.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/tenants",
+   "product": "Platform Admin",
+   "name": "กิจการ",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → กิจการ"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/tenants.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/plans",
+   "product": "Platform Admin",
+   "name": "แพ็กเกจ",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → แพ็กเกจ"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/plans.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/planreq",
+   "product": "Platform Admin",
+   "name": "คำขอเปลี่ยนแพ็กเกจ",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → คำขอเปลี่ยนแพ็กเกจ"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/planreq.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/billing",
+   "product": "Platform Admin",
+   "name": "บิลแพลตฟอร์ม",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → บิลแพลตฟอร์ม"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/billing.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/providers",
+   "product": "Platform Admin",
+   "name": "ผู้ให้บริการเครือข่าย",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → ผู้ให้บริการเครือข่าย"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/providers.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/moderation",
+   "product": "Platform Admin",
+   "name": "ตรวจสอบโปรไฟล์",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → ตรวจสอบโปรไฟล์"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/moderation.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/managed",
+   "product": "Platform Admin",
+   "name": "บริการที่ FindFix ดูแล",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → บริการที่ FindFix ดูแล"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/managed.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/netclaims",
+   "product": "Platform Admin",
+   "name": "เคลมเครือข่าย",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → เคลมเครือข่าย"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/netclaims.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/waitlist",
+   "product": "Platform Admin",
+   "name": "รายชื่อรอ",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → รายชื่อรอ"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/waitlist.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/founding",
+   "product": "Platform Admin",
+   "name": "Founding",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → Founding"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/founding.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/policies",
+   "product": "Platform Admin",
+   "name": "นโยบาย",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → นโยบาย"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/policies.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/settings",
+   "product": "Platform Admin",
+   "name": "ตั้งค่าและสวิตช์",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → ตั้งค่าและสวิตช์"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/settings.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/privacy",
+   "product": "Platform Admin",
+   "name": "ความเป็นส่วนตัว",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → ความเป็นส่วนตัว"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/privacy.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/audit",
+   "product": "Platform Admin",
+   "name": "บันทึกตรวจสอบ",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → บันทึกตรวจสอบ"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/audit.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/worker",
+   "product": "Platform Admin",
+   "name": "แจ้งเตือนงานค้างรายกิจการ",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → แจ้งเตือนงานค้างรายกิจการ"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/worker.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  },
+  {
+   "id": "platform/integrations",
+   "product": "Platform Admin",
+   "name": "การเชื่อมต่อภายนอก (แพลตฟอร์ม)",
+   "route": {
+    "app": "/platform.html",
+    "login": "platform admin · uat-platform-admin@example.test",
+    "menu": "เมนูส่วนจัดการ → การเชื่อมต่อภายนอก (แพลตฟอร์ม)"
+   },
+   "status": "PARTIAL",
+   "limitation": "โครงเมนูออกแบบใหม่ เนื้อหาภายในแผงเป็นคอมโพเนนต์ design system",
+   "images": [
+    {
+     "viewport": "desktop",
+     "file": "r4/platform/integrations.png",
+     "w": 1440,
+     "h": 1224
+    }
+   ]
+  }
+ ],
+ "extras": [
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "booking-confirmation-mobile",
+   "file": "mp003/booking-confirmation-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "claims-mobile",
+   "file": "mp003/claims-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "documents-mobile",
+   "file": "mp003/documents-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "favorites-mobile",
+   "file": "mp003/favorites-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "home-results-mobile",
+   "file": "mp003/home-results-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1830
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "instant-booking-mobile",
+   "file": "mp003/instant-booking-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1737
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "job-detail-mobile",
+   "file": "mp003/job-detail-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "my-bookings-mobile",
+   "file": "mp003/my-bookings-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "my-work-providers-mobile",
+   "file": "mp003/my-work-providers-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "notifications-mobile",
+   "file": "mp003/notifications-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 2288
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "open-quotation-mobile",
+   "file": "mp003/open-quotation-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1778
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "owner-service-form-desktop",
+   "file": "mp003/owner-service-form-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 2241
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "provider-profile-mobile",
+   "file": "mp003/provider-profile-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "repeat-booking-mobile",
+   "file": "mp003/repeat-booking-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1271
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "review-form-mobile",
+   "file": "mp003/review-form-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1166
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "reviews-mobile",
+   "file": "mp003/reviews-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "service-comparison-desktop",
+   "file": "mp003/service-comparison-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "service-comparison-mobile",
+   "file": "mp003/service-comparison-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1219
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "targeted-quotation-mobile",
+   "file": "mp003/targeted-quotation-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1897
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "targeted-request-detail-mobile",
+   "file": "mp003/targeted-request-detail-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "tracking-mobile",
+   "file": "mp003/tracking-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-003)",
+   "name": "warranty-mobile",
+   "file": "mp003/warranty-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1037
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "account-favorites-mobile",
+   "file": "mp001/account-favorites-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "closed-mobile",
+   "file": "mp001/closed-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "compare-mobile",
+   "file": "mp001/compare-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 982
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "engagement-mobile",
+   "file": "mp001/engagement-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "home-desktop",
+   "file": "mp001/home-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 1240
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "home-mobile",
+   "file": "mp001/home-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1957
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "home-with-review-mobile",
+   "file": "mp001/home-with-review-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1961
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "instant-booked-mobile",
+   "file": "mp001/instant-booked-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "instant-booking-mobile",
+   "file": "mp001/instant-booking-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1737
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "owner-marketplace-settings-desktop",
+   "file": "mp001/owner-marketplace-settings-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 1396
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "provider-about-mobile",
+   "file": "mp001/provider-about-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "provider-services-mobile",
+   "file": "mp001/provider-services-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "provider-work-mobile",
+   "file": "mp001/provider-work-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 969
+  },
+  {
+   "group": "Marketplace (MP-001)",
+   "name": "request-mobile",
+   "file": "mp001/request-mobile.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 1337
+  },
+  {
+   "group": "Onboarding / Public Tracking",
+   "name": "register-desktop",
+   "file": "r4/public/register-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "group": "Onboarding / Public Tracking",
+   "name": "register-mobile",
+   "file": "r4/public/register-mobile.png",
+   "viewport": "desktop",
+   "w": 780,
+   "h": 1738
+  },
+  {
+   "group": "Onboarding / Public Tracking",
+   "name": "track-desktop",
+   "file": "r4/public/track-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "group": "Onboarding / Public Tracking",
+   "name": "track-mobile",
+   "file": "r4/public/track-mobile.png",
+   "viewport": "desktop",
+   "w": 780,
+   "h": 1688
+  }
+ ]
+}

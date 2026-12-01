@@ -165,3 +165,8 @@ Remaining, exactly:
 2. Dense staff **tables** (branches, finance documents, inventory) are readable on a phone as cards or scrollable tables but were not individually redesigned.
 3. **Platform Admin** panels are consistent and load, but their content layout (tables of records) is the v2 design system, not individually redesigned.
 4. Blocked, unchanged: Apple / LINE / Google sign-in (credentials and Founder approval), LINE Seed Sans TH and product logos (assets).
+
+
+## FINDFIX-UAT-001: Founder acceptance center (2026-12-01)
+No screen was redesigned. The 73 reported screens (R3 journey list, `docs/evidence/ui-001/r4/reports/r3-accessibility.json`) are browsable at http://127.0.0.1:3290/gallery.html with product, name, route (entry URL, login, menu label), screenshot (mobile and desktop where both exist: 10 pairs), classification (17 COMPLETE, 43 PARTIAL, 13 DESIGN SYSTEM ONLY) and known limitation; the data is `acceptance/gallery.json` built by `npm run uat:gallery` from the stored screenshots. Founder visual acceptance remains **PENDING for every row**.
+
