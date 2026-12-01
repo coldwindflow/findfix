@@ -1,0 +1,168 @@
+{
+  "date": "2026-12-01T15:38:31.306Z",
+  "note": "diagnosis only; acceptance requires an isolated runner (docs/PENDING_DECISIONS.md)",
+  "results": [
+    {
+      "path": "/",
+      "run": 1,
+      "hostCpuLoadPct": 77,
+      "perf": 67,
+      "tbt": 8538,
+      "lcp": 1205,
+      "cls": 0,
+      "longestTaskMs": 2110,
+      "longestTaskAtMs": 1052,
+      "compositorStop": [
+        {
+          "atMs": 1052,
+          "ms": 2110
+        }
+      ],
+      "breakdown": "other:9091 styleLayout:573 parseHTML:75 scriptEvaluation:56 paintCompositeRender:52 scriptParseCompile:9"
+    },
+    {
+      "path": "/",
+      "run": 2,
+      "hostCpuLoadPct": 8,
+      "perf": 66,
+      "tbt": 8780,
+      "lcp": 1312,
+      "cls": 0,
+      "longestTaskMs": 2176,
+      "longestTaskAtMs": 1056,
+      "compositorStop": [
+        {
+          "atMs": 1056,
+          "ms": 2176
+        }
+      ],
+      "breakdown": "other:9272 styleLayout:840 parseHTML:72 paintCompositeRender:60 scriptEvaluation:56 scriptParseCompile:10"
+    },
+    {
+      "path": "/",
+      "run": 3,
+      "hostCpuLoadPct": 20,
+      "perf": 65,
+      "tbt": 9367,
+      "lcp": 1241,
+      "cls": 0.043,
+      "longestTaskMs": 2313,
+      "longestTaskAtMs": 1047,
+      "compositorStop": [
+        {
+          "atMs": 1047,
+          "ms": 2313
+        }
+      ],
+      "breakdown": "other:9808 styleLayout:735 parseHTML:71 scriptEvaluation:70 paintCompositeRender:58 scriptParseCompile:12"
+    },
+    {
+      "path": "/__probe",
+      "run": 1,
+      "hostCpuLoadPct": 10,
+      "perf": 84,
+      "tbt": 633,
+      "lcp": 639,
+      "cls": 0,
+      "longestTaskMs": 169,
+      "longestTaskAtMs": 1053,
+      "compositorStop": [
+        {
+          "atMs": 1053,
+          "ms": 169
+        }
+      ],
+      "breakdown": "other:998 styleLayout:99 scriptEvaluation:48 scriptParseCompile:4 paintCompositeRender:3 parseHTML:2"
+    },
+    {
+      "path": "/__probe",
+      "run": 2,
+      "hostCpuLoadPct": 74,
+      "perf": 81,
+      "tbt": 780,
+      "lcp": 654,
+      "cls": 0,
+      "longestTaskMs": 147,
+      "longestTaskAtMs": 1130,
+      "compositorStop": [
+        {
+          "atMs": 1130,
+          "ms": 146
+        }
+      ],
+      "breakdown": "other:1295 styleLayout:91 scriptEvaluation:54 paintCompositeRender:24 scriptParseCompile:5 parseHTML:3"
+    },
+    {
+      "path": "/__probe",
+      "run": 3,
+      "hostCpuLoadPct": 12,
+      "perf": 92,
+      "tbt": 349,
+      "lcp": 615,
+      "cls": 0,
+      "longestTaskMs": 87,
+      "longestTaskAtMs": 1103,
+      "compositorStop": [
+        {
+          "atMs": 1103,
+          "ms": 87
+        }
+      ],
+      "breakdown": "other:749 styleLayout:93 scriptEvaluation:35 scriptParseCompile:4 paintCompositeRender:4 parseHTML:2"
+    },
+    {
+      "path": "/pricing",
+      "run": 1,
+      "hostCpuLoadPct": 54,
+      "perf": 67,
+      "tbt": 7458,
+      "lcp": 1091,
+      "cls": 0,
+      "longestTaskMs": 1780,
+      "longestTaskAtMs": 1067,
+      "compositorStop": [
+        {
+          "atMs": 1068,
+          "ms": 1780
+        }
+      ],
+      "breakdown": "other:7857 styleLayout:878 parseHTML:101 scriptEvaluation:92 paintCompositeRender:90 scriptParseCompile:17"
+    },
+    {
+      "path": "/pricing",
+      "run": 2,
+      "hostCpuLoadPct": 68,
+      "perf": 68,
+      "tbt": 5002,
+      "lcp": 1110,
+      "cls": 0,
+      "longestTaskMs": 1180,
+      "longestTaskAtMs": 1107,
+      "compositorStop": [
+        {
+          "atMs": 1107,
+          "ms": 1180
+        }
+      ],
+      "breakdown": "other:5655 styleLayout:711 paintCompositeRender:80 scriptEvaluation:73 parseHTML:34 scriptParseCompile:19"
+    },
+    {
+      "path": "/pricing",
+      "run": 3,
+      "hostCpuLoadPct": 94,
+      "perf": 67,
+      "tbt": 6535,
+      "lcp": 1069,
+      "cls": 0,
+      "longestTaskMs": 1592,
+      "longestTaskAtMs": 1091,
+      "compositorStop": [
+        {
+          "atMs": 1091,
+          "ms": 1592
+        }
+      ],
+      "breakdown": "other:6992 styleLayout:699 scriptEvaluation:66 paintCompositeRender:35 parseHTML:33 scriptParseCompile:11"
+    }
+  ]
+}

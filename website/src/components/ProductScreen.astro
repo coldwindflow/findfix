@@ -1,0 +1,33 @@
+---
+// A genuine Core App screen (src/config/media.mjs → productScreens) with honest labelling.
+// Pixels are untouched (crop/resize only, scripts/import-screens.mjs). Renders nothing when no screen exists.
+import { productScreens, screenNotes } from '../config/media.mjs';
+const { id, name } = Astro.props;
+const s = productScreens[id];
+const note = screenNotes[id];
+const big = s && s.widths[s.widths.length - 1];
+const srcset = s && s.widths.map((w) => `/product/${s.file}-${w}.webp ${w}w`).join(', ');
+const sizes = s?.device === 'phone' ? '(max-width: 600px) 72vw, 320px' : '(max-width: 900px) 92vw, 640px';
+---
+{s && (
+  <section class="sec sec--tint screen-sec" aria-labelledby={`screen-${id}`}>
+    <div class={`wrap screen-grid screen-grid--${s.device}`}>
+      <div class="screen-copy reveal">
+        <span class="eyebrow">หน้าจอจริงจากแอป</span>
+        <h2 class="h2" id={`screen-${id}`}><span class="nbd">{name}</span> <span class="nbd">ในแอปเวอร์ชันพัฒนา</span></h2>
+        <ul class="screen-notes">
+          <li>ภาพนี้จับจากแอป FindFix ที่กำลังพัฒนาอยู่จริง ไม่ได้ตกแต่งหรือจำลองหน้าจอ</li>
+          <li>ชื่อร้าน ช่าง ลูกค้า ที่อยู่ และราคาในภาพเป็น<b>ข้อมูลตัวอย่างสังเคราะห์</b> ไม่ใช่ลูกค้าหรือราคาจริง</li>
+          {note && <li>{note}</li>}
+          <li>แอปยังไม่เปิดให้บริการ หน้าจอเมื่อเปิดใช้งานจริงอาจแตกต่างจากนี้</li>
+        </ul>
+      </div>
+      <figure class={`shot shot--${s.device} reveal`} style="--d:120ms">
+        <div class="shot-frame">
+          <img src={`/product/${s.file}-${big}.webp`} srcset={srcset} sizes={sizes} alt={s.alt} width={s.width} height={s.height} loading="lazy" decoding="async" />
+        </div>
+        <figcaption>ภาพหน้าจอจริง · ข้อมูลตัวอย่างสังเคราะห์</figcaption>
+      </figure>
+    </div>
+  </section>
+)}

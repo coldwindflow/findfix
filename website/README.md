@@ -1,7 +1,7 @@
 # FindFix commercial website
 
 Static Astro site. Local development only; not deployed. Touches nothing outside `website/`.
-Status: **pre-launch website complete for review (FINDFIX-WEB-PRELAUNCH-001)** — product family pages, Founding Technician 1000 campaign, pre-registration wired to the existing Core App waitlist API (verified on a synthetic database). All public release gates closed until Founder approval — see `docs/PENDING_DECISIONS.md`.
+Status: **N0 website ready for Founder review (FINDFIX-N0-WEB-FINAL)** — product family pages with genuine FINDFIX-UAT-001 screens (synthetic data, labelled), pre-launch status on every page, Founding Technician 1000 campaign, pre-registration wired to the existing Core App waitlist API (verified on a synthetic database). All public release gates closed until Founder approval — triage and decisions in `docs/PENDING_DECISIONS.md`.
 Design: brand-led R3 + pre-launch pages (awaiting founder approval). Original logo only.
 
 ```
@@ -13,7 +13,9 @@ npm run test:browser       # real Chromium: 5 viewports × 19 pages, nav, mobile
 npm run test:a11y          # axe-core (WCAG 2.0/2.1/2.2 A/AA + best-practice), desktop + mobile + open menu
 npm run lighthouse         # Lighthouse default settings → docs/lighthouse-results.json
 npm run screenshots        # screenshots/{desktop,tablet,mobile}-*.png
-npm run release:check      # lists every unverified claim / missing launch fact
+npm run release:check      # lists every unverified claim / missing launch fact, grouped by triage tier
+npm run perf:trace         # diagnosis: Lighthouse defaults + names the long main-thread task → docs/perf-trace.json
+CORE_DIR=<Core worktree @344530a> npm run import:screens   # genuine product screens → public/product/*.webp
 SITE_URL=https://<confirmed-domain> npm run build:production   # refuses unless SITE_URL is valid AND release:check is clean
 
 # Pre-registration against the real Core App API (synthetic DB) — setup in docs/INTEGRATION.md §4

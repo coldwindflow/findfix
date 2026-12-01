@@ -138,7 +138,15 @@ test('static visual files are valid standalone SVG (FF-WEB-004)', () => {
     assert.ok(!/data-astro-cid/.test(s), `${f} contains Astro scoping attributes (invalid XML)`);
     assert.ok(!/<script/i.test(s), `${f} must not contain script`);
   }
-  assert.match(html('index.html'), /<img class="viz-img" src="\/media\/platform-blue\.svg"[^>]*width="1460" height="912"/);
+  // N0-WEB-FINAL: the hero uses WebP rasters of that SVG (first-frame GPU raster, docs/PENDING_DECISIONS.md).
+  const img = html('index.html').match(/<img class="viz-img"[^>]*>/)?.[0] ?? '';
+  assert.match(img, /src="\/media\/platform-blue-1460\.webp"/);
+  assert.match(img, /srcset="\/media\/platform-blue-720\.webp 720w, \/media\/platform-blue-1080\.webp 1080w, \/media\/platform-blue-1460\.webp 1460w"/);
+  assert.match(img, /width="1460" height="912"/);
+  for (const w of [720, 1080, 1460]) {
+    const b = readFileSync(join(dir, `platform-blue-${w}.webp`));
+    assert.equal(b.subarray(8, 12).toString(), 'WEBP', `platform-blue-${w}.webp is not WebP`);
+  }
 });
 
 test('startup script does not read layout synchronously (FF-WEB-004 root cause)', () => {

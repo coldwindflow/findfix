@@ -46,7 +46,7 @@ import '../../styles/forms.css';
 </Base>
 
 <script>
-  import { api, manageErrorMessage } from '../../scripts/waitlist.mjs';
+  import { api, manageErrorMessage, KIND_LABELS } from '../../scripts/waitlist.mjs';
   const URLS = { manage: '/api/public/waitlist/manage', config: '/api/public/waitlist/config' };
   const form = document.getElementById('mg-form');
   const out = document.querySelector('[data-result]');
@@ -54,7 +54,7 @@ import '../../styles/forms.css';
   const del = form.querySelector('[data-act="delete"]');
   const grant = form.querySelector('[data-act="grant_marketing"]');
   let marketingNotice = null, lastExport = null;
-  const KIND = { TECHNICIAN: 'ช่างอิสระ', BUSINESS: 'ธุรกิจบริการ' };
+  const KIND = KIND_LABELS;
   const STATUS = { NEW: 'ได้รับข้อมูลแล้ว', CONTACTED: 'ติดต่อแล้ว', INVITED: 'ได้รับเชิญแล้ว', CLOSED: 'ปิดรายการแล้ว' };
 
   // Marketing consent can be granted only against the notice currently in force.

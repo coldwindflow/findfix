@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import Faq from '../components/Faq.astro';
 import Icon from '../components/Icon.astro';
 import { registerSteps, registerFaqs } from '../content/site.mjs';
+import { enabledKinds } from '../config/integration.mjs';
 import '../styles/forms.css';
 const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้า', 'ประปา', 'ซ่อมบำรุงทั่วไป', 'เครื่องใช้ไฟฟ้า', 'ติดตั้งและรีโนเวต'];
 ---
@@ -43,8 +44,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
           <fieldset class="field" aria-describedby="err-kind">
             <legend>ลงทะเบียนในฐานะ</legend>
             <div class="choice-grid">
-              <label class="choice"><input type="radio" name="kind" value="TECHNICIAN" /><span><b>ช่างอิสระ</b><small>รับงานและบริหารงานของตัวเอง</small></span></label>
-              <label class="choice"><input type="radio" name="kind" value="BUSINESS" /><span><b>ธุรกิจบริการ</b><small>มีทีมช่างหรือร้านให้บริการ</small></span></label>
+              {enabledKinds.map((k) => <label class="choice"><input type="radio" name="kind" value={k.code} /><span><b>{k.label}</b><small>{k.hint}</small></span></label>)}
             </div>
             <p class="err" id="err-kind" data-err="kind" hidden></p>
           </fieldset>

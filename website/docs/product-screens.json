@@ -1,0 +1,119 @@
+{
+  "gallery": "FINDFIX-UAT-001",
+  "commit": "344530a",
+  "founder_acceptance": "NOT PASSED — pending for every screen",
+  "screens": {
+    "marketplace": {
+      "galleryId": "marketplace/home",
+      "source": "docs/evidence/ui-001/r4/marketplace/home.png",
+      "sha256": "fbb24930a435924f094dfeca87551ffb4c19fb6952f84caa49319e0cefa3a61f",
+      "sourceSize": [
+        390,
+        1333
+      ],
+      "crop": [
+        390,
+        844
+      ],
+      "status": "COMPLETE",
+      "limitation": null,
+      "outputs": [
+        "/product/marketplace-home-390.webp"
+      ]
+    },
+    "partner": {
+      "galleryId": "partner/home",
+      "source": "docs/evidence/ui-001/r4/partner/home.png",
+      "sha256": "2e5776e11df10b65c1e84c8a818522c3c55964d5eeb1e5d4211966db65a74437",
+      "sourceSize": [
+        390,
+        1095
+      ],
+      "crop": [
+        390,
+        844
+      ],
+      "status": "COMPLETE",
+      "limitation": null,
+      "outputs": [
+        "/product/partner-home-390.webp"
+      ]
+    },
+    "business": {
+      "galleryId": "business/calendar-week",
+      "source": "docs/evidence/ui-001/r4/business/calendar-week.png",
+      "sha256": "d267d4970e5622e605c32baf4e8f024f47d1d14c2978b3ca56eee9c93089caa6",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "status": "COMPLETE",
+      "limitation": null,
+      "outputs": [
+        "/product/business-calendar-720.webp",
+        "/product/business-calendar-1440.webp"
+      ]
+    },
+    "growth": {
+      "galleryId": "growth/growth",
+      "source": "docs/evidence/ui-001/r4/growth/growth.png",
+      "sha256": "6653c5668b4b3bf6710ffc9160074a1491c8b83507d44a75105897d531e7b9aa",
+      "sourceSize": [
+        1440,
+        990
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "status": "PARTIAL",
+      "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
+      "outputs": [
+        "/product/growth-720.webp",
+        "/product/growth-1440.webp"
+      ]
+    },
+    "pay": {
+      "galleryId": "pay/finance",
+      "source": "docs/evidence/ui-001/r4/pay/finance.png",
+      "sha256": "9e802ccc53110ab75b0533d92d1a7ee01a832ae1afbc98dedb9e985085324cfe",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "status": "PARTIAL",
+      "limitation": "ไม่มีการรับชำระออนไลน์จริง ไม่มี escrow",
+      "outputs": [
+        "/product/pay-finance-720.webp",
+        "/product/pay-finance-1440.webp"
+      ]
+    },
+    "pro": {
+      "galleryId": "pro/contracts",
+      "source": "docs/evidence/ui-001/r4/pro/contracts.png",
+      "sha256": "43d446343fa19ba07ada7d8f14f189108b6da82b738a938f71d6e681c488432b",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "status": "PARTIAL",
+      "limitation": null,
+      "outputs": [
+        "/product/pro-contracts-720.webp",
+        "/product/pro-contracts-1440.webp"
+      ]
+    }
+  }
+}

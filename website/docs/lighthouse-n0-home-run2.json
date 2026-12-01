@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-01T15:31:03.808Z",
+  "lighthouse": "default settings, simulated throttling",
+  "results": [
+    {
+      "form": "mobile",
+      "path": "/",
+      "perf": 67,
+      "a11y": 100,
+      "bp": 100,
+      "seo": 69,
+      "fcp": 1247,
+      "lcp": 1247,
+      "tbt": 6327,
+      "si": 4342,
+      "cls": 0.043
+    }
+  ]
+}

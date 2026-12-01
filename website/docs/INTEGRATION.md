@@ -1,5 +1,6 @@
 # Website ↔ Core App integration (pre-registration · N0)
 
+> **N0-WEB-FINAL (2026-12-01): unchanged contract re-verified (`test:register` 34/34); Core `344530a` adds no waitlist change. Four applicant types: two live, two waiting for B4.**
 > **Status (FINDFIX-WEB-PRELAUNCH-001, 2026-12-01): pre-registration is WIRED to the existing Core App waitlist API and verified end to end against a synthetic database. Nothing is deployed; collection stays OFF in the Core App until the Founder approves it.**
 > The earlier website proposal (`/v1/public/leads`, `/v1/public/signups`) is superseded for pre-launch by the existing M06–M07 API below. Sign-up/login CTAs remain hidden (`src/config/cta.mjs`).
 
@@ -28,7 +29,7 @@ Every other `/api/*` path, `/app.html`, `/platform.html`, `/join.html`, tenant, 
 | B1 | Select and approve an **OTP provider** (SMS and/or email) and register it as the `otp` adapter | without it `config` returns `OTP_PROVIDER_NOT_CONFIGURED` and nobody can register (correct, honest, but closed) |
 | B2 | Run the app behind the website origin: `APP_ORIGIN` = public site origin; `TRACKING_LINK_KEY` provisioned | Host/Origin checks; contact hashing (`CONTACT_HASH_KEY_REQUIRED`) |
 | B3 | Behind a proxy, set Express `trust proxy` for the proxy hop only, so `req.ip` is the visitor (rate limits are per IP) | otherwise all visitors share one rate-limit bucket (20/h) |
-| B4 | Applicant kinds **`CORPORATE_CUSTOMER`** and **`CONSUMER`** are not supported (`kind ∈ {TECHNICIAN, BUSINESS}`); add them (DB check constraint + notice wording) if the Founder wants those registrations | the brief lists four categories; the website offers only the two the API accepts |
+| B4 | Applicant kinds **`CORPORATE_CUSTOMER`** and **`CONSUMER`** are not supported (`kind ∈ {TECHNICIAN, BUSINESS}`, still true at Core `344530a`; FINDFIX-N0-CORE-001 has published no contract); add them (DB check constraint + notice wording) and publish the exact codes | the website has both prepared but OFF (`src/config/integration.mjs → applicantKinds`); enabling = add the verified code to `waitlist.verifiedKinds`, set `enabled: true`, re-run `test:register` |
 | B5 | Optional: `Retry-After` on 429; a stable `requestId` in error bodies | better recovery messages and support |
 | B6 | Activate the Founder-approved privacy notice (`WAITLIST_PROCESSING`) and marketing notice; then switch `waitlist_collection_active` | the website shows whatever notice is ACTIVE; it never ships its own notice text |
 | B7 | Founding program public stats (`GET /api/public/founding`) are **not** proxied; add to the allowlist only if the Founder wants real counts shown | the website shows 1,000 as a target only |

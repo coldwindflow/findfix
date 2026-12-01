@@ -4,9 +4,10 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import Media from '../components/Media.astro';
 import Cta from '../components/Cta.astro';
+import ProductScreen from '../components/ProductScreen.astro';
 import { products } from '../content/products.mjs';
 import { modules } from '../content/modules.mjs';
-import { isProductVisible, isVisible } from '../config/features.mjs';
+import { isProductVisible, isVisible, products as productStatus } from '../config/features.mjs';
 import { moduleMedia } from '../config/media.mjs';
 import { firstReady } from '../config/cta.mjs';
 
@@ -14,6 +15,8 @@ export function getStaticPaths() {
   return products.filter((p) => isProductVisible(p.id)).map((p) => ({ params: { product: p.id }, props: { p } }));
 }
 const { p } = Astro.props;
+const status = productStatus[p.id].status;
+const STATUS_LABEL = { building: 'สถานะ: กำลังพัฒนา · ยังไม่เปิดให้บริการ', beta: 'สถานะ: ทดลองใช้งานแบบจำกัด', planned: 'สถานะ: อยู่ในแผนพัฒนา' };
 const ctaFor = { marketplace: 'register', partner: 'registerTech' };
 const primary = firstReady(ctaFor[p.id] ?? 'registerBiz', 'contact', 'features');
 const secondary = firstReady('founding');
@@ -28,6 +31,7 @@ const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="
     <div class="wrap product-hero-grid">
       <div>
         <span class="eyebrow product-name"><span class="tile"><Icon name={p.icon} /></span>{p.name}</span>
+        {STATUS_LABEL[status] && <p class="status-chip">{STATUS_LABEL[status]}</p>}
         <h1 set:html={nbd(p.title)} />
         <p class="lead">{p.lead}</p>
         <div class="actions">
@@ -38,6 +42,8 @@ const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="
       <div class="reveal" style="--d:120ms"><Media id={p.media} tone={p.tone} /></div>
     </div>
   </section>
+
+  <ProductScreen id={p.id} name={p.name} />
 
   <section class="sec">
     <div class="wrap">

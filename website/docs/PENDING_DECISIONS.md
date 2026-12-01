@@ -2,38 +2,44 @@
 
 Run `npm run release:check` for the live list; production build refuses until it is empty.
 
-## Checkpoint — 2026-12-01 · FINDFIX-WEB-PRELAUNCH-001 · status: COMPLETE FOR REVIEW, release gates CLOSED
-- Branch `feat/commercial-website` (start `3df16d9`). Includes cherry-picked `d97d094` (UI-001 website checkpoint from the FindFix-UI-Web worktree: lighter hero, tighter rhythm, 44px small buttons). Not merged, pushed or deployed.
-- New: product family pages (`/marketplace /partner /business /growth /pay /pro`), `/features` as product hub, `/founding` (Founding Technician 1000 — target, not a count), `/register` + `/register/manage` (existing Core waitlist API, OTP-verified), `/privacy` + `/registration-terms` (drafts, preview only), network-first homepage.
-- Verified: `npm test` 78/78 · browser 5 viewports × 19 pages · axe 0 violations (all pages + form/code/success/manage states) · `test:register` 34/34 against the real API on a synthetic DB.
-- Product screenshots: **none used**. The only real captures (`docs/evidence/ui-001/r3|r4` in the Core repo) show test labels ("Synthetic tenant", "ร้านทดสอบ") and sample prices, and FINDFIX-UI-FINAL founder acceptance is pending. Abstract visuals remain until #8.
-- Photography: **none used** — no licensed photography exists in the repo. See #11.
+## Checkpoint — 2026-12-01 · FINDFIX-N0-WEB-FINAL · status: N0 WEBSITE READY FOR FOUNDER REVIEW, release gates CLOSED
+- Branch `feat/commercial-website`, base `11f4080`. Not merged, pushed or deployed. Registration closed (Core switch OFF; synthetic DB left `closed`).
+- **Product screenshots:** genuine Core App screens from the FINDFIX-UAT-001 gallery (Core `344530a`, `docs/evidence/ui-001/r4`) on every product page, in a labelled section: Marketplace `marketplace/home`, Partner `partner/home`, Business `business/calendar-week`, Growth `growth/growth`, Pay `pay/finance`, Pro `pro/contracts`. Crop to first screen + resize to WebP only (`npm run import:screens`); provenance and SHA-256 in `docs/product-screens.json`. Each is labelled "ข้อมูลตัวอย่างสังเคราะห์"; gallery limitations shown (Growth: no external sending; Pay: no online payment, no escrow). Gallery founder acceptance is still pending → gate item #16.
+- **Pre-launch status** now stated on every page (strip under the header) and as a status chip on each product page; copy corrected where it went beyond the app (Partner field steps / network offers, Pay profit wording, homepage "ใช้ได้จริง").
+- **Applicant types:** config-driven (`src/config/integration.mjs → applicantKinds`). Technician and business ON; corporate customer and consumer prepared but OFF — FINDFIX-N0-CORE-001 has published no contract (no `CORPORATE_CUSTOMER`/`CONSUMER` anywhere in the Core repo at `344530a`). A test forbids enabling a kind the Core API is not verified to accept.
+- Photography: none available; abstract visuals retained (not an N0 blocker).
+- Verified: `npm test` 82/82 · browser 5 viewports × 19 pages · axe 0 violations · `test:register` 34/34 (real Core API, synthetic DB).
 
-## Pre-launch status (FINDFIX-WEB-PRELAUNCH-001)
-| Item | Status |
+## Release triage (`npm run release:check` — 30 items; every item still blocks a production build)
+| Tier | Items | Resolution |
+|---|---|---|
+| **Mandatory N0 release blocker** (15) | 10 FAQ/pillar claims that require modules/products to be live; pre-registration approval; Founding Technician 1000 terms; public contact channel; legal approval; pricing mode | Founder: approve or reword/hide each claim (#6, #15), FND-11 (#12), FND-08 (#13), contact (#3), legal (#5), pricing mode (#4 — `contact` is enough for N0) |
+| **Founder approval required** (1) | product screenshots (FINDFIX-UAT-001) | accept (#16) or set `productScreens` empty → abstract visuals only |
+| **Full product launch requirement** (14) | 8 modules + 6 products not `live` | disclosed on every page as not yet open; flip to `live` only after verification in the shipped app |
+| Optional improvement (0) | — | photography (#11), favicon (#9) are tracked as decisions, not gate items |
+
+Not in `release:check` but **mandatory for N0**: domain/`SITE_URL` (#2), Core-owner B1 OTP provider, B2 origin + `TRACKING_LINK_KEY`, B3 trust proxy, B6 notice activation + collection switch (`docs/INTEGRATION.md §3`), hosting/TLS, performance gate on an isolated runner (#10). Whether N0 may publish with products still `building` (status disclosed) needs a separate N0 release target — Founder decision #17; the gate is not relaxed until then.
+
+## Performance — trace finding (N0-WEB-FINAL)
+| Evidence (mobile, Lighthouse defaults, this dev machine) | Result |
 |---|---|
-| Pre-registration API | wired + verified on synthetic DB; production needs Core-owner items B1–B3, B6 (`docs/INTEGRATION.md §3`) |
-| Applicant types | technician, business (API-supported). Corporate customer and consumer **not offered** — needs B4 |
-| Collection in Core App | OFF (owner switch); OTP provider not selected → form correctly shows "not accepting registrations" |
-| Analytics | none; UTM/ref first-touch kept in the visitor's tab and sent only with a registration. Third-party tracking not activated |
-| Lighthouse (dev machine, 2026-12-01) | mobile: all pages except home 96–100; home 70/73/71/76/72/89 (median ≈72, TBT dominated by unattributable work, as in FF-WEB-004); desktop 100 everywhere. `docs/lighthouse-prelaunch*.json`. **Not acceptance evidence** — isolated CI required (#10) |
+| Homepage official runs `docs/lighthouse-n0-home-run1..3.json` | 66 / 67 / 66 · LCP 1.20–1.26 s ✅ · CLS 0–0.043 ✅ · TBT 4.0–8.7 s ❌ |
+| Traced runs `docs/perf-trace-n0.json` (home, text-only control page, /pricing; 3 each, host CPU load recorded) | the longest main-thread task in **every** run is `ProxyMain::Stop` inside `~LayerTreeHost` at ≈1.05–1.13 s after navigation — the renderer blocks until GPU-process raster finishes (`RasterImplementation::Finish`, Skia Graphite/Dawn software raster). It is the whole "other/unattributable" bucket. |
+| Control page (plain HTML, no CSS/JS/images) | same teardown at the same time: 87–169 ms → score 81–92 |
+| /pricing (same build, same hour) | 100 (TBT 49 ms) in one batch, 67–69 (TBT 3.8–7.5 s) in the next |
 
-## Performance gate — NOT PASSED (FF-WEB-004 deferred)
+Ruled out by trace/A-B: JavaScript (script evaluation 35–92 ms), third-party (none), fonts, layout (≤0.9 s total, unthrottled), image loading, hero animations (disabling them did not help). Confirmed and fixed: the vector hero image was the largest first-frame raster cost; it is now served as build-time WebP rasters of the same SVG (`/media/platform-blue-{720,1080,1460}.webp`), first-frame raster flush −12…18 % in paired runs. **Conclusion:** the remaining TBT comes from the compositor teardown waiting on software GPU raster on a contended host (host CPU load 8–94 % during runs; VS Code, Chrome and Codex running; stopping them is not permitted). It cannot be measured honestly here. **Blocker:** no isolated runner exists — this worktree has no git remote and no CI configuration, and pushing is not authorised. Re-measure with `npm run lighthouse` (acceptance) and `npm run perf:trace` (diagnosis) on a dedicated runner (#10).
+
+## Performance gate — NOT PASSED (history: FF-WEB-004)
 | Requirement (mobile homepage, default Lighthouse settings, median of 3) | Last result on dev machine | Status |
 |---|---|---|
-| Performance ≥ 90 | 100 / 74 / 75 → median **75** | ❌ |
-| TBT ≤ 200 ms | 80 / 1454 / 1380 → median **1380 ms** | ❌ |
-| LCP ≤ 2.5 s | 0.81 / 0.81 / 0.75 s | ✅ |
-| CLS ≤ 0.1 | 0 / 0 / 0 | ✅ |
+| Performance ≥ 90 | 66 / 67 / 66 → median **66** | ❌ (environment-bound, see above) |
+| TBT ≤ 200 ms | median **6.3 s** | ❌ |
+| LCP ≤ 2.5 s | 1.20–1.26 s | ✅ |
+| CLS ≤ 0.1 | 0–0.043 | ✅ |
 | Accessibility | 100 (axe: 0 violations) | ✅ |
 
-Evidence (kept as-is): `docs/lighthouse-ff004-run1.json`, `-run2.json`, `-run3.json` (official 3 runs), `docs/lighthouse-results.json` (full-site run). Other pages: mobile 98–100, desktop 100.
-
-What was fixed in `ff200cd` (each verified by trace): startup forced layout removed; hero artwork served as static vector image; hero motion compositor-only; SVG blur filters removed; infinite loops and frosted header limited to fine-pointer devices; masked dot grid desktop-only (mobile raster 45–74 ms → 14–26 ms). Unthrottled main-thread blocking during load ~80 ms → ~25–30 ms.
-
-Open finding: in failing runs, an uninstrumented main-thread task at ~1 s (68–717 ms) appears only on the homepage, only inside Lighthouse's Chrome session. It persists with entrance animations off and with the hero visual hidden; source not identified. Same-server A/B (before vs after) shows no score difference while the dev machine is under load (VS Code, Chrome and Codex running concurrently).
-
-**Release rule:** before any production release the performance gate must be re-measured on an **isolated CI environment** (dedicated runner, no concurrent workloads, default Lighthouse settings unchanged, median of 3 mobile runs of the production build). If it still fails there, the ~1 s task is a real page issue and must be fixed before release; dev-machine results are not acceptance evidence.
+Earlier evidence kept as-is: `docs/lighthouse-ff004-run1..3.json`, `docs/lighthouse-prelaunch*.json`. **Release rule (unchanged):** before any production release the gate must pass on an **isolated CI environment** (dedicated runner, no concurrent workloads, default Lighthouse settings, median of 3 mobile runs of the production build).
 
 ## Decisions
 | # | Decision | Where it lands |
@@ -53,3 +59,5 @@ Open finding: in failing runs, an uninstrumented main-thread task at ~1 s (68–
 | 13 | **Founding Technician 1000 terms** (FND-08): eligibility, benefits, limits — none stated on the site | `src/config/release.mjs → prelaunch.foundingTermsApproved`, `docs/legal/REGISTRATION_TERMS_DRAFT.md` |
 | 14 | Corporate-customer and consumer registration (needs Core change B4) | Core App + `src/config/integration.mjs → waitlist.kinds` |
 | 15 | Product family copy (Marketplace, Partner, Business, Growth, Pay, Pro) verified against the shipped app | `src/content/products.mjs`, `src/config/features.mjs → products` |
+| 16 | **Accept the FINDFIX-UAT-001 product screens** shown on product pages (synthetic data, labelled) | `src/config/release.mjs → prelaunch.productScreensApproved`, `src/config/media.mjs → productScreens` |
+| 17 | **N0 release target**: may the pre-registration site go public while products are `building` (status disclosed on every page)? Needs a separate gate mode; not implemented without approval | `scripts/release.mjs` |

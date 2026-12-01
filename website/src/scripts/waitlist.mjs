@@ -1,7 +1,12 @@
 // Pre-registration client logic (pure functions; unit-tested in tests/waitlist.test.mjs).
 // Contract: Core App server/acquisition.js @ 1e3b82e. Success is ONLY what the API returns with 2xx.
 
-export const KINDS = { technician: 'TECHNICIAN', business: 'BUSINESS' };
+import { enabledKinds, applicantKinds } from '../config/integration.mjs';
+
+/** URL ?type= value → API kind code, for the enabled applicant types only. */
+export const KINDS = Object.fromEntries(enabledKinds.map((k) => [k.param, k.code]));
+/** API kind code → Thai label (all known types, for showing stored entries). */
+export const KIND_LABELS = Object.fromEntries(applicantKinds.map((k) => [k.code, k.label]));
 const SOURCE_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'variant'];
 const SAFE = /^[A-Za-z0-9_.-]{1,40}$/;
 

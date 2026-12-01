@@ -15,5 +15,30 @@ export const media = {
   // e.g. schedule: { kind: 'screenshot', src: '/product/schedule.png', width: 1600, height: 1000, alt: '…' },
 };
 
+// GENUINE PRODUCT SCREENS — real captures of the Core App from the FINDFIX-UAT-001 acceptance gallery
+// (Core commit 344530a, docs/evidence/ui-001). Imported by scripts/import-screens.mjs: crop to the first screen
+// and resize only; provenance + SHA-256 in docs/product-screens.json. All data in them is synthetic demo data
+// and every page labels it. Founder acceptance of these screens is still pending (release gate).
+export const screenSource = { gallery: 'FINDFIX-UAT-001', commit: '344530a' };
+export const productScreens = {
+  marketplace: { galleryId: 'marketplace/home', from: 'r4/marketplace/home.png', file: 'marketplace-home', device: 'phone', width: 390, height: 844, widths: [390],
+    alt: 'หน้าจอหลักของแอปลูกค้า: ช่องค้นหาบริการ บริการยอดนิยม ผู้ให้บริการ และการจองของฉัน' },
+  partner: { galleryId: 'partner/home', from: 'r4/partner/home.png', file: 'partner-home', device: 'phone', width: 390, height: 844, widths: [390],
+    alt: 'หน้าหลักของแอปช่าง: สรุปงานวันนี้ งานถัดไปพร้อมปุ่มนำทางและเปิดงาน และความพร้อมรับงานด่วน' },
+  business: { galleryId: 'business/calendar-week', from: 'r4/business/calendar-week.png', file: 'business-calendar', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
+    alt: 'ปฏิทินงานรายสัปดาห์ของระบบหลังร้าน: เมนูงานบริการ ลูกค้า ทีมช่าง และงานที่จัดให้ช่างในแต่ละวัน' },
+  growth: { galleryId: 'growth/growth', from: 'r4/growth/growth.png', file: 'growth', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
+    alt: 'หน้าการเติบโตและความสัมพันธ์ลูกค้า: กลุ่มลูกค้า แคมเปญ ลูกค้ากลับมาซ้ำ และข้อจำกัดการส่งของร้าน' },
+  pay: { galleryId: 'pay/finance', from: 'r4/pay/finance.png', file: 'pay-finance', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
+    alt: 'หน้าการเงินและเอกสาร: รายได้สุทธิ ลูกหนี้ค้างชำระ ต้นทุน กำไรขั้นต้น และรายการเอกสาร' },
+  pro: { galleryId: 'pro/contracts', from: 'r4/pro/contracts.png', file: 'pro-contracts', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
+    alt: 'หน้าสัญญาองค์กรและ SLA: ลูกค้าองค์กร แม่แบบสัญญาที่ต้องอนุมัติก่อนใช้ และสัญญาบริการ' },
+};
+// What the screen does NOT do yet (from the gallery's limitation notes), shown under the screen.
+export const screenNotes = {
+  growth: 'ช่องทางส่งข้อความภายนอกยังไม่เปิดใช้ ยังไม่มีการส่งข้อความจริง',
+  pay: 'ยังไม่มีการรับชำระเงินออนไลน์ และไม่มีบริการพักเงิน (escrow)',
+};
+
 // Which visual tells which module (modules without an entry render text-only).
 export const moduleMedia = { booking: 'schedule', field: 'dispatch', customers: 'customers', finance: 'revenue', portal: 'experience' };

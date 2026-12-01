@@ -31,6 +31,7 @@ export function readinessProblems(cfg = { features, products, company, legal, pr
   const claims = [...cfg.home.pillars, ...cfg.faqs].filter((c) => c.requires);
   for (const c of claims) for (const id of c.requires) if (statusOf(id) !== 'live') p.push(`claim "${c.title || c.q}" requires "${id}" to be live`);
   if (!cfg.prelaunch.waitlistApproved) p.push('pre-registration not approved: privacy notice, legal basis, retention and marketing wording (src/config/release.mjs → prelaunch.waitlistApproved)');
+  if (!cfg.prelaunch.productScreensApproved) p.push('product screenshots (FINDFIX-UAT-001) not accepted by the Founder (src/config/release.mjs → prelaunch.productScreensApproved)');
   if (!cfg.prelaunch.foundingTermsApproved) p.push('Founding Technician 1000 terms not approved (src/config/release.mjs → prelaunch.foundingTermsApproved)');
   if (!(cfg.company.email || cfg.company.phone || cfg.company.lineId)) p.push('no confirmed public contact channel (src/config/release.mjs → company)');
   if (!cfg.legal.approved) p.push('legal documents not approved (src/config/release.mjs → legal.approved)');
@@ -38,6 +39,18 @@ export function readinessProblems(cfg = { features, products, company, legal, pr
   if (cfg.pricing.mode === 'plans' && cfg.pricing.plans.length === 0) p.push('pricing mode "plans" but no plans configured');
   for (const id of cfg.pricing.core) if (!cfg.features[id]?.visible) p.push(`pricing includes hidden module "${id}"`);
   return p;
+}
+
+// Triage of readiness problems (N0-WEB-FINAL). Classification only: EVERY problem still blocks a production build.
+//   n0       mandatory before the N0 pre-registration site goes public
+//   founder  a Founder decision that does not by itself block N0 (the site can ship without the item)
+//   launch   full product launch: shown products/modules are disclosed as not yet open on every page
+export const TIERS = { n0: 'Mandatory N0 release blocker', founder: 'Founder approval required', launch: 'Full product launch requirement', optional: 'Optional improvement' };
+export function classifyProblem(msg) {
+  if (/^claim /.test(msg)) return 'n0'; // present-tense claims must be verified, qualified or hidden before N0
+  if (/^(feature|product) ".*" is shown/.test(msg)) return 'launch';
+  if (/product screenshots/.test(msg)) return 'founder'; // N0 can ship with the abstract visuals instead
+  return 'n0'; // pre-registration approval, Founding terms, contact channel, legal, pricing mode
 }
 
 export function resolveRelease(env) {
