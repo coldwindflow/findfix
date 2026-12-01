@@ -67,7 +67,7 @@
   {
    "id": "business/crm-customers",
    "product": "Business",
-   "name": "ลูกค้าและสถานที่",
+   "name": "ลูกค้าและสถานที่ (รวมนำเข้ารายชื่อ)",
    "route": {
     "app": "/",
     "login": "owner · uat-p1@example.test",
@@ -185,7 +185,7 @@
   {
    "id": "pay/finance",
    "product": "Pay",
-   "name": "การเงินและเอกสาร",
+   "name": "การเงินและเอกสาร (รวมแท็บค่าตอบแทนช่าง)",
    "route": {
     "app": "/",
     "login": "accountant · uat-accountant@example.test",
@@ -211,7 +211,7 @@
   {
    "id": "pay/inventory",
    "product": "Inventory",
-   "name": "คลังและจัดซื้อ",
+   "name": "คลังและจัดซื้อ (รวมการคืนวัสดุจากงาน)",
    "route": {
     "app": "/",
     "login": "accountant · uat-accountant@example.test",
@@ -237,7 +237,7 @@
   {
    "id": "growth/growth",
    "product": "Growth",
-   "name": "การเติบโตและลูกค้าสัมพันธ์",
+   "name": "การเติบโตและลูกค้าสัมพันธ์ (รวมวงจรลูกค้า)",
    "route": {
     "app": "/",
     "login": "owner · uat-p1@example.test",
@@ -967,7 +967,7 @@
   {
    "id": "business-mobile/finance",
    "product": "Pay",
-   "name": "การเงินและเอกสาร (มือถือ)",
+   "name": "การเงินและเอกสาร (รวมแท็บค่าตอบแทนช่าง) (มือถือ)",
    "route": {
     "app": "/",
     "login": "accountant · uat-accountant@example.test",
@@ -993,7 +993,7 @@
   {
    "id": "business-mobile/inventory",
    "product": "Inventory",
-   "name": "คลังและจัดซื้อ (มือถือ)",
+   "name": "คลังและจัดซื้อ (รวมการคืนวัสดุจากงาน) (มือถือ)",
    "route": {
     "app": "/",
     "login": "accountant · uat-accountant@example.test",
@@ -1071,7 +1071,7 @@
   {
    "id": "business-mobile/growth",
    "product": "Growth",
-   "name": "การเติบโตและลูกค้าสัมพันธ์ (มือถือ)",
+   "name": "การเติบโตและลูกค้าสัมพันธ์ (รวมวงจรลูกค้า) (มือถือ)",
    "route": {
     "app": "/",
     "login": "owner · uat-p1@example.test",
@@ -1175,7 +1175,7 @@
   {
    "id": "business-mobile/customers",
    "product": "Business",
-   "name": "ลูกค้าและสถานที่ (มือถือ)",
+   "name": "ลูกค้าและสถานที่ (รวมนำเข้ารายชื่อ) (มือถือ)",
    "route": {
     "app": "/",
     "login": "owner · uat-p1@example.test",
@@ -1873,6 +1873,70 @@
    "viewport": "mobile",
    "w": 390,
    "h": 1337
+  },
+  {
+   "group": "ACCEPTANCE-001 (workflows added)",
+   "name": "customers-import-desktop",
+   "file": "acc001/customers-import-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "group": "ACCEPTANCE-001 (workflows added)",
+   "name": "customers-import-phone",
+   "file": "acc001/customers-import-phone.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "ACCEPTANCE-001 (workflows added)",
+   "name": "growth-lifecycle-desktop",
+   "file": "acc001/growth-lifecycle-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "group": "ACCEPTANCE-001 (workflows added)",
+   "name": "inventory-return-desktop",
+   "file": "acc001/inventory-return-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "group": "ACCEPTANCE-001 (workflows added)",
+   "name": "inventory-return-phone",
+   "file": "acc001/inventory-return-phone.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "ACCEPTANCE-001 (workflows added)",
+   "name": "pay-compensation-desktop",
+   "file": "acc001/pay-compensation-desktop.png",
+   "viewport": "desktop",
+   "w": 1440,
+   "h": 900
+  },
+  {
+   "group": "ACCEPTANCE-001 (workflows added)",
+   "name": "provider-availability-phone",
+   "file": "acc001/provider-availability-phone.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
+  },
+  {
+   "group": "ACCEPTANCE-001 (workflows added)",
+   "name": "provider-regions-phone",
+   "file": "acc001/provider-regions-phone.png",
+   "viewport": "mobile",
+   "w": 390,
+   "h": 844
   },
   {
    "group": "Onboarding / Public Tracking",

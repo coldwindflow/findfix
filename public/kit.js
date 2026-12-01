@@ -111,13 +111,16 @@ const staffRoles = ["owner", "admin", "dispatcher"];
 export function agendaItem(j, ctx, open, { showDate = false, history = false } = {}) {
   const tz = tzOf(ctx), tone = toneOf(j.state), unassigned = !j.technician_id, canAssign = !history && unassigned && staffRoles.includes(ctx.session.role);
   const end = new Date(new Date(j.start_at).getTime() + j.duration_min * 60000);
-  return el("li", { class: `ag-item tone-${tone}`, "data-job": j.id },
+  const li = el("li", { class: `ag-item tone-${tone}`, "data-job": j.id },
     el("div", { class: "ag-time" }, el("strong", {}, time(j.start_at, tz)), el("small", {}, showDate ? thaiDate(dayKeyOf(j.start_at, tz), { day: "numeric", month: "short" }) : `${j.duration_min} นาที`)),
     el("div", { class: "ag-main" },
       el("strong", {}, lineName(j)),
       el("div", { class: "ag-meta" }, el("span", {}, j.customer_name || "ลูกค้า"), history ? null : el("span", { class: unassigned ? "ag-tech none" : "ag-tech" }, j.technician_name || "รอจัดช่าง")),
       el("small", { class: "hint" }, history ? `${money(j.price_satang || 0)} · ${channelLabel(j.source)}` : `${time(j.start_at, tz)}–${time(end, tz)} · ${j.duration_min} นาที · เผื่อเดินทาง ${j.buffer_min ?? 0} นาที · ${channelLabel(j.source)}`)),
     el("div", { class: "ag-side" }, badge(j.state), button("ดูงาน", () => open(j), canAssign ? "small primary" : "small")));
+  // The whole card opens the job (a large tap target on a phone); the "ดูงาน" button stays for keyboard and screen-reader users.
+  li.addEventListener("click", (e) => { if (!e.target.closest("button,a,input,select,textarea")) open(j); });
+  return li;
 }
 
 // Progressive disclosure for module pages built as a stack of cards: moves the cards whose heading starts with one of the given titles

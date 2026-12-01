@@ -28,9 +28,9 @@ const paramFields = {
 
 export async function growthView(ctx) {
   const role = ctx.session.role, admin = ["owner", "admin"].includes(role), refresh = () => ctx.navigate("growth");
-  const [settings, segments, campaigns, partners, codes, conversions, policies, rewards, overview] = await Promise.all([
+  const [settings, segments, campaigns, partners, codes, conversions, policies, rewards, overview, lifecycle] = await Promise.all([
     admin ? api("/growth/settings") : null, api("/growth/segments"), api("/growth/campaigns"), api("/growth/partners").catch(() => []), api("/growth/referral-codes").catch(() => []),
-    api("/growth/conversions").catch(() => null), api("/growth/reward-policies").catch(() => []), api("/growth/rewards").catch(() => []), api("/growth/analytics/overview").catch(() => null)]);
+    api("/growth/conversions").catch(() => null), api("/growth/reward-policies").catch(() => []), api("/growth/rewards").catch(() => []), api("/growth/analytics/overview").catch(() => null), api("/growth/lifecycle?active_days=90&lapsed_days=180").catch(() => null)]);
   const root = el("div", { class: "stack" }, el("h1", {}, "การเติบโตและความสัมพันธ์ลูกค้า"));
   root.append(el("p", { class: "hint" }, "ใช้กับลูกค้าของร้านคุณเท่านั้น และส่งผ่านระบบแจ้งเตือนเดียวกับส่วนอื่น ระบบตรวจความยินยอม การถอนความยินยอม ความถี่ และช่วงเวลาห้ามส่ง “ตอนส่งจริง” ทุกข้อความ การส่งข้อความส่งเสริมการขายและรางวัลยังไม่เปิดใช้ จนกว่าจะได้รับอนุมัติแยกต่างหาก"));
 
@@ -86,6 +86,14 @@ export async function growthView(ctx) {
       overview.attribution_by_source.length ? list("ลูกค้าตามแหล่งที่มา", ["แหล่งที่มา", "ลูกค้า", "ซื้อซ้ำ/สั่งงานในช่วงนี้"], overview.attribution_by_source.map((r) => [labelOf(sourceName, r.source_kind), r.customers, r.converted_customers])) : el("p", { class: "hint" }, "ยังไม่มีการบันทึกแหล่งที่มาของลูกค้าในช่วงนี้"),
       el("details", {}, el("summary", {}, "นิยามของตัวเลข"), el("ul", {}, ...Object.values(overview.definitions).map((t) => el("li", {}, t)))))));
   }
+  if (lifecycle) {
+    const name = { REPEAT_ACTIVE: "ลูกค้าประจำ", ACTIVE: "ใช้บริการล่าสุด", COOLING: "เริ่มห่าง", LAPSED: "หายไปนาน", NEVER_SERVED: "ยังไม่เคยใช้บริการ" };
+    const count = (k) => lifecycle.states.find((x) => x.state === k)?.customers || 0;
+    const hint = { REPEAT_ACTIVE: "ใช้บริการตั้งแต่ 2 ครั้งและล่าสุดไม่เกิน 90 วัน", ACTIVE: "ใช้บริการล่าสุดไม่เกิน 90 วัน", COOLING: "ล่าสุด 91–180 วันก่อน", LAPSED: "ล่าสุดเกิน 180 วัน", NEVER_SERVED: "ยังไม่มีงานที่ตรวจรับ" };
+    root.append(card("วงจรลูกค้า (นับจากงานที่ตรวจรับแล้ว)", el("div", { class: "stack" },
+      el("div", { class: "stats metrics" }, Object.keys(name).map((k) => tile(name[k], String(count(k)), hint[k]))),
+      el("p", { class: "hint" }, "ใช้เลือกกลุ่มลูกค้าที่ควรติดตาม เช่น “เริ่มห่าง” หรือ “หายไปนาน” แล้วสร้างกลุ่มลูกค้าและแคมเปญเตือนบริการจากข้อมูลนี้ (การส่งออกภายนอกยังปิดอยู่)"))));
+  }
   if (conversions) {
     root.append(card("ยอดแปลงเป็นงาน (หนึ่งงานนับครั้งเดียว)", el("div", { class: "stack" }, el("p", { class: "hint" }, conversions.note),
       conversions.summary.length ? list("สรุป", ["ประเภท", "จำนวน"], conversions.summary.map((c) => [labelOf(convName, c.kind), c.conversions])) : el("p", { class: "hint" }, "ยังไม่มียอดแปลง — ตั้งหน้าต่างนับยอดในข้อจำกัดการส่ง แล้วกดคำนวณ"),
@@ -110,6 +118,6 @@ export async function growthView(ctx) {
       (d) => command("/growth/reward-policies", { name: d.name, trigger_kind: d.trigger_kind, amount_satang: d.amount ? satang(d.amount) : undefined }), "บันทึกร่าง", refresh)) : null),
     list("สิทธิ์ที่บันทึกไว้", ["นโยบาย", "ประเภท", "จำนวน", "เมื่อ", "เหตุผล", ""], rewards.map((r) => [r.policy, r.kind === "ELIGIBLE" ? "มีสิทธิ์" : "ยกเลิกสิทธิ์", baht(r.amount_satang), when(r.recorded_at), r.reason || "-",
       admin && r.kind === "ELIGIBLE" ? small("ยกเลิกสิทธิ์", () => dialog("ยกเลิกสิทธิ์รางวัล", [field("เหตุผล", "reason")], (d) => command(`/growth/rewards/${r.id}/reverse`, d), "ยกเลิกสิทธิ์", refresh), "danger") : null]), "ยังไม่มีสิทธิ์ที่บันทึก"))));
-  regroup(root, [{"id":"audience","label":"กลุ่มลูกค้าและแคมเปญ","titles":["กลุ่มลูกค้า","แคมเปญ"]},{"id":"results","label":"ผลลัพธ์และแหล่งที่มา","titles":["ผลลัพธ์","ลูกค้าตามแหล่งที่มา","ยอดแปลง","แหล่งที่มาของลูกค้า","สรุป"]},{"id":"partners","label":"พันธมิตรและรางวัล","titles":["พันธมิตร","รหัสแนะนำ","รางวัล"]}]);
+  regroup(root, [{"id":"audience","label":"กลุ่มลูกค้าและแคมเปญ","titles":["กลุ่มลูกค้า","แคมเปญ"]},{"id":"results","label":"ผลลัพธ์และแหล่งที่มา","titles":["ผลลัพธ์","วงจรลูกค้า","ลูกค้าตามแหล่งที่มา","ยอดแปลง","แหล่งที่มาของลูกค้า","สรุป"]},{"id":"partners","label":"พันธมิตรและรางวัล","titles":["พันธมิตร","รหัสแนะนำ","รางวัล"]}]);
   return root;
 }

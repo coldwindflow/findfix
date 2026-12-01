@@ -170,3 +170,20 @@ Remaining, exactly:
 ## FINDFIX-UAT-001: Founder acceptance center (2026-12-01)
 No screen was redesigned. The 73 reported screens (R3 journey list, `docs/evidence/ui-001/r4/reports/r3-accessibility.json`) are browsable at http://127.0.0.1:3290/gallery.html with product, name, route (entry URL, login, menu label), screenshot (mobile and desktop where both exist: 10 pairs), classification (17 COMPLETE, 43 PARTIAL, 13 DESIGN SYSTEM ONLY) and known limitation; the data is `acceptance/gallery.json` built by `npm run uat:gallery` from the stored screenshots. Founder visual acceptance remains **PENDING for every row**.
 
+
+
+## FINDFIX-ACCEPTANCE-001: product gap closure (2026-12-01, branch feat/acceptance-001 from 9ab462f)
+Method: (1) every tenant API route was compared with the screens (an API without any UI reference is a candidate "feature without a screen"); (2) the acceptance data (findfix_uat) was opened through real logins on phone and desktop, including the technician job sheet and the Platform Admin console (no overflow, no clipped table, no script or HTTP error; tap targets were checked: the only elements under 36 px are checkboxes inside larger labels); (3) fixes were verified by a targeted journey (`scripts/browser-acc001-test.js`, desktop and phone, accessibility audit, persistence checked through the API) and the browser regression.
+Confirmed gaps and fixes (P1):
+| Gap (before) | Fix | Evidence |
+|---|---|---|
+| Unused material issued to a job could not be returned from any screen (API only) | Inventory history: "คืนวัสดุ" on each issue movement (server still refuses an over-return) | `acc001/inventory-return-*` |
+| Technician compensation records (manual payout records and reversals) had no screen | Pay: new tab "ค่าตอบแทนช่าง" with record, job link and reversal (no wage computation) | `acc001/pay-compensation-desktop` |
+| No way to bring existing customers into a shop (API only) | Customers: "นำเข้าลูกค้า" (paste or Excel copy, validation, duplicates skipped by phone or e-mail, no marketing permission) | `acc001/customers-import-*` |
+| Independent provider: regions were typed as codes, weekly availability could not be set, no way to leave the network | Regions checklist (+ other codes), weekly availability with validation, "ถอนตัวจากเครือข่าย" with confirmation | `acc001/provider-*` |
+| Claims and review screens identified jobs by an id fragment and raw state, severity showed "NORMAL" | Date, service and customer; Thai severity; contract history shows Thai state | claims, b2b |
+| Job cards on a phone opened only from the small "ดูงาน" button | Whole card opens the job (button kept for keyboard and screen readers) | technician list |
+| Growth had no customer lifecycle view although the API existed | "วงจรลูกค้า" counts (repeat, active, cooling, lapsed, never served) from accepted jobs | `acc001/growth-lifecycle-desktop` |
+Classification (evidence based): the seven rows above gain real capability, but their layouts were already acceptable, so **no row is promoted by cosmetic change**: business/crm-customers stays COMPLETE; pay/finance, pay/inventory, growth/growth, network/network stay PARTIAL; claims (business and customer) stay DESIGN SYSTEM ONLY. Totals unchanged: 17 COMPLETE, 43 PARTIAL, 13 DESIGN SYSTEM ONLY.
+Remaining (not P0/P1, or gated): `/api/migration/*` (CWF-shape import with batches, dry run and rollback) has no screen on purpose: its column mapping is unverified against a real CWF export and needs Founder/CWF-owner confirmation; `/api/fee-preview`, `/api/exchange/status`, `/api/entitlements`, `/api/attribution/summary`, `/api/my/history`, `/api/membership-events`, `/api/team-insights/eligibility` are read-only or gated and have no screen (P2); Platform Admin lists show some raw status codes (ACTIVE, VERIFIED, MARKETPLACE) to staff (P2; one M04 assertion depends on them); the booking step labels wrap on 320–390 px (P2); dense tables stay horizontally scrollable inside their container on phones.
+

@@ -10,6 +10,9 @@ const { config } = require("../server/config");
 const { auditPage } = require("./lib/browser-audit");
 const { go } = require("./lib/nav");
 
+const fs = require("node:fs"), path = require("node:path");
+const EVID = path.resolve(process.env.FF_EVIDENCE_DIR || ".local/ev-acc001");
+const shot = async (page, name) => { fs.mkdirSync(EVID, { recursive: true }); await page.waitForTimeout(250); await page.screenshot({ path: path.join(EVID, name + ".png") }); };
 const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 async function run() {
   process.env.TRACKING_LINK_KEY ||= crypto.randomBytes(32).toString("hex");
@@ -56,7 +59,7 @@ async function run() {
       assert.equal(await rowBtn.count(), name === "desktop" ? 1 : 1, "only the issue movement can be returned from");
       await rowBtn.first().click();
       const dlg = p.getByRole("dialog"); await dlg.waitFor();
-      await a11y(p, `${name}/return dialog`);
+      await a11y(p, `${name}/return dialog`); await shot(p, `inventory-return-${name}`);
       await dlg.getByLabel("จำนวนที่คืน").fill(name === "desktop" ? "1" : "1");
       await dlg.getByRole("button", { name: "คืนวัสดุ" }).click();
       await p.getByText("บันทึกแล้ว").first().waitFor();
@@ -98,7 +101,7 @@ async function run() {
     recs = await must("GET", "/api/compensation-records", undefined, owner, 200);
     assert.equal(recs.length, 2); assert.equal(recs.find((r) => r.kind === "REVERSAL").amount_satang, 20000); assert.equal(recs.find((r) => r.kind === "REVERSAL").reason, "จ่ายซ้ำ");
     await pay.getByText("ยอดสุทธิที่แสดง ฿300.00").waitFor();
-    await a11y(pay, "pay/compensation rows");
+    await a11y(pay, "pay/compensation rows"); await shot(pay, "pay-compensation-desktop");
     await pay.context().close();
 
     // ---- customers: import
@@ -107,7 +110,7 @@ async function run() {
       await nav(c, "ลูกค้าและสถานที่");
       await c.getByRole("button", { name: "นำเข้าลูกค้า" }).click();
       const d = c.getByRole("dialog"); await d.waitFor();
-      await a11y(c, `${name}/import dialog`);
+      await a11y(c, `${name}/import dialog`); await shot(c, `customers-import-${name}`);
       const tag = name === "desktop" ? "d" : "p";
       await d.getByLabel("แหล่งข้อมูล (เช่น ไฟล์ลูกค้าเดิม)").fill("ไฟล์เดิม " + tag);
       await d.getByLabel("รายชื่อลูกค้า").fill(`ชื่อ,เบอร์โทร,อีเมล\nคุณใหม่ ${tag}1,08200000${tag === "d" ? 1 : 3}1,new1${tag}@example.test\nคุณอีเมลเสีย,0830000000,ไม่ใช่อีเมล`);
@@ -123,6 +126,15 @@ async function run() {
       await a11y(c, `${name}/customers after import`);
       await c.context().close();
     }
+
+    // ---- Growth: customer lifecycle counts from accepted jobs (this customer has none yet)
+    const g = await open(owner, { width: 1440, height: 900 });
+    await nav(g, "การเติบโตและลูกค้าสัมพันธ์");
+    await g.getByRole("tab", { name: /ผลลัพธ์/ }).click();
+    await g.getByText("วงจรลูกค้า (นับจากงานที่ตรวจรับแล้ว)").waitFor();
+    assert.equal(await g.locator(".stat", { hasText: "ยังไม่เคยใช้บริการ" }).locator("strong").innerText(), "5", "the original customer and the four imported ones have no accepted job");
+    await a11y(g, "growth/lifecycle"); await shot(g, "growth-lifecycle-desktop");
+    await g.context().close();
 
     // ---- Network: an independent provider sets regions from a checklist, weekly availability, and withdraws (portal)
     const NET = { "X-Actor": "network" };
@@ -142,7 +154,7 @@ async function run() {
     await pg.getByRole("button", { name: "ตั้งพื้นที่" }).click();
     let dd = pg.getByRole("dialog"); await dd.waitFor();
     await dd.getByLabel("กรุงเทพมหานคร").check(); await dd.getByLabel("นนทบุรี").check();
-    await a11y(pg, "portal/territories dialog");
+    await a11y(pg, "portal/territories dialog"); await shot(pg, "provider-regions-phone");
     await dd.getByRole("button", { name: "บันทึก", exact: true }).click(); await dd.waitFor({ state: "hidden" });
     let me = await h.request("GET", "/api/network/provider", undefined, prov, NET);
     assert.deepEqual([...me.data.territories].sort(), ["bangkok", "nonthaburi"]);
@@ -153,6 +165,7 @@ async function run() {
     await dd.getByRole("button", { name: "บันทึก", exact: true }).click();
     await dd.getByText("เวลาสิ้นสุดต้องหลังเวลาเริ่ม").waitFor();
     assert.equal((await h.request("GET", "/api/network/provider", undefined, prov, NET)).data.availability.length, 0, "an invalid window stores nothing");
+    await shot(pg, "provider-availability-phone");
     await dd.getByLabel("เสาร์ สิ้นสุด").fill("14:00");
     await dd.getByRole("button", { name: "บันทึก", exact: true }).click(); await dd.waitFor({ state: "hidden" });
     me = await h.request("GET", "/api/network/provider", undefined, prov, NET);

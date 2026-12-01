@@ -14,7 +14,7 @@ const S = {
   "business/calendar-day-today": ["Business", "ปฏิทินงาน (มุมมองวัน)", "/", OWNER, "ปฏิทินงาน", C, ""],
   "business/calendar-week": ["Business", "ปฏิทินงาน (มุมมองสัปดาห์)", "/", OWNER, "ปฏิทินงาน → สัปดาห์", C, ""],
   "business/jobs": ["Business", "งานบริการ", "/", OWNER, "งานบริการ", C, ""],
-  "business/crm-customers": ["Business", "ลูกค้าและสถานที่", "/", OWNER, "ลูกค้าและสถานที่", C, ""],
+  "business/crm-customers": ["Business", "ลูกค้าและสถานที่ (รวมนำเข้ารายชื่อ)", "/", OWNER, "ลูกค้าและสถานที่", C, ""],
   "business/catalog": ["Business", "บริการและราคา", "/", OWNER, "บริการและราคา", C, ""],
   "business/team": ["Business", "ทีมช่าง", "/", OWNER, "ทีมช่าง", C, ""],
   "business/branches": ["Business", "สาขาและกำลังคน", "/", OWNER, "สาขาและกำลังคน", P, "ฟอร์มภายในแท็บยังเป็นคอมโพเนนต์รุ่นก่อน"],
@@ -29,9 +29,9 @@ const S = {
   "business/storefront": ["Business", "แบรนด์ หน้าร้านออนไลน์ และโดเมน", "/", OWNER, "หน้าร้านออนไลน์", P, "โดเมนของตัวเองยังไม่เปิดใช้"],
   "business/claims": ["Business", "เคลมของกิจการ", "/", OWNER, "เคลม", D, ""],
   "business/notifications": ["Business", "การแจ้งเตือน", "/", OWNER, "การแจ้งเตือน", D, NOTE_EXT],
-  "pay/finance": ["Pay", "การเงินและเอกสาร", "/", ACC, "การเงินและเอกสาร", P, "ไม่มีการรับชำระออนไลน์จริง ไม่มี escrow"],
-  "pay/inventory": ["Inventory", "คลังและจัดซื้อ", "/", ACC, "คลังและจัดซื้อ", P, ""],
-  "growth/growth": ["Growth", "การเติบโตและลูกค้าสัมพันธ์", "/", OWNER, "การเติบโตและลูกค้าสัมพันธ์", P, NOTE_EXT],
+  "pay/finance": ["Pay", "การเงินและเอกสาร (รวมแท็บค่าตอบแทนช่าง)", "/", ACC, "การเงินและเอกสาร", P, "ไม่มีการรับชำระออนไลน์จริง ไม่มี escrow"],
+  "pay/inventory": ["Inventory", "คลังและจัดซื้อ (รวมการคืนวัสดุจากงาน)", "/", ACC, "คลังและจัดซื้อ", P, ""],
+  "growth/growth": ["Growth", "การเติบโตและลูกค้าสัมพันธ์ (รวมวงจรลูกค้า)", "/", OWNER, "การเติบโตและลูกค้าสัมพันธ์", P, NOTE_EXT],
   "pro/contracts": ["Pro", "สัญญาองค์กรและ SLA", "/", OWNER, "สัญญาองค์กรและ SLA", P, ""],
   "pro/corporate": ["Pro", "พอร์ทัลผู้แทนองค์กร", "/", REP, "หน้าหลักของผู้แทน", D, ""],
   "network/network": ["Network", "เครือข่ายผู้ให้บริการและแลกเปลี่ยนงาน", "/", OWNER, "เครือข่ายผู้ให้บริการ", P, "สวิตช์เครือข่ายเปิดเฉพาะฐาน UAT ส่วนโค้ดค่าเริ่มต้นคือปิด"],
@@ -77,6 +77,7 @@ const screens = reports.screens.map((id) => {
 });
 const extras = [];
 for (const dir of ["mp003", "mp001"]) for (const f of fs.readdirSync(path.join(EV, dir)).filter((x) => x.endsWith(".png")).sort()) { const [w, h] = dims(`${dir}/${f}`); extras.push({ group: dir === "mp003" ? "Marketplace (MP-003)" : "Marketplace (MP-001)", name: f.replace(/\.png$/, ""), file: `${dir}/${f}`, viewport: w < 700 ? "mobile" : "desktop", w, h }); }
+if (fs.existsSync(path.join(EV, "acc001"))) for (const f of fs.readdirSync(path.join(EV, "acc001")).filter((x) => x.endsWith(".png")).sort()) { const [w, h] = dims(`acc001/${f}`); extras.push({ group: "ACCEPTANCE-001 (workflows added)", name: f.replace(/.png$/, ""), file: `acc001/${f}`, viewport: w < 700 ? "mobile" : "desktop", w, h }); }
 for (const f of ["register-desktop", "register-mobile", "track-desktop", "track-mobile"]) { const file = `r4/public/${f}.png`; const [w, h] = dims(file); extras.push({ group: "Onboarding / Public Tracking", name: f, file, viewport: w < 700 ? "mobile" : "desktop", w, h }); }
 const out = { generated_for: "FINDFIX-UAT-001", source: "docs/evidence/ui-001 (screenshots from the tested code; none regenerated)", founder_acceptance: "NOT PASSED — pending for every screen", count: screens.length, screens, extras };
 fs.mkdirSync(path.resolve(__dirname, "../acceptance"), { recursive: true });
