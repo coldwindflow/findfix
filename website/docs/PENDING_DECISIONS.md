@@ -2,6 +2,13 @@
 
 Run `npm run release:check` for the live list; production build refuses until it is empty.
 
+## N0 preparation — 2026-12-02 · status: PREPARED, nothing activated
+- Single entry point: `docs/N0_FOUNDER_APPROVAL_PACKAGE.md` (12 N0 requirements, decisions D1–D10 with recommended answers, provider and hosting evaluation, exact technical blockers). Technical runbook: `docs/N0_RUNBOOK.md`. Core/HQ coordination: `docs/HQ_CORE_COORDINATION.md`.
+- Drafts for approval (all DRAFT, placeholders for facts only the Founder has): `docs/legal/N0_NOTICES_DRAFT.md` (the exact notice texts the form shows), `RETENTION_POLICY_DRAFT.md`, `FOUNDING_TECHNICIAN_TERMS_DRAFT.md`, updated privacy policy and registration terms.
+- Built and tested, NOT deployed: 3-route proxy in `workers/site` (off by default; live behaviour unchanged), e-mail OTP gateway `workers/otp-gateway`, `tests/integration/n0-isolation-check.cjs` (clean N0 DB passes; seeded UAT copy and reused keys fail), `scripts/perf-evidence-from-reports.mjs` + `ci/lighthouse-isolated.yml`. `npm test` includes `tests/n0-infra.test.mjs`.
+- Performance: still DEFERRED / UNVERIFIED (PSI keyless quota exhausted; no key; no repo for CI). N0 and full still require isolated evidence.
+- Gate flags in `src/config/release.mjs`: all false.
+
 ## LIVE — 2026-12-02 · https://findfix.net · informational profile · commit `3b7950f`
 | Item | Status | Evidence |
 |---|---|---|
@@ -103,3 +110,4 @@ Earlier evidence kept as-is: `docs/lighthouse-ff004-run1..3.json`, `docs/lightho
 | 18 | ~~Cloudflare access~~ — done (Wrangler login); still missing for zone settings: Always Use HTTPS / Web Analytics toggles (handled in the site instead) | — |
 | 19 | Optional: privacy page for the informational site (hosting logs) before legal approval of the full policy | `docs/legal/` |
 | 20 | **PageSpeed Insights API key** (free) to complete the deferred performance verification of the live site | `%USERPROFILE%\.findfix\psi-api-key` (outside the repo) |
+| 21 | N0 decisions D1–D10 (organisation facts, retention, e-mail OTP provider, N0 host, marketing consent, Founding terms, counsel, security reviewer, performance method, collection authorization) | `docs/N0_FOUNDER_APPROVAL_PACKAGE.md` §2 |

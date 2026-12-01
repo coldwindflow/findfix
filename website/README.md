@@ -34,4 +34,4 @@ BACKEND_DIR=… SYNTH_ENV=… OUTBOX=… npm run test:register              # 34
 Default builds are **preview**: `noindex`, robots Disallow, no sitemap, founder review slots for missing facts, legal pages as marked drafts. Only `build:production` is indexable; it renders no review slots and omits unapproved legal pages.
 Configuration map: `docs/PRODUCT_SHOWCASE.md`. Products: `src/content/products.mjs` + `src/config/features.mjs → products`.
 
-Docs (`docs/`): `PRODUCT_SHOWCASE.md`, `BRAND_TOKEN_MAPPING.md`, `INTEGRATION.md` (waitlist contract, proxy allowlist, Core-owner requirements, N0 checklist), `PENDING_DECISIONS.md`, `legal/*_DRAFT.md` (unapproved), `lighthouse-*.json`.
+Docs (`docs/`): `N0_FOUNDER_APPROVAL_PACKAGE.md` (start here for N0), `N0_RUNBOOK.md`, `HQ_CORE_COORDINATION.md`, `PRODUCT_SHOWCASE.md`, `BRAND_TOKEN_MAPPING.md`, `INTEGRATION.md` (waitlist contract, proxy allowlist, Core-owner requirements, N0 checklist), `PENDING_DECISIONS.md`, `legal/*_DRAFT.md` (unapproved), `lighthouse-*.json`.

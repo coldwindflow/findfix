@@ -79,7 +79,7 @@ export function readinessProblems(cfg = DEFAULTS(), profile = 'full') {
     if (!(cfg.company.email || cfg.company.phone || cfg.company.lineId)) p.push('no confirmed public contact channel (src/config/release.mjs → company)');
     if (!cfg.prelaunch.otpProductionVerified) p.push('production OTP delivery not verified (prelaunch.otpProductionVerified)');
     if (!cfg.prelaunch.securityReviewPassed) p.push('independent security review not passed (prelaunch.securityReviewPassed)');
-    if (!cfg.prelaunch.infrastructureVerified) p.push('N0 infrastructure not verified: edge, proxy allowlist, TLS, n0:readiness on the release host (prelaunch.infrastructureVerified)');
+    if (!cfg.prelaunch.infrastructureVerified) p.push('N0 infrastructure not verified: dedicated N0 database + own signing/hash keys (tests/integration/n0-isolation-check.cjs PASS), N0 edge, 3-route proxy, TLS, n0:readiness PASS on the release host (prelaunch.infrastructureVerified)');
     if (!cfg.prelaunch.registrationAuthorized) p.push('Founder has not authorized real personal-data collection (prelaunch.registrationAuthorized)');
   }
   // A — informational website (applies to every production profile)

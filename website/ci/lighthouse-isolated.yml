@@ -1,0 +1,26 @@
+# TEMPLATE — not active. To use: copy to .github/workflows/lighthouse-isolated.yml in the (private) FindFix repository, push, then
+# Actions → "Lighthouse isolated" → Run workflow. Needs no secrets. Free for private repositories within the included minutes.
+# Measures the DEPLOYED site with Lighthouse default settings (mobile emulation, simulated throttling) three times, each run in its
+# own fresh browser, on a GitHub-hosted runner that does nothing else. Raw reports are uploaded as an artifact; then run
+#   node scripts/perf-evidence-from-reports.mjs github-actions-hosted lh-1.json lh-2.json lh-3.json
+# locally (or add a commit step) — the gate's thresholds are unchanged: performance ≥ 90, TBT ≤ 200 ms, LCP ≤ 2.5 s, CLS ≤ 0.1.
+name: Lighthouse isolated
+on:
+  workflow_dispatch:
+    inputs:
+      url: { description: "URL to measure", default: "https://findfix.net/", required: true }
+permissions: { contents: read }
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Three independent mobile runs (default settings)
+        run: |
+          for i in 1 2 3; do
+            npx --yes lighthouse@13.6.0 "${{ inputs.url }}" --output=json --output-path="lh-$i.json" --only-categories=performance \
+              --chrome-flags="--headless=new --no-sandbox" --quiet
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: lighthouse-raw-reports, path: lh-*.json, retention-days: 30 }

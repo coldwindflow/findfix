@@ -1,0 +1,15 @@
+# FINDFIX-N0 — e-mail OTP gateway. NOT DEPLOYED. Deploy only after Founder decision D3 (provider) and the N0 release profile.
+# Secrets are never in this file:  npx wrangler@4 secret put GATEWAY_KEY   /   npx wrangler@4 secret put PROVIDER_KEY
+name = "findfix-otp-gateway"
+main = "index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+routes = [{ pattern = "otp.findfix.net", custom_domain = true }]
+
+[vars]
+PROVIDER = ""     # "brevo" or "resend" — set when the Founder selects the provider
+FROM_EMAIL = ""   # an address on the verified sending domain
+FROM_NAME = "FindFix"
+
+[observability]
+enabled = false   # no request logging: the request body contains the recipient and the code

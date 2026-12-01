@@ -1,0 +1,117 @@
+// N0 infrastructure code (not deployed): the 3-route proxy in the site Worker and the e-mail OTP gateway. Stubs only: no network,
+// no provider, no real message. Proves: proxy OFF = live behaviour unchanged; proxy ON forwards exactly three routes and nothing else;
+// the gateway can send only the exact OTP template, refuses everything else, and never echoes the recipient or the code.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import site, { proxyN0, ROUTES } from '../workers/site/index.js';
+import { handle, safeEqual, SUBJECT, PROVIDERS } from '../workers/otp-gateway/index.js';
+import { publicApiAllowlist } from '../src/config/integration.mjs';
+
+const ASSETS = { fetch: async (r) => new Response(`asset:${new URL(r.url).pathname}`, { status: new URL(r.url).pathname.startsWith('/api/') ? 404 : 200 }) };
+const req = (path, init = {}) => new Request('https://findfix.net' + path, { headers: { 'CF-Connecting-IP': '203.0.113.9', ...(init.headers ?? {}) }, ...init, headers: { 'CF-Connecting-IP': '203.0.113.9', ...(init.headers ?? {}) } });
+const ON = { ASSETS, N0_UPSTREAM: 'https://n0-origin.findfix.net', N0_ENABLED: 'true' };
+const json = { 'Content-Type': 'application/json' };
+
+test('site Worker: route list equals the website allowlist (one source of truth)', () => {
+  assert.deepEqual([...ROUTES].map(([p, m]) => [m, p]).sort(), [...publicApiAllowlist].sort());
+});
+
+test('site Worker: with the proxy OFF every /api path falls through to the assets (live behaviour unchanged)', async () => {
+  for (const env of [{ ASSETS }, { ASSETS, N0_UPSTREAM: 'https://n0-origin.findfix.net' }, { ASSETS, N0_ENABLED: 'true' }, { ASSETS, N0_UPSTREAM: 'https://n0-origin.findfix.net', N0_ENABLED: 'false' }]) {
+    for (const [m, p] of publicApiAllowlist) { const r = await site.fetch(req(p, { method: m, headers: json, body: m === 'POST' ? '{}' : undefined }), env); assert.equal(r.status, 404); assert.match(await r.text(), /^asset:/); }
+  }
+  assert.equal((await site.fetch(req('/register'), { ASSETS })).status, 200);
+});
+
+test('site Worker: http → https keeps path and query', async () => {
+  const r = await site.fetch(new Request('http://findfix.net/about?x=1', { redirect: 'manual' }), { ASSETS });
+  assert.equal(r.status, 301); assert.equal(r.headers.get('location'), 'https://findfix.net/about?x=1');
+});
+
+test('site Worker: proxy ON forwards exactly the three routes with a controlled header set', async () => {
+  const seen = [];
+  const f = async (url, init) => { seen.push({ url, init }); return new Response('{"challenge_id":"x"}', { status: 202, headers: { 'Content-Type': 'application/json', 'Set-Cookie': 'evil=1', 'X-Request-Id': 'abc', Server: 'edge', 'Retry-After': '30' } }); };
+  const r = await proxyN0(req('/api/public/waitlist', { method: 'POST', headers: { ...json, Cookie: 'a=b', Authorization: 'Bearer secret', 'X-Forwarded-For': '6.6.6.6', Host: 'evil.example' }, body: '{"kind":"TECHNICIAN"}' }), ON, f);
+  assert.equal(r.status, 202);
+  assert.equal(r.headers.get('set-cookie'), null); assert.equal(r.headers.get('server'), null);
+  assert.equal(r.headers.get('x-request-id'), 'abc'); assert.equal(r.headers.get('retry-after'), '30'); assert.equal(r.headers.get('cache-control'), 'no-store');
+  const { url, init } = seen[0];
+  assert.equal(url, 'https://n0-origin.findfix.net/api/public/waitlist'); assert.equal(init.method, 'POST');
+  assert.deepEqual(Object.keys(init.headers).sort(), ['Accept', 'Content-Type', 'Origin', 'X-Forwarded-For', 'X-Forwarded-Proto']);
+  assert.equal(init.headers.Origin, 'https://findfix.net'); assert.equal(init.headers['X-Forwarded-For'], '203.0.113.9', 'client-supplied X-Forwarded-For is never forwarded');
+  const g = await proxyN0(req('/api/public/waitlist/config'), ON, f); assert.equal(g.status, 202); assert.equal(seen[1].init.method, 'GET');
+  assert.equal(seen[1].init.body, undefined);
+});
+
+test('site Worker: proxy ON still refuses everything outside the allowlist', async () => {
+  let calls = 0; const f = async () => { calls++; return new Response('x'); };
+  for (const [m, p] of [['GET', '/api/health'], ['POST', '/api/platform/login'], ['GET', '/api/public/founding'], ['GET', '/api/public/waitlist'], ['POST', '/api/public/waitlist/config'], ['PUT', '/api/public/waitlist'], ['DELETE', '/api/public/waitlist/manage'], ['GET', '/api/public/waitlist/config?x=1'], ['GET', '/api/public/waitlist/config/'], ['GET', '/api/public/waitlist/../health'], ['GET', '/app.html'], ['GET', '/healthz']]) {
+    const q = () => new Request('https://findfix.net' + p, { method: m, headers: { 'CF-Connecting-IP': '1.2.3.4', ...json }, body: ['POST', 'PUT'].includes(m) ? '{}' : undefined });
+    assert.equal(await proxyN0(q(), ON, f), null, `${m} ${p} must not be proxied`);
+    if (p.startsWith('/api/')) assert.equal((await site.fetch(q(), { ...ON })).status, 404, `${m} ${p}`); // answered by the assets (the real build has no such file)
+  }
+  assert.equal(await proxyN0(req('/api/health'), ON, f), null); assert.equal(calls, 0, 'no upstream call for non-allowlisted requests');
+});
+
+test('site Worker: proxy ON fails closed (payload, type, client address, upstream)', async () => {
+  const f = async () => new Response('{}');
+  assert.equal((await proxyN0(req('/api/public/waitlist', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'x' }), ON, f)).status, 415);
+  assert.equal((await proxyN0(req('/api/public/waitlist', { method: 'POST', headers: json, body: 'x'.repeat(16 * 1024 + 1) }), ON, f)).status, 413);
+  const noIp = new Request('https://findfix.net/api/public/waitlist/config'); assert.equal((await proxyN0(noIp, ON, f)).status, 503);
+  for (const bad of ['http://n0.example', 'https://u:p@n0.example', 'https://n0.example/path', 'not a url']) assert.equal((await proxyN0(req('/api/public/waitlist/config'), { ...ON, N0_UPSTREAM: bad }, f)).status, 503, bad);
+  assert.equal((await proxyN0(req('/api/public/waitlist/config'), ON, async () => { throw new Error('boom'); })).status, 502);
+  const r = await proxyN0(req('/api/public/waitlist/config'), { ...ON, ACCESS_CLIENT_ID: 'id', ACCESS_CLIENT_SECRET: 'sec' }, async (u, i) => { assert.equal(i.headers['CF-Access-Client-Id'], 'id'); return new Response('{}'); });
+  assert.equal(r.status, 200);
+});
+
+// ---- OTP gateway -------------------------------------------------------------------------------------------------------------
+const KEY = 'k'.repeat(32), REF = '123e4567-e89b-42d3-a456-426614174000';
+const ENV = { GATEWAY_KEY: KEY, PROVIDER_KEY: 'p'.repeat(24), PROVIDER: 'brevo', FROM_EMAIL: 'no-reply@mail.findfix.net', FROM_NAME: 'FindFix' };
+const BODY = 'รหัสยืนยันของคุณคือ 482913\nใช้ได้ภายใน 10 นาที และใช้ได้ครั้งเดียว\nกรุณาอย่าบอกรหัสนี้กับผู้อื่น หากคุณไม่ได้ขอรหัสนี้ ไม่ต้องดำเนินการใดๆ';
+const msg = (o = {}) => ({ channel: 'EMAIL', to: 'somchai@example.test', subject: SUBJECT, body: BODY, reference: REF, ...o });
+const call = (env, m, { key = KEY, idem = REF, method = 'POST', path = '/send' } = {}, f) => handle(new Request('https://otp.findfix.net' + path, { method, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': idem }, body: method === 'POST' ? JSON.stringify(m) : undefined }), env, f);
+
+test('OTP gateway: sends exactly the Core template through the selected provider (brevo and resend request shapes)', async () => {
+  const seen = []; const ok = async (u, i) => { seen.push({ u, i }); return new Response('{}', { status: u.includes('brevo') ? 201 : 200 }); };
+  let r = await call(ENV, msg(), {}, ok); assert.equal(r.status, 202); assert.deepEqual(await r.json(), { accepted: true });
+  assert.equal(seen[0].u, 'https://api.brevo.com/v3/smtp/email'); assert.equal(seen[0].i.headers['api-key'], ENV.PROVIDER_KEY);
+  const b = JSON.parse(seen[0].i.body); assert.deepEqual(b.to, [{ email: 'somchai@example.test' }]); assert.equal(b.sender.email, ENV.FROM_EMAIL); assert.equal(b.textContent, BODY);
+  r = await call({ ...ENV, PROVIDER: 'resend' }, msg(), {}, ok); assert.equal(r.status, 202);
+  assert.equal(seen[1].u, 'https://api.resend.com/emails'); assert.equal(seen[1].i.headers['Idempotency-Key'], REF); assert.equal(JSON.parse(seen[1].i.body).from, 'FindFix <no-reply@mail.findfix.net>');
+});
+
+test('OTP gateway: authentication, template and routing are strict', async () => {
+  let calls = 0; const f = async () => { calls++; return new Response('{}', { status: 201 }); };
+  assert.equal((await call(ENV, msg(), { key: 'wrong' }, f)).status, 401);
+  assert.equal((await call(ENV, msg(), { key: '' }, f)).status, 401);
+  for (const bad of [msg({ subject: 'Win a prize' }), msg({ body: 'Click http://evil.example to verify' }), msg({ body: BODY + '\nhttp://evil.example' }), msg({ to: 'a@b.co, c@d.co' }), msg({ to: 'a@b' }), msg({ channel: 'SMS' }), msg({ reference: 'not-a-uuid' }), msg({ to: 'x'.repeat(250) + '@b.co' })]) assert.equal((await call(ENV, bad, {}, f)).status, 400, JSON.stringify(bad).slice(0, 80));
+  assert.equal((await call(ENV, msg(), { idem: '123e4567-e89b-42d3-a456-426614174999' }, f)).status, 400, 'Idempotency-Key must equal reference');
+  assert.equal((await call(ENV, null, { method: 'GET' }, f)).status, 404); assert.equal((await call(ENV, msg(), { path: '/other' }, f)).status, 404); assert.equal((await call(ENV, msg(), { path: '/send?x=1' }, f)).status, 404);
+  for (const env of [{ ...ENV, GATEWAY_KEY: 'short' }, { ...ENV, PROVIDER: '' }, { ...ENV, FROM_EMAIL: '' }, { ...ENV, PROVIDER_KEY: '' }, {}]) assert.equal((await call(env, msg(), {}, f)).status, 503);
+  assert.equal(calls, 0, 'no provider call for any refused request');
+});
+
+test('OTP gateway: provider failure/timeout → 502 (Core then answers OTP_DELIVERY_FAILED and saves nothing); no recipient or code in any response', async () => {
+  const bodies = [];
+  for (const f of [async () => new Response('{}', { status: 429 }), async () => new Response('{}', { status: 500 }), async () => { throw new Error('timeout'); }]) {
+    const r = await call(ENV, msg(), {}, f); assert.equal(r.status, 502); bodies.push(await r.text());
+  }
+  bodies.push(await (await call(ENV, msg(), {}, async () => new Response('{}', { status: 201 }))).text(), await (await call(ENV, msg({ subject: 'x' }), {})).text());
+  for (const b of bodies) { assert.ok(!b.includes('somchai') && !b.includes('482913') && !b.includes(KEY) && !b.includes(ENV.PROVIDER_KEY), b); }
+  assert.ok(await safeEqual('abc', 'abc')); assert.ok(!(await safeEqual('abc', 'abd'))); assert.deepEqual(Object.keys(PROVIDERS).sort(), ['brevo', 'resend']);
+});
+
+// ---- performance evidence conversion (isolated-runner reports → gate evidence) ------------------------------------------------
+import { evidenceFromReports } from '../scripts/perf-evidence-from-reports.mjs';
+import { perfEvidenceProblem } from '../scripts/release.mjs';
+const report = (perf, tbt) => ({ requestedUrl: 'https://findfix.net/', finalDisplayedUrl: 'https://findfix.net/', fetchTime: '2026-12-02T08:00:00Z', lighthouseVersion: '13.6.0',
+  environment: { hostUserAgent: 'Mozilla/5.0 HeadlessChrome/150.0.0.0' }, configSettings: { formFactor: 'mobile', throttlingMethod: 'simulate', screenEmulation: { mobile: true } },
+  categories: { performance: { score: perf / 100 } }, audits: { 'total-blocking-time': { numericValue: tbt }, 'largest-contentful-paint': { numericValue: 1800 }, 'cumulative-layout-shift': { numericValue: 0.0123 } } });
+test('performance evidence: raw isolated reports convert faithfully; thresholds are not softened', () => {
+  const good = evidenceFromReports([report(96, 120), report(95, 150), report(97, 90)], 'github-actions-hosted');
+  assert.equal(good.runs[0].perf, 96); assert.equal(good.runs[0].lighthouseVersion, '13.6.0'); assert.match(good.runs[0].chromium, /HeadlessChrome/); assert.equal(good.runs[0].emulatedFormFactor, 'mobile');
+  assert.equal(perfEvidenceProblem(good), null);
+  const bad = evidenceFromReports([report(66, 6300), report(67, 5900), report(65, 7000)], 'github-actions-hosted');
+  assert.match(perfEvidenceProblem(bad), /not met/, 'a failing measurement stays a failure');
+  assert.match(perfEvidenceProblem(evidenceFromReports([report(96, 120), report(95, 150), report(97, 90)], 'dev-machine')), /isolated/, 'a development machine is never accepted');
+});

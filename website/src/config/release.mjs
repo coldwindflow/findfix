@@ -27,7 +27,7 @@ export const prelaunch = {
   campaignWordingApproved: false, // Founding Technician 1000 and other campaign copy
   otpProductionVerified: false, // provider chosen, SPF/DKIM/DMARC, a real delivery verified on the release host
   securityReviewPassed: false, // independent review of the N0 scope (Core docs/N0_PREREGISTRATION.md §10) + website proxy
-  infrastructureVerified: false, // N0 edge + 3-route proxy + TLS + `npm run n0:readiness` PASS on the release host
+  infrastructureVerified: false, // dedicated N0 DB + own keys (n0-isolation-check PASS), N0 edge, 3-route proxy, TLS, `npm run n0:readiness` PASS on the release host
   // Founder authorization to OPEN public registration (the Core owner switch is separate and also OFF).
   // While false the site never says registration is open; /register always shows the real backend state.
   registrationAuthorized: false,
