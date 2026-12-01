@@ -60,11 +60,11 @@
     },
     "growth": {
       "galleryId": "growth/growth",
-      "source": "docs/evidence/ui-001/r4/growth/growth.png",
-      "sha256": "6653c5668b4b3bf6710ffc9160074a1491c8b83507d44a75105897d531e7b9aa",
+      "source": "private reproduction of the UAT-001 synthetic environment (Core 9ab462f, scripts/uat-seed.js via the real API, private database) — tests/integration/capture-populated.cjs → growth.png",
+      "sha256": "2d274091b5a859a5158ff43d9e96576dffb7d5a998d749e26bc7aeb0b3da39ca",
       "sourceSize": [
         1440,
-        990
+        900
       ],
       "crop": [
         1440,
@@ -79,8 +79,8 @@
     },
     "pay": {
       "galleryId": "pay/finance",
-      "source": "docs/evidence/ui-001/r4/pay/finance.png",
-      "sha256": "9e802ccc53110ab75b0533d92d1a7ee01a832ae1afbc98dedb9e985085324cfe",
+      "source": "private reproduction of the UAT-001 synthetic environment (Core 9ab462f, scripts/uat-seed.js via the real API, private database) — tests/integration/capture-populated.cjs → pay-finance.png",
+      "sha256": "dd41f7f0d57c271c06f6fac57fc9d6da1ac9b1d4745a977903ea388f2eee3ace",
       "sourceSize": [
         1440,
         900
@@ -98,8 +98,8 @@
     },
     "pro": {
       "galleryId": "pro/contracts",
-      "source": "docs/evidence/ui-001/r4/pro/contracts.png",
-      "sha256": "43d446343fa19ba07ada7d8f14f189108b6da82b738a938f71d6e681c488432b",
+      "source": "private reproduction of the UAT-001 synthetic environment (Core 9ab462f, scripts/uat-seed.js via the real API, private database) — tests/integration/capture-populated.cjs → pro-contracts.png",
+      "sha256": "1416fff66008fd114c89419943d87968eef7a46d075cfd1ceb5386f55c56add8",
       "sourceSize": [
         1440,
         900

@@ -2,8 +2,9 @@
 import Base from '../../layouts/Base.astro';
 import Icon from '../../components/Icon.astro';
 import '../../styles/forms.css';
+const staticClosed = import.meta.env.PUBLIC_FINDFIX_PROFILE === 'informational';
 ---
-<Base title="จัดการข้อมูลการลงทะเบียน" description="ใช้รหัสจัดการข้อมูลเพื่อดาวน์โหลดข้อมูลการลงทะเบียน ถอนหรือให้ความยินยอมรับข่าวสาร หรือลบข้อมูลการลงทะเบียนล่วงหน้ากับ FindFix ได้ด้วยตัวเอง" path="/register/manage">
+<Base noindex title="จัดการข้อมูลการลงทะเบียน" description="ใช้รหัสจัดการข้อมูลเพื่อดาวน์โหลดข้อมูลการลงทะเบียน ถอนหรือให้ความยินยอมรับข่าวสาร หรือลบข้อมูลการลงทะเบียนล่วงหน้ากับ FindFix ได้ด้วยตัวเอง" path="/register/manage">
   <section class="page-hero">
     <div class="wrap">
       <span class="eyebrow">สิทธิในข้อมูลของคุณ</span>
@@ -13,7 +14,8 @@ import '../../styles/forms.css';
   </section>
   <section class="sec reg">
     <div class="wrap" style="max-width:760px">
-      <div class="reg-card" id="mg">
+      {staticClosed && <div class="reg-card"><div class="reg-panel"><h2 class="reg-title">ยังไม่มีข้อมูลการลงทะเบียนให้จัดการ</h2><p>เว็บไซต์ FindFix ยังไม่รับข้อมูลการลงทะเบียน จึงยังไม่มีข้อมูลของคุณถูกเก็บไว้ เมื่อเปิดรับข้อมูลแล้ว ผู้ลงทะเบียนจะใช้รหัสจัดการข้อมูลที่หน้านี้</p></div></div>}
+      <div class="reg-card" id="mg" hidden={staticClosed} data-static={staticClosed ? 'closed' : undefined}>
         <form id="mg-form" class="reg-panel" novalidate>
           <div class="field">
             <label for="f-manage">รหัสจัดการข้อมูล</label>
@@ -58,7 +60,7 @@ import '../../styles/forms.css';
   const STATUS = { NEW: 'ได้รับข้อมูลแล้ว', CONTACTED: 'ติดต่อแล้ว', INVITED: 'ได้รับเชิญแล้ว', CLOSED: 'ปิดรายการแล้ว' };
 
   // Marketing consent can be granted only against the notice currently in force.
-  api('GET', URLS.config).then((r) => {
+  if (!document.getElementById('mg').dataset.static) api('GET', URLS.config).then((r) => {
     if (r.status === 200 && r.data?.open && r.data.marketing_notice) {
       marketingNotice = r.data.marketing_notice;
       grant.hidden = false;

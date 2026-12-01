@@ -13,6 +13,7 @@ import { publicApiAllowlist } from '../src/config/integration.mjs';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const PORT = Number(arg('--port', process.env.PORT || 3002));
 const ROOT = resolve(arg('--dir', 'dist'));
+const NO_API = process.argv.includes('--no-api'); // behave like static hosting: every /api path is 404
 const UPSTREAM = process.env.FINDFIX_API_UPSTREAM ? new URL(process.env.FINDFIX_API_UPSTREAM) : null;
 if (UPSTREAM && !['127.0.0.1', 'localhost'].includes(UPSTREAM.hostname)) throw new Error('FINDFIX_API_UPSTREAM must be loopback for local preview');
 const MAX_BODY = 16 * 1024;
@@ -41,9 +42,21 @@ function proxy(req, res, path) {
   });
 }
 
-async function file(res, path, status = 200) {
+// Production builds carry <dir>/_headers (Cloudflare Pages format, scripts/gen-headers.mjs); apply it locally so CSP and
+// cache rules are exercised by the browser tests exactly as the host will serve them.
+let RULES = [];
+try {
+  let cur = null;
+  for (const line of (await readFile(join(ROOT, '_headers'), 'utf8')).split('\n')) {
+    if (!line.trim()) continue;
+    if (!/^\s/.test(line)) { cur = { pattern: line.trim(), headers: {} }; RULES.push(cur); } else if (cur) { const i = line.indexOf(':'); cur.headers[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
+  }
+} catch { RULES = []; }
+const ruleHeaders = (urlPath) => Object.assign({}, ...RULES.filter((r) => (r.pattern.endsWith('/*') ? urlPath.startsWith(r.pattern.slice(0, -1)) : urlPath === r.pattern)).map((r) => r.headers));
+
+async function file(res, path, status = 200, urlPath = '/') {
   const data = await readFile(path);
-  res.writeHead(status, { 'Content-Type': TYPES[extname(path)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY' });
+  res.writeHead(status, { 'Content-Type': TYPES[extname(path)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY', ...ruleHeaders(urlPath) });
   res.end(data);
 }
 
@@ -51,7 +64,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
   const path = decodeURIComponent(url.pathname);
   if (path.startsWith('/api/')) {
-    if (allowed(req.method, path) && !url.search) return proxy(req, res, path);
+    if (!NO_API && allowed(req.method, path) && !url.search) return proxy(req, res, path);
     res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end('{"error":"NOT_FOUND"}');
   }
@@ -59,7 +72,7 @@ const server = http.createServer(async (req, res) => {
   const safe = normalize(path).replace(/^([/\\])+/, '');
   if (safe.startsWith('..')) { res.writeHead(400).end(); return; }
   for (const cand of [join(ROOT, safe), join(ROOT, safe + '.html'), join(ROOT, safe, 'index.html')]) {
-    try { if ((await stat(cand)).isFile()) return await file(res, cand); } catch { /* try next */ }
+    try { if ((await stat(cand)).isFile()) return await file(res, cand, 200, path); } catch { /* try next */ }
   }
   return file(res, join(ROOT, '404.html'), 404).catch(() => res.writeHead(404).end());
 });

@@ -55,7 +55,7 @@ test('logo is the byte-identical original asset', () => {
 });
 
 before(() => {
-  const r = spawnSync('npx', ['astro', 'build'], { shell: true, encoding: 'utf8', env: { ...process.env, FINDFIX_RELEASE: 'production-dryrun', PUBLIC_FINDFIX_RELEASE: 'production', SITE_URL: PROD_SITE, FINDFIX_OUT_DIR: 'dist-production' } });
+  const r = spawnSync('npx', ['astro', 'build'], { shell: true, encoding: 'utf8', env: { ...process.env, FINDFIX_RELEASE: 'production-dryrun', PUBLIC_FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: 'informational', PUBLIC_FINDFIX_PROFILE: 'informational', SITE_URL: PROD_SITE, FINDFIX_OUT_DIR: 'dist-production' } });
   assert.equal(r.status, 0, 'production build failed: ' + r.stdout + r.stderr);
 });
 
@@ -74,6 +74,7 @@ test('production gate rejects missing, non-https, local, placeholder and non-ori
 test('production build: indexable, https canonicals/OG, no localhost anywhere, sitemap + robots', () => {
   for (const [path, f] of Object.entries(pages)) {
     const h = readFileSync(join(prodDir, f), 'utf8');
+    if (path === '/register/manage') { assert.match(h, /name="robots" content="noindex/, 'the data-subject tool is never indexed'); continue; }
     assert.ok(!/name="robots"/.test(h), path + ' must be indexable in production');
     const canonical = h.match(/<link rel="canonical" href="([^"]+)"/)[1];
     assert.equal(canonical, PROD_SITE + (path === '/' ? '/' : path), path);
@@ -84,9 +85,9 @@ test('production build: indexable, https canonicals/OG, no localhost anywhere, s
     assert.ok(!/(127\.0\.0\.1|localhost|:3001)/.test(readFileSync(file, 'utf8')), 'local URL leaked into ' + file);
   }
   const sm = readFileSync(join(prodDir, 'sitemap-0.xml'), 'utf8');
-  for (const p of Object.keys(pages)) assert.ok(sm.includes(PROD_SITE + (p === '/' ? '/' : p) + '</loc>'), 'sitemap missing ' + p);
+  for (const p of Object.keys(pages).filter((x) => x !== '/register/manage')) assert.ok(sm.includes(PROD_SITE + (p === '/' ? '/' : p) + '</loc>'), 'sitemap missing ' + p);
   assert.ok(!sm.includes('404'));
-  assert.equal(readFileSync(join(prodDir, 'robots.txt'), 'utf8'), `User-agent: *\nAllow: /\n\nSitemap: ${PROD_SITE}/sitemap-index.xml\n`);
+  assert.equal(readFileSync(join(prodDir, 'robots.txt'), 'utf8'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /register/manage\n\nSitemap: ${PROD_SITE}/sitemap-index.xml\n`);
 });
 
 test('no invented claims: no prices, reviews, customer stats, or live signup/login controls', () => {
@@ -189,4 +190,25 @@ test('legal pages: drafts render only in preview with a review notice; productio
 
 test('structured data is valid JSON-LD on every page', () => {
   for (const f of Object.values(pages)) for (const m of html(f).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => JSON.parse(m[1]), f);
+});
+
+test('informational production output: registration static-closed, no API use, strict headers, no internal routes', async () => {
+  const reg = readFileSync(join(prodDir, 'register.html'), 'utf8');
+  assert.match(reg, /id="reg" data-state="closed" data-static="closed"/, 'register page is closed by build, not by a runtime answer');
+  assert.match(reg, /data-panel="closed" class="reg-panel">/, 'closed panel visible without JavaScript');
+  const mg = readFileSync(join(prodDir, 'register', 'manage.html'), 'utf8');
+  assert.match(mg, /ยังไม่มีข้อมูลการลงทะเบียนให้จัดการ/); assert.match(mg, /id="mg" hidden/);
+  for (const f of ['app.html', 'platform.html', 'join.html', 'portal.html', 'acceptance', 'api']) assert.ok(!existsSync(join(prodDir, f)), `${f} must not exist in the website build`);
+  const { headersFile, inlineScriptHashes } = await import('../scripts/gen-headers.mjs');
+  const h = headersFile(prodDir);
+  const csp = h.match(/Content-Security-Policy: (.*)/)[1];
+  assert.ok(!/script-src[^;]*'unsafe-inline'/.test(csp), 'no unsafe-inline scripts');
+  assert.ok(inlineScriptHashes(prodDir).length >= 1 && inlineScriptHashes(prodDir).every((x) => csp.includes(x)), 'every inline script is hashed');
+  assert.match(csp, /frame-ancestors 'none'/); assert.ok(!/https?:\/\//.test(csp), 'no third-party origins');
+  assert.match(h, /Strict-Transport-Security: max-age=31536000\n/, 'HSTS without includeSubDomains (unrelated subdomains untouched)');
+  assert.match(h, /\/_astro\/\*\n  Cache-Control: public, max-age=31536000, immutable/);
+  const robots = readFileSync(join(prodDir, 'robots.txt'), 'utf8');
+  assert.match(robots, /Disallow: \/api\//); assert.match(robots, /Disallow: \/register\/manage/);
+  const sm = readdirSync(prodDir).filter((f) => /^sitemap-\d+\.xml$/.test(f)).map((f) => readFileSync(join(prodDir, f), 'utf8')).join('');
+  assert.ok(sm.includes(PROD_SITE + '/') && !sm.includes('/register/manage') && !sm.includes('/404'), 'sitemap: public pages only');
 });

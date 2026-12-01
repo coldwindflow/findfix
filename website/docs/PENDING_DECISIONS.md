@@ -2,6 +2,29 @@
 
 Run `npm run release:check` for the live list; production build refuses until it is empty.
 
+## Checkpoint — 2026-12-01 · FINDFIX-N0-WEB-INTEGRATION + FINDFIX-PUBLIC-LAUNCH-001 · status: INFORMATIONAL RELEASE READY EXCEPT 2 BLOCKERS, not deployed
+- Core tested: **FINDFIX-N0-CORE-001 @ `9ab462f`**, the unmodified N0 edge (`server/n0-main.js`) with the real e-mail OTP adapter pointed at a loopback stub, fresh synthetic DB `findfix_n0synth` (private cluster). `test:register` **51/51**: 4 applicant kinds from `config.applicant_kinds`, e-mail only (`contact_kinds`), `CONTACT_KIND_NOT_SUPPORTED`, `OTP_DELIVERY_FAILED`, `Retry-After` wait text, `request_id` reference, duplicate, consent, export/withdraw/delete, kill switch (switch off mid-challenge → closed, no success), route isolation (20 internal paths 404), honeypot.
+- Truthful copy: the 8 claims behind the 10 "requires live" items render their pre-launch wording (`pre`) until the modules are live; no page says registration is open while `prelaunch.registrationAuthorized` is false.
+- Screens: Pay, Pro, Growth replaced with **populated** captures from a private reproduction of the UAT-001 synthetic environment (Core `9ab462f` + its own `scripts/uat-seed.js` through the real API, separate database on the private cluster; shared `findfix_uat` untouched) — `tests/integration/capture-populated.cjs`, provenance in `docs/product-screens.json`. Marketplace, Partner, Business keep the gallery captures.
+
+## Release profiles (`scripts/release.mjs`; each is a superset of the previous; full-product rules unchanged)
+| Profile | Build | Today |
+|---|---|---|
+| **A informational** | `SITE_URL=https://findfix.net FINDFIX_PROFILE=informational npm run build:production` — registration static-closed (no API call), strict CSP with script hashes (`_headers`), sitemap/robots for public pages only | **BLOCKED by 1 item: isolated performance evidence** (`docs/perf-evidence.json`) |
+| **B N0** | `FINDFIX_PROFILE=n0` | 12 items: legal, registration terms, retention, privacy notice/FND-11, Founding terms, campaign wording, contact, production OTP, independent security review, infrastructure, Founder authorization (+A) |
+| **C full** | `FINDFIX_PROFILE=full` (default) | 38 items (B + 8 modules, 6 products, 10 claims live, screens accepted, pricing) |
+Tests prove: N0 with everything granted still fails `full`; every A/B item is also in C; informational refuses `registrationAuthorized`; no approval flag is set in the repository.
+
+## Launch status (findfix.net)
+| Item | Status |
+|---|---|
+| Build, headers, sitemap/robots, SEO, registration closed | COMPLETED + VERIFIED locally on the production candidate (`npm run smoke:public` 71/71 against the served candidate; axe 0) |
+| Hosting | Cloudflare Pages (zone already on Cloudflare: NS `dax`/`gracie.ns.cloudflare.com`; apex and www have **no DNS records** today); `scripts/deploy-cloudflare.mjs` check / candidate / production / list / rollback; free plan, nothing purchased |
+| **Account access** | **BLOCKED** — the local Wrangler OAuth login expired and cannot refresh non-interactively; no API token on this machine |
+| Performance | **NOT VERIFIED** — needs the candidate on a public URL, then `npm run perf:isolated -- <url>` (PageSpeed Insights = Google-hosted Lighthouse, default mobile settings). Dev-machine traces stay diagnosis only |
+| Deployment, DNS, HTTPS, public smoke | NOT RUN (blocked by access) |
+**Minimum Founder action:** create a Cloudflare API token (Account › Cloudflare Pages: Edit; Zone findfix.net › Zone: Read, DNS: Edit, Single Redirect: Edit) and provide `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` in the shell (or run `npx wrangler login` interactively once). Then, in order: `deploy:cf candidate` → `perf:isolated` → (if the gate passes) `build:production` → `deploy:cf production` → `smoke:public` on https://findfix.net. Rollback: `deploy:cf list` → `deploy:cf rollback <id>`.
+
 ## Checkpoint — 2026-12-01 · FINDFIX-N0-WEB-FINAL · status: N0 WEBSITE READY FOR FOUNDER REVIEW, release gates CLOSED
 - Branch `feat/commercial-website`, base `11f4080`. Not merged, pushed or deployed. Registration closed (Core switch OFF; synthetic DB left `closed`).
 - **Product screenshots:** genuine Core App screens from the FINDFIX-UAT-001 gallery (Core `344530a`, `docs/evidence/ui-001/r4`) on every product page, in a labelled section: Marketplace `marketplace/home`, Partner `partner/home`, Business `business/calendar-week`, Growth `growth/growth`, Pay `pay/finance`, Pro `pro/contracts`. Crop to first screen + resize to WebP only (`npm run import:screens`); provenance and SHA-256 in `docs/product-screens.json`. Each is labelled "ข้อมูลตัวอย่างสังเคราะห์"; gallery limitations shown (Growth: no external sending; Pay: no online payment, no escrow). Gallery founder acceptance is still pending → gate item #16.
@@ -57,7 +80,9 @@ Earlier evidence kept as-is: `docs/lighthouse-ff004-run1..3.json`, `docs/lightho
 | 11 | **Licensed service photography** (source, licence, model releases) — none exists | `src/config/media.mjs` (add a `photo` kind with licence fields when supplied) |
 | 12 | **Pre-registration approval** (FND-11): privacy notice text, legal basis, retention, marketing wording; OTP provider; collection switch | Core App notices + `src/config/release.mjs → prelaunch.waitlistApproved` |
 | 13 | **Founding Technician 1000 terms** (FND-08): eligibility, benefits, limits — none stated on the site | `src/config/release.mjs → prelaunch.foundingTermsApproved`, `docs/legal/REGISTRATION_TERMS_DRAFT.md` |
-| 14 | Corporate-customer and consumer registration (needs Core change B4) | Core App + `src/config/integration.mjs → waitlist.kinds` |
+| 14 | ~~Corporate-customer and consumer registration~~ — DONE by Core 9ab462f; the form offers all four kinds the backend lists | — |
 | 15 | Product family copy (Marketplace, Partner, Business, Growth, Pay, Pro) verified against the shipped app | `src/content/products.mjs`, `src/config/features.mjs → products` |
 | 16 | **Accept the FINDFIX-UAT-001 product screens** shown on product pages (synthetic data, labelled) | `src/config/release.mjs → prelaunch.productScreensApproved`, `src/config/media.mjs → productScreens` |
-| 17 | **N0 release target**: may the pre-registration site go public while products are `building` (status disclosed on every page)? Needs a separate gate mode; not implemented without approval | `scripts/release.mjs` |
+| 17 | ~~N0 release target~~ — implemented as release profiles A/B/C (FINDFIX-PUBLIC-LAUNCH-001 §7); no approval granted | `scripts/release.mjs` |
+| 18 | **Cloudflare access** for findfix.net (API token or interactive `wrangler login`) | shell env only, never committed |
+| 19 | Optional: privacy page for the informational site (hosting logs) before legal approval of the full policy | `docs/legal/` |

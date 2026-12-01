@@ -14,6 +14,11 @@ npm run test:a11y          # axe-core (WCAG 2.0/2.1/2.2 A/AA + best-practice), d
 npm run lighthouse         # Lighthouse default settings → docs/lighthouse-results.json
 npm run screenshots        # screenshots/{desktop,tablet,mobile}-*.png
 npm run release:check      # lists every unverified claim / missing launch fact, grouped by triage tier
+SITE_URL=https://findfix.net FINDFIX_PROFILE=informational npm run build:production   # profiles: informational | n0 | full
+SITE_URL=https://findfix.net FINDFIX_PROFILE=informational npm run build:candidate     # perf candidate → dist-candidate
+npm run deploy:cf -- check|candidate|production|list|rollback <id>   # Cloudflare Pages (needs CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID)
+npm run perf:isolated -- https://candidate.<project>.pages.dev        # PageSpeed Insights ×3 → docs/perf-evidence.json
+BASE=https://findfix.net WWW=https://www.findfix.net npm run smoke:public
 npm run perf:trace         # diagnosis: Lighthouse defaults + names the long main-thread task → docs/perf-trace.json
 CORE_DIR=<Core worktree @344530a> npm run import:screens   # genuine product screens → public/product/*.webp
 SITE_URL=https://<confirmed-domain> npm run build:production   # refuses unless SITE_URL is valid AND release:check is clean

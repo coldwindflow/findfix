@@ -27,12 +27,14 @@ export const productScreens = {
     alt: 'หน้าหลักของแอปช่าง: สรุปงานวันนี้ งานถัดไปพร้อมปุ่มนำทางและเปิดงาน และความพร้อมรับงานด่วน' },
   business: { galleryId: 'business/calendar-week', from: 'r4/business/calendar-week.png', file: 'business-calendar', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
     alt: 'ปฏิทินงานรายสัปดาห์ของระบบหลังร้าน: เมนูงานบริการ ลูกค้า ทีมช่าง และงานที่จัดให้ช่างในแต่ละวัน' },
-  growth: { galleryId: 'growth/growth', from: 'r4/growth/growth.png', file: 'growth', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
-    alt: 'หน้าการเติบโตและความสัมพันธ์ลูกค้า: กลุ่มลูกค้า แคมเปญ ลูกค้ากลับมาซ้ำ และข้อจำกัดการส่งของร้าน' },
-  pay: { galleryId: 'pay/finance', from: 'r4/pay/finance.png', file: 'pay-finance', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
-    alt: 'หน้าการเงินและเอกสาร: รายได้สุทธิ ลูกหนี้ค้างชำระ ต้นทุน กำไรขั้นต้น และรายการเอกสาร' },
-  pro: { galleryId: 'pro/contracts', from: 'r4/pro/contracts.png', file: 'pro-contracts', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
-    alt: 'หน้าสัญญาองค์กรและ SLA: ลูกค้าองค์กร แม่แบบสัญญาที่ต้องอนุมัติก่อนใช้ และสัญญาบริการ' },
+  // Growth, Pay and Pro: populated captures (source 'populated') from a private reproduction of the UAT-001 synthetic environment
+  // (tests/integration/capture-populated.cjs). The gallery versions of these three screens were empty states.
+  growth: { source: 'populated', galleryId: 'growth/growth', from: 'growth.png', file: 'growth', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
+    alt: 'หน้าการเติบโตและความสัมพันธ์ลูกค้า: กลุ่มลูกค้า แคมเปญ อัตราลูกค้ากลับมาซ้ำจากข้อมูลตัวอย่าง และข้อจำกัดการส่งของร้าน' },
+  pay: { source: 'populated', galleryId: 'pay/finance', from: 'pay-finance.png', file: 'pay-finance', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
+    alt: 'หน้าการเงินและเอกสาร: รายได้สุทธิ ลูกหนี้ค้างชำระ ต้นทุน กำไรขั้นต้น และรายการใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จของร้านตัวอย่าง' },
+  pro: { source: 'populated', galleryId: 'pro/contracts', from: 'pro-contracts.png', file: 'pro-contracts', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
+    alt: 'หน้าสัญญาองค์กรและ SLA: ลูกค้าองค์กรตัวอย่าง แม่แบบสัญญาที่อนุมัติแล้ว และรายการสัญญาบริการ' },
 };
 // What the screen does NOT do yet (from the gallery's limitation notes), shown under the screen.
 export const screenNotes = {

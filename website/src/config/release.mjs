@@ -21,6 +21,13 @@ export const legal = {
 export const prelaunch = {
   waitlistApproved: false, // privacy notice text, legal basis, retention and marketing wording approved + collection switched on in the Core App
   foundingTermsApproved: false, // Founding Technician 1000: terms, eligibility, benefits and limits (none are stated on the site until approved)
+  // N0 profile requirements (scripts/release.mjs). None is granted; each needs evidence or a Founder decision.
+  registrationTermsApproved: false, // docs/legal/REGISTRATION_TERMS_DRAFT.md approved by Founder + counsel
+  retentionApproved: false, // retention period for pre-registration data (the Core App has no default)
+  campaignWordingApproved: false, // Founding Technician 1000 and other campaign copy
+  otpProductionVerified: false, // provider chosen, SPF/DKIM/DMARC, a real delivery verified on the release host
+  securityReviewPassed: false, // independent review of the N0 scope (Core docs/N0_PREREGISTRATION.md §10) + website proxy
+  infrastructureVerified: false, // N0 edge + 3-route proxy + TLS + `npm run n0:readiness` PASS on the release host
   // Founder authorization to OPEN public registration (the Core owner switch is separate and also OFF).
   // While false the site never says registration is open; /register always shows the real backend state.
   registrationAuthorized: false,

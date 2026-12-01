@@ -1,6 +1,7 @@
 # Website ↔ Core App integration (pre-registration · N0)
 
-> **N0-WEB-FINAL (2026-12-01): unchanged contract re-verified (`test:register` 34/34); Core `344530a` adds no waitlist change. Four applicant types: two live, two waiting for B4.**
+> **N0-WEB-INTEGRATION (2026-12-01): integrated with FINDFIX-N0-CORE-001 @ 9ab462f (docs/N0_PREREGISTRATION.md §5): applicant_kinds (4), contact_kinds (e-mail only while only the e-mail OTP adapter exists), CONTACT_KIND_NOT_SUPPORTED, OTP_DELIVERY_FAILED, OTP_CAPACITY_REACHED, Retry-After, request_id. Verified against the unmodified N0 edge process (server/n0-main.js) — B1–B4 resolved in Core code; operator steps and approvals remain (Core doc §9).**
+> Superseded: **N0-WEB-FINAL (2026-12-01): unchanged contract re-verified (`test:register` 34/34); Core `344530a` adds no waitlist change. Four applicant types: two live, two waiting for B4.**
 > **Status (FINDFIX-WEB-PRELAUNCH-001, 2026-12-01): pre-registration is WIRED to the existing Core App waitlist API and verified end to end against a synthetic database. Nothing is deployed; collection stays OFF in the Core App until the Founder approves it.**
 > The earlier website proposal (`/v1/public/leads`, `/v1/public/signups`) is superseded for pre-launch by the existing M06–M07 API below. Sign-up/login CTAs remain hidden (`src/config/cta.mjs`).
 

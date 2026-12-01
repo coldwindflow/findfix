@@ -12,6 +12,7 @@ export default defineConfig({
   outDir: process.env.FINDFIX_OUT_DIR || 'dist',
   trailingSlash: 'never',
   build: { format: 'file', inlineStylesheets: 'auto' },
-  integrations: production ? [sitemap()] : [],
+  // Sitemap lists approved public informational pages only (no data-subject tool, no 404).
+  integrations: production ? [sitemap({ filter: (page) => !/\/(register\/manage|404)(\.html)?$/.test(new URL(page).pathname) })] : [],
   devToolbar: { enabled: false },
 });

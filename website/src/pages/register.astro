@@ -5,6 +5,8 @@ import Icon from '../components/Icon.astro';
 import { registerSteps, registerFaqs } from '../content/site.mjs';
 import { enabledKinds } from '../config/integration.mjs';
 import '../styles/forms.css';
+// Informational release profile: registration is not offered at all — no API call, the closed state is static.
+const staticClosed = import.meta.env.PUBLIC_FINDFIX_PROFILE === 'informational';
 const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้า', 'ประปา', 'ซ่อมบำรุงทั่วไป', 'เครื่องใช้ไฟฟ้า', 'ติดตั้งและรีโนเวต'];
 ---
 <Base title="ลงทะเบียนล่วงหน้า" description="ลงทะเบียนล่วงหน้ากับ FindFix สำหรับช่าง ธุรกิจบริการ ลูกค้าองค์กร และผู้ใช้บริการทั่วไป ไม่มีค่าใช้จ่าย ไม่มีข้อผูกมัด ยืนยันอีเมลแล้วรับรหัสจัดการข้อมูลของคุณเอง" path="/register">
@@ -18,13 +20,13 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
 
   <section class="sec reg">
     <div class="wrap reg-grid">
-      <div class="reg-card" id="reg" data-state="loading">
-        <div data-panel="loading" class="reg-panel">
+      <div class="reg-card" id="reg" data-state={staticClosed ? 'closed' : 'loading'} data-static={staticClosed ? 'closed' : undefined}>
+        <div data-panel="loading" class="reg-panel" hidden={staticClosed}>
           <p class="reg-status" role="status">กำลังตรวจสอบสถานะการลงทะเบียน…</p>
           <noscript><p class="reg-alert">ต้องเปิดใช้ JavaScript ในเบราว์เซอร์เพื่อลงทะเบียน</p></noscript>
         </div>
 
-        <div data-panel="closed" class="reg-panel" hidden>
+        <div data-panel="closed" class="reg-panel" hidden={!staticClosed}>
           <h2 class="reg-title" tabindex="-1">ขณะนี้ยังไม่รับข้อมูลลงทะเบียน</h2>
           <p>ระบบลงทะเบียนล่วงหน้ายังไม่รับข้อมูลในขณะนี้ และไม่มีข้อมูลใดของคุณถูกบันทึก กรุณากลับมาอีกครั้งภายหลัง</p>
           <p class="reg-links"><a class="arrow-link" href="/founding">รู้จักโครงการช่างผู้ก่อตั้ง<Icon name="arrow" /></a><a class="arrow-link" href="/features">สำรวจผลิตภัณฑ์ FindFix<Icon name="arrow" /></a></p>
@@ -297,5 +299,5 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
   const type = KINDS[params.get('type')];
   if (type) { const r = form.querySelector(`input[name="kind"][value="${type}"]`); if (r) r.checked = true; }
   if ((params.get('variant') ?? stored.variant) === 'founding-1000') form.querySelector('[data-variant]').hidden = false;
-  loadConfig();
+  if (root.dataset.static === 'closed') show('closed', false); else loadConfig();
 </script>

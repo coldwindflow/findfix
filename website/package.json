@@ -18,7 +18,11 @@
     "perf:trace": "node tests/perf-trace.mjs",
     "import:screens": "node scripts/import-screens.mjs",
     "test:a11y": "node tests/a11y.mjs",
-    "release:check": "node scripts/release-check.mjs"
+    "release:check": "node scripts/release-check.mjs",
+    "build:candidate": "node scripts/build-production.mjs --candidate",
+    "perf:isolated": "node tests/perf-isolated.mjs",
+    "smoke:public": "node tests/smoke-public.mjs",
+    "deploy:cf": "node scripts/deploy-cloudflare.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",

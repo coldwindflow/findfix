@@ -12,7 +12,7 @@ import { integration, applicantKinds, enabledKinds } from '../src/config/integra
 import { pricing } from '../src/config/pricing.mjs';
 import { ctas } from '../src/config/cta.mjs';
 import { company, legal } from '../src/config/release.mjs';
-import { readinessProblems, classifyProblem, TIERS, resolveRelease } from '../scripts/release.mjs';
+import { readinessProblems, classifyProblem, TIERS, resolveRelease, perfEvidenceProblem, PERF_GATE } from '../scripts/release.mjs';
 
 const vizNames = [...readFileSync(new URL('../src/components/viz/Viz.astro', import.meta.url), 'utf8').matchAll(/name === '(\w+)'/g)].map((m) => m[1]);
 const dist = (f) => readFileSync(new URL(`../dist/${f}.html`, import.meta.url), 'utf8');
@@ -71,8 +71,54 @@ test('product family: content and status agree; media resolves; copy makes no fo
 test('release gate passes for a complete, verified configuration', () => {
   const live = Object.fromEntries(Object.entries(features).map(([k, v]) => [k, { ...v, status: v.visible ? 'live' : v.status }]));
   const liveProducts = Object.fromEntries(Object.entries(productStatus).map(([k, v]) => [k, { ...v, status: 'live' }]));
-  const p = readinessProblems({ features: live, products: liveProducts, company: { ...company, email: 'x@y.z' }, legal: { ...legal, approved: true }, prelaunch: { waitlistApproved: true, foundingTermsApproved: true, productScreensApproved: true }, pricing: { ...pricing, mode: 'contact' }, modules, productContent: products, home, faqs });
+  const p = readinessProblems({ ...allGranted(), features: live, products: liveProducts }, 'full');
   assert.deepEqual(p, []);
+});
+
+// Fixtures for the release-profile tests (never the real config: nothing here is granted in src/config).
+const GOOD_PERF = { runner: { kind: 'pagespeed-insights', isolated: true }, runs: [1, 2, 3].map(() => ({ formFactor: 'mobile', path: '/', perf: 95, tbt: 120, lcp: 1800, cls: 0.01 })) };
+const allGranted = () => ({ features, products: productStatus, modules, productContent: products, home, faqs, headers: true, perfEvidence: GOOD_PERF,
+  company: { ...company, email: 'x@y.z' }, legal: { ...legal, approved: true }, pricing: { ...pricing, mode: 'contact' },
+  prelaunch: Object.fromEntries(Object.keys(prelaunch).map((k) => [k, true])) });
+
+test('release profiles: informational is blocked today only by missing isolated performance evidence', () => {
+  assert.deepEqual(readinessProblems(undefined, 'informational').map((x) => x.split(' (')[0]), ['performance evidence from an isolated runner is missing']);
+});
+
+test('release profiles: N0 adds every pre-registration requirement and grants none of them', () => {
+  const n0 = readinessProblems(undefined, 'n0');
+  for (const k of ['pre-registration not approved', 'legal documents', 'registration terms', 'retention policy', 'Founding Technician 1000', 'campaign wording', 'contact channel', 'production OTP delivery', 'independent security review', 'N0 infrastructure', 'Founder has not authorized']) assert.ok(n0.some((x) => x.includes(k)), k);
+  assert.ok(!n0.some((x) => /^(feature|product) ".*" is shown/.test(x)), 'N0 does not require transactional products to be live');
+  for (const [k, v] of Object.entries(prelaunch)) assert.equal(v, false, `prelaunch.${k} must not be granted in the repository`);
+});
+
+test('release profiles: N0 cannot bypass the full-product gate (superset rule)', () => {
+  const cfg = { ...allGranted(), prelaunch: { ...allGranted().prelaunch, productScreensApproved: false } };
+  assert.deepEqual(readinessProblems(cfg, 'n0'), [], 'every N0 item granted → N0 passes');
+  const full = readinessProblems(cfg, 'full');
+  assert.ok(full.some((x) => /^feature ".*" is shown/.test(x)) && full.some((x) => /^product ".*" is shown/.test(x)) && full.some((x) => /^claim ".*" requires/.test(x)) && full.some((x) => x.includes('product screenshots')), 'full still requires live modules, products, claims and accepted screens');
+  for (const prof of ['informational', 'n0']) for (const x of readinessProblems(undefined, prof)) assert.ok(readinessProblems(undefined, 'full').includes(x), `${prof} item missing from full: ${x}`);
+  assert.throws(() => resolveRelease({ FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: 'n0', SITE_URL: 'https://findfix.net' }), /BLOCKED \(n0\)/);
+  assert.throws(() => resolveRelease({ FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: 'informational', SITE_URL: 'https://findfix.net' }), /performance evidence/);
+  assert.throws(() => resolveRelease({ FINDFIX_RELEASE: 'production', FINDFIX_PROFILE: 'admin', SITE_URL: 'https://findfix.net' }), /unknown FINDFIX_PROFILE/);
+});
+
+test('release profiles: informational never collects data; claims need truthful pre-launch wording; prices need full', () => {
+  const g = allGranted();
+  assert.ok(readinessProblems({ ...g, prelaunch: { ...g.prelaunch, registrationAuthorized: true } }, 'informational').some((x) => x.includes('never collects')));
+  assert.ok(readinessProblems({ ...g, faqs: [{ q: 'x', a: 'y', requires: ['booking'] }] }, 'informational').some((x) => x.includes('no truthful pre-launch wording')));
+  assert.ok(readinessProblems({ ...g, pricing: { ...pricing, mode: 'plans', plans: [{}] } }, 'informational').some((x) => x.includes('prices may only')));
+  for (const c of [...home.pillars, ...faqs].filter((x) => x.requires)) assert.ok(c.prelaunch && c.pre, `claim "${c.title || c.q}" renders its pre-launch wording`);
+  const idx = dist('index');
+  for (const pl of home.pillars) { assert.ok(idx.includes(pl.pre.title), pl.pre.title); assert.ok(!idx.includes(`>${pl.liveTitle}<`), 'live wording not rendered: ' + pl.liveTitle); }
+});
+
+test('performance evidence: isolated runner only, unchanged thresholds', () => {
+  assert.equal(perfEvidenceProblem(GOOD_PERF), null);
+  assert.match(perfEvidenceProblem({ ...GOOD_PERF, runner: { kind: 'dev-machine', isolated: true } }), /isolated/);
+  assert.match(perfEvidenceProblem({ ...GOOD_PERF, runs: GOOD_PERF.runs.slice(0, 2) }), /≥3/);
+  assert.match(perfEvidenceProblem({ ...GOOD_PERF, runs: GOOD_PERF.runs.map((r) => ({ ...r, perf: 66, tbt: 6300 })) }), /not met/);
+  assert.deepEqual(PERF_GATE, { runs: 3, perf: 90, tbt: 200, lcp: 2500, cls: 0.1 });
 });
 
 test('applicant types: only API-verified kinds are offered; the form renders exactly those', () => {
@@ -108,7 +154,7 @@ test('release triage classifies every item without removing any', () => {
   const p = readinessProblems();
   const tiers = p.map(classifyProblem);
   assert.ok(tiers.every((t) => t in TIERS));
-  assert.ok(p.filter((x) => /^claim /.test(x)).every((x) => classifyProblem(x) === 'n0'), 'unverified claims are N0 blockers');
+  assert.ok(p.filter((x) => /^claim ".*" requires/.test(x)).every((x) => classifyProblem(x) === 'launch'), 'live-claim checks belong to the full launch (pre-launch wording is shown meanwhile)');
   assert.ok(['legal', 'contact', 'pre-registration'].every((k) => tiers[p.findIndex((x) => x.includes(k))] === 'n0'));
   assert.throws(() => resolveRelease({ FINDFIX_RELEASE: 'production', SITE_URL: 'https://findfix.example.com' }), /BLOCKED|public domain/);
 });

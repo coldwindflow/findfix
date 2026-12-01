@@ -1,6 +1,9 @@
 // SITE CONTENT — customer-facing copy for the commercial launch.
 // Rule: benefits only. No internal strategy, development status or technical jargon.
-// Items with `requires` are product claims tied to modules; the release gate checks those modules are live.
+// Items with `requires` are product claims tied to modules/products. `pre` is the truthful pre-launch wording shown while
+// any required item is not live (resolved at the end of this file); the live wording appears only once all are live.
+// The full-product release gate still requires every claimed item to be live (scripts/release.mjs).
+import { features, products as productStatus } from '../config/features.mjs';
 
 export const brand = { name: 'FindFix', tagline: 'ทุกปัญหา หาช่างได้ที่นี่', logo: '/findfix-logo.jpeg' };
 
@@ -23,9 +26,12 @@ export const home = {
   },
   // Three audiences of the network; each claim is tied to the products it describes (release gate).
   pillars: [
-    { title: 'ลูกค้าหาช่างได้ง่ายขึ้น', text: 'ค้นหาบริการ ดูโปรไฟล์ผู้ให้บริการ และติดตามงานได้เอง', href: '/marketplace', requires: ['marketplace'] },
-    { title: 'ช่างมีพื้นที่ทำงานของตัวเอง', text: 'งาน ตาราง และขั้นตอนหน้างาน อยู่ในมือถือเครื่องเดียว', href: '/partner', requires: ['partner'] },
-    { title: 'ธุรกิจบริการเติบโตอย่างเป็นระบบ', text: 'บริหารทีม ลูกค้า และการเงินจากระบบเดียว', href: '/business', requires: ['business'] },
+    { title: 'ลูกค้าหาช่างได้ง่ายขึ้น', text: 'ค้นหาบริการ ดูโปรไฟล์ผู้ให้บริการ และติดตามงานได้เอง', href: '/marketplace', requires: ['marketplace'],
+      pre: { title: 'ให้ลูกค้าหาช่างได้ง่ายขึ้น', text: 'FindFix Marketplace ออกแบบให้ลูกค้าค้นหาบริการ ดูโปรไฟล์ผู้ให้บริการ และติดตามงานได้เองเมื่อเปิดให้บริการ' } },
+    { title: 'ช่างมีพื้นที่ทำงานของตัวเอง', text: 'งาน ตาราง และขั้นตอนหน้างาน อยู่ในมือถือเครื่องเดียว', href: '/partner', requires: ['partner'],
+      pre: { title: 'พื้นที่ทำงานของช่างเอง', text: 'FindFix Partner รวมงาน ตาราง และขั้นตอนหน้างานไว้ในมือถือเครื่องเดียว ช่างที่ลงทะเบียนล่วงหน้าจะได้รับแจ้งเมื่อเริ่มใช้งานได้' } },
+    { title: 'ธุรกิจบริการเติบโตอย่างเป็นระบบ', text: 'บริหารทีม ลูกค้า และการเงินจากระบบเดียว', href: '/business', requires: ['business'],
+      pre: { title: 'ระบบเดียวสำหรับธุรกิจบริการ', text: 'FindFix Business ออกแบบให้บริหารทีม ลูกค้า และเอกสารการเงินได้จากที่เดียว เตรียมเปิดให้ธุรกิจที่ลงทะเบียนไว้ก่อน' } },
   ],
   chapters: [
     { module: 'booking', kicker: 'จองคิว' },
@@ -95,11 +101,16 @@ export const registerFaqs = [
 
 export const faqs = [
   { q: 'FindFix เหมาะกับธุรกิจแบบไหน', a: 'ธุรกิจบริการที่มีทีมออกไปให้บริการถึงที่ เช่น ล้างและซ่อมแอร์ งานไฟฟ้า ประปา และซ่อมบำรุง ตั้งแต่ทีมเล็กไปจนถึงหลายสาขา' },
-  { q: 'ลูกค้าจองคิวเองได้หรือไม่', a: 'ได้ ลูกค้าจองผ่านลิงก์ในแบรนด์ของคุณ เลือกบริการและเวลาที่ทีมว่างจริง และติดตามสถานะงานได้ด้วยตัวเอง', requires: ['booking', 'portal'] },
-  { q: 'ช่างต้องติดตั้งแอปหรือไม่', a: 'ช่างใช้งานผ่านเว็บบนมือถือ รับงาน อัปเดตสถานะ ทำเช็กลิสต์ และถ่ายรูปหน้างานได้ทันที', requires: ['field'] },
-  { q: 'ย้ายข้อมูลลูกค้าเดิมเข้ามาได้ไหม', a: 'ได้ นำเข้ารายชื่อลูกค้าจากไฟล์ CSV พร้อมตรวจข้อมูลซ้ำก่อนบันทึก และส่งออกข้อมูลของธุรกิจได้ทุกเมื่อ', requires: ['customers'] },
-  { q: 'ใช้กับหลายสาขาได้ไหม', a: 'ได้ จัดการหลายทีมและหลายสาขาในบัญชีเดียว พร้อมกำหนดสิทธิ์การเข้าถึงตามบทบาทของแต่ละคน', requires: ['team'] },
-  { q: 'ข้อมูลของธุรกิจฉันปลอดภัยแค่ไหน', a: 'ข้อมูลของแต่ละธุรกิจแยกจากกัน ทุกการเข้าถึงถูกตรวจสิทธิ์ตามบทบาท และคุณส่งออกข้อมูลของตัวเองได้เสมอ', requires: ['team', 'customers'] },
+  { q: 'ลูกค้าจองคิวเองได้หรือไม่', a: 'ได้ ลูกค้าจองผ่านลิงก์ในแบรนด์ของคุณ เลือกบริการและเวลาที่ทีมว่างจริง และติดตามสถานะงานได้ด้วยตัวเอง', requires: ['booking', 'portal'],
+    pre: 'เป็นความสามารถที่ FindFix ออกแบบไว้ ลูกค้าจะจองผ่านลิงก์ในแบรนด์ของธุรกิจ เลือกบริการและเวลาที่ทีมว่าง และติดตามสถานะงานได้เอง ตอนนี้ยังไม่มีการรับจองจริง' },
+  { q: 'ช่างต้องติดตั้งแอปหรือไม่', a: 'ช่างใช้งานผ่านเว็บบนมือถือ รับงาน อัปเดตสถานะ ทำเช็กลิสต์ และถ่ายรูปหน้างานได้ทันที', requires: ['field'],
+    pre: 'ไม่ต้องติดตั้ง ช่างจะใช้งานผ่านเว็บบนมือถือ ทั้งรับงาน อัปเดตสถานะ และทำขั้นตอนหน้างาน โดยเริ่มใช้ได้เมื่อ FindFix เปิดให้บริการ' },
+  { q: 'ย้ายข้อมูลลูกค้าเดิมเข้ามาได้ไหม', a: 'ได้ นำเข้ารายชื่อลูกค้าจากไฟล์ CSV พร้อมตรวจข้อมูลซ้ำก่อนบันทึก และส่งออกข้อมูลของธุรกิจได้ทุกเมื่อ', requires: ['customers'],
+    pre: 'ระบบออกแบบให้นำเข้ารายชื่อลูกค้าเดิมจากไฟล์ CSV พร้อมตรวจข้อมูลซ้ำ และส่งออกข้อมูลของธุรกิจได้ ทีม FindFix จะแจ้งขั้นตอนการย้ายข้อมูลแก่ผู้ลงทะเบียนก่อนเริ่มใช้งาน' },
+  { q: 'ใช้กับหลายสาขาได้ไหม', a: 'ได้ จัดการหลายทีมและหลายสาขาในบัญชีเดียว พร้อมกำหนดสิทธิ์การเข้าถึงตามบทบาทของแต่ละคน', requires: ['team'],
+    pre: 'ออกแบบให้ใช้ได้หลายทีมและหลายสาขาในบัญชีเดียว พร้อมกำหนดสิทธิ์ตามบทบาทของแต่ละคน รายละเอียดแพ็กเกจจะประกาศเมื่อเปิดให้บริการ' },
+  { q: 'ข้อมูลของธุรกิจฉันปลอดภัยแค่ไหน', a: 'ข้อมูลของแต่ละธุรกิจแยกจากกัน ทุกการเข้าถึงถูกตรวจสิทธิ์ตามบทบาท และคุณส่งออกข้อมูลของตัวเองได้เสมอ', requires: ['team', 'customers'],
+    pre: 'ระบบแยกข้อมูลของแต่ละธุรกิจออกจากกันและตรวจสิทธิ์ทุกการเข้าถึงตามบทบาท ตอนนี้เว็บไซต์ FindFix ยังไม่เก็บข้อมูลธุรกิจหรือข้อมูลลูกค้าของคุณ' },
 ];
 
 export const about = {
@@ -114,3 +125,9 @@ export const about = {
     { title: 'ยืดหยุ่น', text: 'ปรับบริการ ราคา และเวลาทำงานได้ตามธุรกิจของคุณ' },
   ],
 };
+
+// Resolve claims: live wording only when every required module/product is live; otherwise the truthful pre-launch wording.
+const statusOf = (id) => (features[id] ?? productStatus[id])?.status;
+export const claimIsLive = (c) => !c.requires || c.requires.every((id) => statusOf(id) === 'live');
+for (const p of home.pillars) if (!claimIsLive(p) && p.pre) Object.assign(p, { liveTitle: p.title, liveText: p.text, title: p.pre.title, text: p.pre.text, prelaunch: true });
+for (const q of faqs) if (!claimIsLive(q) && q.pre) Object.assign(q, { liveA: q.a, a: q.pre, prelaunch: true });
