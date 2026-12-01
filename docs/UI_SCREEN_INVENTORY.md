@@ -33,7 +33,8 @@ Founder visual acceptance: **PENDING for every row**. Evidence = `docs/evidence/
 | Settings | `storefront` | owner, admin | DESIGN SYSTEM ONLY | |
 | Partner | `techhome`, `techcalendar`, `techprofile` | technician | **COMPLETE** | Home/Jobs/Calendar/Profile app, bottom navigation, real counts; UI + R3 journeys |
 | Partner | `offers` งานด่วนที่เสนอ | technician | PARTIAL | readiness first, offers as cards, work days disclosed; actions unchanged; R3 `partner/offers` |
-| Partner | `leave`, `workforce` (own), `notifications` | technician | DESIGN SYSTEM ONLY | R3 `partner/notifications` audited |
+| Partner | `leave` การลา | technician, staff | **COMPLETE** (R5) | requests as cards (kind, dates, status chip, note, actions that apply), real pending/approved rows; R3 `partner/leave` (29 screens, 29 audits) |
+| Partner | `workforce` (own), `notifications` | technician | DESIGN SYSTEM ONLY | R3 `partner/notifications` audited |
 | Partner | job dialog (accept, travel, check-in, evidence, completion) | technician, staff | PARTIAL (R4) | bottom sheet; workflow actions stay pinned at the bottom for one-handed use; evidence `r4/partner-job-sheet.png`; workflow logic untouched |
 | Marketplace (customer app) | `custhome` หน้าหลัก | customer | **COMPLETE** (R4) | hero, search over real services, service tiles with real prices and durations, provider card, booking cards, link rows, bell with unread count; evidence `r4/marketplace/home*.png` |
 | Marketplace | `provider` โปรไฟล์ผู้ให้บริการ (new) | customer | **COMPLETE** (R4) | the customer's business: real services list, completed-job count, shop link, sticky book button; no rating or verification claims (none exist in the backend); `r4/marketplace/provider*.png` |

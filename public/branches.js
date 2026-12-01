@@ -1,4 +1,4 @@
-import { el, button, card, empty, toast, select, check, table, datetime, field, form, modal } from "./ui.js";
+import { el, button, card, empty, toast, select, check, table, datetime, field, form, modal, icon } from "./ui.js";
 import { regroup } from "./kit.js";
 import { api, command } from "./api.js";
 
@@ -17,12 +17,18 @@ function leaveForm(ctx, technicians, done) {
     field("วันที่เริ่ม", "start_date", { type: "date", value: ymd(1) }), field("ถึงวันที่", "end_date", { type: "date", value: ymd(1) }), field("เหตุผล", "reason", { required: false }),
   ], async (data) => { await command("/leave", { ...data }); m.close(); toast("ส่งคำขอลาแล้ว"); await done(); }, "ส่งคำขอ"));
 }
+// Leave requests as cards (readable on a phone): kind and dates first, then status, note and the actions that apply.
+const leaveTone = { PENDING: "amber", APPROVED: "green", REJECTED: "red", CANCELLED: "" };
+const leaveList = (cells) => el("ul", { class: "bk-list leave-list" }, cells.map(([who, kind, range, status, note, actions], i) => el("li", { class: "bk-card leave-card", "data-leave": String(i) },
+  el("span", { class: "bk-ic", "aria-hidden": true }, icon("calendar")),
+  el("div", { class: "bk-main" }, el("strong", {}, kind), el("small", {}, range), who ? el("small", {}, who) : null, el("span", { class: `badge ${leaveTone[Object.keys(leaveStatus).find((k) => leaveStatus[k] === status)] || ""}`.trim() }, status), note && note !== "-" ? el("small", { class: "hint" }, note) : null),
+  actions)));
 async function leaveCard(ctx, technicians, refresh) {
   const rows = await api("/leave"), staff = ["owner", "admin", "dispatcher"].includes(ctx.session.role);
   const act = (path, label, kind = "small") => button(label, async () => { try { await command(path, kind === "x" ? {} : {}); toast("บันทึกแล้ว"); await refresh(); } catch (e) { toast(e.message); } }, "small");
   return card("การลาและวันไม่พร้อมทำงาน", el("div", { class: "stack" },
     button("＋ ขอลา", () => leaveForm(ctx, technicians, refresh), "primary small"),
-    rows.length ? table(["ช่าง", "ประเภท", "ช่วงวันที่", "สถานะ", "หมายเหตุ", ""], rows.map((l) => [l.technician_name, leaveKind[l.kind], `${dayText(l.start_date)} – ${dayText(l.end_date)}`, leaveStatus[l.status], l.decision_note || l.reason || "-",
+    rows.length ? leaveList(rows.map((l) => [l.technician_name, leaveKind[l.kind], `${dayText(l.start_date)} – ${dayText(l.end_date)}`, leaveStatus[l.status], l.decision_note || l.reason || "-",
       el("div", { class: "row" },
         staff && l.status === "PENDING" ? button("อนุมัติ", async () => { try { await command(`/leave/${l.id}/decision`, { decision: "APPROVED" }); toast("อนุมัติแล้ว วันดังกล่าวถูกปิดในตารางงาน"); await refresh(); } catch (e) { toast(e.code === "LEAVE_CONFLICT" ? "ช่างมีงานในช่วงนี้ ต้องย้ายหรือยกเลิกงานก่อน" : e.message); } }, "small primary") : null,
         staff && l.status === "PENDING" ? button("ไม่อนุมัติ", async () => { await command(`/leave/${l.id}/decision`, { decision: "REJECTED", note: "ไม่อนุมัติ" }); await refresh(); }, "ghost small") : null,

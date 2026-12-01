@@ -83,6 +83,11 @@ async function run() {
       await must("POST", "/api/technicians", { user_id: t.user_id, branch_id: branch.id, visible: true, work_start: 480, work_end: 1200, work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: [svc.id, svc2.id] }, owner, 201);
       techs.push(t);
     }
+    // leave requests of the first technician: one waiting, one approved (the screen shows real rows)
+    const leaveA = await must("POST", "/api/leave", { kind: "PERSONAL", start_date: new Date(Date.now() + 10 * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), end_date: new Date(Date.now() + 11 * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), reason: "ธุระครอบครัว" }, techs[0], 201);
+    const leaveB = await must("POST", "/api/leave", { kind: "LEAVE", start_date: new Date(Date.now() + 20 * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), end_date: new Date(Date.now() + 22 * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), reason: "พักผ่อน" }, techs[0], 201);
+    await must("POST", `/api/leave/${leaveB.id}/decision`, { decision: "APPROVED" }, owner, 201);
+    void leaveA;
     const cust = await must("POST", "/api/customers", { name: "คุณสมศรี", phone: "0811111111", email: "c@example.test" }, owner, 201);
     const cust2 = await must("POST", "/api/customers", { name: "คุณสุรีย์", phone: "0822222222", email: "d@example.test" }, owner, 201);
     const site = await must("POST", "/api/sites", { name: "บ้านคุณสมศรี", address: "99 ถนนสมมติ กรุงเทพ", customer_id: cust.id }, owner, 201);
@@ -192,6 +197,7 @@ async function run() {
     await screen(t, { label: "งานบริการ", product: "partner", name: "jobs", expect: async (p) => { await p.locator(".agenda .ag-item").first().waitFor(); assert.ok(await p.locator(".agenda .ag-item").count() >= 1, "the technician sees assigned work only"); } });
     await screen(t, { label: "ปฏิทิน", product: "partner", name: "calendar" });
     await screen(t, { label: "งานด่วนที่เสนอ", product: "partner", name: "offers", expect: async (p) => { await p.getByRole("button", { name: "บันทึกความพร้อม" }).waitFor(); await p.locator("summary", { hasText: "ตั้งวันทำงานของฉัน" }).waitFor(); } });
+    await screen(t, { label: "การลา", product: "partner", name: "leave", expect: async (p) => { await p.getByRole("button", { name: "＋ ขอลา" }).waitFor(); await p.locator(".leave-card").first().waitFor(); assert.equal(await p.locator(".leave-card").count(), 2, "both requests are listed as cards"); const list = await p.locator(".leave-list").innerText(); assert.ok(list.includes("รออนุมัติ") && list.includes("อนุมัติแล้ว"), "pending and approved states are both shown"); } });
     await screen(t, { label: "การแจ้งเตือน", product: "partner", name: "notifications" });
     const c = await open(customer, { width: 390, height: 844 }, "customer");
     await screen(c, { label: "หน้าหลัก", product: "marketplace", name: "home", expect: async (p) => { await p.locator(".mk-hero").waitFor(); assert.equal(await p.locator(".mk-service").count(), 2, "real services only"); } });

@@ -24,6 +24,7 @@
     "partner/jobs",
     "partner/calendar",
     "partner/offers",
+    "partner/leave",
     "partner/notifications",
     "marketplace/home",
     "marketplace/provider",
@@ -141,6 +142,11 @@
       "page": "partner/offers",
       "issues": 0,
       "contrast_checked": 27
+    },
+    {
+      "page": "partner/leave",
+      "issues": 0,
+      "contrast_checked": 21
     },
     {
       "page": "partner/notifications",
