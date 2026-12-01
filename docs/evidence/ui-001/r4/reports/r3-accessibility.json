@@ -46,7 +46,25 @@
     "public/join",
     "public/track",
     "public/portal",
-    "platform/login"
+    "platform/login",
+    "platform/analytics",
+    "platform/health",
+    "platform/tenants",
+    "platform/plans",
+    "platform/planreq",
+    "platform/billing",
+    "platform/providers",
+    "platform/moderation",
+    "platform/managed",
+    "platform/netclaims",
+    "platform/waitlist",
+    "platform/founding",
+    "platform/policies",
+    "platform/settings",
+    "platform/privacy",
+    "platform/audit",
+    "platform/worker",
+    "platform/integrations"
   ],
   "audits": [
     {
@@ -273,6 +291,96 @@
       "page": "platform/login",
       "issues": 0,
       "contrast_checked": 5
+    },
+    {
+      "page": "platform/analytics",
+      "issues": 0,
+      "contrast_checked": 50
+    },
+    {
+      "page": "platform/health",
+      "issues": 0,
+      "contrast_checked": 40
+    },
+    {
+      "page": "platform/tenants",
+      "issues": 0,
+      "contrast_checked": 50
+    },
+    {
+      "page": "platform/plans",
+      "issues": 0,
+      "contrast_checked": 32
+    },
+    {
+      "page": "platform/planreq",
+      "issues": 0,
+      "contrast_checked": 30
+    },
+    {
+      "page": "platform/billing",
+      "issues": 0,
+      "contrast_checked": 31
+    },
+    {
+      "page": "platform/providers",
+      "issues": 0,
+      "contrast_checked": 36
+    },
+    {
+      "page": "platform/moderation",
+      "issues": 0,
+      "contrast_checked": 34
+    },
+    {
+      "page": "platform/managed",
+      "issues": 0,
+      "contrast_checked": 31
+    },
+    {
+      "page": "platform/netclaims",
+      "issues": 0,
+      "contrast_checked": 31
+    },
+    {
+      "page": "platform/waitlist",
+      "issues": 0,
+      "contrast_checked": 46
+    },
+    {
+      "page": "platform/founding",
+      "issues": 0,
+      "contrast_checked": 35
+    },
+    {
+      "page": "platform/policies",
+      "issues": 0,
+      "contrast_checked": 41
+    },
+    {
+      "page": "platform/settings",
+      "issues": 0,
+      "contrast_checked": 33
+    },
+    {
+      "page": "platform/privacy",
+      "issues": 0,
+      "contrast_checked": 36
+    },
+    {
+      "page": "platform/audit",
+      "issues": 0,
+      "contrast_checked": 30
+    },
+    {
+      "page": "platform/worker",
+      "issues": 0,
+      "contrast_checked": 32
+    },
+    {
+      "page": "platform/integrations",
+      "issues": 0,
+      "contrast_checked": 47
     }
   ]
 }

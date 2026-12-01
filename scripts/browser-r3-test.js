@@ -224,6 +224,28 @@ async function run() {
       await pp.goto(origin + "/" + file); await pp.locator(wait).first().waitFor(); await pp.waitForLoadState("networkidle");
       await a11y(pp, product + "/" + name); await widths(pp, product + "/" + name); await shot(pp, product, name + ".png"); covered.push(product + "/" + name); await pp.close();
     }
+    // ------------------------------------------------------------ Phase I (UI-FINAL): the platform console, signed in through its own login page (synthetic platform admin)
+    step = "platform console";
+    const pa = await h.register("r5p");
+    await admin.query("INSERT INTO platform_admins(user_id,role) VALUES($1,'admin')", [pa.user_id]);
+    for (const scope of ["WAITLIST_ADMIN", "FOUNDING_ADMIN", "VERIFICATION_ADMIN", "MODERATION_ADMIN", "MONETIZATION_EDIT", "MONETIZATION_APPROVE", "MONETIZATION_ACTIVATE", "ADMIN_SCOPES"]) await admin.query("INSERT INTO platform_admin_scopes(user_id,scope) VALUES($1,$2)", [pa.user_id, scope]);
+    const pp = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
+    pp.on("pageerror", (e) => errors.push("platform: " + e.message));
+    pp.on("console", (m) => m.type() === "error" && !/status of (40[0-4]|409|410|429|500|503)|Failed to load resource: net::/.test(m.text()) && errors.push("platform: " + m.text()));
+    await pp.goto(origin + "/platform.html");
+    await pp.getByLabel("อีเมล").fill(pa.email); await pp.getByLabel("รหัสผ่าน").fill("Synthetic-password-123");
+    await pp.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+    await pp.locator("nav[aria-label='เมนูแพลตฟอร์ม']").waitFor();
+    const keys = await pp.locator("nav[aria-label='เมนูแพลตฟอร์ม'] button[data-tab]").evaluateAll((bs) => bs.map((b) => b.dataset.tab));
+    assert.ok(keys.length >= 10, "the console exposes its sections: " + keys.length);
+    await shot(pp, "platform", "console-home.png");
+    for (const key of keys) {
+      await pp.locator(`nav button[data-tab="${key}"]`).click();
+      await pp.waitForLoadState("networkidle"); await pp.waitForTimeout(300);
+      assert.equal(await pp.locator(".console-panel .error[role=alert]").count(), 0, `platform/${key}: the panel loads without an error state`);
+      await a11y(pp, "platform/" + key); await shot(pp, "platform", key + ".png"); covered.push("platform/" + key);
+    }
+    await widths(pp, "platform console"); await pp.close();
     assert.deepEqual(errors, [], "no console or page errors");
     fs.mkdirSync(path.join(dir, "reports"), { recursive: true });
     fs.writeFileSync(path.join(dir, "reports", "r3-accessibility.json"), JSON.stringify({ generated_for: "FINDFIX-UI-001-R3", note: "automated structural + WCAG contrast audit on synthetic data; not a manual screen-reader review", screens: covered, audits: audit }, null, 2));
