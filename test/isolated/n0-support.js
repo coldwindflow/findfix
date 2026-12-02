@@ -10,6 +10,7 @@ const { Client } = require("pg");
 const { migrate } = require("../../scripts/migrate");
 const { grant } = require("../../scripts/grant-app");
 const { restrictRuntime, restrictAdmin, ledgerInit } = require("../../scripts/n0-provision");
+const { generateKeyPair } = require("../../server/n0-ledger");
 
 const hex = () => crypto.randomBytes(32).toString("hex");
 const urlFor = (base, name) => { const u = new URL(base); u.pathname = "/" + name; return u.href; };
@@ -32,9 +33,7 @@ async function makeN0Db() {
   const o = new Client({ connectionString: ownerUrl }); await o.connect();
   try {
     await restrictRuntime(o); await restrictAdmin(o, name);
-    // the admin role's password is the one of the local cluster (.env.n0); provisioning sets it the same way
-    const pw = decodeURIComponent(new URL(E.N0_ADMIN_DATABASE_URL).password);
-    await o.query(`ALTER ROLE findfix_n0_admin LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT CONNECTION LIMIT 8 PASSWORD ${o.escapeLiteral(pw)}`);
+    // findfix_n0_admin is a cluster-wide role, provisioned once for the local cluster (npm run n0:provision): its attributes and password are never changed by a test.
     await o.query("INSERT INTO n0_identity(id,db_name) VALUES($1,$2)", [identity, name]);
   } finally { await o.end(); }
   return { name, ownerUrl, appUrl, adminUrl, identity, cluster: E };
@@ -43,13 +42,21 @@ async function dropDb(n0, name = n0.name) {
   const a = new Client({ connectionString: urlFor(n0.ownerUrl, "postgres") }); await a.connect();
   try { await a.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); } finally { await a.end(); }
 }
-// Ledger locations (three separate directories) and keyring for a test database.
-function ledgerSetup(n0, { mirror = false, keys = { LEDGER01: hex() } } = {}) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "n0-ledger-"));
-  const opts = { dir: path.join(base, "ledger"), checkpointDir: path.join(base, "checkpoint"), mirrorDir: mirror ? path.join(base, "mirror") : null, keys, identity: n0.identity };
-  const env = { N0_LEDGER_DIR: opts.dir, N0_CHECKPOINT_DIR: opts.checkpointDir, N0_LEDGER_KEYS: Object.entries(keys).map(([k, v]) => `${k}=${v}`).join(","), N0_IDENTITY_ID: n0.identity, ...(mirror ? { N0_LEDGER_MIRROR_DIR: opts.mirrorDir } : {}) };
-  return { base, opts, env };
+// Ledger key pairs (Ed25519) by key id; reuse the same pairs to build another setup with the same keys.
+const keyPairs = (kids = ["LEDGER01"]) => Object.fromEntries(kids.map((k) => [k, generateKeyPair()]));
+const keyEnv = (pairs, signing = Object.keys(pairs)) => ({ N0_LEDGER_VERIFY_KEYS: Object.entries(pairs).map(([k, p]) => `${k}=${p.pub}`).join(","), N0_LEDGER_SIGNING_KEYS: signing.map((k) => `${k}=${pairs[k].seed}`).join(",") });
+const keyOpts = (pairs, signing = Object.keys(pairs)) => ({ verifyKeys: Object.entries(pairs).map(([k, p]) => [k, p.pub]), signingKeys: signing.map((k) => [k, pairs[k].seed]) });
+// Ledger locations (three separate directories) and key pairs for a test database. The temp directory is registered for removal at process exit.
+const bases = [];
+process.on("exit", () => { for (const b of bases) { try { fs.rmSync(b, { recursive: true, force: true }); } catch { /* best effort */ } } });
+function ledgerSetup(n0, { mirror = false, pairs = keyPairs() } = {}) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "n0-ledger-")); bases.push(base);
+  const opts = { dir: path.join(base, "ledger"), checkpointDir: path.join(base, "checkpoint"), mirrorDir: mirror ? path.join(base, "mirror") : null, identity: n0.identity, ...keyOpts(pairs) };
+  const env = { N0_LEDGER_DIR: opts.dir, N0_CHECKPOINT_DIR: opts.checkpointDir, ...keyEnv(pairs), N0_IDENTITY_ID: n0.identity, ...(mirror ? { N0_LEDGER_MIRROR_DIR: opts.mirrorDir } : {}) };
+  return { base, opts, env, pairs };
 }
+// Appends directly to a ledger at its own current head (library-level tests; production code appends only at the database anchor).
+function appendAtHead(ledger, op, ref, how = "SUBJECT") { const st = ledger.verify(); return ledger.append(op, ref, how, { genesis: st.genesisSig, seq: st.seq, head: st.head }); }
 // The real provisioning step (explicit genesis + database binding).
 const initLedger = (n0, ls) => ledgerInit({ ...ls.env, N0_OWNER_DATABASE_URL: n0.ownerUrl }, true);
-module.exports = { hex, urlFor, n0ClusterEnv, makeN0Db, dropDb, ledgerSetup, initLedger };
+module.exports = { hex, urlFor, n0ClusterEnv, makeN0Db, dropDb, ledgerSetup, initLedger, keyPairs, keyEnv, keyOpts, appendAtHead };

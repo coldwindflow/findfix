@@ -16,15 +16,15 @@ const { createOperator, ledgerInit } = require("../../scripts/n0-provision");
 const { run: adminRun } = require("../../scripts/n0-admin");
 const { database } = require("../../server/db");
 const { createN0App } = require("../../server/n0");
-const { createLedger } = require("../../server/n0-ledger");
-const { reconcile } = require("../../server/n0-reconcile");
+const { createLedger, generateKeyPair } = require("../../server/n0-ledger");
+const { reconcile, ledgeredAppend } = require("../../server/n0-reconcile");
 const { signedContext } = require("../../server/security-context");
 const { edgeSignature } = require("../../server/edge-auth");
 const { aclProblems } = require("../../server/fs-secure");
 const { idHash } = require("../../server/cdp");
 const wa = require("../../server/waitlist-admin");
 const { otp } = require("../../server/integrations");
-const { hex, urlFor, makeN0Db, dropDb, ledgerSetup, initLedger } = require("./n0-support");
+const { hex, urlFor, makeN0Db, dropDb, ledgerSetup, initLedger, appendAtHead, keyPairs, keyOpts } = require("./n0-support");
 
 const BIN = process.env.PG_BIN || "C:/Program Files/PostgreSQL/18/bin";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -75,7 +75,7 @@ test("REGRESSION: delete registration -> lose ledger -> restore older database b
       // the operator cannot paper over the loss: provisioning refuses a new ledger (checkpoint still exists, and the database is bound to the lost one) ...
       await assert.rejects(() => ledgerInit({ ...ls.env, N0_OWNER_DATABASE_URL: urlFor(n0.ownerUrl, restored) }, true), (e) => ["LEDGER_BINDING_MISMATCH", "LEDGER_ALREADY_INITIALIZED"].includes(e.code));
       // ... and a ledger re-created in fresh locations (checkpoint lost too) is refused by the database binding
-      const fresh = ledgerSetup(n0, { keys: ls.opts.keys }); createLedger(fresh.opts).init(n0.identity, "LEDGER01");
+      const fresh = ledgerSetup(n0, { pairs: ls.pairs }); createLedger(fresh.opts).init(n0.identity);
       p = startN0(env(fresh.env)); await exitsWith(p, "LEDGER_BINDING_MISMATCH", "a re-initialised ledger is not accepted");
       // recovery = restore the LEDGER from its own backup: start-up reconciles and the deleted person stays deleted
       fs.writeFileSync(ledger.file, ledgerBackup);
@@ -86,14 +86,14 @@ test("REGRESSION: delete registration -> lose ledger -> restore older database b
 });
 
 test("ledger integrity: stale replacement, wrong identity, interrupted writes, repeated and concurrent reconciliation, key rotation", async (t) => {
-  const n0 = await makeN0Db(), ls = ledgerSetup(n0, { mirror: true, keys: { LEDGER01: hex(), LEDGER02: hex() } });
-  const init = await initLedger(n0, ls); assert.equal(init.kid, "LEDGER02", "genesis is signed with the newest key of the keyring");
+  const n0 = await makeN0Db(), ls = ledgerSetup(n0, { mirror: true, pairs: keyPairs(["LEDGER01", "LEDGER02"]) });
+  const init = await initLedger(n0, ls); assert.equal(init.kid, "LEDGER02", "genesis is signed with the active key (the last verification key)");
   const o = await owner(n0.ownerUrl), db = database(n0.appUrl), ledger = createLedger(ls.opts);
   wa.setLedger(ledger);
   const snap = () => ({ l: fs.readFileSync(ledger.file, "utf8"), c: fs.readFileSync(ledger.checkpoint, "utf8"), m: fs.readFileSync(path.join(ls.opts.mirrorDir, "erasures.ledger"), "utf8") });
   const put = (s) => { fs.writeFileSync(ledger.file, s.l); fs.writeFileSync(ledger.checkpoint, s.c); fs.writeFileSync(path.join(ls.opts.mirrorDir, "erasures.ledger"), s.m); };
   try {
-    for (const r of ["STALE001", "STALE002", "STALE003"]) await victim(o, r);
+    for (const r of ["STALE001", "STALE002", "STALE003", "STALE004", "STALE005"]) await victim(o, r);
     await eraseAsSystem(db, "STALE001");
     const older = snap();
     await eraseAsSystem(db, "STALE002");
@@ -109,10 +109,10 @@ test("ledger integrity: stale replacement, wrong identity, interrupted writes, r
     });
 
     await t.test("wrong identity: a ledger of another N0 identity, or an invalid initialisation, is refused", async () => {
-      const foreign = ledgerSetup({ identity: crypto.randomUUID() }, { keys: ls.opts.keys }); createLedger(foreign.opts).init(foreign.opts.identity, "LEDGER02");
+      const foreign = ledgerSetup({ identity: crypto.randomUUID() }, { pairs: ls.pairs }); createLedger(foreign.opts).init(foreign.opts.identity);
       assert.throws(() => createLedger({ ...foreign.opts, identity: n0.identity }).verify(), { code: "LEDGER_IDENTITY_MISMATCH" });
-      assert.throws(() => createLedger(ls.opts).init("not-a-uuid", "LEDGER02"), { code: "LEDGER_INIT_INVALID" });
-      assert.throws(() => createLedger(ls.opts).init(n0.identity, "LEDGER02"), { code: "LEDGER_ALREADY_INITIALIZED" });
+      assert.throws(() => createLedger(ls.opts).init("not-a-uuid"), { code: "LEDGER_INIT_INVALID" });
+      assert.throws(() => createLedger(ls.opts).init(n0.identity), { code: "LEDGER_ALREADY_INITIALIZED" });
       await assert.rejects(() => ledgerInit({ ...ls.env, N0_IDENTITY_ID: crypto.randomUUID(), N0_OWNER_DATABASE_URL: n0.ownerUrl }, true), { code: "IDENTITY_MISMATCH" });
       await assert.rejects(() => ledgerInit({ ...ls.env, N0_OWNER_DATABASE_URL: n0.ownerUrl }, false), { code: "CONFIRMATION_REQUIRED" });
       assert.throws(() => createLedger({ ...ls.opts, checkpointDir: ls.opts.dir }), { code: "LEDGER_LOCATIONS_NOT_INDEPENDENT" });
@@ -122,9 +122,9 @@ test("ledger integrity: stale replacement, wrong identity, interrupted writes, r
       fs.writeFileSync(ledger.file, current.l.slice(0, -7)); fs.writeFileSync(path.join(ls.opts.mirrorDir, "erasures.ledger"), current.l.slice(0, -7));
       assert.throws(() => ledger.verify(), { code: "LEDGER_TORN_WRITE" }); assert.throws(() => ledger.append("erase", "STALE003", "SUBJECT"), { code: "LEDGER_TORN_WRITE" }); put(current);
       // crash after the ledger+mirror append but before the checkpoint rename: the ledger is AHEAD of its checkpoint, which is accepted; the next append re-checkpoints
-      const ck = fs.readFileSync(ledger.checkpoint, "utf8"); ledger.append("mk_grant", "STALE003", "SUBJECT"); fs.writeFileSync(ledger.checkpoint, ck);
+      const ck = fs.readFileSync(ledger.checkpoint, "utf8"); appendAtHead(ledger, "mk_grant", "STALE003"); fs.writeFileSync(ledger.checkpoint, ck);
       fs.writeFileSync(ledger.checkpoint + ".tmp", "{half"); // leftover of an interrupted atomic write
-      assert.equal(ledger.verify().seq, 4); ledger.append("mk_withdraw", "STALE003", "SUBJECT"); assert.equal(JSON.parse(fs.readFileSync(ledger.checkpoint, "utf8")).seq, 5);
+      assert.equal(ledger.verify().seq, 4); appendAtHead(ledger, "mk_withdraw", "STALE003"); assert.equal(JSON.parse(fs.readFileSync(ledger.checkpoint, "utf8")).seq, 5);
       const ck5 = fs.readFileSync(ledger.checkpoint, "utf8");
       fs.renameSync(ledger.checkpoint, ledger.checkpoint + ".away"); assert.throws(() => ledger.verify(), { code: "CHECKPOINT_MISSING" }); fs.renameSync(ledger.checkpoint + ".away", ledger.checkpoint);
       fs.writeFileSync(ledger.checkpoint, ck5.replace(/"seq":5/, '"seq":2')); assert.throws(() => ledger.verify(), { code: "CHECKPOINT_TAMPERED" }); fs.writeFileSync(ledger.checkpoint, ck5);
@@ -132,27 +132,30 @@ test("ledger integrity: stale replacement, wrong identity, interrupted writes, r
       await assert.rejects(() => db.tx(null, async (c) => { await signedContext(c, {}, { kind: "system", scope: "waitlist" }); const e = (await c.query("SELECT id,ref_code FROM waitlist_entries WHERE ref_code='STALE003'")).rows[0]; await wa.eraseEntry(c, e, "PLATFORM", { kind: "SYSTEM", id: null }); throw new Error("crash before commit"); }), /crash/);
       assert.equal(await pii(o, "STALE003"), true, "rolled back in the database");
       const r = await reconcile(db, ledger); assert.equal(r.erased_reapplied, 1); assert.equal(await pii(o, "STALE003"), false);
+      assert.equal(r.records_applied, 3, "the two records appended outside a transaction and the rolled-back erasure");
     });
 
     await t.test("repeated and concurrent reconciliation is idempotent and serialised", async () => {
-      await o.query("UPDATE waitlist_entries SET erased_at=NULL,display_name='x1',contact_value='again@example.test',contact_hash=repeat('e',64),contact_kind='EMAIL' WHERE ref_code='STALE001'"); // as if restored
+      await assert.rejects(() => o.query("UPDATE waitlist_entries SET erased_at=NULL,display_name='x1',contact_value='again@example.test',contact_hash=repeat('e',64),contact_kind='EMAIL' WHERE ref_code='STALE001'"), /N0_ERASED_IMMUTABLE/, "an erased entry is final");
+      await assert.rejects(() => db.tx(null, async (c) => { await signedContext(c, {}, { kind: "system", scope: "waitlist" }); const e = (await c.query("SELECT id,ref_code FROM waitlist_entries WHERE ref_code='STALE004'")).rows[0]; await wa.eraseEntry(c, e, "PLATFORM", { kind: "SYSTEM", id: null }); throw new Error("crash before commit"); }), /crash/);
       const rs = await Promise.all([1, 2, 3, 4].map(() => reconcile(db, createLedger(ls.opts))));
-      assert.equal(rs.reduce((s, x) => s + x.erased_reapplied, 0), 1, "erased exactly once"); assert.equal(await pii(o, "STALE001"), false);
+      assert.equal(rs.reduce((s, x) => s + x.erased_reapplied, 0), 1, "erased exactly once"); assert.equal(await pii(o, "STALE004"), false);
       const again = await reconcile(db, ledger); assert.deepEqual([again.erased_reapplied, again.marketing_withdrawn_reapplied], [0, 0]);
     });
 
     await t.test("key rotation keeps history verifiable; the old key must be retained; forged rotation is detected", async () => {
-      const keys1 = { LEDGER01: ls.opts.keys.LEDGER01 }, keys3 = { ...ls.opts.keys, LEDGER03: hex() };
-      const L3 = createLedger({ ...ls.opts, keys: keys3 });
-      assert.throws(() => L3.rotate("LEDGER02"), { code: "LEDGER_KEY_ALREADY_ACTIVE" }); assert.throws(() => L3.rotate("UNKNOWN9"), { code: "LEDGER_KEY_UNAVAILABLE" });
-      const r = L3.rotate("LEDGER03"); assert.equal(r.kid, "LEDGER03");
-      L3.append("erase", "STALE002", "PLATFORM"); const st = L3.verify(); assert.equal(st.kid, "LEDGER03"); assert.equal(st.all.filter((x) => x.op === "rotate").length, 1);
+      const pairs3 = { ...ls.pairs, LEDGER03: generateKeyPair() };
+      const L3 = createLedger({ ...ls.opts, ...keyOpts(pairs3) });
+      const cur = ledger.verify(); assert.throws(() => ledger.rotate({ genesis: cur.genesisSig, seq: cur.seq, head: cur.head }), { code: "LEDGER_KEY_ALREADY_ACTIVE" });
+      assert.throws(() => createLedger({ ...ls.opts, ...keyOpts(pairs3, ["LEDGER02"]) }).rotate({ genesis: cur.genesisSig, seq: cur.seq, head: cur.head }), { code: "LEDGER_SIGNING_KEY_UNAVAILABLE" }, "the new private key is needed");
+      const r = await db.tx(null, async (c) => { await signedContext(c, {}, { kind: "system", scope: "waitlist" }); return ledgeredAppend(c, L3, null, null, null, { rotate: true }); }); assert.equal(r.kid, "LEDGER03");
+      assert.throws(() => ledger.verify(), { code: "LEDGER_KEY_NOT_ACTIVE" }, "a process still configured for the old active key stops (restart with the new keys)");
+      wa.setLedger(L3); await eraseAsSystem(db, "STALE005");
+      const st = L3.verify(); assert.equal(st.kid, "LEDGER03"); assert.equal(st.all.filter((x) => x.op === "rotate").length, 1);
       assert.equal(JSON.parse(fs.readFileSync(L3.checkpoint, "utf8")).kid, "LEDGER03", "checkpoint signed with the new key");
-      assert.throws(() => createLedger({ ...ls.opts, keys: { LEDGER03: keys3.LEDGER03 } }).verify(), { code: "LEDGER_KEY_UNAVAILABLE" }, "history needs the retired key");
-      assert.throws(() => createLedger({ ...ls.opts, keys: keys1 }).verify(), { code: "LEDGER_KEY_UNAVAILABLE" });
+      assert.throws(() => createLedger({ ...ls.opts, verifyKeys: [["LEDGER03", pairs3.LEDGER03.pub]], signingKeys: [] }).verify(), { code: "LEDGER_KEY_UNAVAILABLE" }, "history needs the retired public key");
       const text = fs.readFileSync(L3.file, "utf8"); fs.writeFileSync(L3.file, text.replace('"ref":"LEDGER03"', '"ref":"LEDGER01"')); fs.writeFileSync(path.join(ls.opts.mirrorDir, "erasures.ledger"), text.replace('"ref":"LEDGER03"', '"ref":"LEDGER01"'));
       assert.throws(() => L3.verify(), { code: "LEDGER_TAMPERED" }); fs.writeFileSync(L3.file, text); fs.writeFileSync(path.join(ls.opts.mirrorDir, "erasures.ledger"), text);
-      await o.query("UPDATE n0_state SET value=jsonb_build_object('seq',$1::int,'head',$2::text) WHERE key='ledger_anchor'", [st.seq, st.head]);
       const rr = await reconcile(db, L3); assert.equal(rr.ledger_seq, st.seq, "reconciliation works across the rotation");
     });
 
@@ -177,28 +180,29 @@ test("restricted administration role: no superuser, no other role, no extra priv
     try { await assert.rejects(() => cli(op.admin, "stats"), { code: "ADMIN_ROLE_OVER_PRIVILEGED" }); } finally { await o.query("REVOKE ALL ON public.tenants FROM findfix_n0_admin"); }
     await o.query("GRANT DELETE ON public.n0_admin_audit TO findfix_n0_admin");
     try { await assert.rejects(() => cli(op.admin, "stats"), { code: "ADMIN_ROLE_OVER_PRIVILEGED" }); } finally { await o.query("REVOKE DELETE ON public.n0_admin_audit FROM findfix_n0_admin"); }
-    assert.equal((await cli(op.viewer, "stats")).totals.entries, 0);
+    assert.equal((await cli(op.admin, "stats")).totals.entries, 0); await assert.rejects(() => cli(op.viewer, "stats"), { code: "DENIED" }, "personal-data statistics are ADMIN-only");
     // what the administration role itself can and cannot do in SQL
     const ad = await owner(n0.adminUrl);
     try {
       const tryq = async (sql) => { try { const r = await ad.query(sql); return `OK:${r.rowCount}`; } catch (e) { return e.code; } };
       for (const sql of ["SELECT 1 FROM tenants", "UPDATE n0_admin_audit SET outcome='OK'", "DELETE FROM n0_admin_audit", "TRUNCATE n0_admin_audit", "ALTER TABLE n0_admin_audit DISABLE TRIGGER n0_admin_audit_guard", "INSERT INTO n0_operators(name,role,token_hash) VALUES('x1','ADMIN',repeat('a',64))", "UPDATE n0_identity SET db_name='x'", "DELETE FROM waitlist_entries", "UPDATE waitlist_consents SET status='GRANTED'", "CREATE TABLE public.x(a int)", "SELECT 1 FROM authz.context_key"])
         assert.notEqual((await tryq(sql)).startsWith("OK"), true, sql);
-      assert.equal(await tryq("UPDATE platform_settings SET value='true' WHERE key='network_active'"), "OK:0", "other platform switches are invisible to its update policy");
+      assert.equal(await tryq("UPDATE platform_settings SET value='true' WHERE key='network_active'"), "42501", "no direct write on any platform switch");
+      assert.equal(await tryq("UPDATE platform_settings SET value='true' WHERE key='waitlist_collection_active'"), "42501", "the collection switch only through the audited function");
       assert.equal((await o.query("SELECT value FROM platform_settings WHERE key='network_active'")).rows[0].value, false);
     } finally { await ad.end(); }
     // authorized erasure: reason required, by reference or by contact, recorded in the ledger (reference only) and in the audit (operator + reason, no personal data)
     const contact = await victim(o, "ERASE001"); await victim(o, "ERASE002", "second@example.test");
-    await assert.rejects(() => cli(op.viewer, "erase", "--ref", "ERASE001", "--reason", "subject e-mail request"), { code: "DENIED" });
+    await assert.rejects(() => cli(op.viewer, "erase", "--ref", "ERASE001", "--reason", "SUBJECT_REQUEST_EMAIL"), { code: "DENIED" });
     await assert.rejects(() => cli(op.admin, "erase", "--ref", "ERASE001"), { code: "REASON_REQUIRED" });
-    await assert.rejects(() => cli(op.admin, "erase", "--ref", "ERASE001", "--contact", contact, "--reason", "subject e-mail request"), { code: "USAGE" });
-    await assert.rejects(() => cli(op.admin, "erase", "--ref", "NOPE0000", "--reason", "subject e-mail request"), { code: "NOT_FOUND" });
-    assert.deepEqual(await cli(op.admin, "erase", "--ref", "ERASE001", "--reason", "subject e-mail request #1"), { erased: true, ref_code: "ERASE001" });
-    assert.deepEqual(await cli(op.admin, "erase", "--contact", "Second@Example.test", "--reason", "phone request verified"), { erased: true, ref_code: "ERASE002" });
+    await assert.rejects(() => cli(op.admin, "erase", "--ref", "ERASE001", "--contact", contact, "--reason", "SUBJECT_REQUEST_EMAIL"), { code: "USAGE" });
+    await assert.rejects(() => cli(op.admin, "erase", "--ref", "NOPE0000", "--reason", "SUBJECT_REQUEST_EMAIL"), { code: "NOT_FOUND" });
+    assert.deepEqual(await cli(op.admin, "erase", "--ref", "ERASE001", "--reason", "SUBJECT_REQUEST_EMAIL", "--case", "T-0001"), { erased: true, ref_code: "ERASE001" });
+    assert.deepEqual(await cli(op.admin, "erase", "--contact", "Second@Example.test", "--reason", "SUBJECT_REQUEST_PHONE"), { erased: true, ref_code: "ERASE002" });
     assert.equal(await pii(o, "ERASE001"), false); assert.equal(await pii(o, "ERASE002"), false);
     assert.deepEqual(ledger.verify().records.map((r) => [r.op, r.ref, r.how]), [["erase", "ERASE001", "PLATFORM"], ["erase", "ERASE002", "PLATFORM"]]);
     const ev = (await o.query("SELECT e.detail FROM waitlist_events e JOIN waitlist_entries w ON w.id=e.entry_id WHERE w.ref_code='ERASE001' AND e.action='erased'")).rows[0].detail;
-    assert.deepEqual([ev.operator, ev.reason], ["ops-admin", "subject e-mail request #1"]);
+    assert.deepEqual([ev.operator, ev.reason, ev.case], ["ops-admin", "SUBJECT_REQUEST_EMAIL", "T-0001"]);
     const auditRows = (await o.query("SELECT operator,action,outcome,detail FROM n0_admin_audit WHERE action='erase' ORDER BY seq")).rows;
     assert.deepEqual(auditRows.map((r) => `${r.operator}:${r.outcome}`), ["ops-viewer:DENIED", "ops-admin:FAILED", "ops-admin:FAILED", "ops-admin:FAILED", "ops-admin:OK", "ops-admin:OK"]);
     assert.equal(JSON.stringify(auditRows).match(/@|example/i), null, "no personal data in the audit");
@@ -209,11 +213,11 @@ test("restricted administration role: no superuser, no other role, no extra priv
     const ae = await cli(op.admin, "audit-export", "--out", aout); assert.deepEqual(aclProblems(aout), []);
     assert.equal(ae.sha256, crypto.createHash("sha256").update(fs.readFileSync(aout, "utf8")).digest("hex")); assert.ok(ae.rows >= 8);
     // ledger rotation through the CLI keeps the database anchor in step
-    const ls2 = { ...ls.env, N0_LEDGER_KEYS: `${ls.env.N0_LEDGER_KEYS},LEDGER02=${hex()}` };
+    const p2 = generateKeyPair(), ls2 = { ...ls.env, N0_LEDGER_VERIFY_KEYS: `${ls.env.N0_LEDGER_VERIFY_KEYS},LEDGER02=${p2.pub}`, N0_LEDGER_SIGNING_KEYS: `${ls.env.N0_LEDGER_SIGNING_KEYS},LEDGER02=${p2.seed}` };
     await assert.rejects(() => adminRun(["ledger-rotate", "LEDGER02"], { ...env(op.admin), ...ls2 }), { code: "CONFIRMATION_REQUIRED" });
     assert.equal((await adminRun(["ledger-rotate", "LEDGER02", "--confirm-key-rotation"], { ...env(op.admin), ...ls2 })).rotated_to, "LEDGER02");
     assert.equal((await adminRun(["reconcile"], { ...env(op.admin), ...ls2 })).ledger_seq, 4);
-    assert.equal((await adminRun(["ledger-verify"], { ...env(op.viewer), ...ls2 })).kid, "LEDGER02");
+    assert.equal((await adminRun(["ledger-verify"], { ...env(op.viewer), ...ls2, N0_LEDGER_SIGNING_KEYS: "" })).kid, "LEDGER02", "a VIEWER host needs only the public keys");
   } finally { await o.end(); await dropDb(n0); fs.rmSync(ls.base, { recursive: true, force: true }); }
 });
 

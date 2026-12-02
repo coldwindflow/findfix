@@ -8,7 +8,7 @@ async function runMaintenance(db, { retention = null, operator = "scheduler", co
   return db.tx(null, async (c) => {
     if (context) await signedContext(c, {}, { kind: "system", scope: "waitlist" }); // the administration role uses its own policies instead
     const challenges = (await c.query("DELETE FROM waitlist_challenges WHERE expires_at<=now()")).rowCount;
-    const limits = (await c.query("DELETE FROM auth_limits WHERE expires_at<now()")).rowCount;
+    const limits = context ? (await c.query("DELETE FROM auth_limits WHERE expires_at<now()")).rowCount : 0; // rate-limit counters belong to the service, not to operators
     const out = { expired_challenges_removed: challenges, expired_rate_limits_removed: limits, retention: "not configured" };
     if (retention) { const p = await wa.purge(c, { days: retention.days, statuses: retention.statuses }, { kind: "SYSTEM", id: null }); out.retention = { purged: p.purged, older_than_days: p.older_than_days, statuses: p.statuses }; }
     await c.query("INSERT INTO n0_admin_audit(operator,action,outcome,detail) VALUES($1,'maintenance','OK',$2)", [operator, out]);

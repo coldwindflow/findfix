@@ -4,6 +4,8 @@
 //   node --env-file=.env.n0 scripts/n0-provision.js operator <name> <ADMIN|VIEWER>   creates an operator and prints its token ONCE (only the hash is stored)
 //   node --env-file=.env.n0 scripts/n0-provision.js ledger-init --confirm-new-ledger   EXPLICIT, one-time creation of the erasure ledger genesis (bound to N0_IDENTITY_ID)
 //                                                    and its binding in the database. Refused when a ledger, checkpoint or binding already exists: a lost ledger is never silently recreated.
+//   node scripts/n0-provision.js ledger-keygen <KID> --out <file>   generates an Ed25519 ledger key pair: the PRIVATE seed is written only to the new owner-only file
+//                                                    (for the secret store of the N0 service / ADMIN host), the public key is printed (for N0_LEDGER_VERIFY_KEYS everywhere).
 // The administration role findfix_n0_admin (n0_002) gets only server/n0-privileges.js ADMIN; when N0_ADMIN_DATABASE_URL is set its password is (re)set from it.
 // The runtime role (findfix_app of THIS cluster) receives only the privileges the pre-registration edge needs; every other table is unreachable, with or without the signing key.
 const path = require("node:path");
@@ -12,8 +14,10 @@ const { Client } = require("pg");
 const { migrate } = require("./migrate");
 const { grant } = require("./grant-app");
 
-const { RUNTIME, ADMIN, ADMIN_COLUMNS, FUNCTIONS } = require("../server/n0-privileges");
-const { createLedger } = require("../server/n0-ledger");
+const fs = require("node:fs");
+const { RUNTIME, ADMIN, ADMIN_COLUMNS, FUNCTIONS, ADMIN_FUNCTIONS } = require("../server/n0-privileges");
+const { createLedger, generateKeyPair } = require("../server/n0-ledger");
+const { secureFile, aclProblems } = require("../server/fs-secure");
 const { ledgerFromEnv } = require("../server/n0-config");
 const { bindLedger } = require("../server/n0-reconcile");
 // Reduces the runtime role of the connected database to the N0 set (also used by the tests on a disposable database).
@@ -34,6 +38,7 @@ async function restrictAdmin(c, db) {
   await c.query("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM findfix_n0_admin");
   for (const [t, p] of Object.entries(ADMIN)) await c.query(`GRANT ${p} ON public.${t} TO findfix_n0_admin`);
   for (const [p, t] of ADMIN_COLUMNS) await c.query(`GRANT ${p} ON public.${t} TO findfix_n0_admin`);
+  for (const fn of ADMIN_FUNCTIONS) await c.query(`GRANT EXECUTE ON FUNCTION public.${fn} TO findfix_n0_admin`);
   await c.query("GRANT USAGE ON SCHEMA public TO findfix_n0_admin");
   if (db) await c.query(`GRANT CONNECT ON DATABASE ${db} TO findfix_n0_admin`);
 }
@@ -49,7 +54,8 @@ async function adminLogin(c, env) {
 // Explicit, authorized, one-time ledger creation (never part of normal startup).
 async function ledgerInit(env, confirmed) {
   if (!confirmed) throw Object.assign(new Error("ledger-init creates a NEW erasure ledger; pass --confirm-new-ledger (never use it to replace a lost ledger: restore the ledger from its backup instead)"), { code: "CONFIRMATION_REQUIRED" });
-  const l = ledgerFromEnv(env), kid = Object.keys(l.keys).at(-1);
+  const l = ledgerFromEnv(env);
+  if (env.NODE_ENV === "production" && !l.mirrorDir) throw Object.assign(new Error("a production ledger is created with its independent mirror (N0_LEDGER_MIRROR_DIR)"), { code: "MIRROR_REQUIRED" });
   const c = new Client({ connectionString: env.N0_OWNER_DATABASE_URL }); await c.connect();
   try {
     await c.query("BEGIN");
@@ -57,8 +63,8 @@ async function ledgerInit(env, confirmed) {
     const id = (await c.query("SELECT id::text FROM n0_identity")).rows[0];
     if (!id || id.id !== env.N0_IDENTITY_ID) throw Object.assign(new Error("identity mismatch: provision the N0 database first"), { code: "IDENTITY_MISMATCH" });
     if ((await c.query("SELECT 1 FROM n0_state WHERE key IN ('ledger_genesis','ledger_anchor','reconciled')")).rowCount) throw Object.assign(new Error("the database is already bound to a ledger"), { code: "LEDGER_BINDING_MISMATCH" });
-    const init = createLedger(l).init(env.N0_IDENTITY_ID, kid);
-    await bindLedger(c, init);
+    const ledger = createLedger(l), kid = ledger.activeKid, init = ledger.init(env.N0_IDENTITY_ID);
+    await bindLedger(c, init, { mirror: !!l.mirrorDir }); // the mirror requirement is stored in the database, not left to each process's environment
     await c.query("INSERT INTO n0_admin_audit(operator,action,outcome,detail) VALUES('provision','ledger_init','OK',$1)", [{ kid, mirror: !!l.mirrorDir }]);
     await c.query("COMMIT");
     return { ledger: "initialised", kid, seq: init.seq, mirror: !!l.mirrorDir };
@@ -97,8 +103,19 @@ async function createOperator(env, name, role) {
   try { await c.query("INSERT INTO n0_operators(name,role,token_hash) VALUES($1,$2,$3)", [name, role, crypto.createHash("sha256").update(token).digest("hex")]); } finally { await c.end(); }
   return token;
 }
-module.exports = { provision, restrictRuntime, restrictAdmin, ledgerInit, createOperator, RUNTIME };
+// New Ed25519 key pair for the ledger. The private seed never reaches the terminal.
+function ledgerKeygen(kid, out) {
+  if (!/^[A-Z][A-Z0-9]{7}$/.test(kid || "")) throw Object.assign(new Error("KID: a letter followed by 7 characters A-Z0-9"), { code: "USAGE" });
+  if (!out) throw Object.assign(new Error("--out <file> is required (the private key is never printed)"), { code: "USAGE" });
+  const k = generateKeyPair();
+  fs.closeSync(fs.openSync(out, "wx", 0o600)); secureFile(out); // created empty and restricted BEFORE the secret is written
+  const p = aclProblems(out); if (p.length) { fs.rmSync(out, { force: true }); throw Object.assign(new Error("could not restrict the key file: " + p.join("; ")), { code: "KEY_FILE_ACL" }); }
+  fs.writeFileSync(out, `N0_LEDGER_SIGNING_KEYS=${kid}=${k.seed}\n# public key, add to N0_LEDGER_VERIFY_KEYS on every host: ${kid}=${k.pub}\n`, { flag: "r+" });
+  return { kid, public_key: k.pub, private_key_file: out };
+}
+module.exports = { provision, restrictRuntime, restrictAdmin, ledgerInit, ledgerKeygen, createOperator, RUNTIME };
 if (require.main === module) (async () => {
+  if (process.argv[2] === "ledger-keygen") { const i = process.argv.indexOf("--out"); console.log(JSON.stringify(ledgerKeygen(process.argv[3], i > 0 ? process.argv[i + 1] : null), null, 1)); return; }
   if (process.argv[2] === "ledger-init") { console.log(JSON.stringify(await ledgerInit(process.env, process.argv.includes("--confirm-new-ledger")), null, 1)); return; }
   if (process.argv[2] === "operator") { console.log(`operator ${process.argv[3]} created. Token (shown once, store it in a password manager): ${await createOperator(process.env, process.argv[3], process.argv[4])}`); return; }
   console.log(JSON.stringify(await provision(), null, 1));

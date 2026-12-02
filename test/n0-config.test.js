@@ -6,9 +6,11 @@ const { n0Config, proxyEntry } = require("../server/n0-config");
 const { createEmailOtpAdapter, describe, registerConfiguredOtp } = require("../server/otp-email");
 const { otp } = require("../server/integrations");
 const { clientKey } = require("../server/acquisition");
+const { generateKeyPair } = require("../server/n0-ledger");
+const K1 = generateKeyPair(), K2 = generateKeyPair();
 
 const HEX = "a".repeat(64), HEX2 = "b".repeat(64), HEX3 = "c".repeat(64), HEX4 = "d".repeat(64), HEX5 = "e".repeat(64);
-const good = { NODE_ENV: "production", N0_PUBLIC_ORIGIN: "https://example.com", N0_LISTEN_PORT: "3300", N0_TRUSTED_PROXIES: "127.0.0.1", DATABASE_URL: "postgresql://findfix_app:pw@db.internal:5432/findfix_n0_prod?sslmode=require", N0_DATABASE_NAME: "findfix_n0_prod", N0_IDENTITY_ID: "11111111-1111-4111-8111-111111111111", N0_LEDGER_KEY: HEX3, N0_LEDGER_DIR: "/var/lib/findfix-n0/ledger", N0_CHECKPOINT_DIR: "/srv/n0-checkpoint", N0_LEDGER_MIRROR_DIR: "/mnt/worm/n0-ledger", CONTEXT_SIGNING_KEY: HEX, TRACKING_LINK_KEY: HEX2, N0_EDGE_KEY: HEX4, N0_TURNSTILE_SECRET: "0x4AAAAAAA-synthetic-test-secret" };
+const good = { NODE_ENV: "production", N0_PUBLIC_ORIGIN: "https://example.com", N0_LISTEN_PORT: "3300", N0_TRUSTED_PROXIES: "127.0.0.1", DATABASE_URL: "postgresql://findfix_app:pw@db.internal:5432/findfix_n0_prod?sslmode=require", N0_DATABASE_NAME: "findfix_n0_prod", N0_IDENTITY_ID: "11111111-1111-4111-8111-111111111111", N0_LEDGER_VERIFY_KEYS: `LEDGER01=${K1.pub}`, N0_LEDGER_SIGNING_KEYS: `LEDGER01=${K1.seed}`, N0_LEDGER_DIR: "/var/lib/findfix-n0/ledger", N0_CHECKPOINT_DIR: "/srv/n0-checkpoint", N0_LEDGER_MIRROR_DIR: "/mnt/worm/n0-ledger", CONTEXT_SIGNING_KEY: HEX, TRACKING_LINK_KEY: HEX2, N0_EDGE_KEY: HEX4, N0_TURNSTILE_SECRET: "0x4AAAAAAA-synthetic-test-secret" };
 const refuses = (over, re) => assert.throws(() => n0Config({ ...good, ...over }), re);
 
 test("production configuration: valid example passes; every unsafe or missing setting stops the process", () => {
@@ -24,13 +26,17 @@ test("production configuration: valid example passes; every unsafe or missing se
   refuses({ DATABASE_URL: "postgresql://findfix_app:pw@db.internal/findfix_n0_prod" }, /sslmode/);
   refuses({ CONTEXT_SIGNING_KEY: "short" }, /CONTEXT_SIGNING_KEY/); refuses({ TRACKING_LINK_KEY: undefined }, /TRACKING_LINK_KEY/);
   refuses({ DATABASE_URL: "postgresql://findfix_app:pw@db.internal/findfix_prod?sslmode=require" }, /findfix_n0/); // the Core database name is never accepted
-  refuses({ N0_DATABASE_NAME: "findfix_n0_other" }, /N0_DATABASE_NAME/); refuses({ N0_IDENTITY_ID: undefined }, /N0_IDENTITY_ID/); refuses({ N0_LEDGER_KEY: undefined }, /N0_LEDGER_KEY/);
-  refuses({ N0_LEDGER_KEY: HEX }, /different/); refuses({ N0_LEDGER_DIR: "relative/dir" }, /absolute/); refuses({ N0_LEDGER_DIR: undefined }, /N0_LEDGER_DIR/);
+  refuses({ N0_DATABASE_NAME: "findfix_n0_other" }, /N0_DATABASE_NAME/); refuses({ N0_IDENTITY_ID: undefined }, /N0_IDENTITY_ID/); refuses({ N0_LEDGER_VERIFY_KEYS: undefined }, /N0_LEDGER_VERIFY_KEYS/); refuses({ N0_LEDGER_SIGNING_KEYS: undefined }, /N0_LEDGER_SIGNING_KEYS is required/);
+  refuses({ N0_LEDGER_SIGNING_KEYS: `LEDGER01=${HEX}` }, /different/); refuses({ N0_LEDGER_DIR: "relative/dir" }, /absolute/); refuses({ N0_LEDGER_DIR: undefined }, /N0_LEDGER_DIR/);
   // FINDFIX-N0-FINAL-REMEDIATION: ledger keyring and three independent locations, edge key and human verification are mandatory in production
   refuses({ N0_CHECKPOINT_DIR: undefined }, /N0_CHECKPOINT_DIR/); refuses({ N0_CHECKPOINT_DIR: "/var/lib/findfix-n0/ledger" }, /different locations/); refuses({ N0_LEDGER_MIRROR_DIR: undefined }, /N0_LEDGER_MIRROR_DIR/);
   refuses({ N0_LEDGER_MIRROR_DIR: "/srv/n0-checkpoint" }, /different locations/);
-  refuses({ N0_LEDGER_KEYS: "bad" }, /N0_LEDGER_KEYS/); refuses({ N0_LEDGER_KEYS: `LEDGER01=${HEX5},LEDGER02=${HEX}` }, /different/);
-  assert.deepEqual(Object.keys(n0Config({ ...good, N0_LEDGER_KEYS: `LEDGER01=${HEX3},LEDGER02=${HEX5}` }).ledger.keys), ["LEDGER01", "LEDGER02"]);
+  // FINDFIX-N0-TRUST-BOUNDARY-001: Ed25519 keys; the HMAC keys of ledger v2 are refused; the active key (last verification key) must be signable here
+  refuses({ N0_LEDGER_KEYS: `LEDGER01=${HEX5}` }, /no longer accepted/); refuses({ N0_LEDGER_KEY: HEX5 }, /no longer accepted/); refuses({ N0_LEDGER_VERIFY_KEYS: "bad" }, /N0_LEDGER_VERIFY_KEYS/);
+  refuses({ N0_LEDGER_VERIFY_KEYS: `12345678=${K1.pub}` }, /N0_LEDGER_VERIFY_KEYS/, "a key id starts with a letter");
+  refuses({ N0_LEDGER_VERIFY_KEYS: `LEDGER01=${K1.pub},LEDGER02=${K2.pub}` }, /must contain the active key/);
+  const rotated = n0Config({ ...good, N0_LEDGER_VERIFY_KEYS: `LEDGER01=${K1.pub},LEDGER02=${K2.pub}`, N0_LEDGER_SIGNING_KEYS: `LEDGER02=${K2.seed}` }).ledger;
+  assert.deepEqual(rotated.verifyKeys.map(([k]) => k), ["LEDGER01", "LEDGER02"]); assert.deepEqual(rotated.signingKeys.map(([k]) => k), ["LEDGER02"], "a retired private key is not needed");
   refuses({ N0_EDGE_KEY: undefined }, /N0_EDGE_KEY is required/); refuses({ N0_EDGE_KEY: "short" }, /N0_EDGE_KEY/); refuses({ N0_EDGE_KEY: HEX }, /different/);
   refuses({ N0_TURNSTILE_SECRET: undefined }, /N0_TURNSTILE_SECRET is required/); refuses({ N0_TURNSTILE_SECRET: "x" }, /malformed/);
   refuses({ N0_TURNSTILE_VERIFY_URL: "http://127.0.0.1:9999/verify" }, /refused in production/); refuses({ N0_TURNSTILE_HOSTNAME: "evil.example" }, /hostname/); refuses({ N0_TURNSTILE_MAX_AGE_SECONDS: "3600" }, /MAX_AGE/);
@@ -41,7 +47,15 @@ test("production configuration: valid example passes; every unsafe or missing se
   assert.deepEqual(n0Config({ ...good, N0_RETENTION_DAYS: "90", N0_RETENTION_STATUSES: "CLOSED,NEW" }).retention, { days: 90, statuses: ["CLOSED", "NEW"] });
   refuses({ FINDFIX_OTP_SANDBOX_FILE: "/tmp/otp.jsonl" }, /sandbox/);
   assert.ok(n0Config({ ...good, DATABASE_URL: "postgresql://findfix_app:pw@127.0.0.1:55433/findfix_n0_prod" }), "a loopback database needs no TLS");
-  assert.equal(proxyEntry("loopback"), "loopback"); assert.equal(proxyEntry("10.0.0.0/8"), "10.0.0.0/8"); assert.throws(() => proxyEntry("10.0.0.0/8/9"));
+  assert.equal(proxyEntry("loopback"), "loopback"); assert.equal(proxyEntry("10.0.0.0/24"), "10.0.0.0/24"); assert.throws(() => proxyEntry("10.0.0.0/8"), /too wide/, "CFG13"); assert.throws(() => proxyEntry("2001:db8::/48"), /too wide/); assert.throws(() => proxyEntry("10.0.0.0/8/9"));
+});
+test("CFG14: a public origin never runs without the production controls, whatever NODE_ENV says", () => {
+  const mislabeled = { ...good, NODE_ENV: "development", N0_TURNSTILE_SECRET: undefined, N0_EDGE_KEY: undefined, N0_LEDGER_MIRROR_DIR: undefined, N0_TRUSTED_PROXIES: undefined, FINDFIX_OTP_SANDBOX_FILE: "C:\\n0r\\otp.jsonl" };
+  refuses(mislabeled, /only allowed with a local http:\/\/127\.0\.0\.1 origin/);
+  refuses({ ...mislabeled, NODE_ENV: "test" }, /only allowed with a local/);
+  refuses({ ...mislabeled, N0_PUBLIC_ORIGIN: "http://example.com" }, /only allowed with a local/);
+  refuses({ ...mislabeled, N0_PUBLIC_ORIGIN: "http://localhost:3300" }, /only allowed with a local/);
+  refuses({ ...mislabeled, N0_PUBLIC_ORIGIN: "https://127.0.0.1:3300" }, /only allowed with a local/);
 });
 test("outside production only explicit local synthetic settings are accepted", () => {
   const dev = { ...good, NODE_ENV: "development", N0_PUBLIC_ORIGIN: "http://127.0.0.1:3300", N0_TRUSTED_PROXIES: undefined, FINDFIX_OTP_SANDBOX_FILE: ".local/otp.jsonl", N0_EDGE_KEY: undefined, N0_TURNSTILE_SECRET: undefined, N0_LEDGER_MIRROR_DIR: undefined };

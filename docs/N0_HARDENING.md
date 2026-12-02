@@ -51,5 +51,98 @@ Original description (v1, superseded where it conflicts):
 ## 10. Independent review handoff (FINDFIX-N0-FINAL-REMEDIATION)
 Author-tested only; **not independently reviewed**. Changed: `server/n0-ledger.js`, `fs-secure.js` (new), `n0-reconcile.js`, `n0-main.js`, `n0-config.js`, `n0-maintenance.js`, `n0-privileges.js`, `n0.js`, `edge-auth.js` (new), `turnstile.js` (new), `acquisition.js` (signed client address, human check before OTP), `waitlist-admin.js` (monotonic anchor), `scripts/n0-provision.js` (admin role, `ledger-init`), `scripts/n0-admin.js` (restricted role, erase/rotate/audit-export), `scripts/n0-local-cluster.js`, `n0-migrations/n0_002_admin_role.sql`. Threat assumptions: the N0 owner credential and the ledger keys are trusted roots (an owner can always rewrite the database); the edge key is shared only with the website edge; Turnstile siteverify is the authority for token validity; Windows hosts are single-tenant. Executable probes: `test/isolated/n0-final-remediation.test.js` (required regression + stale/identity/interrupted/repeated/rotation/admin/Turnstile/edge), `test/isolated/n0-hardening.test.js`, `test/review/n0-ledger-loss.test.js` (original P1 probe, now refused), `test/n0-config.test.js`. Questions: anchor-only DB binding vs. full ledger head in every transaction; replay window of the edge signature (60 s, no nonce); `/healthz` unauthenticated; owner-only ACL model on the target host.
 
+## 11. Trust boundary (FINDFIX-N0-TRUST-BOUNDARY-001): answers to the independent review of 499b92a (REJECT)
+The review report and its probes are preserved unchanged in `review/` (commit 5e181f5). Those probes target the 499b92a API (HMAC keys). The executable regressions for the nine failing probe IDs are in `test/isolated/n0-trust-boundary.test.js`, plus CFG14 in `test/n0-config.test.js`. Supersedes §2 and §4 where they conflict. Author-tested only; **not independently reviewed**.
+
+**P1-1 (R9, R9b): the binding can no longer be rewritten.** Migration `n0_003`.
+* The runtime and administration roles have **SELECT only** on `n0_state`.
+* The anchor moves only through the SECURITY DEFINER `n0_advance_anchor(seq, prev, head, op, ref)`. It requires `seq = anchor+1` and `prev = anchor head`, so the anchor is a chain mirror of the ledger, one signed record at a time.
+* A guard trigger forbids any change or delete of `ledger_genesis`, any non-advancing anchor, and `TRUNCATE`, even for the owner through SQL. The single exception is turning on a mirror requirement.
+* `isolationProblems` fails on any write privilege on the binding.
+
+**P1-2 (C2): an erasure is never written to a stale copy.** Every privacy operation goes through `n0-reconcile.js ledgeredAppend()`, in the same database transaction as the erasure. Under one advisory lock it:
+1. verifies the ledger;
+2. checks the binding;
+3. applies any record the database has not applied yet (a ledger *ahead* after a rolled-back transaction);
+4. appends to a ledger that must be **exactly** at the anchor (`LEDGER_TRUNCATED` if behind, `LEDGER_AHEAD` if ahead);
+5. advances the anchor.
+
+Further rules:
+* The ledger itself refuses an append without this expectation.
+* The mirror requirement is stored in the binding at `ledger-init` (`mirror: true` is mandatory with `NODE_ENV=production`). Any process without a mirror is refused with `LEDGER_MIRROR_REQUIRED`.
+* `reconcile` takes the lock before reading the ledger (P3-1: no false `LEDGER_TRUNCATED`).
+
+**P2-1 (X1): the database credential alone reaches nothing.**
+* Operator sessions:
+  * The CLI opens an operator session **in the database** with `n0_admin_login(token)`. The token hash is checked by the database, and a failed login is audited by the database.
+  * The session secret lives only in that backend's own setting, so another connection or a reused process id cannot borrow it.
+  * Every row policy of `findfix_n0_admin` requires that session. Personal data is visible to ADMIN only, so `stats` is now ADMIN-only.
+* Erasure:
+  * An erasure is accepted (trigger `n0_entries_guard`) only in the transaction that advanced the anchor with the matching `erase` record, for **every** role.
+  * An erased entry is final, including no un-erase by the owner.
+  * Entries cannot be deleted.
+  * The administration role cannot edit personal data and can insert only `WITHDRAWN` consents.
+* Notices and the switch:
+  * Non-draft privacy notices are immutable (only `ACTIVE → RETIRED`).
+  * The collection switch only changes through `n0_admin_set_collection(open, approval_reference)` (ADMIN session; opening needs an ACTIVE processing notice and a decision reference).
+* Audit:
+  * The database stamps every audit row with the session's operator (client-supplied names are overwritten), `db_user`, `db_pid` and `client_addr`.
+  * The runtime may write only `system`/`scheduler`.
+  * Every row the administration role changes is also audited by a trigger (`db_write`: table, operation, reference).
+  * The role has no access to operator token hashes, sessions or rate-limit counters.
+* CLI changes:
+  * `collection on --confirm-founder-approval <decision reference>`.
+  * `erase … --reason <CODE> [--case <ticket id>]`, with codes `SUBJECT_REQUEST_EMAIL|SUBJECT_REQUEST_PHONE|SUBJECT_REQUEST_WRITTEN|LEGAL_REQUIREMENT|DUPLICATE_ENTRY|TEST_DATA`. Free text is refused (P3-6).
+
+**P2-2 (H3, H4, ACL1): Windows ACLs are rebuilt, not amended.**
+* `fs-secure.js` runs `icacls /reset` (drops every explicit entry, foreign ones included), then inheritance removal and grants for the current user's **SID** and SYSTEM.
+* `aclProblems` reads the SDDL (`icacls /save`) and accepts only those two SIDs. Directory DACLs must be protected. The check works regardless of account names or language.
+* Export and key files are created empty, restricted and verified **before** data is written (P3-7).
+
+**P2-3 (CFG14): no production control depends on the `NODE_ENV` label alone.**
+* `development`/`test` is allowed only with a local `http://127.0.0.1` origin. Any other origin must run as production, with Turnstile, the edge key, the mirror and no OTP sandbox.
+* `readiness` reports the service profile as a technical check.
+* Trusted proxy entries are at most one /24 (IPv4) or /64 (IPv6) (P3-8).
+
+**P2-4 (X2): ledger v3 uses asymmetric signatures.**
+* Ed25519 keys:
+  * `N0_LEDGER_VERIFY_KEYS` holds public keys, oldest first; the **last** is the active key. Every host needs it.
+  * `N0_LEDGER_SIGNING_KEYS` holds private seeds, only on the N0 service and the ADMIN host (two entries only while rotating).
+  * VIEWER commands load no private key. The v2 HMAC variables are refused.
+* The genesis carries a random 256-bit nonce that exists only in the ledger and its mirror. The binding stores the identity, the genesis signature and the mirror flag (no time), so a lost genesis cannot be rebuilt, even by a signing-key holder.
+* Checkpoints must be signed by the active key. A ledger whose chain ends with another key (a copy from before a rotation) is refused with `LEDGER_KEY_NOT_ACTIVE`.
+* Records have one canonical encoding: blank lines, CR and extra fields are refused (P3-5). Checkpoint shape is validated before its signature.
+
+**Key generation and rotation:**
+* `node scripts/n0-provision.js ledger-keygen <KID> --out <file>` writes the private seed only to a new owner-only file and prints the public key.
+* To rotate:
+  1. Append the new public key to `N0_LEDGER_VERIFY_KEYS`.
+  2. Put the old and new seeds into `N0_LEDGER_SIGNING_KEYS` on the ADMIN host.
+  3. Run `n0:admin -- ledger-rotate <NEWKID> --confirm-key-rotation`.
+  4. Update the service environment and restart. A process still on the old configuration stops with `LEDGER_KEY_NOT_ACTIVE`.
+  5. Remove the old private seed everywhere and keep its public key.
+
+**Local database:** the synthetic local `findfix_n0` (0 entries) was moved to v3. Its v2 binding was removed with an audit row `ledger_v2_retired`, and the v2 ledger, checkpoint and `.env.n0` copy were kept in `.local/n0-ledger-v2-retired-2026-12-02` (owner-only). It was then re-provisioned and `ledger-init` was run. The admin role's connection limit is back to the provisioned 4, and tests no longer change cluster-wide role attributes (P3-9).
+
+**Not changed (open, documented):**
+* P3-2: the edge signature has no nonce and no body digest. That would change the website contract and needs coordination.
+* P3-3: the lock uses mtime eviction and a synchronous wait.
+* P3-4: there is no repair tool for a torn line or mirror divergence; both stay fail-closed and need manual repair from the backup.
+
+**Residual risks (Founder):**
+* R-1: a coherent rollback of database + ledger + checkpoint + mirror is undetectable without WORM storage (D14).
+* R-2: custody of the signing keys (D14).
+* R-3: OTP capacity can be exhausted with farmed Turnstile tokens.
+* R-4: the Turnstile notice wording.
+* R-5: the host is assumed single-tenant.
+* R-6: a mirror outage stops erasures.
+* Also: the database owner (superuser) remains a root of trust, because it can disable triggers.
+
 ## 8. Founder decisions still required
-Retention period and statuses; OTP provider and budget; privacy notice texts and legal review; CAPTCHA/Turnstile for residual OTP abuse; where the ledger and its backups are stored and who holds `N0_LEDGER_KEY`; production database instance and hosting; when to open collection.
+* Retention period and statuses.
+* OTP provider and budget.
+* Privacy notice texts and legal review.
+* CAPTCHA/Turnstile for residual OTP abuse.
+* Where the ledger, its mirror and backups are stored, and who holds the Ed25519 signing keys (`N0_LEDGER_SIGNING_KEYS`).
+* Production database instance and hosting.
+* When to open collection.

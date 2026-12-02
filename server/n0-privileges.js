@@ -2,15 +2,19 @@
 // What the N0 runtime role may touch in the dedicated N0 database (also enforced at provisioning and checked again at every start: an over-privileged role means the process refuses to run).
 const RUNTIME = {
   waitlist_entries: "SELECT,INSERT,UPDATE", waitlist_consents: "SELECT,INSERT", waitlist_events: "SELECT,INSERT", waitlist_challenges: "SELECT,INSERT,UPDATE,DELETE",
-  privacy_notices: "SELECT", platform_settings: "SELECT", auth_limits: "SELECT,INSERT,UPDATE,DELETE", n0_identity: "SELECT", n0_state: "SELECT,INSERT,UPDATE", n0_admin_audit: "INSERT",
+  privacy_notices: "SELECT", platform_settings: "SELECT", auth_limits: "SELECT,INSERT,UPDATE,DELETE", n0_identity: "SELECT", n0_state: "SELECT", n0_admin_audit: "INSERT",
 };
-// The restricted administration role of the CLI (findfix_n0_admin, n0_002): no superuser, no BYPASSRLS, no ownership; audit is insert/read only (append-only trigger).
+// The restricted administration role of the CLI (findfix_n0_admin, n0_002/n0_003): no superuser, no BYPASSRLS, no ownership. Every row policy requires an operator session
+// opened with n0_admin_login(token); the ledger binding and anchor are read-only (the anchor moves only through n0_advance_anchor); the collection switch only through
+// n0_admin_set_collection; no access to operator token hashes or rate-limit counters.
 const ADMIN = {
   waitlist_entries: "SELECT,UPDATE", waitlist_consents: "SELECT,INSERT", waitlist_events: "SELECT,INSERT", waitlist_challenges: "SELECT,DELETE", privacy_notices: "SELECT,INSERT,UPDATE",
-  platform_settings: "SELECT", waitlist_switch_history: "SELECT,INSERT", auth_limits: "SELECT,DELETE", n0_identity: "SELECT", n0_operators: "SELECT", n0_state: "SELECT,INSERT,UPDATE", n0_admin_audit: "SELECT,INSERT",
+  platform_settings: "SELECT", waitlist_switch_history: "SELECT", n0_identity: "SELECT", n0_state: "SELECT", n0_admin_audit: "SELECT,INSERT",
 };
-const ADMIN_COLUMNS = [["UPDATE (value)", "platform_settings"]]; // the collection switch; the row policy limits it to that key
-const FUNCTIONS = ["request_context()", "platform_role()", "platform_actor()", "has_platform_scope(text)"]; // evaluated by the row-level-security policies of the tables above
+const ADMIN_COLUMNS = [];
+// SECURITY DEFINER functions each role may execute: the policy helpers, and the ledger anchor (which only advances by one chained record).
+const FUNCTIONS = ["request_context()", "platform_role()", "platform_actor()", "has_platform_scope(text)", "n0_advance_anchor(bigint,text,text,text,text)", "n0_mark_reconciled()"];
+const ADMIN_FUNCTIONS = ["n0_admin_session()", "n0_admin_login(text,text)", "n0_advance_anchor(bigint,text,text,text,text)", "n0_mark_reconciled()", "n0_admin_set_collection(boolean,text)"];
 // Tables the runtime role must NOT be able to touch in any way (checked by name list AND generically: any other table with any privilege fails).
 const CORE_SAMPLE = ["tenants", "users", "sessions", "memberships", "customers", "jobs", "documents", "payments", "notifications", "outbox", "audit_log", "platform_admins", "platform_sessions", "network_sessions", "tracking_links", "n0_operators"];
 // Returns the list of problems (empty = isolated). `client` may be the runtime connection itself.
@@ -34,4 +38,4 @@ async function isolationProblems(client, role = "findfix_app", allowed = RUNTIME
   if (extraFns.length) problems.push(`executes SECURITY DEFINER functions outside the N0 set: ${extraFns.slice(0, 6).join(",")}${extraFns.length > 6 ? ",…" : ""} (${extraFns.length})`);
   return problems;
 }
-module.exports = { RUNTIME, ADMIN, ADMIN_COLUMNS, FUNCTIONS, CORE_SAMPLE, isolationProblems };
+module.exports = { RUNTIME, ADMIN, ADMIN_COLUMNS, FUNCTIONS, ADMIN_FUNCTIONS, CORE_SAMPLE, isolationProblems };

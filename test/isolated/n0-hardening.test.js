@@ -11,7 +11,7 @@ const crypto = require("node:crypto");
 const { spawn, execFileSync, fork } = require("node:child_process");
 const { Client } = require("pg");
 const { createOperator } = require("../../scripts/n0-provision");
-const { makeN0Db, dropDb: dropN0, ledgerSetup, initLedger } = require("./n0-support");
+const { makeN0Db, dropDb: dropN0, ledgerSetup, initLedger, appendAtHead, keyPairs, keyOpts } = require("./n0-support");
 const { run: adminRun } = require("../../scripts/n0-admin");
 const { database } = require("../../server/db");
 const { createN0App } = require("../../server/n0");
@@ -49,7 +49,8 @@ test("N0 hardening", async (t) => {
   const cfg = { origin: "http://127.0.0.1:0", trustProxy: ["loopback"] };
   const server = await new Promise((r) => { const s = createN0App(db, cfg).listen(0, "127.0.0.1", () => r(s)); }); const port = server.address().port; cfg.origin = `http://127.0.0.1:${port}`;
   const post = (p, b, ip = "198.51.100.1") => raw(port, "POST", p, b, { Origin: cfg.origin, "X-Forwarded-For": ip });
-  const form = (c, over = {}) => ({ kind: "CONSUMER", name: "ผู้ทดสอบ", contact: c, consent_processing: true, notice_version: 1, ...over });
+  let pv = 1; // current processing-notice version (non-draft notices are immutable: a newer version replaces, never re-activates, an older one)
+  const form = (c, over = {}) => ({ kind: "CONSUMER", name: "ผู้ทดสอบ", contact: c, consent_processing: true, notice_version: pv, ...over });
   let ip = 10;
   const register = async (contact, over = {}) => { const a = `198.51.100.${ip++}`; const r1 = await post("/api/public/waitlist", form(contact, over), a); assert.equal(r1.status, 202, JSON.stringify(r1.data)); return post("/api/public/waitlist", { ...form(contact, over), challenge_id: r1.data.challenge_id, code: codes.get(r1.data.challenge_id) }, a); };
   const manage = (b) => post("/api/public/waitlist/manage", b, `198.51.100.${ip++}`);
@@ -89,21 +90,21 @@ test("N0 hardening", async (t) => {
       await assert.rejects(() => cli(undefined, "stats"), { code: "DENIED" }); await assert.rejects(() => cli("n0op_wrong", "stats"), { code: "DENIED" });
       await assert.rejects(() => adminRun(["stats"], { ...env(op.admin), N0_IDENTITY_ID: crypto.randomUUID() }), { code: "IDENTITY_MISMATCH" });
       await assert.rejects(() => adminRun(["stats"], { ...env(op.admin), N0_ADMIN_DATABASE_URL: urlFor(n0.adminUrl, "postgres") }), { code: "WRONG_DATABASE" });
-      assert.equal((await cli(op.viewer, "stats")).totals.entries, 0); assert.ok((await cli(op.viewer, "readiness")).checks.length > 3);
-      for (const c of [["export", "--out", path.join(ls.base, "x.json")], ["purge", "--days", "30", "--statuses", "CLOSED"], ["collection", "off"], ["maintenance"], ["reconcile"], ["notice-activate", crypto.randomUUID()]]) await assert.rejects(() => cli(op.viewer, ...c), { code: "DENIED" }, c[0]);
+      assert.equal((await cli(op.admin, "stats")).totals.entries, 0); assert.ok((await cli(op.viewer, "readiness")).checks.length > 3);
+      for (const c of [["stats"], ["export", "--out", path.join(ls.base, "x.json")], ["purge", "--days", "30", "--statuses", "CLOSED"], ["collection", "off"], ["maintenance"], ["reconcile"], ["notice-activate", crypto.randomUUID()]]) await assert.rejects(() => cli(op.viewer, ...c), { code: "DENIED" }, c[0]);
       await assert.rejects(() => cli(op.admin, "collection", "on"), { code: "CONFIRMATION_REQUIRED" });
+      await assert.rejects(() => cli(op.admin, "collection", "on", "--confirm-founder-approval"), { code: "CONFIRMATION_REQUIRED" }, "the approval reference is required");
       await o.query("UPDATE privacy_notices SET status='RETIRED' WHERE purpose='WAITLIST_PROCESSING'");
-      await assert.rejects(() => cli(op.admin, "collection", "on", "--confirm-founder-approval"), { code: "PRIVACY_NOTICE_NOT_ACTIVE" });
-      await o.query("UPDATE privacy_notices SET status='ACTIVE' WHERE purpose='WAITLIST_PROCESSING'");
+      await assert.rejects(() => cli(op.admin, "collection", "on", "--confirm-founder-approval", "D-2026-12-02"), { code: "PRIVACY_NOTICE_NOT_ACTIVE" });
       assert.deepEqual((await cli(op.admin, "collection", "off")), { waitlist_collection_active: false });
-      assert.deepEqual((await cli(op.admin, "collection", "on", "--confirm-founder-approval")), { waitlist_collection_active: true });
       const draft = path.join(ls.base, "notice.txt"); fs.writeFileSync(draft, "ประกาศความเป็นส่วนตัวฉบับร่างสังเคราะห์");
       const d = await cli(op.admin, "notice-draft", "WAITLIST_PROCESSING", draft); assert.equal(d.version, 2);
-      assert.equal((await cli(op.admin, "notice-activate", d.id)).status, "ACTIVE");
+      assert.equal((await cli(op.admin, "notice-activate", d.id)).status, "ACTIVE"); pv = 2;
       assert.equal((await o.query("SELECT version FROM privacy_notices WHERE purpose='WAITLIST_PROCESSING' AND status='ACTIVE'")).rows[0].version, 2);
-      await o.query("UPDATE privacy_notices SET status='RETIRED' WHERE purpose='WAITLIST_PROCESSING' AND version=2"); await o.query("UPDATE privacy_notices SET status='ACTIVE' WHERE purpose='WAITLIST_PROCESSING' AND version=1"); // back to the fixture notice
+      await assert.rejects(() => o.query("UPDATE privacy_notices SET status='ACTIVE' WHERE purpose='WAITLIST_PROCESSING' AND version=1"), /N0_NOTICE_IMMUTABLE/, "a retired notice never comes back");
+      assert.deepEqual((await cli(op.admin, "collection", "on", "--confirm-founder-approval", "D-2026-12-02")), { waitlist_collection_active: true });
       const log = await audits();
-      for (const x of ["unknown:stats:DENIED", "ops-viewer:export:DENIED", "ops-admin:collection_on:FAILED", "ops-admin:collection_off:OK", "ops-admin:notice-activate:OK"]) assert.ok(log.includes(x), x);
+      for (const x of ["unknown:stats:DENIED", "ops-viewer:stats:DENIED", "ops-viewer:export:DENIED", "ops-admin:collection_on:FAILED", "ops-admin:collection_off:OK", "ops-admin:notice-activate:OK", "ops-admin:collection_open:OK"]) assert.ok(log.includes(x), x);
       assert.equal(JSON.stringify((await o.query("SELECT detail FROM n0_admin_audit")).rows).match(/@|\d{9,}/), null, "no personal data in the audit trail");
       await assert.rejects(() => o.query("UPDATE n0_admin_audit SET outcome='OK'"), /append|guard|not allowed|immutable/i); await assert.rejects(() => o.query("DELETE FROM n0_admin_audit"));
     });
@@ -122,16 +123,16 @@ test("N0 hardening", async (t) => {
     });
 
     await t.test("the ledger is tamper-evident, never torn and safe for concurrent writers", async () => {
-      const l2 = ledgerSetup(n0), L = createLedger(l2.opts); L.init(n0.identity, "LEDGER01");
-      for (let i = 0; i < 3; i++) L.append("erase", `REF0000${i}`.slice(0, 8).toUpperCase(), "SUBJECT");
+      const l2 = ledgerSetup(n0), L = createLedger(l2.opts); L.init(n0.identity);
+      for (let i = 0; i < 3; i++) appendAtHead(L, "erase", `REF0000${i}`.slice(0, 8).toUpperCase());
       const file = L.file, original = fs.readFileSync(file, "utf8"), lines = original.split("\n").filter(Boolean); // [genesis, r1, r2, r3]
-      assert.throws(() => createLedger({ ...l2.opts, keys: { LEDGER01: hex() } }).verify(), { code: "LEDGER_TAMPERED" }, "another key cannot validate it");
+      assert.throws(() => createLedger({ ...l2.opts, ...keyOpts(keyPairs(), []) }).verify(), { code: "LEDGER_TAMPERED" }, "another key cannot validate it");
       const bad = (text, code) => { fs.writeFileSync(file, text); assert.throws(() => L.verify(), { code }); assert.throws(() => L.append("erase", "ABCDEFGH", "SUBJECT")); fs.writeFileSync(file, original); };
       const j = (a) => a.join("\n") + "\n";
       bad(j([lines[0], lines[1], lines[3]]), "LEDGER_TAMPERED"); bad(j([lines[0], lines[1].replace("SUBJECT", "PLATFORM"), ...lines.slice(2)]), "LEDGER_TAMPERED"); bad(j([lines[0], lines[2], lines[1], lines[3]]), "LEDGER_TAMPERED");
       bad(j(lines.slice(1)), "LEDGER_TAMPERED"); bad(original.slice(0, -5), "LEDGER_TORN_WRITE"); bad(original + "not json\n", "LEDGER_MALFORMED"); bad("", "LEDGER_EMPTY");
       assert.equal(L.verify().seq, 4); assert.equal(L.verify().records.length, 3); assert.throws(() => L.append("erase", "bad", "SUBJECT"), { code: "LEDGER_INVALID_RECORD" });
-      const child = path.join(l2.base, "w.js"); fs.writeFileSync(child, `const { createLedger } = require(${JSON.stringify(path.resolve("server/n0-ledger.js"))}); const L = createLedger(${JSON.stringify(l2.opts)}); for (let i = 0; i < 25; i++) L.append("erase", process.argv[2] + String(i).padStart(7, "0").slice(-7), "SUBJECT");`);
+      const child = path.join(l2.base, "w.js"); fs.writeFileSync(child, `const { createLedger } = require(${JSON.stringify(path.resolve("server/n0-ledger.js"))}); const L = createLedger(${JSON.stringify(l2.opts)}); for (let i = 0; i < 25; i++) for (;;) { const st = L.verify(); try { L.append("erase", process.argv[2] + String(i).padStart(7, "0").slice(-7), "SUBJECT", { genesis: st.genesisSig, seq: st.seq, head: st.head }); break; } catch (e) { if (e.code !== "LEDGER_AHEAD") throw e; } }`);
       await Promise.all(["A", "B", "C", "D"].map((x) => new Promise((res, rej) => fork(child, [x]).on("exit", (c) => (c === 0 ? res() : rej(new Error("writer failed")))))));
       assert.equal(L.verify().seq, 104, "four concurrent writers, one unbroken chain (genesis + 3 + 100)");
     });
@@ -181,7 +182,7 @@ test("N0 hardening", async (t) => {
       assert.equal(p.out.includes("LEDGER_TAMPERED"), true, p.out);
       p = start(mk({ N0_IDENTITY_ID: crypto.randomUUID() })); await exits(p, "wrong identity: the process exits");
       p = start(mk({ N0_LEDGER_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "n0-empty-")) })); await exits(p, "missing ledger: never a fresh installation"); assert.equal(p.out.includes("LEDGER_MISSING"), true, p.out);
-      const other = ledgerSetup(n0); createLedger(other.opts).init(n0.identity, "LEDGER01"); // a NEW ledger for the same identity (what an operator might do after losing the original)
+      const other = ledgerSetup(n0); createLedger(other.opts).init(n0.identity); // a NEW ledger for the same identity (what an operator might do after losing the original)
       p = start(mk(other.env)); await exits(p, "re-initialised ledger: refused by the database binding"); assert.equal(p.out.includes("LEDGER_BINDING_MISMATCH"), true, p.out);
       p = start(mk()); let up = false; for (let i = 0; i < 40 && !up; i++) { await sleep(250); up = (await raw(lp, "GET", "/healthz")).status === 200; }
       try { assert.equal(up, true, p.out); assert.equal((await raw(lp, "GET", "/api/public/waitlist/config")).status, 200); } finally { p.kill(); await p.done; }

@@ -152,8 +152,8 @@ function installPublicWaitlist(app, db, { humanCheck = null } = {}) {
         return { entry: { kind: e.kind, name: e.display_name, contact: e.contact_value, province: e.province, trade: e.trade, status: e.status, source: e.source, created_at: e.created_at, ref_code: e.ref_code }, referrals_made: (await c.query("SELECT count(*)::int n FROM waitlist_entries WHERE referred_by=$1 AND erased_at IS NULL", [e.id])).rows[0].n, consents: history, marketing_consent: current(history, "WAITLIST_MARKETING") };
       }
       if (action === "delete") {
+        await recordPrivacyOp(c, "erase", e.ref_code, "SUBJECT"); // ledger first: the N0 database accepts the erasure only with its record
         await c.query("UPDATE waitlist_entries SET display_name=NULL,contact_value=NULL,contact_hash=NULL,manage_token_hash=NULL,province=NULL,trade=NULL,source='{}',erased_at=now() WHERE id=$1", [e.id]);
-        await recordPrivacyOp(c, "erase", e.ref_code, "SUBJECT");
         if (current(await consents(), "WAITLIST_MARKETING")) await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_MARKETING','WITHDRAWN','MANAGE')", [e.id]);
         await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_PROCESSING','WITHDRAWN','MANAGE')", [e.id]);
         await c.query("INSERT INTO waitlist_events(entry_id,action,actor) VALUES($1,'erased','SUBJECT')", [e.id]);

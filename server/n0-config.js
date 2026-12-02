@@ -16,26 +16,37 @@ function proxyEntry(value) {
   const family = net.isIP(addr);
   if (!family || extra !== undefined) throw new Error(`N0_TRUSTED_PROXIES entry is not an address or CIDR: ${v.slice(0, 40)}`);
   if (bits !== undefined) {
-    const n = Number(bits), min = family === 4 ? 8 : 32, max = family === 4 ? 32 : 128;
+    const n = Number(bits), min = family === 4 ? 24 : 64, max = family === 4 ? 32 : 128; // at most one /24 (IPv4) or one /64 (IPv6) per entry
     if (!/^\d{1,3}$/.test(bits) || n < min || n > max) throw new Error(`N0_TRUSTED_PROXIES range too wide or invalid: ${v}`);
   }
   if (/^(0\.0\.0\.0|::)$/.test(addr)) throw new Error("N0_TRUSTED_PROXIES must not trust the unspecified address");
   return v;
 }
-// Ledger keyring: N0_LEDGER_KEYS="KID00001=<64 hex>,KID00002=<64 hex>" (old keys kept for verifying history after a rotation). A single legacy N0_LEDGER_KEY is key id LEDGER01.
-function ledgerKeyring(env) {
-  if (env.N0_LEDGER_KEYS) { try { return parseKeys(env.N0_LEDGER_KEYS); } catch { throw new Error("N0_LEDGER_KEYS must be KID=<64 hex> pairs (KID: 8 characters A-Z0-9)"); } }
-  if (!HEX64.test(env.N0_LEDGER_KEY || "")) throw new Error("N0_LEDGER_KEYS (or the legacy N0_LEDGER_KEY) must contain 64 hexadecimal characters");
-  return { LEDGER01: env.N0_LEDGER_KEY };
+// Ledger keys (Ed25519, ledger v3):
+//   N0_LEDGER_VERIFY_KEYS  = "KID=<64 hex public key>,..."  every key the history was ever signed with, oldest first; the LAST one is the active key. Public, needed everywhere.
+//   N0_LEDGER_SIGNING_KEYS = "KID=<64 hex private seed>"     only on the N0 service and the ADMIN operations host (two entries only while rotating). Never on a VIEWER host.
+// The HMAC keys of ledger v2 (N0_LEDGER_KEYS / N0_LEDGER_KEY) are refused: whoever could verify them could also forge records.
+function ledgerKeys(env, sign) {
+  if (env.N0_LEDGER_KEYS || env.N0_LEDGER_KEY) throw new Error("N0_LEDGER_KEYS / N0_LEDGER_KEY (HMAC, ledger v2) are no longer accepted: configure Ed25519 N0_LEDGER_VERIFY_KEYS and N0_LEDGER_SIGNING_KEYS (n0-provision.js ledger-keygen)");
+  let verifyKeys, signingKeys = [];
+  try { verifyKeys = parseKeys(env.N0_LEDGER_VERIFY_KEYS); } catch { verifyKeys = []; }
+  if (!verifyKeys.length) throw new Error("N0_LEDGER_VERIFY_KEYS must be KID=<64 hex public key> pairs (KID: a letter and 7 characters A-Z0-9; the last one is the active key)");
+  if (sign) {
+    try { signingKeys = parseKeys(env.N0_LEDGER_SIGNING_KEYS); } catch { signingKeys = []; }
+    if (!signingKeys.length) throw new Error("N0_LEDGER_SIGNING_KEYS is required here (KID=<64 hex private seed>); a read-only host only needs N0_LEDGER_VERIFY_KEYS");
+    if (!signingKeys.some(([k]) => k === verifyKeys.at(-1)[0])) throw new Error("N0_LEDGER_SIGNING_KEYS must contain the active key (the last of N0_LEDGER_VERIFY_KEYS)");
+  }
+  return { verifyKeys, signingKeys };
 }
 // Ledger locations and keys (shared by the edge, provisioning and the administration CLI). Ledger, checkpoint and mirror must be three different locations.
-function ledgerFromEnv(env) {
-  const keys = ledgerKeyring(env);
+// sign=false: a read-only consumer (VIEWER commands) gets no private key, even if one is present in its environment.
+function ledgerFromEnv(env, { sign = true } = {}) {
+  const { verifyKeys, signingKeys } = ledgerKeys(env, sign);
   const dirs = ["N0_LEDGER_DIR", "N0_CHECKPOINT_DIR", ...(env.N0_LEDGER_MIRROR_DIR ? ["N0_LEDGER_MIRROR_DIR"] : [])];
   for (const k of dirs) if (!env[k] || !path.isAbsolute(env[k])) throw new Error(`${k} must be an absolute directory outside the database host's data`);
   if (new Set(dirs.map((k) => path.resolve(env[k]).toLowerCase())).size !== dirs.length) throw new Error("N0_LEDGER_DIR, N0_CHECKPOINT_DIR and N0_LEDGER_MIRROR_DIR must be different locations");
   if (!/^[0-9a-f-]{36}$/.test(env.N0_IDENTITY_ID || "")) throw new Error("N0_IDENTITY_ID is required (the identity written when the N0 database was provisioned)");
-  return { dir: env.N0_LEDGER_DIR, keys, checkpointDir: env.N0_CHECKPOINT_DIR, mirrorDir: env.N0_LEDGER_MIRROR_DIR || null, identity: env.N0_IDENTITY_ID };
+  return { dir: env.N0_LEDGER_DIR, verifyKeys, signingKeys, checkpointDir: env.N0_CHECKPOINT_DIR, mirrorDir: env.N0_LEDGER_MIRROR_DIR || null, identity: env.N0_IDENTITY_ID };
 }
 // Human verification before OTP (server/turnstile.js). Required in production; the verification endpoint override exists only for isolated synthetic tests.
 function turnstileConfig(env, production, origin) {
@@ -58,7 +69,10 @@ function n0Config(env = process.env) {
   try { origin = new URL(env.N0_PUBLIC_ORIGIN || ""); } catch { throw new Error("N0_PUBLIC_ORIGIN is required (the public site origin, e.g. https://example.com)"); }
   if (origin.pathname !== "/" || origin.search || origin.hash || origin.username || origin.password) throw new Error("N0_PUBLIC_ORIGIN must be a bare origin");
   const localHttp = origin.protocol === "http:" && origin.hostname === "127.0.0.1";
-  if (origin.protocol !== "https:" && !(localHttp && !production)) throw new Error(production ? "N0_PUBLIC_ORIGIN must be https in production" : "N0_PUBLIC_ORIGIN must be https or http://127.0.0.1 outside production");
+  if (production && origin.protocol !== "https:") throw new Error("N0_PUBLIC_ORIGIN must be https in production");
+  // The production controls must not depend on a label alone: any origin other than local http://127.0.0.1 is a public deployment and runs only as production
+  // (Turnstile, edge authentication, ledger mirror, no OTP sandbox file).
+  if (!production && !localHttp) throw new Error("NODE_ENV=development/test is only allowed with a local http://127.0.0.1 origin; a public origin requires NODE_ENV=production and every production control");
   if (production && (net.isIP(origin.hostname.replace(/^\[|\]$/g, "")) || origin.hostname === "localhost")) throw new Error("N0_PUBLIC_ORIGIN must be a domain name in production");
   const host = env.N0_LISTEN_HOST || "127.0.0.1";
   if (!["127.0.0.1", "::1"].includes(host)) throw new Error("N0_LISTEN_HOST must be loopback: the reverse proxy runs on the same host");
@@ -79,12 +93,12 @@ function n0Config(env = process.env) {
   if (!/^findfix_n0[a-z0-9_]*$/.test(dbName)) throw new Error("the N0 database name must start with findfix_n0: N0 never uses the Core database");
   if (env.N0_DATABASE_NAME !== dbName) throw new Error("N0_DATABASE_NAME must equal the database named in DATABASE_URL");
   if (!/^[0-9a-f-]{36}$/.test(env.N0_IDENTITY_ID || "")) throw new Error("N0_IDENTITY_ID is required (the identity written when the N0 database was provisioned)");
-  const ledger = ledgerFromEnv(env), ledgerKeys = ledger.keys;
+  const ledger = ledgerFromEnv(env);
   const edgeKey = env.N0_EDGE_KEY || null;
   if (edgeKey !== null && !HEX64.test(edgeKey)) throw new Error("N0_EDGE_KEY must contain 64 hexadecimal characters");
   if (production && !edgeKey) throw new Error("N0_EDGE_KEY is required in production (authenticated trusted ingress from the website edge)");
-  const secrets = [env.CONTEXT_SIGNING_KEY, env.TRACKING_LINK_KEY, ...Object.values(ledgerKeys), ...(edgeKey ? [edgeKey] : [])];
-  if (new Set(secrets).size !== secrets.length) throw new Error("CONTEXT_SIGNING_KEY, TRACKING_LINK_KEY, the ledger keys and N0_EDGE_KEY must all be different");
+  const secrets = [env.CONTEXT_SIGNING_KEY, env.TRACKING_LINK_KEY, ...ledger.signingKeys.map(([, s]) => s), ...(edgeKey ? [edgeKey] : [])];
+  if (new Set(secrets).size !== secrets.length) throw new Error("CONTEXT_SIGNING_KEY, TRACKING_LINK_KEY, the ledger signing keys and N0_EDGE_KEY must all be different");
   if (production && !env.N0_LEDGER_MIRROR_DIR) throw new Error("N0_LEDGER_MIRROR_DIR (independent append-only storage) is required in production");
   const turnstile = turnstileConfig(env, production, origin);
   // Retention: no default period exists (Founder decision). Only an explicit pair of settings enables the purge.

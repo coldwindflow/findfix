@@ -10,6 +10,7 @@ const root = path.resolve(__dirname, "..");
 const bin = process.env.PG_BIN || (process.platform === "win32" ? "C:/Program Files/PostgreSQL/18/bin" : "");
 const exe = (n) => (bin ? path.join(bin, n + (process.platform === "win32" ? ".exe" : "")) : n);
 const hex = (n) => crypto.randomBytes(n).toString("hex");
+const lk = require("../server/n0-ledger").generateKeyPair(); // Ed25519 ledger key pair (local cluster only)
 const PORT = Number(process.env.N0_PG_PORT || 55433), DB = "findfix_n0";
 const data = path.join(root, ".local/pg-n0"), envFile = path.join(root, ".env.n0");
 (async () => {
@@ -27,7 +28,7 @@ const data = path.join(root, ".local/pg-n0"), envFile = path.join(root, ".env.n0
     "NODE_ENV=development", "N0_PUBLIC_ORIGIN=http://127.0.0.1:3300", "N0_LISTEN_PORT=3300",
     `DATABASE_URL=${url("findfix_app", appPw)}`, `N0_OWNER_DATABASE_URL=${url("findfix_owner", ownerPw)}`, `N0_DATABASE_NAME=${DB}`, `N0_IDENTITY_ID=${crypto.randomUUID()}`,
     `N0_ADMIN_DATABASE_URL=${url("findfix_n0_admin", hex(24))}`,
-    `CONTEXT_SIGNING_KEY=${hex(32)}`, `TRACKING_LINK_KEY=${hex(32)}`, `N0_LEDGER_KEYS=LEDGER01=${hex(32)}`, `N0_LEDGER_DIR=${path.join(root, ".local/n0-ledger")}`,
+    `CONTEXT_SIGNING_KEY=${hex(32)}`, `TRACKING_LINK_KEY=${hex(32)}`, `N0_LEDGER_SIGNING_KEYS=LEDGER01=${lk.seed}`, `N0_LEDGER_VERIFY_KEYS=LEDGER01=${lk.pub}`, `N0_LEDGER_DIR=${path.join(root, ".local/n0-ledger")}`,
     `N0_CHECKPOINT_DIR=${path.join(root, ".local/n0-checkpoint")}`, // local only; production: a different volume/host, and N0_LEDGER_MIRROR_DIR on append-only storage
     "N0_OTP_DAILY_CAP=300", "",
   ].join("\n");

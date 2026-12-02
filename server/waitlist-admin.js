@@ -1,7 +1,9 @@
 "use strict";
 // Pre-registration administration logic shared by the platform console routes (server/acquisition.js) and the restricted N0 operations CLI (scripts/n0-admin.js).
 // Every function takes a database client that already has the right context (platform session in the console, owner connection or signed system context in the N0 tools).
-// Erasure-type operations are recorded in the external erasure ledger (server/n0-ledger.js) when one is configured, BEFORE the transaction commits; a ledger failure aborts the operation.
+// Erasure-type operations are recorded in the external erasure ledger (server/n0-ledger.js) when one is configured (the N0 edge and its CLI), BEFORE the database change and
+// inside the same transaction; a ledger or binding failure aborts the operation. In the N0 database the change itself is refused unless the ledger record was proven to the
+// database first (n0_003). Without a configured ledger (Core platform console) nothing changes.
 const { fail, text, uuid } = require("./lib");
 
 let ledger = null;
@@ -9,9 +11,7 @@ const setLedger = (l) => { ledger = l; };
 const getLedger = () => ledger;
 async function recordPrivacyOp(c, op, ref, how) {
   if (!ledger) return;
-  const r = ledger.append(op, ref, how);
-  if ((await c.query("SELECT to_regclass('public.n0_state') AS t")).rows[0].t)
-    await c.query("INSERT INTO n0_state(key,value) VALUES('ledger_anchor',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now() WHERE (n0_state.value->>'seq')::bigint < (EXCLUDED.value->>'seq')::bigint", [{ seq: r.seq, head: r.head }]);
+  await require("./n0-reconcile").ledgeredAppend(c, ledger, op, ref, how);
 }
 const PII_NULLS = "display_name=NULL,contact_value=NULL,contact_hash=NULL,manage_token_hash=NULL,province=NULL,trade=NULL,source='{}',erased_at=now()";
 async function withdrawAdminConsents(client, entryId, via = "ADMIN") {
@@ -19,10 +19,10 @@ async function withdrawAdminConsents(client, entryId, via = "ADMIN") {
 }
 // actor = { kind: 'PLATFORM' | 'SYSTEM', id: uuid | null }
 async function eraseEntry(client, entry, how, actor, detail = {}) {
+  if (how !== "RECONCILE") await recordPrivacyOp(client, "erase", entry.ref_code, how); // a reconciliation re-applies what the ledger already holds
   await client.query(`UPDATE waitlist_entries SET ${PII_NULLS} WHERE id=$1`, [entry.id]);
   await withdrawAdminConsents(client, entry.id);
   await client.query("INSERT INTO waitlist_events(entry_id,action,actor,actor_id,detail) VALUES($1,$2,$3,$4,$5)", [entry.id, how === "RETENTION" ? "retention_purged" : how === "RECONCILE" ? "erased_reconciled" : "erased", actor.kind, actor.id, detail]);
-  if (how !== "RECONCILE") await recordPrivacyOp(client, "erase", entry.ref_code, how); // a reconciliation re-applies what the ledger already holds
 }
 async function purge(client, { days, statuses }, actor) {
   if (!Number.isInteger(days) || days < 1 || days > 3650) fail(400, "RETENTION_PERIOD_REQUIRED"); // no default: the Founder sets the retention period
