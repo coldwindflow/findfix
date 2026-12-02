@@ -1,0 +1,383 @@
+[
+ {
+  "id": "CFG0",
+  "name": "complete production configuration",
+  "expected": "accepted",
+  "got": "ACCEPTED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG1",
+  "name": "production without N0_TURNSTILE_SECRET",
+  "expected": "refused",
+  "got": "refused: N0_TURNSTILE_SECRET is required in production (human verification before OTP)",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG2",
+  "name": "production with N0_TURNSTILE_VERIFY_URL (synthetic endpoint)",
+  "expected": "refused",
+  "got": "refused: N0_TURNSTILE_VERIFY_URL is refused in production (synthetic verification only in isolated tests)",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG3",
+  "name": "production with N0_TURNSTILE_HOSTNAME != origin host",
+  "expected": "refused",
+  "got": "refused: N0_TURNSTILE_HOSTNAME must equal the public origin's hostname in production",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG4",
+  "name": "production without N0_EDGE_KEY",
+  "expected": "refused",
+  "got": "refused: N0_EDGE_KEY is required in production (authenticated trusted ingress from the website edge)",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG5",
+  "name": "production without N0_LEDGER_MIRROR_DIR",
+  "expected": "refused",
+  "got": "refused: N0_LEDGER_MIRROR_DIR (independent append-only storage) is required in production",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG6",
+  "name": "production with OTP sandbox file",
+  "expected": "refused",
+  "got": "refused: the OTP sandbox file is refused in production",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG7",
+  "name": "production with http origin",
+  "expected": "refused",
+  "got": "refused: N0_PUBLIC_ORIGIN must be https in production",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG8",
+  "name": "edge key equal to a ledger key",
+  "expected": "refused",
+  "got": "refused: CONTEXT_SIGNING_KEY, TRACKING_LINK_KEY, the ledger keys and N0_EDGE_KEY must all be different",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG9",
+  "name": "NODE_ENV unset",
+  "expected": "refused",
+  "got": "refused: NODE_ENV must be explicitly production, development or test",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG10",
+  "name": "trusted proxy 0.0.0.0/0",
+  "expected": "refused",
+  "got": "refused: N0_TRUSTED_PROXIES range too wide or invalid: 0.0.0.0/0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG11",
+  "name": "malformed Turnstile secret",
+  "expected": "refused",
+  "got": "refused: N0_TURNSTILE_SECRET is malformed",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG12",
+  "name": "development: VERIFY_URL pointing outside loopback",
+  "expected": "refused",
+  "got": "refused: N0_TURNSTILE_VERIFY_URL may only point to a local test server",
+  "verdict": "PASS"
+ },
+ {
+  "id": "CFG13",
+  "name": "trusted proxy range /8 (16.7M addresses)",
+  "expected": "refused ('very wide ranges' per comment)",
+  "got": "ACCEPTED",
+  "verdict": "OBSERVED",
+  "note": "accepted; trust proxy is still mandatory in production although the signed edge address replaces req.ip"
+ },
+ {
+  "id": "CFG14",
+  "name": "public https domain origin with NODE_ENV=development, no Turnstile, no edge key, no mirror, no proxy list, OTP sandbox file",
+  "expected": "refused (public origin implies production controls)",
+  "got": "ACCEPTED",
+  "verdict": "FAIL",
+  "note": "edgeKey=null, turnstile=null, mirror=null"
+ },
+ {
+  "id": "E1",
+  "name": "ingress: direct request, no edge headers",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E2",
+  "name": "ingress: spoofed X-Forwarded-For + CF-Connecting-IP + X-Real-IP only",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E3",
+  "name": "ingress: X-FindFix-Client-IP without signature",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E4",
+  "name": "ingress: signature with wrong key",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E5",
+  "name": "ingress: expired (ts-61)",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E6",
+  "name": "ingress: future (ts+61)",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E7",
+  "name": "ingress: signed for another path",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E8",
+  "name": "ingress: signed path without the query actually sent (?x=1)",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E9",
+  "name": "ingress: address swapped after signing",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E10",
+  "name": "ingress: uppercase hex signature",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E11",
+  "name": "ingress: ts with 11 digits / non-numeric",
+  "expected": "401",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E12",
+  "name": "ingress: valid signature",
+  "expected": "200",
+  "got": "200",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E13",
+  "name": "ingress: valid signature, ts+59 (future skew accepted)",
+  "expected": "200",
+  "got": "200",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E14",
+  "name": "ingress: valid signature but Host header of another site",
+  "expected": "403",
+  "got": "403 HOST_REJECTED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E15",
+  "name": "ingress: browser-supplied + edge-appended duplicate X-FindFix-Client-IP",
+  "expected": "401",
+  "got": "HTTP/1.1 401 Unauthorized",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E16",
+  "name": "/healthz without signature",
+  "expected": "200 status only",
+  "got": "200",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E17",
+  "name": "replay of ONE captured signed header set with 3 different bodies within 60 s",
+  "expected": "(observation) accepted: no nonce, body unbound",
+  "got": "400,400,400",
+  "verdict": "OBSERVED",
+  "note": "risk limited to parties that can see edge->origin headers (edge, local proxy, logs); replay charges the victim address's bucket"
+ },
+ {
+  "id": "E18",
+  "name": "per-address bucket: 20 allowed then 429; spoofed XFF/CF-IP does not move A's requests to B; B independent",
+  "expected": "20x400,429 | 429 | 400",
+  "got": "20x400,429 | 429 | 400",
+  "verdict": "PASS"
+ },
+ {
+  "id": "E19",
+  "name": "IPv6: textual variants of one /64 share a bucket; next /64 independent",
+  "expected": "429 | 400",
+  "got": "429 | 400",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T1",
+  "name": "turnstile: missing token",
+  "expected": "403 HUMAN_CHECK_REQUIRED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_REQUIRED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T2",
+  "name": "turnstile: malformed token",
+  "expected": "403 HUMAN_CHECK_REQUIRED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_REQUIRED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T3",
+  "name": "turnstile: invalid token",
+  "expected": "403 HUMAN_CHECK_FAILED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_FAILED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T4",
+  "name": "turnstile: wrong hostname",
+  "expected": "403 HUMAN_CHECK_FAILED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_FAILED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T5",
+  "name": "turnstile: wrong action",
+  "expected": "403 HUMAN_CHECK_FAILED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_FAILED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T6",
+  "name": "turnstile: expired (challenge_ts 10 min old)",
+  "expected": "403 HUMAN_CHECK_EXPIRED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_EXPIRED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T7",
+  "name": "turnstile: challenge_ts 10 min in the future",
+  "expected": "403 HUMAN_CHECK_EXPIRED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_EXPIRED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T8",
+  "name": "turnstile: already used at Cloudflare (timeout-or-duplicate)",
+  "expected": "403 HUMAN_CHECK_EXPIRED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_EXPIRED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T9",
+  "name": "turnstile: success as string 'true'",
+  "expected": "403 HUMAN_CHECK_FAILED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_FAILED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T10",
+  "name": "turnstile: success without hostname",
+  "expected": "403 HUMAN_CHECK_FAILED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_FAILED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T11",
+  "name": "turnstile: success without challenge_ts",
+  "expected": "403 HUMAN_CHECK_EXPIRED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_EXPIRED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T12",
+  "name": "turnstile: valid token",
+  "expected": "202 ",
+  "got": "202 challenge issued; OTP sent=1, challenges+1",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T13",
+  "name": "turnstile: the same valid token replayed",
+  "expected": "403 HUMAN_CHECK_REPLAYED, no OTP, no challenge",
+  "got": "403 HUMAN_CHECK_REPLAYED; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T14",
+  "name": "turnstile: siteverify HTTP 500 (outage)",
+  "expected": "503 HUMAN_CHECK_UNAVAILABLE, no OTP, no challenge",
+  "got": "503 HUMAN_CHECK_UNAVAILABLE; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T15",
+  "name": "turnstile: siteverify returns HTML (captive/maintenance page)",
+  "expected": "503 HUMAN_CHECK_UNAVAILABLE, no OTP, no challenge",
+  "got": "503 HUMAN_CHECK_UNAVAILABLE; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T16",
+  "name": "turnstile: siteverify slower than 5 s",
+  "expected": "503 HUMAN_CHECK_UNAVAILABLE, no OTP, no challenge",
+  "got": "503 HUMAN_CHECK_UNAVAILABLE; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T17",
+  "name": "turnstile: siteverify unreachable (connection refused)",
+  "expected": "503 HUMAN_CHECK_UNAVAILABLE, no OTP, no challenge",
+  "got": "503 HUMAN_CHECK_UNAVAILABLE; OTP sent=0, challenges+0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T18",
+  "name": "remoteip sent to siteverify is the signed edge address",
+  "expected": "192.0.2.10",
+  "got": "192.0.2.10",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T19",
+  "name": "bypass attempts via challenge_id (random uuid / 'x' / true) without a token",
+  "expected": "4xx, no OTP",
+  "got": "400 INVALID_CODE, 400 INVALID_ID, 400 INVALID_ID; OTP sent=0",
+  "verdict": "PASS"
+ },
+ {
+  "id": "T20",
+  "name": "replay guard key is hashed (auth_limits.key_hash = sha256('waitlist:turnstile:'+sha256(token)))",
+  "expected": "(observation)",
+  "got": "by code inspection: server/auth.js:68, server/turnstile.js:15",
+  "verdict": "OBSERVED"
+ }
+]

@@ -1,0 +1,231 @@
+[
+ {
+  "id": "R0a",
+  "name": "n0-main starts on a bound, reconciled database",
+  "expected": "listens",
+  "got": "listens",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R0b",
+  "name": "unsigned delete request to the origin",
+  "expected": "401 EDGE_AUTH_REQUIRED",
+  "got": "401 EDGE_AUTH_REQUIRED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R0c",
+  "name": "subject deletion via signed manage request",
+  "expected": "200 deleted",
+  "got": "200 {\"deleted\":true}",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R0d",
+  "name": "deletion recorded: DB erased, ledger seq 2, DB anchor = ledger head",
+  "expected": "pii=false seq=2 anchor=2",
+  "got": "pii=false seq=2 anchor=2",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R1-pre",
+  "name": "restored older backup holds the deleted person",
+  "expected": "pii=true",
+  "got": "pii=true",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R1",
+  "name": "lost ledger (checkpoint kept) + older DB restore -> real start-up",
+  "expected": "exit 1, never listens, LEDGER_MISSING",
+  "got": "listened=false exit=1 LEDGER_MISSING",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R1-post",
+  "name": "nothing served or changed in the restored DB",
+  "expected": "pii=true",
+  "got": "pii=true",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R1b",
+  "name": "ledger dir AND checkpoint lost + older DB -> start-up",
+  "expected": "exit 1, never listens",
+  "got": "listened=false exit=1 LEDGER_MISSING",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R1c",
+  "name": "ledger-init on the restored (bound) DB after total ledger+checkpoint loss",
+  "expected": "refused, no new ledger file",
+  "got": "LEDGER_BINDING_MISMATCH; ledger file created=false",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R2",
+  "name": "older ledger copy + current checkpoint + older DB",
+  "expected": "refused LEDGER_STALE",
+  "got": "listened=false LEDGER_STALE",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R3",
+  "name": "older ledger + older checkpoint + CURRENT DB (anchor)",
+  "expected": "refused LEDGER_TRUNCATED",
+  "got": "listened=false LEDGER_TRUNCATED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R4",
+  "name": "older ledger + older checkpoint + older DB, NO mirror (consistent rollback)",
+  "expected": "(residual) detection impossible without mirror",
+  "got": "listened=true ; deleted person present=true",
+  "verdict": "OBSERVED",
+  "note": "a coherent rollback of all artefacts resurrects the deleted person; only a mirror on append-only storage (production-mandatory) detects it"
+ },
+ {
+  "id": "R5",
+  "name": "fresh re-initialised ledger (same identity, same key) against the restored DB",
+  "expected": "refused LEDGER_BINDING_MISMATCH",
+  "got": "listened=false LEDGER_BINDING_MISMATCH",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R6",
+  "name": "ledger of another N0 identity",
+  "expected": "refused LEDGER_IDENTITY_MISMATCH",
+  "got": "listened=false LEDGER_IDENTITY_MISMATCH",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R7",
+  "name": "torn last ledger line at start-up",
+  "expected": "refused LEDGER_TORN_WRITE",
+  "got": "listened=false LEDGER_TORN_WRITE",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R7b",
+  "name": "bit flip in ledger at start-up",
+  "expected": "refused LEDGER_TAMPERED",
+  "got": "listened=false LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R7c",
+  "name": "checkpoint replaced by '{}'",
+  "expected": "refused CHECKPOINT_TAMPERED",
+  "got": "listened=false LEDGER_KEY_UNAVAILABLE",
+  "verdict": "FAIL"
+ },
+ {
+  "id": "R8",
+  "name": "recovery: restore current ledger backup + older DB -> start reconciles before serving",
+  "expected": "listens, deleted person erased",
+  "got": "listened=true pii=false",
+  "verdict": "PASS"
+ },
+ {
+  "id": "R9",
+  "name": "admin DB role (no token, no owner) rebinds DB to a fresh ledger after loss + older restore",
+  "expected": "refused (binding must only be written by provisioning)",
+  "got": "UPDATE genesis OK:1, anchor OK:0; start listened=true, config 200; deleted person present=true; admin audit rows for this=1",
+  "verdict": "FAIL",
+  "note": "the lost-ledger control is bypassed with the admin credential + ledger keys that every CLI environment holds"
+ },
+ {
+  "id": "R9b",
+  "name": "runtime role findfix_app can UPDATE n0_state.ledger_genesis (no signed context)",
+  "expected": "refused",
+  "got": "OK:1",
+  "verdict": "FAIL",
+  "note": "n0_state has no RLS / key restriction"
+ },
+ {
+  "id": "A1",
+  "name": "admin role capability matrix (direct SQL, NO operator token)",
+  "expected": "token-free access should not reach PII / binding / notices",
+  "got": "{\"read all PII directly (no token, no audit)\":\"OK:3\",\"modify PII directly\":\"OK:1\",\"erase without ledger record\":\"ERR:23514\",\"un-erase an erased entry\":\"OK:1\",\"rewrite the body of the ACTIVE privacy notice\":\"OK:1\",\"open collection without --confirm-founder-approval\":\"OK:1\",\"close collection again\":\"OK:1\",\"insert a forged audit row in another operator's name\":\"OK:1\",\"update audit\":\"ERR:42501\",\"delete audit\":\"ERR:42501\",\"truncate audit\":\"ERR:42501\",\"disable audit trigger\":\"ERR:42501\",\"session_replication_role=replica (skip triggers)\":\"ERR:42501\",\"delete consent history\":\"ERR:42501\",\"update consent history\":\"ERR:42501\",\"read operator token hashes\":\"OK:0\",\"create operator\":\"ERR:42501\",\"change identity\":\"ERR:42501\",\"read Core tables\":\"ERR:42501\",\"create table in public\":\"ERR:42501\",\"create function in public\":\"ERR:42501\",\"create temp table\":\"OK:\",\"read server files\":\"ERR:42501\",\"COPY to server file\":\"ERR:42501\",\"SET ROLE to owner\":\"ERR:22023\",\"read context signing key\":\"ERR:42501\",\"delete ledger binding\":\"ERR:42501\"}",
+  "verdict": "OBSERVED"
+ },
+ {
+  "id": "A1b",
+  "name": "audit trail shows the forged row as genuine",
+  "expected": "(observation)",
+  "got": "[{\"operator\":\"founder\",\"action\":\"erase\"},{\"operator\":\"scheduler\",\"action\":\"maintenance\"},{\"operator\":\"system\",\"action\":\"reconcile\"}]",
+  "verdict": "OBSERVED"
+ },
+ {
+  "id": "A2",
+  "name": "SECURITY DEFINER functions executable (all non-system schemas)",
+  "expected": "admin: none; runtime: 4 policy helpers with pinned search_path",
+  "got": "[\"findfix_app:public.has_platform_scope:search_path=pg_catalog, public, authz, pg_temp\",\"findfix_app:public.platform_actor:search_path=pg_catalog, public, authz, pg_temp\",\"findfix_app:public.platform_role:search_path=pg_catalog, public, authz, pg_temp\",\"findfix_app:public.request_context:search_path=pg_catalog, public, authz, pg_temp\"]",
+  "verdict": "PASS"
+ },
+ {
+  "id": "A3",
+  "name": "CREATE privilege on any schema",
+  "expected": "none",
+  "got": "[]",
+  "verdict": "PASS"
+ },
+ {
+  "id": "A4",
+  "name": "role attributes / memberships",
+  "expected": "no super, no bypassrls, no membership",
+  "got": "[{\"rolname\":\"findfix_app\",\"member_of\":null,\"members\":null,\"rolsuper\":false,\"rolbypassrls\":false,\"rolinherit\":true,\"rolconnlimit\":-1},{\"rolname\":\"findfix_n0_admin\",\"member_of\":null,\"members\":null,\"rolsuper\":false,\"rolbypassrls\":false,\"rolinherit\":false,\"rolconnlimit\":8}]",
+  "verdict": "PASS"
+ },
+ {
+  "id": "A5",
+  "name": "RLS enabled on N0 tables",
+  "expected": "(observation)",
+  "got": "[\"n0_admin_audit:NO-RLS\",\"n0_identity:NO-RLS\",\"n0_operators:NO-RLS\",\"n0_state:NO-RLS\",\"privacy_notices:rls\",\"waitlist_entries:rls\"]",
+  "verdict": "OBSERVED"
+ },
+ {
+  "id": "A6",
+  "name": "privacy_notices immutability trigger",
+  "expected": "(observation)",
+  "got": "[]",
+  "verdict": "OBSERVED"
+ },
+ {
+  "id": "C1",
+  "name": "CLI erase: no token / viewer / no reason / blank reason / wrong token",
+  "expected": "DENIED, DENIED, REASON_REQUIRED, REASON_REQUIRED, DENIED",
+  "got": "DENIED, DENIED, REASON_REQUIRED, REASON_REQUIRED, DENIED",
+  "verdict": "PASS"
+ },
+ {
+  "id": "C2",
+  "name": "CLI erase while its N0_LEDGER_DIR/CHECKPOINT point at a stale copy",
+  "expected": "refused (ledger not the one bound/anchored in the DB)",
+  "got": "erase=ACCEPTED; real ledger has record=false; real start on current DB listened=true; after restoring the pre-erase dump the server listened=true with VICTIM03 PII present=true",
+  "verdict": "FAIL",
+  "note": "erase/purge never call checkBinding; the monotonic anchor upsert silently skips an older seq"
+ },
+ {
+  "id": "C3",
+  "name": "free-text erase reason with personal data lands in the append-only audit",
+  "expected": "(observation)",
+  "got": "erase=OK; audit rows containing an e-mail=1",
+  "verdict": "OBSERVED"
+ },
+ {
+  "id": "K1",
+  "name": "6 erasures racing with 4 reconciliations (system + admin role)",
+  "expected": "all erased, chain intact, final reconcile idempotent",
+  "got": "{\"erase-ok\":6,\"rec-LEDGER_TRUNCATED\":4}; final reapplied=0; not erased=0",
+  "verdict": "OBSERVED",
+  "note": "a reconciliation that verifies the ledger before an erasure commits can report LEDGER_TRUNCATED (false alarm, fail closed)"
+ },
+ {
+  "id": "ACL1",
+  "name": "start-up ACL enforcement on a restored ledger whose file/dir carry explicit LOCAL/NETWORK SERVICE read ACEs",
+  "expected": "foreign ACEs removed or start refused",
+  "got": "ledgerAclProblems=[]; NETWORK SERVICE still on file=true",
+  "verdict": "FAIL"
+ }
+]

@@ -1,0 +1,16 @@
+[
+ {
+  "id": "X1",
+  "name": "admin role erases by direct SQL (no token, no reason)",
+  "got": "OK:1; ledger record=false; audit rows=0",
+  "verdict": "FAIL",
+  "note": "an erasure outside the CLI is neither ledgered nor audited: it is resurrected by any older restore"
+ },
+ {
+  "id": "X2",
+  "name": "ledger-key holder rebuilds a LOST genesis from n0_state.ledger_genesis.at (read-only DB access) and starts on an older backup",
+  "got": "genesis recovered=true after 171 HMACs (original t matched=true); start listened=true; deleted person present=true",
+  "verdict": "FAIL",
+  "note": "HMAC verification capability == signing capability; every CLI environment (incl. VIEWER for ledger-verify) must hold N0_LEDGER_KEYS"
+ }
+]
