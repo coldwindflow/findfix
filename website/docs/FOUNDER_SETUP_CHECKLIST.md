@@ -10,11 +10,11 @@
 |---|---|---|
 | VPS สำหรับ N0 (Hetzner CX23: 2 vCPU, 4 GB) | ≈ €5.5–6 | ราคาหลังปรับเมื่อ 2026-06-15 |
 | สำรองข้อมูลของ VPS (Backups, เก็บ 7 ชุด) | ≈ +20% ของค่า VPS ≈ €1.1 | เปิดหรือไม่ขึ้นกับ D2 (หัวข้อ B) |
-| Volume 10 GB สำหรับ ledger | ≈ €0.5 | ราคาจากเว็บรวมราคา ยังไม่ได้ยืนยันกับหน้าราคาของ Hetzner |
-| Storage Box BX11 สำหรับ mirror ที่แก้ไขย้อนหลังไม่ได้ | €3.20 (ไม่รวม VAT) | ราคาทางการ มี automatic snapshot 10 ช่อง |
+| Volume 10 GB 2 ลูก (ledger และ mirror แบบเขียนต่อท้ายได้อย่างเดียว) | ≈ €1 | ราคาจากเว็บรวมราคา ยังไม่ได้ยืนยันกับหน้าราคาของ Hetzner |
+| Storage Box BX11 สำหรับสำเนา ledger นอกเครื่อง | €3.20 (ไม่รวม VAT) | ราคาทางการ มี automatic snapshot 10 ช่อง |
 | Cloudflare (Workers, Turnstile, Tunnel, Access, Email Routing) | $0 | แผนฟรี |
 | อีเมล OTP (Brevo Free, 300 ฉบับ/วัน) | $0 | |
-| **รวมโดยประมาณ** | **≈ €10–11/เดือน (≈ 400 บาท)** | ถ้าปริมาณเกินแผนฟรี: Brevo แบบเสียเงินเริ่มราว $9 หรือ Workers Paid $5 |
+| **รวมโดยประมาณ** | **≈ €11–12/เดือน (≈ 430 บาท)** | ถ้าปริมาณเกินแผนฟรี: Brevo แบบเสียเงินเริ่มราว $9 หรือ Workers Paid $5 |
 
 ค่าใช้จ่ายครั้งเดียวที่ต้องขอใบเสนอราคา: ผู้ตรวจความปลอดภัยแบบอิสระ (I) และที่ปรึกษากฎหมาย (G)
 
@@ -124,24 +124,30 @@
 - Destination address: อีเมลของ Founder แล้วกดยืนยันในอีเมลที่ได้รับ
 - Routing rules: `contact@findfix.net` และ `privacy@findfix.net` → อีเมลนั้น
 
-## E. ที่เก็บ ledger, checkpoint และ mirror ที่แก้ไขย้อนหลังไม่ได้ (≈ €3.7/เดือน)
+## E. ที่เก็บ ledger, checkpoint และ mirror ที่แก้ไขย้อนหลังไม่ได้ (≈ €4.2/เดือน)
 Core กำหนดว่าต้องเป็น **3 ตำแหน่งที่ต่างกัน** (`n0-config.js`) และ production ต้องมี mirror แบบเขียนต่อท้ายได้อย่างเดียว ถ้าไม่มี origin จะไม่ยอมเริ่มทำงาน
 
 **อนุมัติที่ต้องให้:**
-- งบ ≈ €3.7/เดือน
-- D14: ใครเป็นผู้ถือ `N0_LEDGER_KEYS` และสิทธิ์จัดการ snapshot
+- งบ ≈ €4.2/เดือน
+- D14: ใครถือกุญแจเซ็น ledger (`N0_LEDGER_SIGNING_KEYS`) และใครมีสิทธิ์จัดการ snapshot นอกเครื่อง
 
 | ตัวแปร | ที่เก็บ | วิธีสร้าง |
 |---|---|---|
 | `N0_LEDGER_DIR` | Volume `n0-ledger` 10 GB, mount ที่ `/mnt/n0-ledger` | Hetzner Console → project `FindFix N0` → **Volumes → Create Volume** → Size 10 GB · Location เดียวกับเซิร์ฟเวอร์ · Server `findfix-n0-1` · Mount **Automatic** · ext4 · Name `n0-ledger` |
 | `N0_CHECKPOINT_DIR` | ดิสก์หลักของเซิร์ฟเวอร์ `/var/lib/n0-checkpoint` แยกจากโฟลเดอร์ข้อมูลของ PostgreSQL และไม่อยู่บน volume ของ ledger | ผู้ดูแลสร้างตอนติดตั้ง |
-| `N0_LEDGER_MIRROR_DIR` | **Storage Box BX11** (คนละระบบกับเซิร์ฟเวอร์) mount ที่ `/mnt/n0-mirror` | Hetzner Console → **Storage Boxes → Order** → BX11 · Location ใกล้เซิร์ฟเวอร์ · เปิด SSH support · **Snapshot plan: Automatic, Daily, เก็บ 10 ชุด** · สร้าง **Sub-account** ที่เข้าถึงได้แค่ `/n0-mirror` ให้เซิร์ฟเวอร์ใช้ |
+| `N0_LEDGER_MIRROR_DIR` | **Volume ลูกที่สอง** `n0-mirror` 10 GB, mount ที่ `/mnt/n0-mirror` ในเครื่อง (Core แนะนำ) | สร้างแบบเดียวกับ `n0-ledger` แต่ตั้งชื่อ `n0-mirror` · ผู้ดูแลสร้างโฟลเดอร์สิทธิ์ 0700 และไฟล์ `erasures.ledger` สิทธิ์ **0600 ก่อน** แล้วจึงสั่ง `chattr +a` กับไฟล์ ถ้าลำดับผิด origin จะเริ่มทำงานไม่ได้ |
+| สำเนานอกเครื่อง | **Storage Box BX11** ไม่ใช่ mirror โดยตรง | Hetzner Console → **Storage Boxes → Order** → BX11 · Location ใกล้เซิร์ฟเวอร์ · เปิด SSH support · **Snapshot plan: Automatic, Daily, เก็บ 10 ชุด** · สร้าง **Sub-account** ที่เข้าถึงได้แค่ `/n0-ledger-copy` · ผู้ดูแลตั้ง rsync หรือ borg คัดลอก ledger, checkpoint และ mirror ทุกชั่วโมง |
 
 ทำไมจึงแก้ไขย้อนหลังไม่ได้:
-- เซิร์ฟเวอร์ใช้ได้แค่ sub-account จึงลบหรือแก้ snapshot ไม่ได้ snapshot จัดการได้จาก Hetzner Console โดย Founder เท่านั้น
+- mirror ในเครื่องเขียนต่อท้ายได้อย่างเดียว (`chattr +a`) และ origin เทียบกับ ledger ทีละไบต์ทุกครั้งที่เริ่มทำงานและทุกครั้งที่ลบข้อมูล จึงจับได้ถ้ามีคนสลับไฟล์ ledger
+- สำเนาบน Storage Box มี snapshot ที่เซิร์ฟเวอร์ลบไม่ได้ เพราะเซิร์ฟเวอร์ใช้ได้แค่ sub-account และ snapshot จัดการได้จาก Hetzner Console โดย Founder เท่านั้น จึงกันกรณีย้อนทั้งระบบพร้อมกัน
 - ถ้าเซิร์ฟเวอร์ถูกเจาะ ประวัติการลบข้อมูลย้อนหลัง 10 วันยังอยู่
 
-**ต้องยืนยันกับ Core ก่อนติดตั้ง:** ตัวเขียน mirror ของ Core ทำงานบน network mount (SSHFS/CIFS) ได้หรือไม่ ถ้าไม่ได้ ให้ใช้ Volume ที่สองแทน (≈ €0.5) แล้วผู้ดูแลตั้ง append-only ด้วย `chattr +a` โดยมี snapshot ของ Storage Box เป็นสำเนานอกเครื่อง คำถามนี้ไม่ต้องแก้โค้ด Core
+**คำตอบจาก Core (`5d78f5f`):** ไม่แนะนำให้ใช้ network mount เป็น mirror โดยตรง เพราะทุกครั้งที่ลบข้อมูล origin จะเขียนต่อท้ายแล้ว fsync ทันที ถ้าเครือข่ายสะดุด การลบจะล้มเหลว
+
+**ก่อนเปิดใช้ต้องทดสอบ 1 ครั้งบนโฮสต์จริง:** พฤติกรรม append, fsync และ chmod บน Linux (Core ตรวจจากโค้ดเท่านั้น ยังไม่ได้รันบน Linux)
+
+**การตั้งค่า ledger ตอนติดตั้งใน production:** `ledger-init` ต้องมี `N0_LEDGER_MIRROR_DIR` และ process ที่ไม่มี mirror จะถูกปฏิเสธ
 
 ## F. การดูแล secret ของ production
 **อนุมัติที่ต้องให้:**
@@ -155,7 +161,9 @@ Core กำหนดว่าต้องเป็น **3 ตำแหน่ง�
 | `ACCESS_CLIENT_ID` / `ACCESS_CLIENT_SECRET` | Founder (C) | Worker `findfix-site` | ใส่บน origin |
 | Brevo API key (`PROVIDER_KEY`) | Founder (D) | Worker `findfix-otp-gateway` | ใส่บน origin |
 | `GATEWAY_KEY` = `FINDFIX_OTP_EMAIL_API_KEY` | ผู้ดูแล | gateway และ origin | ส่งทางแชต |
-| `CONTEXT_SIGNING_KEY`, `TRACKING_LINK_KEY`, `N0_LEDGER_KEYS`, รหัสผ่านของ role ฐานข้อมูล | เครื่องมือของ Core (`n0:provision`, `ledger-init`) | origin เท่านั้น | ใช้ค่าซ้ำกัน (origin ไม่ยอมเริ่มทำงาน) |
+| `CONTEXT_SIGNING_KEY`, `TRACKING_LINK_KEY`, รหัสผ่านของ role ฐานข้อมูล | เครื่องมือของ Core (`n0:provision`) | origin เท่านั้น | ใช้ค่าซ้ำกัน (origin ไม่ยอมเริ่มทำงาน) |
+| `N0_LEDGER_SIGNING_KEYS` (กุญแจลับ Ed25519 รูปแบบ `KID=<64 hex>`) | `node scripts/n0-provision.js ledger-keygen <KID> --out <ไฟล์>` (KID คือตัวอักษร 1 ตัวตามด้วย A-Z0-9 อีก 7 ตัว) | บริการ N0 และเครื่อง ADMIN เท่านั้น | ใส่บนเครื่อง VIEWER |
+| `N0_LEDGER_VERIFY_KEYS` (กุญแจสาธารณะทุกตัวที่เคยใช้ เรียงจากเก่าไปใหม่ ตัวสุดท้ายคือตัวที่ใช้งาน) | ได้จากคำสั่ง `ledger-keygen` | ทุกเครื่อง | ลบกุญแจเก่าออก (จะตรวจ ledger เก่าไม่ได้) |
 | ADMIN operator token | `node --env-file=.env.n0 scripts/n0-provision.js operator <ชื่อ> ADMIN` | ผู้ดูแล 2 คน | สร้างหลังเปิดแล้ว ต้องมีก่อน เพราะเป็นตัวปิดฉุกเฉิน |
 | Tunnel token | dashboard (C) | โฮสต์ N0 เท่านั้น | เก็บไว้ที่อื่น |
 
@@ -196,6 +204,7 @@ Staging ใช้ origin แยก (C, staging) ในโหมด production �
 - **การจัดหา:** HQ (HQ-CONNECT) ประสานผู้ตรวจ ตอนนี้ Core กำลังถูกตรวจแบบอิสระอยู่แล้ว
 
 ## J. การอนุญาตเปิดรับข้อมูลจริง (ขั้นสุดท้าย)
+Core เปิดรับข้อมูลด้วย `collection on --confirm-founder-approval <เลขอ้างอิงการตัดสินใจ>` Founder จึงต้องให้ **เลขอ้างอิงการอนุมัติ D10** (เช่น วันที่และเลขเอกสาร) เพื่อบันทึกในระบบ
 **อนุมัติที่ต้องให้:** D10 ให้หลัง A–I ครบ และ staging ผ่านตัวตรวจ `ingress-verify`
 
 ขั้นตอนเปิดใช้ ย้อนกลับ และปิดฉุกเฉิน (คำสั่งครบ) อยู่ใน `docs/N0_INFRASTRUCTURE.md` §9

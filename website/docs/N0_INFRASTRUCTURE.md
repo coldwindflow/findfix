@@ -47,7 +47,9 @@ Creating the widget through the API with the existing login was attempted. This 
 | `N0_TURNSTILE_SECRET` | N0 origin only | Founder (§2) | origin env |
 | `ACCESS_CLIENT_ID` / `ACCESS_CLIENT_SECRET` | Worker `findfix-site` (and staging, with its own token) | Founder (§4) | `cd workers/site && npx wrangler@4 secret put ACCESS_CLIENT_ID` (paste; repeat for `ACCESS_CLIENT_SECRET`; add `-c wrangler.staging.toml` for staging) |
 | `GATEWAY_KEY` / `PROVIDER_KEY` | `findfix-otp-gateway`; `GATEWAY_KEY` = origin `FINDFIX_OTP_EMAIL_API_KEY` | operator / Founder (§6) | `cd workers/otp-gateway && npx wrangler@4 secret put …` |
-| `CONTEXT_SIGNING_KEY`, `TRACKING_LINK_KEY`, `N0_LEDGER_KEYS`, DB roles | N0 origin only | Core tooling (`n0:provision`, `ledger-init`) | Core runbook |
+| `CONTEXT_SIGNING_KEY`, `TRACKING_LINK_KEY`, DB roles | N0 origin only | Core tooling (`n0:provision`) | Core runbook |
+| `N0_LEDGER_SIGNING_KEYS` (Ed25519 private seed, `KID=<64 hex>`) | N0 service + ADMIN host only, never a VIEWER host (old + new only while rotating) | `node scripts/n0-provision.js ledger-keygen <KID> --out <owner-only file>` (Core `5d78f5f`; KID = a letter + 7 × A-Z0-9) | origin env |
+| `N0_LEDGER_VERIFY_KEYS` (public keys, `KID=<64 hex>,…`, oldest first, last = active) | every host | printed by `ledger-keygen` | origin env |
 
 `wrangler secret put` takes effect immediately as a new Worker version. It is an activation step and is never run during preparation.
 
@@ -77,7 +79,9 @@ Creating the widget through the API with the existing login was attempted. This 
 - `N0_PUBLIC_ORIGIN=https://findfix.net`
 - `N0_LISTEN_HOST=127.0.0.1`, `N0_LISTEN_PORT=<port used by the tunnel>`
 - `N0_TRUSTED_PROXIES=127.0.0.1` (cloudflared on the same host; `::1` if it connects over IPv6; never a wider range). Still required in production (Core `n0-config.js`); the rate-limit / Turnstile address is the signed `X-FindFix-Client-IP`
-- `N0_LEDGER_DIR`, `N0_CHECKPOINT_DIR`, `N0_LEDGER_MIRROR_DIR` on independent storage; `N0_LEDGER_KEYS`, `CONTEXT_SIGNING_KEY`, `TRACKING_LINK_KEY` — every secret distinct (the origin refuses duplicates)
+- `N0_LEDGER_DIR`, `N0_CHECKPOINT_DIR`, `N0_LEDGER_MIRROR_DIR` on independent storage; `N0_LEDGER_SIGNING_KEYS` / `N0_LEDGER_VERIFY_KEYS` (Ed25519; the old `N0_LEDGER_KEYS` / `N0_LEDGER_KEY` are refused since Core `5d78f5f`), `CONTEXT_SIGNING_KEY`, `TRACKING_LINK_KEY` — every secret distinct (the origin refuses duplicates)
+- Mirror: a **second local volume** (Core recommendation). Create `erasures.ledger` with mode 0600 (directory 0700) **before** `chattr +a` on the file; chmod on an append-only file fails and would block start-up. Copy off-host to a Storage Box whose snapshots only the Founder controls (rsync/borg). A network mount as the mirror itself is not recommended: every erasure appends + fsyncs in the request. Test the POSIX behaviour once on the real host before go-live. In production `ledger-init` requires `N0_LEDGER_MIRROR_DIR`, and a process without the mirror is refused (`LEDGER_MIRROR_REQUIRED`)
+- `N0_TRUSTED_PROXIES` entries: at most /24 (IPv4) or /64 (IPv6). `NODE_ENV=development|test` is refused for any origin other than `http://127.0.0.1`
 - `N0_EDGE_KEY` (§3), `N0_TURNSTILE_SECRET`, `N0_TURNSTILE_HOSTNAME=findfix.net`
 - `FINDFIX_OTP_EMAIL_GATEWAY_URL=https://otp.findfix.net/send`, `FINDFIX_OTP_EMAIL_API_KEY`
 - `FINDFIX_OTP_PROVIDER_CONFIRMED=true` (only after D3)
@@ -188,7 +192,7 @@ One-off costs that are not recurring: the independent security review (D8) and l
 **Rollback (website):** `cd website/workers/site && npx wrangler@4 rollback <informational-version-id> -m "N0 rollback" -y`. This returns to the static-closed register page with no proxy in seconds. To roll forward again, deploy the n0 build.
 
 **Emergency shutdown**, fastest first. Each step alone stops new data.
-1. **Core:** on the N0 host, `N0_ADMIN_TOKEN=<ADMIN operator token> node --env-file=.env.n0 scripts/n0-admin.js collection off`. It takes effect on the next request, with no restart, and is audited. It needs an ADMIN operator token created beforehand with `node --env-file=.env.n0 scripts/n0-provision.js operator <name> ADMIN`, plus `N0_ADMIN_DATABASE_URL`, `N0_DATABASE_NAME` and `N0_IDENTITY_ID` in `.env.n0`. Re-open with `collection on --confirm-founder-approval`. Last resort if the CLI is unusable (bypasses the operator audit): `UPDATE platform_settings SET value='false'::jsonb WHERE key='waitlist_collection_active'`. The site then shows "closed" with no deploy.
+1. **Core:** on the N0 host, `N0_ADMIN_TOKEN=<ADMIN operator token> node --env-file=.env.n0 scripts/n0-admin.js collection off`. It takes effect on the next request, with no restart, and is audited. It needs an ADMIN operator token created beforehand with `node --env-file=.env.n0 scripts/n0-provision.js operator <name> ADMIN`, plus `N0_ADMIN_DATABASE_URL`, `N0_DATABASE_NAME` and `N0_IDENTITY_ID` in `.env.n0`. Re-open with `collection on --confirm-founder-approval <decision reference>`. The admin role has no direct UPDATE on settings, so there is no SQL shortcut for it. Only if the CLI is unusable: the database **owner** credential, as owner SQL, which bypasses the operator audit. Steps 2–4 below stop collection without the database. The site then shows "closed" with no deploy.
 2. **Edge:** the rollback command above. Alternatively `npm run deploy:site` with an informational build: no N0 vars → proxy off.
 3. **Origin:** on the N0 host, `sudo systemctl stop cloudflared`. Or in the dashboard: Zero Trust → Networks → Tunnels → `findfix-n0` → delete the public hostname.
 4. **OTP:** Brevo → SMTP & API → API keys → delete `findfix-otp-gateway`. Core then answers `OTP_DELIVERY_FAILED` and nothing is saved.
