@@ -9,6 +9,7 @@ import { randomInt } from 'node:crypto';
 
 const base = process.env.BASE || 'http://127.0.0.1:3002';
 const outbox = process.env.OUTBOX;
+const coreCommit = (() => { try { return readFileSync(process.env.BACKEND_DIR + '/COMMIT', 'utf8').trim(); } catch { return 'unknown'; } })();
 const shots = new URL('../screenshots/register/', import.meta.url);
 mkdirSync(shots, { recursive: true });
 const failures = [];
@@ -120,7 +121,17 @@ try {
     await page.goto(base + '/register?type=business');
     await page.locator('#reg-form').waitFor({ state: 'visible' });
     await fillForm(page, { kind: 'BUSINESS', name: 'ร้านสังเคราะห์', contact: '  ' + c1.toUpperCase() + ' ' });
+    // Core 60227ec: a second code request for the same contact within N0_OTP_CONTACT_GAP_SECONDS (default 30 s) → 429 + Retry-After.
+    const first = page.waitForResponse((r) => r.url().endsWith('/api/public/waitlist') && r.request().method() === 'POST');
     await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    const resp = await first;
+    if (resp.status() === 429) {
+      const wait = Number(resp.headers()['retry-after'] || 0);
+      await page.locator('[data-error-summary]').filter({ hasText: 'กรุณารอ' }).waitFor();
+      ok(wait > 0 && wait <= 60 && /กรุณารอ \d+ วินาที/.test(await page.locator('[data-error-summary]').textContent()) && (await visiblePanel(page)) === 'form', `per-contact cool-down: 429 with Retry-After ${wait}s, the form states the wait and keeps the data`);
+      await page.waitForTimeout((wait + 1) * 1000);
+      await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    }
     await confirmOtp(page, c1);
     await page.locator('[data-panel="existing"]').waitFor({ state: 'visible' });
     ok(true, 'duplicate (same e-mail, other case and spaces) → existing-entry state');
@@ -220,7 +231,7 @@ try {
     await page.goto(base + '/register');
     await page.locator('#reg-form').waitFor({ state: 'visible' });
     const cfg = await page.evaluate(async () => (await fetch('/api/public/waitlist/config')).json());
-    ok(JSON.stringify(cfg.applicant_kinds) === '["TECHNICIAN","BUSINESS","CORPORATE_CUSTOMER","CONSUMER"]' && JSON.stringify(cfg.contact_kinds) === '["EMAIL"]', 'config: 4 applicant kinds, contact_kinds ["EMAIL"] (Core 9ab462f)');
+    ok(JSON.stringify(cfg.applicant_kinds) === '["TECHNICIAN","BUSINESS","CORPORATE_CUSTOMER","CONSUMER"]' && JSON.stringify(cfg.contact_kinds) === '["EMAIL"]', `config: 4 applicant kinds, contact_kinds ["EMAIL"] (Core ${coreCommit})`);
     const shown = await page.locator('input[name="kind"]:visible').evaluateAll((l) => l.map((i) => i.value));
     ok(JSON.stringify(shown) === JSON.stringify(cfg.applicant_kinds), 'form offers exactly the kinds the backend lists: ' + shown.join(','));
     ok((await page.locator('#f-contact').getAttribute('type')) === 'email' && (await page.locator('[data-contact-label]').textContent()) === 'อีเมล', 'contact field is e-mail only');
@@ -345,4 +356,4 @@ try {
   try { setState('closed'); } catch { /* best effort: leave collection off */ }
 }
 if (failures.length) { console.error('\nREGISTRATION TESTS FAILED:\n- ' + failures.join('\n- ')); process.exit(1); }
-console.log('\nREGISTRATION TESTS PASSED (real Core App waitlist API, synthetic database)');
+console.log(`\nREGISTRATION TESTS PASSED (real Core N0 edge ${coreCommit}, synthetic database)`);

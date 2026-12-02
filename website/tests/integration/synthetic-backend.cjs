@@ -14,7 +14,8 @@ if (!dir || !fs.existsSync(path.join(dir, "server", "acquisition.js"))) throw ne
 process.loadEnvFile(process.env.SYNTH_ENV);
 // N0 (Core 9ab462f): the API itself runs as the UNMODIFIED N0 edge process — `node --env-file=<env> <BACKEND_DIR>/server/n0-main.js` —
 // with the real e-mail OTP adapter pointed at tests/integration/otp-gateway-stub.cjs. This script then only sets synthetic DB state.
-if (!/\/findfix_(websynth|n0synth)$/.test(new URL(process.env.DATABASE_URL).pathname)) throw new Error("Refusing: only the findfix_websynth / findfix_n0synth synthetic databases are allowed");
+if (!/\/findfix_(websynth|n0synth|n0)$/.test(new URL(process.env.DATABASE_URL).pathname)) throw new Error("Refusing: only the synthetic findfix_websynth / findfix_n0synth / findfix_n0 (private N0 cluster) databases are allowed");
+if (process.env.N0_OWNER_DATABASE_URL && !process.env.MIGRATION_DATABASE_URL) process.env.MIGRATION_DATABASE_URL = process.env.N0_OWNER_DATABASE_URL; // hardened layout (Core 60227ec)
 const need = (m) => require(path.join(dir, m));
 
 async function state(mode) {

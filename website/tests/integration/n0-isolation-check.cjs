@@ -17,8 +17,10 @@ if (!envFile || !process.env.BACKEND_DIR) { console.error("usage: BACKEND_DIR=<c
 const { Client } = require(path.join(process.env.BACKEND_DIR, "node_modules", "pg"));
 const parse = (f) => Object.fromEntries(fs.readFileSync(f, "utf8").split(/\r?\n/).filter((l) => /^[A-Z0-9_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 const env = parse(envFile);
+if (env.N0_OWNER_DATABASE_URL && !env.MIGRATION_DATABASE_URL) env.MIGRATION_DATABASE_URL = env.N0_OWNER_DATABASE_URL; // hardened layout (Core 60227ec)
 const ALLOWED_NAMES = new Set(["privacy_notices", "platform_settings", "schema_migrations", "auth_limits", "platform_audit"]);
-const ALLOWED = { has: (t) => ALLOWED_NAMES.has(t) || t.startsWith("waitlist_") }; // the whole waitlist_* family is pre-registration data
+// waitlist_* = pre-registration data; n0_* = N0 identity, operators, admin audit and ledger anchor (Core 60227ec)
+const ALLOWED = { has: (t) => ALLOWED_NAMES.has(t) || t.startsWith("waitlist_") || t.startsWith("n0_") };
 const rows = [];
 const check = (level, name, ok, detail = "") => rows.push({ level: ok ? "PASS" : level, name, detail });
 const h = (v) => crypto.createHash("sha256").update(String(v ?? "")).digest("hex").slice(0, 12);
