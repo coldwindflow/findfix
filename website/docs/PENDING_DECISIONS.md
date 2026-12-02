@@ -1,5 +1,7 @@
 # Pending Founder decisions (website)
 
+> **WEBSITE PREPARATION COMPLETE (checkpoint `1f1a2f4` accepted; website development frozen).** Founder setup checklist: `docs/FOUNDER_SETUP_CHECKLIST.md`. Waiting for Core remediation and the independent review; nothing further is planned on the website until then.
+>
 > **FINDFIX-WEB-INFRA-001 (2026-12-02):** mobile performance PASSED on an isolated runner (Cloudflare Browser Run, Lighthouse defaults, median 100 / TBT 13 ms / LCP 1.48 s / CLS 0.003; `docs/perf-evidence.json`) — the informational DEFERRED / UNVERIFIED record is superseded. N0 infrastructure, staging, secrets, costs and the activation/rollback/emergency checklist: `docs/N0_INFRASTRUCTURE.md`.
 
 Run `npm run release:check` for the live list; production build refuses until it is empty.

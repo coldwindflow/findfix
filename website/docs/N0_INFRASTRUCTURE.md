@@ -85,7 +85,7 @@ Creating the widget through the API with the existing login was attempted. This 
 
 **Staging origin:** a separate tunnel `findfix-n0-staging` → `n0-staging-origin.findfix.net`, its own service token, database and keys, synthetic data only. Core has no staging mode: run it with `NODE_ENV=production`, `N0_PUBLIC_ORIGIN=https://staging.findfix.net`, `N0_TURNSTILE_HOSTNAME=staging.findfix.net` and the staging widget secret. No OTP provider is configured and production mode refuses the OTP stub, so staging proves everything up to OTP delivery, which fails closed. An end-to-end staging OTP would need a new Core staging profile (Founder-approved Core task; Core is frozen during its independent review).
 
-**Tunnel `findfix-home`:** it already exists in the account and Core has no record of it. Founder: confirm who owns it. It is not touched or reused.
+**Tunnel `findfix-home`:** read-only investigation 2026-12-02 (`docs/FOUNDER_SETUP_CHECKLIST.md` §K): its ingress routes only `server.cwf-air.com`, `app.cwf-air.com` and `test-app.cwf-air.com`. It is **CWF production infrastructure** despite the name, and its connector runs on another machine (the same one as `aeon-home`). Never touched or reused.
 
 ## 5. Isolated staging and real Cloudflare ingress verification
 Prepared, not deployed. Deploying needs Founder authorization; it creates the `staging.findfix.net` DNS record and certificate, free.
