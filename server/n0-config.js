@@ -5,6 +5,7 @@
 const net = require("node:net");
 const path = require("node:path");
 const { describe } = require("./otp-email");
+const { parseKeys } = require("./n0-ledger");
 
 const HEX64 = /^[a-f0-9]{64}$/;
 // A trusted proxy entry is a concrete address or CIDR. "true", wildcards and very wide ranges would let any client choose its own address (spoofed X-Forwarded-For).
@@ -20,6 +21,34 @@ function proxyEntry(value) {
   }
   if (/^(0\.0\.0\.0|::)$/.test(addr)) throw new Error("N0_TRUSTED_PROXIES must not trust the unspecified address");
   return v;
+}
+// Ledger keyring: N0_LEDGER_KEYS="KID00001=<64 hex>,KID00002=<64 hex>" (old keys kept for verifying history after a rotation). A single legacy N0_LEDGER_KEY is key id LEDGER01.
+function ledgerKeyring(env) {
+  if (env.N0_LEDGER_KEYS) { try { return parseKeys(env.N0_LEDGER_KEYS); } catch { throw new Error("N0_LEDGER_KEYS must be KID=<64 hex> pairs (KID: 8 characters A-Z0-9)"); } }
+  if (!HEX64.test(env.N0_LEDGER_KEY || "")) throw new Error("N0_LEDGER_KEYS (or the legacy N0_LEDGER_KEY) must contain 64 hexadecimal characters");
+  return { LEDGER01: env.N0_LEDGER_KEY };
+}
+// Ledger locations and keys (shared by the edge, provisioning and the administration CLI). Ledger, checkpoint and mirror must be three different locations.
+function ledgerFromEnv(env) {
+  const keys = ledgerKeyring(env);
+  const dirs = ["N0_LEDGER_DIR", "N0_CHECKPOINT_DIR", ...(env.N0_LEDGER_MIRROR_DIR ? ["N0_LEDGER_MIRROR_DIR"] : [])];
+  for (const k of dirs) if (!env[k] || !path.isAbsolute(env[k])) throw new Error(`${k} must be an absolute directory outside the database host's data`);
+  if (new Set(dirs.map((k) => path.resolve(env[k]).toLowerCase())).size !== dirs.length) throw new Error("N0_LEDGER_DIR, N0_CHECKPOINT_DIR and N0_LEDGER_MIRROR_DIR must be different locations");
+  if (!/^[0-9a-f-]{36}$/.test(env.N0_IDENTITY_ID || "")) throw new Error("N0_IDENTITY_ID is required (the identity written when the N0 database was provisioned)");
+  return { dir: env.N0_LEDGER_DIR, keys, checkpointDir: env.N0_CHECKPOINT_DIR, mirrorDir: env.N0_LEDGER_MIRROR_DIR || null, identity: env.N0_IDENTITY_ID };
+}
+// Human verification before OTP (server/turnstile.js). Required in production; the verification endpoint override exists only for isolated synthetic tests.
+function turnstileConfig(env, production, origin) {
+  if (!env.N0_TURNSTILE_SECRET) { if (production) throw new Error("N0_TURNSTILE_SECRET is required in production (human verification before OTP)"); return null; }
+  if (!/^[A-Za-z0-9_.-]{20,200}$/.test(env.N0_TURNSTILE_SECRET)) throw new Error("N0_TURNSTILE_SECRET is malformed");
+  if (env.N0_TURNSTILE_VERIFY_URL && production) throw new Error("N0_TURNSTILE_VERIFY_URL is refused in production (synthetic verification only in isolated tests)");
+  if (env.N0_TURNSTILE_VERIFY_URL && !/^http:\/\/127\.0\.0\.1:\d+\//.test(env.N0_TURNSTILE_VERIFY_URL)) throw new Error("N0_TURNSTILE_VERIFY_URL may only point to a local test server");
+  const hostname = env.N0_TURNSTILE_HOSTNAME || origin.hostname, action = env.N0_TURNSTILE_ACTION || "waitlist_otp";
+  if (production && hostname !== origin.hostname) throw new Error("N0_TURNSTILE_HOSTNAME must equal the public origin's hostname in production");
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(action)) throw new Error("N0_TURNSTILE_ACTION is malformed");
+  const maxAgeSeconds = Number(env.N0_TURNSTILE_MAX_AGE_SECONDS || 300);
+  if (!Number.isInteger(maxAgeSeconds) || maxAgeSeconds < 30 || maxAgeSeconds > 300) throw new Error("N0_TURNSTILE_MAX_AGE_SECONDS must be 30-300");
+  return { secret: env.N0_TURNSTILE_SECRET, hostname, action, maxAgeSeconds, verifyUrl: env.N0_TURNSTILE_VERIFY_URL || null };
 }
 function n0Config(env = process.env) {
   const mode = env.NODE_ENV;
@@ -50,9 +79,14 @@ function n0Config(env = process.env) {
   if (!/^findfix_n0[a-z0-9_]*$/.test(dbName)) throw new Error("the N0 database name must start with findfix_n0: N0 never uses the Core database");
   if (env.N0_DATABASE_NAME !== dbName) throw new Error("N0_DATABASE_NAME must equal the database named in DATABASE_URL");
   if (!/^[0-9a-f-]{36}$/.test(env.N0_IDENTITY_ID || "")) throw new Error("N0_IDENTITY_ID is required (the identity written when the N0 database was provisioned)");
-  if (!HEX64.test(env.N0_LEDGER_KEY || "")) throw new Error("N0_LEDGER_KEY must contain 64 hexadecimal characters");
-  if (new Set([env.CONTEXT_SIGNING_KEY, env.TRACKING_LINK_KEY, env.N0_LEDGER_KEY]).size !== 3) throw new Error("CONTEXT_SIGNING_KEY, TRACKING_LINK_KEY and N0_LEDGER_KEY must all be different");
-  if (!env.N0_LEDGER_DIR || !path.isAbsolute(env.N0_LEDGER_DIR)) throw new Error("N0_LEDGER_DIR must be an absolute directory outside the database host's data");
+  const ledger = ledgerFromEnv(env), ledgerKeys = ledger.keys;
+  const edgeKey = env.N0_EDGE_KEY || null;
+  if (edgeKey !== null && !HEX64.test(edgeKey)) throw new Error("N0_EDGE_KEY must contain 64 hexadecimal characters");
+  if (production && !edgeKey) throw new Error("N0_EDGE_KEY is required in production (authenticated trusted ingress from the website edge)");
+  const secrets = [env.CONTEXT_SIGNING_KEY, env.TRACKING_LINK_KEY, ...Object.values(ledgerKeys), ...(edgeKey ? [edgeKey] : [])];
+  if (new Set(secrets).size !== secrets.length) throw new Error("CONTEXT_SIGNING_KEY, TRACKING_LINK_KEY, the ledger keys and N0_EDGE_KEY must all be different");
+  if (production && !env.N0_LEDGER_MIRROR_DIR) throw new Error("N0_LEDGER_MIRROR_DIR (independent append-only storage) is required in production");
+  const turnstile = turnstileConfig(env, production, origin);
   // Retention: no default period exists (Founder decision). Only an explicit pair of settings enables the purge.
   let retention = null;
   if (env.N0_RETENTION_DAYS !== undefined && env.N0_RETENTION_DAYS !== "") {
@@ -66,6 +100,6 @@ function n0Config(env = process.env) {
   const ms = !production && env.N0_MAINTENANCE_MS ? Number(env.N0_MAINTENANCE_MS) : minutes * 60000;
   const otp = describe(env);
   if (production && env.FINDFIX_OTP_SANDBOX_FILE) throw new Error("the OTP sandbox file is refused in production");
-  return { databaseName: dbName, identityId: env.N0_IDENTITY_ID, ledger: { dir: env.N0_LEDGER_DIR, key: env.N0_LEDGER_KEY }, retention, maintenanceMs: ms, production, origin: origin.origin, host, port, trustProxy: trustedProxies.length ? trustedProxies : false, databaseUrl: env.DATABASE_URL, otp };
+  return { databaseName: dbName, identityId: env.N0_IDENTITY_ID, ledger, edgeKey, turnstile, retention, maintenanceMs: ms, production, origin: origin.origin, host, port, trustProxy: trustedProxies.length ? trustedProxies : false, databaseUrl: env.DATABASE_URL, otp };
 }
-module.exports = { n0Config, proxyEntry };
+module.exports = { n0Config, proxyEntry, ledgerFromEnv };

@@ -26,9 +26,11 @@ const data = path.join(root, ".local/pg-n0"), envFile = path.join(root, ".env.n0
   const env = [
     "NODE_ENV=development", "N0_PUBLIC_ORIGIN=http://127.0.0.1:3300", "N0_LISTEN_PORT=3300",
     `DATABASE_URL=${url("findfix_app", appPw)}`, `N0_OWNER_DATABASE_URL=${url("findfix_owner", ownerPw)}`, `N0_DATABASE_NAME=${DB}`, `N0_IDENTITY_ID=${crypto.randomUUID()}`,
-    `CONTEXT_SIGNING_KEY=${hex(32)}`, `TRACKING_LINK_KEY=${hex(32)}`, `N0_LEDGER_KEY=${hex(32)}`, `N0_LEDGER_DIR=${path.join(root, ".local/n0-ledger")}`,
+    `N0_ADMIN_DATABASE_URL=${url("findfix_n0_admin", hex(24))}`,
+    `CONTEXT_SIGNING_KEY=${hex(32)}`, `TRACKING_LINK_KEY=${hex(32)}`, `N0_LEDGER_KEYS=LEDGER01=${hex(32)}`, `N0_LEDGER_DIR=${path.join(root, ".local/n0-ledger")}`,
+    `N0_CHECKPOINT_DIR=${path.join(root, ".local/n0-checkpoint")}`, // local only; production: a different volume/host, and N0_LEDGER_MIRROR_DIR on append-only storage
     "N0_OTP_DAILY_CAP=300", "",
   ].join("\n");
   fs.writeFileSync(envFile, env, { mode: 0o600 });
-  console.log(`N0 cluster created on 127.0.0.1:${PORT} (database ${DB}); secrets are in .env.n0 (ignored). Next: npm run n0:provision`);
+  console.log(`N0 cluster created on 127.0.0.1:${PORT} (database ${DB}); secrets are in .env.n0 (ignored). Next: npm run n0:provision, then node --env-file=.env.n0 scripts/n0-provision.js ledger-init --confirm-new-ledger`);
 })().catch((e) => { console.error(e.message); process.exit(1); });

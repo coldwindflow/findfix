@@ -10,9 +10,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn, execFileSync, fork } = require("node:child_process");
 const { Client } = require("pg");
-const { migrate } = require("../../scripts/migrate");
-const { grant } = require("../../scripts/grant-app");
-const { restrictRuntime, createOperator } = require("../../scripts/n0-provision");
+const { createOperator } = require("../../scripts/n0-provision");
+const { makeN0Db, dropDb: dropN0, ledgerSetup, initLedger } = require("./n0-support");
 const { run: adminRun } = require("../../scripts/n0-admin");
 const { database } = require("../../server/db");
 const { createN0App } = require("../../server/n0");
@@ -35,22 +34,7 @@ const raw = (port, method, p, body, headers = {}) => new Promise((resolve) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const urlFor = (base, name) => { const u = new URL(base); u.pathname = "/" + name; return u.href; };
 
-// A database that is built exactly like the dedicated N0 database (core schema + N0 objects + restricted runtime role + identity), on the disposable test cluster.
-async function makeN0Db() {
-  const name = "findfix_n0_t_" + crypto.randomBytes(5).toString("hex"), identity = crypto.randomUUID();
-  const admin = new Client({ connectionString: urlFor(process.env.MIGRATION_DATABASE_URL, "postgres") }); await admin.connect();
-  await admin.query(`CREATE DATABASE ${name}`); await admin.end();
-  const ownerUrl = urlFor(process.env.MIGRATION_DATABASE_URL, name), appUrl = urlFor(process.env.DATABASE_URL, name);
-  await migrate(ownerUrl, path.resolve("migrations")); await migrate(ownerUrl, path.resolve("n0-migrations"));
-  const saved = { a: process.env.DATABASE_URL, m: process.env.MIGRATION_DATABASE_URL };
-  process.env.DATABASE_URL = appUrl; process.env.MIGRATION_DATABASE_URL = ownerUrl;
-  try { await grant(); } finally { process.env.DATABASE_URL = saved.a; process.env.MIGRATION_DATABASE_URL = saved.m; }
-  const o = new Client({ connectionString: ownerUrl }); await o.connect();
-  await restrictRuntime(o); await o.query("INSERT INTO n0_identity(id,db_name) VALUES($1,$2)", [identity, name]);
-  await o.end();
-  return { name, ownerUrl, appUrl, identity };
-}
-const dropDb = async (name) => { const a = new Client({ connectionString: urlFor(process.env.MIGRATION_DATABASE_URL, "postgres") }); await a.connect(); await a.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); await a.end(); };
+const dropDb = (name) => dropN0(t0, name); let t0;
 const owner = async (n0) => { const c = new Client({ connectionString: n0.ownerUrl }); await c.connect(); return c; };
 async function openCollection(c) {
   await c.query("INSERT INTO privacy_notices(purpose,version,body,created_by,status,activated_at) VALUES('WAITLIST_PROCESSING',1,'ประกาศสังเคราะห์สำหรับการทดสอบ',gen_random_uuid(),'ACTIVE',now()),('WAITLIST_MARKETING',1,'ขอความยินยอมสังเคราะห์สำหรับการทดสอบ',gen_random_uuid(),'ACTIVE',now())");
@@ -58,8 +42,8 @@ async function openCollection(c) {
 }
 
 test("N0 hardening", async (t) => {
-  const n0 = await makeN0Db();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "n0-ledger-")), ledgerKey = hex();
+  const n0 = await makeN0Db(); t0 = n0;
+  const ls = ledgerSetup(n0), dir = ls.opts.dir; await initLedger(n0, ls);
   const o = await owner(n0), db = database(n0.appUrl);
   const codes = new Map(); otp.clear(); otp.register({ name: "probe", contact_kinds: ["EMAIL"], async send(m) { codes.set(m.challenge_id, m.code); } });
   const cfg = { origin: "http://127.0.0.1:0", trustProxy: ["loopback"] };
@@ -69,7 +53,7 @@ test("N0 hardening", async (t) => {
   let ip = 10;
   const register = async (contact, over = {}) => { const a = `198.51.100.${ip++}`; const r1 = await post("/api/public/waitlist", form(contact, over), a); assert.equal(r1.status, 202, JSON.stringify(r1.data)); return post("/api/public/waitlist", { ...form(contact, over), challenge_id: r1.data.challenge_id, code: codes.get(r1.data.challenge_id) }, a); };
   const manage = (b) => post("/api/public/waitlist/manage", b, `198.51.100.${ip++}`);
-  const ledger = createLedger({ dir, key: ledgerKey });
+  const ledger = createLedger(ls.opts);
   try {
     await openCollection(o);
 
@@ -97,23 +81,23 @@ test("N0 hardening", async (t) => {
     });
 
     const op = { admin: await createOperator({ N0_OWNER_DATABASE_URL: n0.ownerUrl }, "ops-admin", "ADMIN"), viewer: await createOperator({ N0_OWNER_DATABASE_URL: n0.ownerUrl }, "ops-viewer", "VIEWER") };
-    const env = (token) => ({ N0_OWNER_DATABASE_URL: n0.ownerUrl, N0_IDENTITY_ID: n0.identity, N0_ADMIN_TOKEN: token, N0_LEDGER_DIR: dir, N0_LEDGER_KEY: ledgerKey });
+    const env = (token) => ({ N0_ADMIN_DATABASE_URL: n0.adminUrl, N0_DATABASE_NAME: n0.name, N0_ADMIN_TOKEN: token, ...ls.env });
     const cli = (token, ...argv) => adminRun(argv, env(token));
     const audits = async () => (await o.query("SELECT operator,action,outcome FROM n0_admin_audit ORDER BY seq")).rows.map((r) => `${r.operator}:${r.action}:${r.outcome}`);
 
     await t.test("restricted administration: authentication, roles, confirmation, audit (no personal data), append-only audit", async () => {
       await assert.rejects(() => cli(undefined, "stats"), { code: "DENIED" }); await assert.rejects(() => cli("n0op_wrong", "stats"), { code: "DENIED" });
       await assert.rejects(() => adminRun(["stats"], { ...env(op.admin), N0_IDENTITY_ID: crypto.randomUUID() }), { code: "IDENTITY_MISMATCH" });
-      await assert.rejects(() => adminRun(["stats"], { ...env(op.admin), N0_OWNER_DATABASE_URL: urlFor(n0.ownerUrl, "postgres") }), { code: "WRONG_DATABASE" });
+      await assert.rejects(() => adminRun(["stats"], { ...env(op.admin), N0_ADMIN_DATABASE_URL: urlFor(n0.adminUrl, "postgres") }), { code: "WRONG_DATABASE" });
       assert.equal((await cli(op.viewer, "stats")).totals.entries, 0); assert.ok((await cli(op.viewer, "readiness")).checks.length > 3);
-      for (const c of [["export", "--out", path.join(dir, "x.json")], ["purge", "--days", "30", "--statuses", "CLOSED"], ["collection", "off"], ["maintenance"], ["reconcile"], ["notice-activate", crypto.randomUUID()]]) await assert.rejects(() => cli(op.viewer, ...c), { code: "DENIED" }, c[0]);
+      for (const c of [["export", "--out", path.join(ls.base, "x.json")], ["purge", "--days", "30", "--statuses", "CLOSED"], ["collection", "off"], ["maintenance"], ["reconcile"], ["notice-activate", crypto.randomUUID()]]) await assert.rejects(() => cli(op.viewer, ...c), { code: "DENIED" }, c[0]);
       await assert.rejects(() => cli(op.admin, "collection", "on"), { code: "CONFIRMATION_REQUIRED" });
       await o.query("UPDATE privacy_notices SET status='RETIRED' WHERE purpose='WAITLIST_PROCESSING'");
       await assert.rejects(() => cli(op.admin, "collection", "on", "--confirm-founder-approval"), { code: "PRIVACY_NOTICE_NOT_ACTIVE" });
       await o.query("UPDATE privacy_notices SET status='ACTIVE' WHERE purpose='WAITLIST_PROCESSING'");
       assert.deepEqual((await cli(op.admin, "collection", "off")), { waitlist_collection_active: false });
       assert.deepEqual((await cli(op.admin, "collection", "on", "--confirm-founder-approval")), { waitlist_collection_active: true });
-      const draft = path.join(dir, "notice.txt"); fs.writeFileSync(draft, "ประกาศความเป็นส่วนตัวฉบับร่างสังเคราะห์");
+      const draft = path.join(ls.base, "notice.txt"); fs.writeFileSync(draft, "ประกาศความเป็นส่วนตัวฉบับร่างสังเคราะห์");
       const d = await cli(op.admin, "notice-draft", "WAITLIST_PROCESSING", draft); assert.equal(d.version, 2);
       assert.equal((await cli(op.admin, "notice-activate", d.id)).status, "ACTIVE");
       assert.equal((await o.query("SELECT version FROM privacy_notices WHERE purpose='WAITLIST_PROCESSING' AND status='ACTIVE'")).rows[0].version, 2);
@@ -133,28 +117,29 @@ test("N0 hardening", async (t) => {
       assert.deepEqual((await manage({ manage_code: a.data.manage_code, action: "delete" })).data, { deleted: true });
       const l = ledger.verify(); assert.deepEqual(l.records.map((r) => [r.op, r.how]), [["mk_withdraw", "SUBJECT"], ["erase", "SUBJECT"]]);
       assert.equal(JSON.stringify(l.records).match(/@|example/), null, "the ledger holds only reference codes");
-      assert.equal((await o.query("SELECT value->>'seq' s FROM n0_state WHERE key='ledger_anchor'")).rows[0].s, "2");
+      assert.equal((await o.query("SELECT value->>'seq' s FROM n0_state WHERE key='ledger_anchor'")).rows[0].s, "3", "genesis + two operations");
       t.refs = { a: a.data.ref_code, b: b.data.ref_code };
     });
 
     await t.test("the ledger is tamper-evident, never torn and safe for concurrent writers", async () => {
-      const d2 = fs.mkdtempSync(path.join(os.tmpdir(), "n0-l2-")), k = hex(), L = createLedger({ dir: d2, key: k });
+      const l2 = ledgerSetup(n0), L = createLedger(l2.opts); L.init(n0.identity, "LEDGER01");
       for (let i = 0; i < 3; i++) L.append("erase", `REF0000${i}`.slice(0, 8).toUpperCase(), "SUBJECT");
-      const file = path.join(d2, "erasures.ledger"), original = fs.readFileSync(file, "utf8"), lines = original.split("\n").filter(Boolean);
-      assert.equal(createLedger({ dir: d2, key: hex() }).verify === undefined, false); assert.throws(() => createLedger({ dir: d2, key: hex() }).verify(), { code: "LEDGER_TAMPERED" }, "another key cannot validate it");
+      const file = L.file, original = fs.readFileSync(file, "utf8"), lines = original.split("\n").filter(Boolean); // [genesis, r1, r2, r3]
+      assert.throws(() => createLedger({ ...l2.opts, keys: { LEDGER01: hex() } }).verify(), { code: "LEDGER_TAMPERED" }, "another key cannot validate it");
       const bad = (text, code) => { fs.writeFileSync(file, text); assert.throws(() => L.verify(), { code }); assert.throws(() => L.append("erase", "ABCDEFGH", "SUBJECT")); fs.writeFileSync(file, original); };
-      bad([lines[0], lines[2]].join("\n") + "\n", "LEDGER_TAMPERED"); bad(lines[0].replace("SUBJECT", "PLATFORM") + "\n" + lines.slice(1).join("\n") + "\n", "LEDGER_TAMPERED"); bad([lines[1], lines[0], lines[2]].join("\n") + "\n", "LEDGER_TAMPERED");
-      bad(original.slice(0, -5), "LEDGER_TORN_WRITE"); bad(original + "not json\n", "LEDGER_MALFORMED");
-      assert.equal(L.verify().seq, 3); assert.throws(() => L.append("erase", "bad", "SUBJECT"), { code: "LEDGER_INVALID_RECORD" });
-      const child = path.join(d2, "w.js"); fs.writeFileSync(child, `const { createLedger } = require(${JSON.stringify(path.resolve("server/n0-ledger.js"))}); const L = createLedger({ dir: ${JSON.stringify(d2)}, key: ${JSON.stringify(k)} }); for (let i = 0; i < 25; i++) L.append("erase", process.argv[2] + String(i).padStart(7, "0").slice(-7), "SUBJECT");`);
+      const j = (a) => a.join("\n") + "\n";
+      bad(j([lines[0], lines[1], lines[3]]), "LEDGER_TAMPERED"); bad(j([lines[0], lines[1].replace("SUBJECT", "PLATFORM"), ...lines.slice(2)]), "LEDGER_TAMPERED"); bad(j([lines[0], lines[2], lines[1], lines[3]]), "LEDGER_TAMPERED");
+      bad(j(lines.slice(1)), "LEDGER_TAMPERED"); bad(original.slice(0, -5), "LEDGER_TORN_WRITE"); bad(original + "not json\n", "LEDGER_MALFORMED"); bad("", "LEDGER_EMPTY");
+      assert.equal(L.verify().seq, 4); assert.equal(L.verify().records.length, 3); assert.throws(() => L.append("erase", "bad", "SUBJECT"), { code: "LEDGER_INVALID_RECORD" });
+      const child = path.join(l2.base, "w.js"); fs.writeFileSync(child, `const { createLedger } = require(${JSON.stringify(path.resolve("server/n0-ledger.js"))}); const L = createLedger(${JSON.stringify(l2.opts)}); for (let i = 0; i < 25; i++) L.append("erase", process.argv[2] + String(i).padStart(7, "0").slice(-7), "SUBJECT");`);
       await Promise.all(["A", "B", "C", "D"].map((x) => new Promise((res, rej) => fork(child, [x]).on("exit", (c) => (c === 0 ? res() : rej(new Error("writer failed")))))));
-      assert.equal(L.verify().seq, 103, "four concurrent writers, one unbroken chain");
+      assert.equal(L.verify().seq, 104, "four concurrent writers, one unbroken chain (genesis + 3 + 100)");
     });
 
     await t.test("restoring an OLDER backup cannot resurrect deleted data: the ledger is reconciled, repeatedly and after a failed attempt; a failed reconciliation blocks service", async () => {
       // 'older backup' = a dump taken BEFORE the privacy operations below
       const pre = await register(`c-${hex().slice(0, 6)}@example.test`, { consent_marketing: true, marketing_notice_version: 1 }), pre2 = await register(`d-${hex().slice(0, 6)}@example.test`);
-      const dump = path.join(dir, "older.dump"), pw = new URL(n0.ownerUrl); const penv = { ...process.env, PGPASSWORD: decodeURIComponent(pw.password) };
+      const dump = path.join(ls.base, "older.dump"), pw = new URL(n0.ownerUrl); const penv = { ...process.env, PGPASSWORD: decodeURIComponent(pw.password) };
       const pgArgs = ["-h", "127.0.0.1", "-p", pw.port || "5432", "-U", decodeURIComponent(pw.username)];
       execFileSync(path.join(BIN, "pg_dump"), [...pgArgs, "-Fc", "-d", n0.name, "-f", dump], { env: penv });
       // privacy operations AFTER that backup
@@ -180,24 +165,25 @@ test("N0 hardening", async (t) => {
         const mk = async (ref) => (await rown.query("SELECT k.status FROM waitlist_consents k JOIN waitlist_entries e ON e.id=k.entry_id WHERE e.ref_code=$1 AND k.purpose='WAITLIST_MARKETING' ORDER BY k.seq DESC LIMIT 1", [ref])).rows[0]?.status;
         assert.equal(await mk(refs.b), "WITHDRAWN", "a marketing withdrawal made after the backup is re-applied too");
         const r2 = await reconcile(rdb, ledger); assert.deepEqual([r2.erased_reapplied, r2.marketing_withdrawn_reapplied], [0, 0], "repeated replay changes nothing");
-        // ledger truncated against the database anchor => refuse
-        const short = good.split("\n").filter(Boolean).slice(0, 1).join("\n") + "\n"; fs.writeFileSync(file, short);
-        await assert.rejects(() => reconcile(rdb, createLedger({ dir, key: ledgerKey })), { code: "LEDGER_TRUNCATED" }); fs.writeFileSync(file, good);
+        // ledger truncated: refused by its independent checkpoint before the database is consulted
+        const short = good.split("\n").filter(Boolean).slice(0, 2).join("\n") + "\n"; fs.writeFileSync(file, short);
+        await assert.rejects(() => reconcile(rdb, createLedger(ls.opts)), { code: "LEDGER_STALE" }); fs.writeFileSync(file, good);
       } finally { await rdb.pool.end(); await rown.end(); await dropDb(restored); }
     });
 
     await t.test("the real start-up refuses to serve when reconciliation fails and serves after it succeeds (spawned n0-main)", async () => {
-      const lp = 3400 + Math.floor(Math.random() * 90), sdir = fs.mkdtempSync(path.join(os.tmpdir(), "n0-start-")), skey = hex();
-      const mk = (extra = {}) => ({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_ENV: "development", N0_PUBLIC_ORIGIN: `http://127.0.0.1:${lp}`, N0_LISTEN_PORT: String(lp), DATABASE_URL: n0.appUrl, N0_DATABASE_NAME: n0.name, N0_IDENTITY_ID: n0.identity, CONTEXT_SIGNING_KEY: process.env.CONTEXT_SIGNING_KEY, TRACKING_LINK_KEY: hex(), N0_LEDGER_KEY: ledgerKey, N0_LEDGER_DIR: sdir, N0_MAINTENANCE_MS: "100000", ...extra });
+      const lp = 3400 + Math.floor(Math.random() * 90), sdir = fs.mkdtempSync(path.join(os.tmpdir(), "n0-start-"));
+      const mk = (extra = {}) => ({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, USERDOMAIN: process.env.USERDOMAIN, USERNAME: process.env.USERNAME, NODE_ENV: "development", N0_PUBLIC_ORIGIN: `http://127.0.0.1:${lp}`, N0_LISTEN_PORT: String(lp), DATABASE_URL: n0.appUrl, N0_DATABASE_NAME: n0.name, CONTEXT_SIGNING_KEY: process.env.CONTEXT_SIGNING_KEY, TRACKING_LINK_KEY: hex(), N0_MAINTENANCE_MS: "100000", ...ls.env, ...extra });
       const start = (e) => { const p = spawn(process.execPath, [path.resolve("server/n0-main.js")], { env: e, stdio: "pipe" }); p.out = ""; p.stdout.on("data", (d) => (p.out += d)); p.stderr.on("data", (d) => (p.out += d)); p.done = new Promise((r) => p.on("exit", (c) => r(c))); return p; };
-      fs.copyFileSync(path.join(dir, "erasures.ledger"), path.join(sdir, "erasures.ledger"));
-      fs.writeFileSync(path.join(sdir, "erasures.ledger"), fs.readFileSync(path.join(sdir, "erasures.ledger"), "utf8").replace("SUBJECT", "PLATFORM"));
-      let p = start(mk()); assert.equal(await Promise.race([p.done, sleep(8000).then(() => "STILL RUNNING")]), 1, "tampered ledger: the process exits"); assert.equal((await raw(lp, "GET", "/healthz")).status.toString().startsWith("ERR"), true, "and never listens");
-      assert.equal(p.out.includes("LEDGER_TAMPERED"), true);
-      p = start(mk({ N0_IDENTITY_ID: crypto.randomUUID() })); assert.equal(await Promise.race([p.done, sleep(8000).then(() => "STILL RUNNING")]), 1, "wrong identity: the process exits");
-      const fresh = fs.mkdtempSync(path.join(os.tmpdir(), "n0-short-")); createLedger({ dir: fresh, key: ledgerKey }).append("erase", "ZZZZZZZZ", "SUBJECT");
-      p = start(mk({ N0_LEDGER_DIR: fresh })); assert.equal(await Promise.race([p.done, sleep(8000).then(() => "STILL RUNNING")]), 1, "a ledger shorter than the database anchor (lost or truncated ledger): the process exits"); assert.equal(p.out.includes("LEDGER_TRUNCATED"), true);
-      p = start(mk({ N0_LEDGER_DIR: dir })); let up = false; for (let i = 0; i < 40 && !up; i++) { await sleep(250); up = (await raw(lp, "GET", "/healthz")).status === 200; }
+      const exits = async (p, why) => assert.equal(await Promise.race([p.done, sleep(10000).then(() => "STILL RUNNING")]), 1, why);
+      fs.writeFileSync(path.join(sdir, "erasures.ledger"), fs.readFileSync(ledger.file, "utf8").replace("SUBJECT", "PLATFORM"));
+      let p = start(mk({ N0_LEDGER_DIR: sdir })); await exits(p, "tampered ledger: the process exits"); assert.equal((await raw(lp, "GET", "/healthz")).status.toString().startsWith("ERR"), true, "and never listens");
+      assert.equal(p.out.includes("LEDGER_TAMPERED"), true, p.out);
+      p = start(mk({ N0_IDENTITY_ID: crypto.randomUUID() })); await exits(p, "wrong identity: the process exits");
+      p = start(mk({ N0_LEDGER_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "n0-empty-")) })); await exits(p, "missing ledger: never a fresh installation"); assert.equal(p.out.includes("LEDGER_MISSING"), true, p.out);
+      const other = ledgerSetup(n0); createLedger(other.opts).init(n0.identity, "LEDGER01"); // a NEW ledger for the same identity (what an operator might do after losing the original)
+      p = start(mk(other.env)); await exits(p, "re-initialised ledger: refused by the database binding"); assert.equal(p.out.includes("LEDGER_BINDING_MISMATCH"), true, p.out);
+      p = start(mk()); let up = false; for (let i = 0; i < 40 && !up; i++) { await sleep(250); up = (await raw(lp, "GET", "/healthz")).status === 200; }
       try { assert.equal(up, true, p.out); assert.equal((await raw(lp, "GET", "/api/public/waitlist/config")).status, 200); } finally { p.kill(); await p.done; }
     });
 
@@ -238,7 +224,7 @@ test("N0 hardening", async (t) => {
     });
   } finally {
     otp.clear(); wa.setLedger(null);
-    await new Promise((r) => server.close(r)); await db.pool.end(); await o.end(); await dropDb(n0.name); fs.rmSync(dir, { recursive: true, force: true });
+    await new Promise((r) => server.close(r)); await db.pool.end(); await o.end(); await dropDb(n0.name); fs.rmSync(ls.base, { recursive: true, force: true });
   }
 });
 

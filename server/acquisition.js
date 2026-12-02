@@ -53,7 +53,9 @@ function collectionBlocker(open, notices) {
   return null;
 }
 
-function installPublicWaitlist(app, db) {
+// The visitor address: the signed edge address on the N0 edge (server/edge-auth.js), otherwise req.ip from the explicit trusted-proxy list.
+const ipOf = (req) => req.n0ClientIp || req.ip;
+function installPublicWaitlist(app, db, { humanCheck = null } = {}) {
   const wrap = (fn) => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
   app.get("/api/public/waitlist/config", wrap(async (req, res) => {
     const out = await db.tx(null, async (c) => {
@@ -70,13 +72,15 @@ function installPublicWaitlist(app, db) {
     const b = req.body || {};
     // Honeypot: bots fill the hidden field; they receive the same success shape and nothing is stored.
     if (typeof b.website === "string" && b.website !== "") return res.status(202).json({ accepted: true });
-    await rateLimit(db.pool, b.challenge_id ? `waitlist:proof:${clientKey(req.ip)}` : `waitlist:ip:${clientKey(req.ip)}`, b.challenge_id ? MANAGE_PER_HOUR : IP_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
+    await rateLimit(db.pool, b.challenge_id ? `waitlist:proof:${clientKey(ipOf(req))}` : `waitlist:ip:${clientKey(ipOf(req))}`, b.challenge_id ? MANAGE_PER_HOUR : IP_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
     const contact = normalizeContact(b.contact);
     const kind = b.kind;
     if (!APPLICANT_KINDS.includes(kind) || !contact) fail(400, "INVALID_WAITLIST_ENTRY");
     const name = text(b.name, 120);
     const province = b.province ? text(b.province, 60) : null, trade = b.trade ? text(b.trade, 60) : null;
     if (b.consent_processing !== true) fail(400, "CONSENT_REQUIRED");
+    // Human verification (N0 edge, server/turnstile.js) before an OTP can be requested: fail closed; the rate limits above and below stay in force.
+    if (!b.challenge_id && humanCheck) await humanCheck(b.turnstile_token, ipOf(req));
     const out = await db.tx(null, async (c) => {
       await system(c);
       await c.query("SELECT pg_advisory_xact_lock_shared(548001)");
@@ -132,7 +136,7 @@ function installPublicWaitlist(app, db) {
   }));
   // Data-subject rights by manage code (no account, no email is sent).
   app.post("/api/public/waitlist/manage", wrap(async (req, res) => {
-    await rateLimit(db.pool, `waitlist:manage:${clientKey(req.ip)}`, MANAGE_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
+    await rateLimit(db.pool, `waitlist:manage:${clientKey(ipOf(req))}`, MANAGE_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
     const code = typeof req.body?.manage_code === "string" ? req.body.manage_code : "";
     const action = req.body?.action;
     if (!/^[A-Za-z0-9_-]{20,80}$/.test(code) || !["export", "withdraw_marketing", "grant_marketing", "delete"].includes(action)) fail(400, "INVALID_REQUEST");

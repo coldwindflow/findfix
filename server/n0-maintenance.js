@@ -4,9 +4,9 @@
 // expired rate-limit counters are removed.
 const { signedContext } = require("./security-context");
 const wa = require("./waitlist-admin");
-async function runMaintenance(db, { retention = null, operator = "scheduler" } = {}) {
+async function runMaintenance(db, { retention = null, operator = "scheduler", context = true } = {}) {
   return db.tx(null, async (c) => {
-    await signedContext(c, {}, { kind: "system", scope: "waitlist" });
+    if (context) await signedContext(c, {}, { kind: "system", scope: "waitlist" }); // the administration role uses its own policies instead
     const challenges = (await c.query("DELETE FROM waitlist_challenges WHERE expires_at<=now()")).rowCount;
     const limits = (await c.query("DELETE FROM auth_limits WHERE expires_at<now()")).rowCount;
     const out = { expired_challenges_removed: challenges, expired_rate_limits_removed: limits, retention: "not configured" };

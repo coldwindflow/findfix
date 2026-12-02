@@ -7,8 +7,8 @@ const { createEmailOtpAdapter, describe, registerConfiguredOtp } = require("../s
 const { otp } = require("../server/integrations");
 const { clientKey } = require("../server/acquisition");
 
-const HEX = "a".repeat(64), HEX2 = "b".repeat(64), HEX3 = "c".repeat(64);
-const good = { NODE_ENV: "production", N0_PUBLIC_ORIGIN: "https://example.com", N0_LISTEN_PORT: "3300", N0_TRUSTED_PROXIES: "127.0.0.1", DATABASE_URL: "postgresql://findfix_app:pw@db.internal:5432/findfix_n0_prod?sslmode=require", N0_DATABASE_NAME: "findfix_n0_prod", N0_IDENTITY_ID: "11111111-1111-4111-8111-111111111111", N0_LEDGER_KEY: HEX3, N0_LEDGER_DIR: "/var/lib/findfix-n0/ledger", CONTEXT_SIGNING_KEY: HEX, TRACKING_LINK_KEY: HEX2 };
+const HEX = "a".repeat(64), HEX2 = "b".repeat(64), HEX3 = "c".repeat(64), HEX4 = "d".repeat(64), HEX5 = "e".repeat(64);
+const good = { NODE_ENV: "production", N0_PUBLIC_ORIGIN: "https://example.com", N0_LISTEN_PORT: "3300", N0_TRUSTED_PROXIES: "127.0.0.1", DATABASE_URL: "postgresql://findfix_app:pw@db.internal:5432/findfix_n0_prod?sslmode=require", N0_DATABASE_NAME: "findfix_n0_prod", N0_IDENTITY_ID: "11111111-1111-4111-8111-111111111111", N0_LEDGER_KEY: HEX3, N0_LEDGER_DIR: "/var/lib/findfix-n0/ledger", N0_CHECKPOINT_DIR: "/srv/n0-checkpoint", N0_LEDGER_MIRROR_DIR: "/mnt/worm/n0-ledger", CONTEXT_SIGNING_KEY: HEX, TRACKING_LINK_KEY: HEX2, N0_EDGE_KEY: HEX4, N0_TURNSTILE_SECRET: "0x4AAAAAAA-synthetic-test-secret" };
 const refuses = (over, re) => assert.throws(() => n0Config({ ...good, ...over }), re);
 
 test("production configuration: valid example passes; every unsafe or missing setting stops the process", () => {
@@ -26,6 +26,15 @@ test("production configuration: valid example passes; every unsafe or missing se
   refuses({ DATABASE_URL: "postgresql://findfix_app:pw@db.internal/findfix_prod?sslmode=require" }, /findfix_n0/); // the Core database name is never accepted
   refuses({ N0_DATABASE_NAME: "findfix_n0_other" }, /N0_DATABASE_NAME/); refuses({ N0_IDENTITY_ID: undefined }, /N0_IDENTITY_ID/); refuses({ N0_LEDGER_KEY: undefined }, /N0_LEDGER_KEY/);
   refuses({ N0_LEDGER_KEY: HEX }, /different/); refuses({ N0_LEDGER_DIR: "relative/dir" }, /absolute/); refuses({ N0_LEDGER_DIR: undefined }, /N0_LEDGER_DIR/);
+  // FINDFIX-N0-FINAL-REMEDIATION: ledger keyring and three independent locations, edge key and human verification are mandatory in production
+  refuses({ N0_CHECKPOINT_DIR: undefined }, /N0_CHECKPOINT_DIR/); refuses({ N0_CHECKPOINT_DIR: "/var/lib/findfix-n0/ledger" }, /different locations/); refuses({ N0_LEDGER_MIRROR_DIR: undefined }, /N0_LEDGER_MIRROR_DIR/);
+  refuses({ N0_LEDGER_MIRROR_DIR: "/srv/n0-checkpoint" }, /different locations/);
+  refuses({ N0_LEDGER_KEYS: "bad" }, /N0_LEDGER_KEYS/); refuses({ N0_LEDGER_KEYS: `LEDGER01=${HEX5},LEDGER02=${HEX}` }, /different/);
+  assert.deepEqual(Object.keys(n0Config({ ...good, N0_LEDGER_KEYS: `LEDGER01=${HEX3},LEDGER02=${HEX5}` }).ledger.keys), ["LEDGER01", "LEDGER02"]);
+  refuses({ N0_EDGE_KEY: undefined }, /N0_EDGE_KEY is required/); refuses({ N0_EDGE_KEY: "short" }, /N0_EDGE_KEY/); refuses({ N0_EDGE_KEY: HEX }, /different/);
+  refuses({ N0_TURNSTILE_SECRET: undefined }, /N0_TURNSTILE_SECRET is required/); refuses({ N0_TURNSTILE_SECRET: "x" }, /malformed/);
+  refuses({ N0_TURNSTILE_VERIFY_URL: "http://127.0.0.1:9999/verify" }, /refused in production/); refuses({ N0_TURNSTILE_HOSTNAME: "evil.example" }, /hostname/); refuses({ N0_TURNSTILE_MAX_AGE_SECONDS: "3600" }, /MAX_AGE/);
+  assert.deepEqual(n0Config(good).turnstile, { secret: good.N0_TURNSTILE_SECRET, hostname: "example.com", action: "waitlist_otp", maxAgeSeconds: 300, verifyUrl: null });
   refuses({ N0_RETENTION_DAYS: "30" }, /N0_RETENTION_STATUSES/); refuses({ N0_RETENTION_DAYS: "0", N0_RETENTION_STATUSES: "CLOSED" }, /N0_RETENTION_DAYS/); refuses({ N0_RETENTION_DAYS: "30", N0_RETENTION_STATUSES: "ALL" }, /N0_RETENTION_STATUSES/);
   refuses({ N0_MAINTENANCE_MINUTES: "0" }, /N0_MAINTENANCE_MINUTES/);
   assert.equal(n0Config(good).retention, null, "no retention period exists unless the owner sets one");
@@ -35,8 +44,10 @@ test("production configuration: valid example passes; every unsafe or missing se
   assert.equal(proxyEntry("loopback"), "loopback"); assert.equal(proxyEntry("10.0.0.0/8"), "10.0.0.0/8"); assert.throws(() => proxyEntry("10.0.0.0/8/9"));
 });
 test("outside production only explicit local synthetic settings are accepted", () => {
-  const dev = { ...good, NODE_ENV: "development", N0_PUBLIC_ORIGIN: "http://127.0.0.1:3300", N0_TRUSTED_PROXIES: undefined, FINDFIX_OTP_SANDBOX_FILE: ".local/otp.jsonl" };
-  const cfg = n0Config(dev); assert.equal(cfg.trustProxy, false); assert.equal(cfg.otp.mode, "sandbox");
+  const dev = { ...good, NODE_ENV: "development", N0_PUBLIC_ORIGIN: "http://127.0.0.1:3300", N0_TRUSTED_PROXIES: undefined, FINDFIX_OTP_SANDBOX_FILE: ".local/otp.jsonl", N0_EDGE_KEY: undefined, N0_TURNSTILE_SECRET: undefined, N0_LEDGER_MIRROR_DIR: undefined };
+  const cfg = n0Config(dev); assert.equal(cfg.trustProxy, false); assert.equal(cfg.otp.mode, "sandbox"); assert.equal(cfg.edgeKey, null); assert.equal(cfg.turnstile, null);
+  assert.equal(n0Config({ ...dev, N0_TURNSTILE_SECRET: "0x4AAAAAAA-synthetic-test-secret", N0_TURNSTILE_VERIFY_URL: "http://127.0.0.1:9999/verify" }).turnstile.verifyUrl, "http://127.0.0.1:9999/verify", "synthetic verification only outside production, only locally");
+  assert.throws(() => n0Config({ ...dev, N0_TURNSTILE_SECRET: "0x4AAAAAAA-synthetic-test-secret", N0_TURNSTILE_VERIFY_URL: "https://elsewhere.example/verify" }), /local test server/);
 });
 test("OTP provider configuration: nothing is registered without an https gateway, a key and the explicit Founder confirmation; reports problems without secrets", () => {
   otp.clear();

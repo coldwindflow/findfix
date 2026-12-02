@@ -11,7 +11,7 @@ async function recordPrivacyOp(c, op, ref, how) {
   if (!ledger) return;
   const r = ledger.append(op, ref, how);
   if ((await c.query("SELECT to_regclass('public.n0_state') AS t")).rows[0].t)
-    await c.query("INSERT INTO n0_state(key,value) VALUES('ledger_anchor',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()", [{ seq: r.seq, head: r.head }]);
+    await c.query("INSERT INTO n0_state(key,value) VALUES('ledger_anchor',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now() WHERE (n0_state.value->>'seq')::bigint < (EXCLUDED.value->>'seq')::bigint", [{ seq: r.seq, head: r.head }]);
 }
 const PII_NULLS = "display_name=NULL,contact_value=NULL,contact_hash=NULL,manage_token_hash=NULL,province=NULL,trade=NULL,source='{}',erased_at=now()";
 async function withdrawAdminConsents(client, entryId, via = "ADMIN") {

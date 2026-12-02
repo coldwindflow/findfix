@@ -5,6 +5,8 @@
 const express = require("express");
 const crypto = require("node:crypto");
 const { installPublicWaitlist } = require("./acquisition");
+const { edgeAuth } = require("./edge-auth");
+const { createTurnstile } = require("./turnstile");
 
 // Approved external surface (mirrored in the website allowlist and docs/N0_PREREGISTRATION.md).
 const PUBLIC_ROUTES = [["GET", "/api/public/waitlist/config"], ["POST", "/api/public/waitlist"], ["POST", "/api/public/waitlist/manage"]];
@@ -27,12 +29,19 @@ function createN0App(db, cfg, log = () => {}, deps = {}) {
     });
     if (req.path === "/healthz" && req.method === "GET") return state.ready ? res.json({ status: "ok" }) : res.status(503).json({ status: "not_ready" });
     if (!state.ready) return res.status(503).json({ error: "SERVICE_NOT_READY", request_id: id });
+    next();
+  });
+  // Trusted ingress (server/edge-auth.js): when an edge key is configured (required in production) every request must carry the edge signature; the signed visitor
+  // address replaces req.ip for rate limiting and human verification. Without a key (local development only) req.ip from the explicit trusted-proxy list is used.
+  if (cfg.edgeKey) app.use(edgeAuth(cfg.edgeKey));
+  app.use((req, res, next) => {
+    const id = res.locals.requestId;
     if (req.headers.host !== new URL(cfg.origin).host) return res.status(403).json({ error: "HOST_REJECTED", request_id: id });
     if (!["GET", "HEAD"].includes(req.method) && (req.headers.origin !== cfg.origin || !req.is("application/json"))) return res.status(403).json({ error: "ORIGIN_OR_CONTENT_TYPE_REJECTED", request_id: id });
     next();
   });
   app.use(express.json({ limit: "16kb", strict: true }));
-  installPublicWaitlist(app, db);
+  installPublicWaitlist(app, db, { humanCheck: deps.humanCheck || (cfg.turnstile ? createTurnstile(cfg.turnstile, { db }) : null) });
   app.use((req, res) => res.status(404).json({ error: "NOT_FOUND", request_id: res.locals.requestId }));
   app.use((err, req, res, next) => {
     let status = Number.isInteger(err.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
