@@ -1,5 +1,5 @@
 // Staging wrapper for the findfix.net edge (wrangler.staging.toml → staging.findfix.net). Production never uses this file.
-// The staging build is a preview build (draft legal pages visible, Turnstile TEST keys, synthetic data only), so the whole host is
+// The staging build is a preview build (draft legal pages visible, staging Turnstile widget, synthetic data only), so the whole host is
 // closed behind HTTP Basic authentication (secret STAGING_BASIC_AUTH = "user:password"). No secret → nothing is served (fail closed).
 // Every response is noindex and uncached. The Basic credentials are never forwarded to the N0 origin (index.js builds the upstream
 // header set from scratch).

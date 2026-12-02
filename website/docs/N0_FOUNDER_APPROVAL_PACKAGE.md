@@ -41,12 +41,13 @@
 ## 2b. รายการที่ Founder ต้องทำ (เรียงตามลำดับ; ขั้นตอนบน dashboard และค่าที่ต้องกรอกอยู่ใน `docs/N0_INFRASTRUCTURE.md`)
 | # | งาน | ที่ทำ | เวลา/ค่าใช้จ่าย |
 |---|---|---|---|
-| F1 | สร้าง Turnstile widget `FindFix N0 pre-registration` (findfix.net, Managed, ไม่ใช้ pre-clearance) ส่ง Site Key ให้เว็บ เก็บ Secret Key ในตัวจัดการรหัสผ่าน | §2 | 5 นาที · ฟรี |
+| F1 | สร้าง Turnstile widget 2 ตัว: `FindFix N0 pre-registration` (findfix.net) และ `FindFix N0 staging` (staging.findfix.net) ทั้งคู่ Managed ไม่ใช้ pre-clearance (test key ของ Cloudflare ใช้กับ origin ไม่ได้) ส่ง Site Key ให้เว็บ เก็บ Secret Key ในตัวจัดการรหัสผ่าน | §2 | 10 นาที · ฟรี |
 | F2 | เปิด Email Routing: contact@ / privacy@ → กล่องจดหมายของ Founder (D1) | §6 | 10 นาที · ฟรี |
 | F3 | สมัคร Brevo Free, ยืนยันโดเมน `mail.findfix.net` (DKIM/DMARC), สร้าง API key `findfix-otp-gateway` (D3) — หรือให้ token DNS แบบจำกัดสิทธิแก่เว็บเพื่อเพิ่ม record ให้ | §6 | 20 นาที · ฟรี |
 | F4 | อนุมัติโฮสต์ N0 (D4, ≈ €6/เดือน) แล้วสร้าง tunnel `findfix-n0` + Access service token `findfix-site-edge` | §4 | 30 นาที |
 | F5 | อนุญาต deploy staging (`staging.findfix.net` หลังรหัสผ่าน, ข้อมูลสังเคราะห์) + tunnel staging เพื่อทดสอบเส้นทาง Cloudflare จริง | §5 | ฟรี |
 | F6 | ตัดสินใจ D1, D2, D5–D8, D13 (ถ้อยคำ Turnstile ในประกาศ), D14 + ผู้ถือกุญแจ `N0_EDGE_KEY` | §2 ของเอกสารนี้ | — |
+| F8 | ยืนยันว่า tunnel `findfix-home` ที่มีอยู่ในบัญชีเป็นของใคร (Core ไม่มีบันทึก) — N0 จะไม่ใช้ตัวนี้ | — | 1 นาที |
 | F7 | D10 อนุญาตเก็บข้อมูลจริง (ขั้นสุดท้าย) แล้วทำตาม §9 ของ N0_INFRASTRUCTURE | §9 | — |
 
 ## 3. เปรียบเทียบผู้ให้บริการอีเมล OTP (ค้นข้อมูลเมื่อ 2026-12-02 จากแหล่งสาธารณะ; ราคาเปลี่ยนบ่อย ยืนยันที่หน้าราคาก่อนสมัคร)

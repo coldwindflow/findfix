@@ -36,7 +36,7 @@ Creating the widget through the API with the existing login was attempted. This 
    - The action `waitlist_otp` is sent by the website and needs no dashboard setting.
 8. **Before activation:** the privacy-notice clause on Turnstile (`docs/legal/N0_NOTICES_DRAFT.md`) must be approved (D13).
 
-Staging uses Cloudflare's documented test keys and needs no widget: site key `1x00000000000000000000AA` (always passes) and secret `1x0000000000000000000000000000000AA`.
+**Staging needs its own widget** (same steps): name `FindFix N0 staging`, hostname `staging.findfix.net` only, Managed. Cloudflare's test keys cannot be used: their siteverify answer reports hostname `example.com` with no action (checked 2026-12-02), and the origin requires an exact hostname + `waitlist_otp` match and accepts each token once (Core `server/turnstile.js`). Site key → `STAGING_TURNSTILE_SITE_KEY` for `node scripts/build-staging.mjs`; secret → staging origin `N0_TURNSTILE_SECRET`.
 
 ## 3. Secrets: who holds what
 | Secret | Where it lives | Created by | Command |
@@ -75,19 +75,23 @@ Staging uses Cloudflare's documented test keys and needs no widget: site key `1x
 
 **Origin environment (Core-owned, `NODE_ENV=production`):**
 - `N0_PUBLIC_ORIGIN=https://findfix.net`
-- `N0_LISTEN_HOST=127.0.0.1`
+- `N0_LISTEN_HOST=127.0.0.1`, `N0_LISTEN_PORT=<port used by the tunnel>`
+- `N0_TRUSTED_PROXIES=127.0.0.1` (cloudflared on the same host; `::1` if it connects over IPv6; never a wider range). Still required in production (Core `n0-config.js`); the rate-limit / Turnstile address is the signed `X-FindFix-Client-IP`
+- `N0_LEDGER_DIR`, `N0_CHECKPOINT_DIR`, `N0_LEDGER_MIRROR_DIR` on independent storage; `N0_LEDGER_KEYS`, `CONTEXT_SIGNING_KEY`, `TRACKING_LINK_KEY` — every secret distinct (the origin refuses duplicates)
 - `N0_EDGE_KEY` (§3), `N0_TURNSTILE_SECRET`, `N0_TURNSTILE_HOSTNAME=findfix.net`
 - `FINDFIX_OTP_EMAIL_GATEWAY_URL=https://otp.findfix.net/send`, `FINDFIX_OTP_EMAIL_API_KEY`
 - `FINDFIX_OTP_PROVIDER_CONFIRMED=true` (only after D3)
 - The database, ledger and identity variables come from Core `n0:provision` and `ledger-init`.
 
-**Staging origin:** a separate tunnel `findfix-n0-staging` → `n0-staging-origin.findfix.net`, its own service token, its own database and keys, synthetic data only, the OTP stub instead of a provider, and Turnstile test secret.
+**Staging origin:** a separate tunnel `findfix-n0-staging` → `n0-staging-origin.findfix.net`, its own service token, database and keys, synthetic data only. Core has no staging mode: run it with `NODE_ENV=production`, `N0_PUBLIC_ORIGIN=https://staging.findfix.net`, `N0_TURNSTILE_HOSTNAME=staging.findfix.net` and the staging widget secret. No OTP provider is configured and production mode refuses the OTP stub, so staging proves everything up to OTP delivery, which fails closed. An end-to-end staging OTP would need a new Core staging profile (Founder-approved Core task; Core is frozen during its independent review).
+
+**Tunnel `findfix-home`:** it already exists in the account and Core has no record of it. Founder: confirm who owns it. It is not touched or reused.
 
 ## 5. Isolated staging and real Cloudflare ingress verification
 Prepared, not deployed. Deploying needs Founder authorization; it creates the `staging.findfix.net` DNS record and certificate, free.
 - **Configuration:** `workers/site/wrangler.staging.toml`. It is a separate Worker, `findfix-site-staging`, and the production Worker is untouched.
 - **Code:** `workers/site/staging.js` gates the whole host behind Basic authentication (fails closed without the secret), redirects http → https before asking for credentials, and marks everything noindex and no-store. The credentials are never forwarded to the origin (unit-tested).
-- **Build:** `node scripts/build-staging.mjs` → `dist-staging`. It is a preview build with robots `Disallow: /`, the `X-Robots-Tag` header, and the Turnstile test key. Draft legal pages are visible, which is why the host is behind authentication.
+- **Build:** `STAGING_TURNSTILE_SITE_KEY=<staging site key> node scripts/build-staging.mjs` → `dist-staging`. It is a preview build with robots `Disallow: /` and the `X-Robots-Tag` header, and it refuses without the staging widget key. Draft legal pages are visible, which is why the host is behind authentication.
 - **Verification:** `tests/ingress-verify.mjs` runs over the public Internet with no personal data; the only POSTs are rejected before storage. It checks:
   - http → https;
   - staging without credentials → 401;
@@ -101,7 +105,7 @@ Prepared, not deployed. Deploying needs Founder authorization; it creates the `s
 ```powershell
 cd website
 node scripts/n0-secrets.mjs generate staging
-node scripts/build-staging.mjs
+$env:STAGING_TURNSTILE_SITE_KEY="<staging site key>"; node scripts/build-staging.mjs
 cd workers/site
 npx wrangler@4 deploy -c wrangler.staging.toml                      # proxy OFF; host answers 503 until the gate secret exists
 cd ../..; node scripts/n0-secrets.mjs put staging --confirm         # STAGING_BASIC_AUTH + staging N0_EDGE_KEY
@@ -110,7 +114,7 @@ npx wrangler@4 secret put ACCESS_CLIENT_ID -c wrangler.staging.toml   # staging 
 npx wrangler@4 secret put ACCESS_CLIENT_SECRET -c wrangler.staging.toml
 npx wrangler@4 deploy -c wrangler.staging.toml --var N0_ENABLED:true --var N0_UPSTREAM:https://n0-staging-origin.findfix.net
 cd ../..; node tests/ingress-verify.mjs https://staging.findfix.net --expect open --origin https://n0-staging-origin.findfix.net
-# full browser suite through the real edge (synthetic only; needs the staging origin's OTP stub outbox): see docs/INTEGRATION.md
+# the full browser suite with OTP stays local (tests/register.mjs against the unmodified origin); staging stops at OTP fail-closed
 cd workers/site; npx wrangler@4 delete --name findfix-site-staging   # teardown (removes the custom domain)
 ```
 
@@ -165,7 +169,7 @@ One-off costs that are not recurring: the independent security review (D8) and l
 **Activation**, in order. Each step needs every earlier one.
 1. Founder decisions D1–D8, D13 (widget plus notice wording) and D14. The cut-off date for real data is D10.
 2. Staging run (§5) passes against the dedicated staging origin.
-3. The origin goes live per `N0_RUNBOOK.md` §3 / Core runbook with collection **closed**, and `npm run n0:readiness` PASSES (Core).
+3. The origin goes live per `N0_RUNBOOK.md` §3 / Core runbook with collection **closed**, and `npm run n0:readiness` PASSES (Core). Create the ADMIN operator token now, so that emergency step 1 is available from the first minute.
 4. Record the rollback target: `cd website/workers/site && npx wrangler@4 deployments list`. Note the current informational version id (today `b1ddb173-bf16-4cc1-8edc-93565413a070`).
 5. Secrets:
    - `node scripts/n0-secrets.mjs generate production`, then hand over the key and match fingerprints with the origin.
@@ -184,7 +188,7 @@ One-off costs that are not recurring: the independent security review (D8) and l
 **Rollback (website):** `cd website/workers/site && npx wrangler@4 rollback <informational-version-id> -m "N0 rollback" -y`. This returns to the static-closed register page with no proxy in seconds. To roll forward again, deploy the n0 build.
 
 **Emergency shutdown**, fastest first. Each step alone stops new data.
-1. **Core:** close collection with the N0 admin CLI (`n0-admin`, per Core `docs/N0_HARDENING.md`). The site then shows "closed" with no deploy.
+1. **Core:** on the N0 host, `N0_ADMIN_TOKEN=<ADMIN operator token> node --env-file=.env.n0 scripts/n0-admin.js collection off`. It takes effect on the next request, with no restart, and is audited. It needs an ADMIN operator token created beforehand with `node --env-file=.env.n0 scripts/n0-provision.js operator <name> ADMIN`, plus `N0_ADMIN_DATABASE_URL`, `N0_DATABASE_NAME` and `N0_IDENTITY_ID` in `.env.n0`. Re-open with `collection on --confirm-founder-approval`. Last resort if the CLI is unusable (bypasses the operator audit): `UPDATE platform_settings SET value='false'::jsonb WHERE key='waitlist_collection_active'`. The site then shows "closed" with no deploy.
 2. **Edge:** the rollback command above. Alternatively `npm run deploy:site` with an informational build: no N0 vars → proxy off.
 3. **Origin:** on the N0 host, `sudo systemctl stop cloudflared`. Or in the dashboard: Zero Trust → Networks → Tunnels → `findfix-n0` → delete the public hostname.
 4. **OTP:** Brevo → SMTP & API → API keys → delete `findfix-otp-gateway`. Core then answers `OTP_DELIVERY_FAILED` and nothing is saved.

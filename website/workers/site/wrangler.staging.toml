@@ -4,7 +4,9 @@
 # - staging.findfix.net custom domain (Cloudflare creates the DNS record + certificate; nothing else in the zone changes). The account's
 #   workers.dev subdomain is deliberately NOT used (it is public and identifies the account owner).
 # - Basic-auth gate for the whole host (staging.js; secret STAGING_BASIC_AUTH), noindex, no-store.
-# - Static assets: the staging build in ../../dist-staging (node scripts/build-staging.mjs — preview build, Turnstile TEST site key).
+# - Static assets: the staging build in ../../dist-staging (node scripts/build-staging.mjs — preview build, REAL staging Turnstile widget).
+# - Staging origin (Core, NODE_ENV=production): N0_PUBLIC_ORIGIN=https://staging.findfix.net, N0_TURNSTILE_HOSTNAME=staging.findfix.net, no OTP
+#   provider → staging verifies everything up to OTP delivery, which fails closed (Core has no staging OTP sandbox in production mode).
 # - The N0 proxy stays OFF until N0_UPSTREAM is set to the STAGING origin (never the production origin) and N0_ENABLED = "true".
 #   Secrets (never in this file): STAGING_BASIC_AUTH, N0_EDGE_KEY (staging key ≠ production key), optional ACCESS_CLIENT_ID/SECRET.
 name = "findfix-site-staging"
