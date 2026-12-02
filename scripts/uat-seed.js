@@ -9,7 +9,7 @@ const { Client } = require("pg");
 const { seedMarketplace, PASSWORD, NET, png } = require("./lib/mp-fixture");
 
 const NAME = process.env.UAT_DB_NAME || "findfix_uat";
-if (!/^findfix_uat[a-z0-9_]*$/.test(NAME)) throw new Error("UAT_DB_NAME must be findfix_uat or findfix_uat_*");
+if (!/^findfix_(uat|staging)[a-z0-9_]*$/.test(NAME)) throw new Error("UAT_DB_NAME must be findfix_uat*, or findfix_staging* (scripts/staging.js seed)");
 process.env.PORT = process.env.UAT_SEED_PORT || "3285";
 process.env.APP_ORIGIN = `http://127.0.0.1:${process.env.PORT}`;
 for (const k of ["DATABASE_URL", "MIGRATION_DATABASE_URL"]) { const u = new URL(process.env[k]); u.pathname = "/" + NAME; process.env[k] = u.href; }

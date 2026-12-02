@@ -34,7 +34,16 @@
     "uat:start": "node --env-file=.env scripts/uat-start.js",
     "uat:flash": "node scripts/uat-flash.js",
     "n0:start": "node server/n0-main.js",
-    "n0:readiness": "node scripts/n0-readiness.js"
+    "n0:readiness": "node scripts/n0-readiness.js",
+    "staging:init": "node scripts/staging.js init",
+    "staging:migrate": "node --env-file=.env.staging scripts/staging.js migrate",
+    "staging:seed": "node --env-file=.env.staging scripts/staging.js seed",
+    "staging:start": "node --env-file=.env.staging server/main.js",
+    "staging:backup": "node --env-file=.env.staging scripts/staging.js backup",
+    "staging:status": "node --env-file=.env.staging scripts/staging.js status",
+    "staging:tunnel": "node scripts/staging.js tunnel",
+    "staging:pg-start": "node scripts/staging.js pg-start",
+    "staging:pg-stop": "node scripts/staging.js pg-stop"
   },
   "dependencies": {
     "@fontsource/noto-sans-thai": "5.2.8",

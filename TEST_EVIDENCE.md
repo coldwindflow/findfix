@@ -280,3 +280,16 @@ NOT RUN: Founder acceptance, independent review, real devices, real OTP/provider
 | UAT seed on `findfix_uat_m08` | `uat:setup` + `uat:seed` | PASS, no gaps |
 | Other browser journeys (m02, m03, m04, m07, mp001, mp003, r3, ui001, scheduling) | | NOT RUN in M08 (unaffected screens; last PASS at rc-001) |
 Screenshots: docs/evidence/m08 (desktop 1440x900, phone 390x844). Self-verification only; no independent approval is claimed.
+
+## FINDFIX-RC002 verification (2026-12-03) | Claude Code | Founder UAT PENDING | independent review REQUIRED
+Candidate: branch release/rc-002 (base M08 8466f16). Self-verification only.
+| Suite | Result |
+|---|---|
+| Browser: scheduling, m02, m03, m04, m07, mp001, mp003, r3 (73 screens x 5 widths), ui001, M01 E2E (browser-test.js) | PASS 10/10 |
+| Unit after the RC-002 changes | PASS 37/37 |
+| Affected integration: ops, security, security-remediation, release-hardening, recovery, restore-resume, corporate-portal, rc2-corporate-technician (new), m08-core-remediation, m08-lifecycle, workflow, migrations | PASS 52/52 |
+| Isolated (includes the staging metrics guard) | PASS 29/29 |
+| Browser m05 (corporate booking path) | PASS (34 audits, 0 issues) |
+| Before/after | proxied /api/metrics 200 → 404; corporate booking for a busy chosen technician 409 → 201 |
+| Staging install, smoke, verified backup, restore drill | PASS (docs/RC002_RELEASE_MANIFEST.md §5) |
+Not repeated (no change since M08): full integration 366, browser acc001/m06/m08. NOT RUN: the real Cloudflare tunnel and Access, real devices, screen reader, remote CI.

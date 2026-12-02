@@ -122,3 +122,5 @@ M08 (2026-12-02): read docs/M08_COMPLETION.md first. Resume in C:\Projects\FindF
 - tests: test/integration/m08-*.test.js, test/isolated/m08-staging.test.js, scripts/browser-m08-test.js.
 - uat-setup, uat-seed and uat-start accept UAT_DB_NAME=findfix_uat_* (the default stays findfix_uat).
 Reviewer focus: staging config and cookies, the staff-recorded confirmation rule (owner/admin/dispatcher only, customers without an app account only, evidence note enforced by the DB), and CRM import concurrency.
+
+RC-002 (2026-12-03): read docs/RC002_RELEASE_MANIFEST.md, then docs/STAGING_INSTALL.md. Staging lives in C:\Projects\FindFix-RC2. Secrets are in .env.staging and .local/staging (owner-only, ignored by git, never print them). Restart after a reboot: npm run staging:pg-start, then npm run staging:start, then npm run staging:tunnel (once the token file exists). Development stopped at the RC; the next step is the Founder's Cloudflare setup, then UAT.

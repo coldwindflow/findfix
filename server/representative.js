@@ -63,16 +63,28 @@ function installRepresentative(route, origin) {
       if (r.status !== "APPROVED") fail(409, "REQUEST_NOT_APPROVED");
       const items = [{ service_id: r.service_id, quantity: r.quantity }];
       const today = (await db.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].d;
-      let day = r.pref && r.pref > today ? r.pref : today, slot = null;
-      for (let i = 0; i < 21 && !slot; i++) {
+      let day = r.pref && r.pref > today ? r.pref : today, slot = null, job = null;
+      // A slot is offered when ANY technician is free; when staff choose a technician, that technician must be free too (RC-002 defect: the first team-wide
+      // slot was booked for the chosen technician and failed with CUSTOMER_SLOT_STALE). createBooking stays the single authority; a refused slot is rolled back.
+      for (let i = 0; i < 21 && !job; i++) {
         const d = new Date(Date.parse(day + "T00:00:00Z") + i * 86400000).toISOString().slice(0, 10);
         const av = await availabilityFor(db, ctx, { mode: "scheduled", date: d, items, site_id: r.site_id });
-        if (av.slots.length) slot = { date: d, minute: av.slots[0].minute };
+        for (const s of av.slots) {
+          const body = { date: d, minute: s.minute, site_id: r.site_id, customer_id: r.customer_id, items, agreement_id: r.agreement_id, representative_id: r.representative_id, technician_id: req.body.technician_id };
+          await db.query("SAVEPOINT corporate_slot");
+          try {
+            const extra = await require("./agreements").bookingExtra(db, ctx, body, { approvedUpToSatang: r.estimated_price_satang });
+            job = await createBooking(db, ctx, body, extra);
+            await db.query("RELEASE SAVEPOINT corporate_slot");
+            slot = { date: d, minute: s.minute };
+            break;
+          } catch (e) {
+            await db.query("ROLLBACK TO SAVEPOINT corporate_slot");
+            if (!(req.body.technician_id && e.code === "CUSTOMER_SLOT_STALE")) throw e;
+          }
+        }
       }
-      if (!slot) fail(409, "NO_AVAILABILITY");
-      const body = { date: slot.date, minute: slot.minute, site_id: r.site_id, customer_id: r.customer_id, items, agreement_id: r.agreement_id, representative_id: r.representative_id, technician_id: req.body.technician_id };
-      const extra = await require("./agreements").bookingExtra(db, ctx, body, { approvedUpToSatang: r.estimated_price_satang });
-      const job = await createBooking(db, ctx, body, extra);
+      if (!job) fail(409, "NO_AVAILABILITY");
       await db.query("UPDATE corporate_requests SET status='SCHEDULED',job_id=$3,version=version+1 WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, r.id, job.id]);
       await audit(db, ctx, "corporate_request.scheduled", r.id, { job_id: job.id });
       return { job_id: job.id, date: slot.date, minute: slot.minute, price_satang: job.price_satang };

@@ -63,6 +63,10 @@ test("staging app: Secure session cookie, noindex, HSTS, robots, origin/host enf
     const out = await call("POST", "/api/logout", {}, { Origin: "https://staging.example.test", Cookie: sid, "X-CSRF-Token": csrf });
     assert.ok([200, 201, 204].includes(out.status), out.text);
     assert.match([].concat(out.headers["set-cookie"])[0], /; Secure;.*Max-Age=0$/);
+    // RC-002: metrics stay unreachable through the proxy/tunnel (forwarded requests also arrive from loopback); a same-host scraper still reads them.
+    for (const h of [{ "X-Forwarded-For": "198.51.100.7" }, { "Cf-Connecting-Ip": "198.51.100.7" }, { Forwarded: "for=198.51.100.7" }, { "X-Real-Ip": "198.51.100.7" }])
+      assert.equal((await call("GET", "/api/metrics", undefined, h)).status, 404, JSON.stringify(h));
+    assert.equal((await call("GET", "/api/metrics")).status, 200);
     // Rate-limit identity: X-Forwarded-For is honoured only because the peer is loopback (trust proxy "loopback"); each forwarded client has its own bucket.
     const app = createApp(db, settings);
     assert.equal(app.get("trust proxy fn")("127.0.0.1", 0), true);
