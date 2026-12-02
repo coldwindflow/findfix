@@ -3,13 +3,17 @@
 // the gateway can send only the exact OTP template, refuses everything else, and never echoes the recipient or the code.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import site, { proxyN0, ROUTES } from '../workers/site/index.js';
+import site, { proxyN0, ROUTES, edgeSignature } from '../workers/site/index.js';
+import { createHmac } from 'node:crypto';
 import { handle, safeEqual, SUBJECT, PROVIDERS } from '../workers/otp-gateway/index.js';
 import { publicApiAllowlist } from '../src/config/integration.mjs';
 
 const ASSETS = { fetch: async (r) => new Response(`asset:${new URL(r.url).pathname}`, { status: new URL(r.url).pathname.startsWith('/api/') ? 404 : 200 }) };
 const req = (path, init = {}) => new Request('https://findfix.net' + path, { headers: { 'CF-Connecting-IP': '203.0.113.9', ...(init.headers ?? {}) }, ...init, headers: { 'CF-Connecting-IP': '203.0.113.9', ...(init.headers ?? {}) } });
-const ON = { ASSETS, N0_UPSTREAM: 'https://n0-origin.findfix.net', N0_ENABLED: 'true' };
+const EDGE_KEY = 'ab'.repeat(32);
+const ON = { ASSETS, N0_UPSTREAM: 'https://n0-origin.findfix.net', N0_ENABLED: 'true', N0_EDGE_KEY: EDGE_KEY };
+// Core c01defd server/edge-auth.js edgeSignature, re-stated with node:crypto (the integration run proves it against the real origin)
+const coreSig = (key, ts, method, url, ip) => createHmac('sha256', Buffer.from(key, 'hex')).update(`${ts}|${method}|${url}|${ip}`).digest('hex');
 const json = { 'Content-Type': 'application/json' };
 
 test('site Worker: route list equals the website allowlist (one source of truth)', () => {
@@ -31,14 +35,17 @@ test('site Worker: http → https keeps path and query', async () => {
 test('site Worker: proxy ON forwards exactly the three routes with a controlled header set', async () => {
   const seen = [];
   const f = async (url, init) => { seen.push({ url, init }); return new Response('{"challenge_id":"x"}', { status: 202, headers: { 'Content-Type': 'application/json', 'Set-Cookie': 'evil=1', 'X-Request-Id': 'abc', Server: 'edge', 'Retry-After': '30' } }); };
-  const r = await proxyN0(req('/api/public/waitlist', { method: 'POST', headers: { ...json, Cookie: 'a=b', Authorization: 'Bearer secret', 'X-Forwarded-For': '6.6.6.6', Host: 'evil.example' }, body: '{"kind":"TECHNICIAN"}' }), ON, f);
+  const r = await proxyN0(req('/api/public/waitlist', { method: 'POST', headers: { ...json, Cookie: 'a=b', Authorization: 'Bearer secret', 'X-Forwarded-For': '6.6.6.6', Host: 'evil.example', 'X-FindFix-Client-IP': '6.6.6.6', 'X-FindFix-Edge-Ts': '1', 'X-FindFix-Edge-Sig': 'f'.repeat(64) }, body: '{"kind":"TECHNICIAN"}' }), ON, f);
   assert.equal(r.status, 202);
   assert.equal(r.headers.get('set-cookie'), null); assert.equal(r.headers.get('server'), null);
   assert.equal(r.headers.get('x-request-id'), 'abc'); assert.equal(r.headers.get('retry-after'), '30'); assert.equal(r.headers.get('cache-control'), 'no-store');
   const { url, init } = seen[0];
   assert.equal(url, 'https://n0-origin.findfix.net/api/public/waitlist'); assert.equal(init.method, 'POST');
-  assert.deepEqual(Object.keys(init.headers).sort(), ['Accept', 'Content-Type', 'Origin', 'X-Forwarded-For', 'X-Forwarded-Proto']);
-  assert.equal(init.headers.Origin, 'https://findfix.net'); assert.equal(init.headers['X-Forwarded-For'], '203.0.113.9', 'client-supplied X-Forwarded-For is never forwarded');
+  assert.deepEqual(Object.keys(init.headers).sort(), ['Accept', 'Content-Type', 'Origin', 'X-FindFix-Client-IP', 'X-FindFix-Edge-Sig', 'X-FindFix-Edge-Ts']);
+  assert.equal(init.headers.Origin, 'https://findfix.net');
+  assert.equal(init.headers['X-FindFix-Client-IP'], '203.0.113.9', 'the signed address is CF-Connecting-IP, never a browser-supplied value');
+  assert.ok(Math.abs(Number(init.headers['X-FindFix-Edge-Ts']) - Date.now() / 1000) < 5, 'fresh timestamp, not the forged one');
+  assert.equal(init.headers['X-FindFix-Edge-Sig'], coreSig(EDGE_KEY, init.headers['X-FindFix-Edge-Ts'], 'POST', '/api/public/waitlist', '203.0.113.9'), 'signature equals the Core formula');
   const g = await proxyN0(req('/api/public/waitlist/config'), ON, f); assert.equal(g.status, 202); assert.equal(seen[1].init.method, 'GET');
   assert.equal(seen[1].init.body, undefined);
 });
@@ -51,6 +58,13 @@ test('site Worker: proxy ON still refuses everything outside the allowlist', asy
     if (p.startsWith('/api/')) assert.equal((await site.fetch(q(), { ...ON })).status, 404, `${m} ${p}`); // answered by the assets (the real build has no such file)
   }
   assert.equal(await proxyN0(req('/api/health'), ON, f), null); assert.equal(calls, 0, 'no upstream call for non-allowlisted requests');
+});
+
+test('site Worker: edge signature matches the Core reference for every route; no key → nothing forwarded', async () => {
+  for (const [m, p] of publicApiAllowlist) assert.equal(await edgeSignature(EDGE_KEY, '1767225600', m, p, '2001:db8::7'), coreSig(EDGE_KEY, '1767225600', m, p, '2001:db8::7'), `${m} ${p}`);
+  let calls = 0; const f0 = async () => { calls++; return new Response('{}'); };
+  for (const bad of [undefined, '', 'short', 'g'.repeat(64)]) assert.equal((await proxyN0(req('/api/public/waitlist/config'), { ...ON, N0_EDGE_KEY: bad }, f0)).status, 503, String(bad));
+  assert.equal(calls, 0, 'an unsigned request is never sent');
 });
 
 test('site Worker: proxy ON fails closed (payload, type, client address, upstream)', async () => {

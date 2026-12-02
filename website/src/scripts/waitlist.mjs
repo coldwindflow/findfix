@@ -83,6 +83,7 @@ export function buildPayload(f, cfg, extra = {}) {
   const trade = String(f.trade ?? '').trim(); if (trade) body.trade = trade;
   if (f.marketing === true && cfg.marketing_notice) { body.consent_marketing = true; body.marketing_notice_version = cfg.marketing_notice.version; }
   if (extra.ref) body.ref = extra.ref;
+  if (extra.turnstileToken) body.turnstile_token = extra.turnstileToken; // single-use; only on the code request (Core ignores it with challenge_id)
   return body;
 }
 
@@ -110,6 +111,11 @@ export function errorInfo(status, code, retryAfter) {
   if (code === 'INVALID_CODE') return { action: 'code', code, message: 'รหัสยืนยันไม่ถูกต้องหรือหมดอายุ ตรวจสอบรหัสอีกครั้ง หรือขอรหัสใหม่' };
   if (code === 'CONSENT_REQUIRED') return { action: 'fix', code, message: 'กรุณายอมรับประกาศความเป็นส่วนตัวก่อนลงทะเบียน' };
   if (code === 'INVALID_WAITLIST_ENTRY') return { action: 'fix', code, message: 'ข้อมูลบางช่องไม่ถูกต้อง ตรวจสอบประเภทผู้ลงทะเบียนและช่องทางติดต่ออีกครั้ง' };
+  if (code === 'HUMAN_CHECK_REQUIRED') return { action: 'human', code, message: 'กรุณายืนยันว่าคุณไม่ใช่โปรแกรมอัตโนมัติก่อนขอรหัส ข้อมูลของคุณยังไม่ถูกบันทึก' };
+  if (code === 'HUMAN_CHECK_FAILED') return { action: 'human', code, message: 'การยืนยันว่าไม่ใช่โปรแกรมอัตโนมัติไม่ผ่าน กรุณายืนยันอีกครั้ง ข้อมูลของคุณยังไม่ถูกบันทึก' };
+  if (code === 'HUMAN_CHECK_EXPIRED') return { action: 'human', code, message: 'การยืนยันหมดอายุแล้ว กรุณายืนยันอีกครั้ง ข้อมูลของคุณยังไม่ถูกบันทึก' };
+  if (code === 'HUMAN_CHECK_REPLAYED') return { action: 'human', code, message: 'การยืนยันนี้ถูกใช้ไปแล้ว กรุณายืนยันอีกครั้ง ข้อมูลของคุณยังไม่ถูกบันทึก' };
+  if (code === 'HUMAN_CHECK_UNAVAILABLE') return { action: 'retry', code, message: 'ระบบตรวจสอบโปรแกรมอัตโนมัติไม่พร้อมชั่วคราว ข้อมูลของคุณยังไม่ถูกบันทึก ลองอีกครั้งในอีกสักครู่' };
   if (code === 'CONTACT_KIND_NOT_SUPPORTED') return { action: 'fix', code, field: 'contact', message: 'ตอนนี้ยืนยันตัวตนได้ทางอีเมลเท่านั้น กรุณากรอกอีเมลแทนเบอร์โทรศัพท์' };
   if (code === 'OTP_DELIVERY_FAILED') return { action: 'retry', code, message: 'ส่งรหัสยืนยันไม่สำเร็จ ข้อมูลของคุณยังไม่ถูกบันทึก ลองอีกครั้งในอีกสักครู่' };
   if (code === 'OTP_CAPACITY_REACHED') return { action: 'wait', code, message: `วันนี้มีผู้ขอรหัสยืนยันจำนวนมาก ข้อมูลของคุณยังไม่ถูกบันทึก กรุณาลองใหม่ในอีก ${waitText(retryAfter)}` };

@@ -23,7 +23,14 @@ const apiPost = (page, path, body) => page.evaluate(async ([p, b]) => { const r 
 const shot = (page, name) => page.screenshot({ path: new URL(name + '.png', shots).pathname.replace(/^\/([A-Za-z]:)/, '$1'), fullPage: true });
 
 const browser = await chromium.launch();
-const ctxFor = (w, h, extra = {}) => browser.newContext({ viewport: { width: w, height: h }, locale: 'th-TH', ...extra });
+// Synthetic Turnstile widget served in place of challenges.cloudflare.com (only used when the build carries a site key). It renders a button that
+// yields the token in window.__nextTurnstileToken (or a fresh synthetic-pass-* token); the REAL origin then verifies it against the synthetic siteverify.
+const TURNSTILE_STUB = "window.turnstile={render(sel,o){const el=document.querySelector(sel);const b=document.createElement('button');b.type='button';b.dataset.tsSynthetic='';b.textContent='ยืนยันตัวตน (synthetic)';b.onclick=()=>{const t=window.__nextTurnstileToken||('synthetic-pass-'+Math.random().toString(36).slice(2)+Date.now());window.__nextTurnstileToken=null;b.textContent='ยืนยันแล้ว (synthetic)';o.callback(t);};el.append(b);return 'w1';},reset(){const b=document.querySelector('[data-ts-synthetic]');if(b)b.textContent='ยืนยันตัวตน (synthetic)';},getResponse(){return null;}};";
+const ctxFor = async (w, h, extra = {}) => { const c = await browser.newContext({ viewport: { width: w, height: h }, locale: 'th-TH', ...extra }); await c.route('https://challenges.cloudflare.com/**', (r) => r.fulfill({ contentType: 'text/javascript', body: TURNSTILE_STUB })); return c; };
+const humanOn = async (page) => (await page.locator('[data-turnstile]').count()) > 0;
+const human = async (page, token) => { if (!(await humanOn(page))) return; if (token) await page.evaluate((x) => { window.__nextTurnstileToken = x; }, token); const b = page.locator('[data-ts-synthetic]'); await b.waitFor(); await b.click(); };
+const submit = async (page, token) => { await human(page, token); await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click(); };
+const passToken = () => 'synthetic-pass-' + randomInt(1e9, 9e9) + Date.now();
 const axe = async (page, label) => { const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze(); ok(r.violations.length === 0, 'axe ' + label + ': ' + (r.violations.map((v) => v.id).join(',') || '0 violations')); };
 const visiblePanel = (page) => page.locator('#reg').getAttribute('data-state');
 
@@ -85,13 +92,13 @@ try {
     ok(await page.locator('input[value="TECHNICIAN"]').isChecked(), 'type=technician preselects the applicant type');
     ok(await page.locator('[data-variant]').isVisible(), 'founding variant is shown');
     ok((await page.locator('[data-notice="processing"]').textContent()).includes('ข้อความสังเคราะห์'), 'privacy notice text comes from the API');
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     ok((await page.locator('[data-err]:visible').count()) >= 3, 'empty submit shows field errors and sends nothing');
     await shot(page, 'desktop-validation');
     await axe(page, 'form with errors');
     await fillForm(page, { contact: c1, marketing: true });
     let posts = 0; page.on('request', (r) => r.method() === 'POST' && posts++);
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     await page.locator('[data-panel="otp"]').waitFor({ state: 'visible' });
     await shot(page, 'desktop-otp');
     await axe(page, 'code step');
@@ -123,14 +130,14 @@ try {
     await fillForm(page, { kind: 'BUSINESS', name: 'ร้านสังเคราะห์', contact: '  ' + c1.toUpperCase() + ' ' });
     // Core 60227ec: a second code request for the same contact within N0_OTP_CONTACT_GAP_SECONDS (default 30 s) → 429 + Retry-After.
     const first = page.waitForResponse((r) => r.url().endsWith('/api/public/waitlist') && r.request().method() === 'POST');
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     const resp = await first;
     if (resp.status() === 429) {
       const wait = Number(resp.headers()['retry-after'] || 0);
       await page.locator('[data-error-summary]').filter({ hasText: 'กรุณารอ' }).waitFor();
       ok(wait > 0 && wait <= 60 && /กรุณารอ \d+ วินาที/.test(await page.locator('[data-error-summary]').textContent()) && (await visiblePanel(page)) === 'form', `per-contact cool-down: 429 with Retry-After ${wait}s, the form states the wait and keeps the data`);
       await page.waitForTimeout((wait + 1) * 1000);
-      await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+      await submit(page);
     }
     await confirmOtp(page, c1);
     await page.locator('[data-panel="existing"]').waitFor({ state: 'visible' });
@@ -150,7 +157,7 @@ try {
     await page.locator('#reg-form').waitFor({ state: 'visible' });
     await shot(page, 'mobile-form');
     await fillForm(page, { kind: 'BUSINESS', name: 'บริษัท สังเคราะห์ เซอร์วิส', contact: c2, trade: 'ไฟฟ้า' });
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     await shot(page, 'mobile-otp');
     await confirmOtp(page, c2);
     await page.locator('[data-panel="done"]').waitFor({ state: 'visible' });
@@ -174,7 +181,7 @@ try {
     const c3 = email('net');
     await fillForm(page, { contact: c3 });
     await page.route('**/api/public/waitlist', (r) => r.abort());
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     await page.locator('[data-error-summary]').waitFor({ state: 'visible' });
     ok((await page.locator('[data-error-summary]').textContent()).includes('ยังไม่ถูกบันทึก'), 'network failure says the data was not saved');
     ok((await visiblePanel(page)) === 'form' && (await page.locator('#f-contact').inputValue()) === c3, 'form keeps the data for retry');
@@ -190,7 +197,7 @@ try {
     await page.locator('#reg-form').waitFor({ state: 'visible' });
     await fillForm(page, { contact: email('bump') });
     setState('bump');
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     await page.locator('[data-error-summary]').waitFor({ state: 'visible' });
     ok((await page.locator('[data-error-summary]').textContent()).includes('ประกาศความเป็นส่วนตัวมีการปรับปรุง'), 'NOTICE_OUTDATED → asks to re-read and consent again');
     ok(!(await page.locator('input[name="consent"]').isChecked()), 'consent box is cleared for the new notice');
@@ -236,9 +243,9 @@ try {
     ok(JSON.stringify(shown) === JSON.stringify(cfg.applicant_kinds), 'form offers exactly the kinds the backend lists: ' + shown.join(','));
     ok((await page.locator('#f-contact').getAttribute('type')) === 'email' && (await page.locator('[data-contact-label]').textContent()) === 'อีเมล', 'contact field is e-mail only');
     await fillForm(page, { kind: 'CONSUMER', name: 'คุณสังเคราะห์', contact: phone() });
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     ok((await page.locator('#err-contact').textContent()).includes('อีเมลเท่านั้น'), 'phone number refused in the form with an e-mail-only explanation');
-    const direct = await apiPost(page, '/api/public/waitlist', { kind: 'CONSUMER', name: 'x', contact: phone(), consent_processing: true, notice_version: cfg.processing_notice.version, website: '' });
+    const direct = await apiPost(page, '/api/public/waitlist', { kind: 'CONSUMER', name: 'x', contact: phone(), consent_processing: true, notice_version: cfg.processing_notice.version, website: '', turnstile_token: passToken() });
     ok(direct.status === 400 && direct.data.error === 'CONTACT_KIND_NOT_SUPPORTED' && /^[0-9a-f-]{36}$/.test(direct.data.request_id), 'API: phone → 400 CONTACT_KIND_NOT_SUPPORTED with request_id');
     await shot(page, 'mobile-email-only');
     for (const [kind, name, label] of [['CORPORATE_CUSTOMER', 'บริษัท อาคารสังเคราะห์ จำกัด', 'ชื่อองค์กร'], ['CONSUMER', 'คุณสังเคราะห์', 'ชื่อหรือชื่อเล่น']]) {
@@ -248,7 +255,7 @@ try {
       ok((await page.locator('label[for="f-name"]').textContent()) === label, `${kind}: name label "${label}"`);
       const c = email(kind.toLowerCase());
       await fillForm(page, { kind, name, contact: c, trade: 'ซ่อมบำรุงทั่วไป' });
-      await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+      await submit(page);
       await confirmOtp(page, c);
       await page.locator('[data-panel="done"]').waitFor({ state: 'visible' });
       const mc = (await page.locator('[data-manage]').textContent()).trim();
@@ -272,7 +279,7 @@ try {
       await page.goto(base + '/register'); await page.locator('#reg-form').waitFor({ state: 'visible' });
       const c = email('life-' + kind.toLowerCase().slice(0, 4));
       await fillForm(page, { kind, name: 'สังเคราะห์ ' + kind, contact: c, marketing: true });
-      await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+      await submit(page);
       await confirmOtp(page, c);
       await page.locator('[data-panel="done"]').waitFor({ state: 'visible' });
       const mc = (await page.locator('[data-manage]').textContent()).trim();
@@ -295,14 +302,14 @@ try {
     const c = email('fail');
     await fillForm(page, { contact: c });
     gatewayFails(true);
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     await page.locator('[data-error-summary]').filter({ hasText: 'ส่งรหัสยืนยันไม่สำเร็จ' }).waitFor();
     const msg = await page.locator('[data-error-summary]').textContent();
     ok(msg.includes('ยังไม่ถูกบันทึก') && /รหัสอ้างอิง [0-9a-f]{8}/.test(msg), 'OTP_DELIVERY_FAILED: "not saved" + request reference: ' + msg);
     ok((await visiblePanel(page)) === 'form' && !latestCodeFor(c), 'no code step and no code delivered');
     await shot(page, 'desktop-otp-delivery-failed');
     gatewayFails(false);
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     await page.locator('[data-panel="otp"]').waitFor({ state: 'visible' });
     ok(Boolean(latestCodeFor(c)), 'retry after the gateway recovers sends a code');
 
@@ -324,16 +331,80 @@ try {
     await page.locator('#reg-form').waitFor({ state: 'visible' });
     const v = (await page.evaluate(async () => (await fetch('/api/public/waitlist/config')).json())).processing_notice.version;
     let last;
-    for (let i = 0; i < 25 && last?.status !== 429; i++) last = await apiPost(page, '/api/public/waitlist', { kind: 'TECHNICIAN', name: 'x', contact: email('rl'), consent_processing: true, notice_version: v, website: '' });
+    for (let i = 0; i < 25 && last?.status !== 429; i++) last = await apiPost(page, '/api/public/waitlist', { kind: 'TECHNICIAN', name: 'x', contact: email('rl'), consent_processing: true, notice_version: v, website: '', turnstile_token: passToken() });
     ok(last.status === 429 && Number(last.retryAfter) > 0 && last.data.request_id, `429 TOO_MANY_REQUESTS with Retry-After ${last.retryAfter}s and request_id (per-IP limit)`);
     await fillForm(page, { contact: email('rl-ui') });
-    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    await submit(page);
     await page.locator('[data-error-summary]').filter({ hasText: 'กรุณารอ' }).waitFor();
     ok(/กรุณารอ \d+ (วินาที|นาที|ชั่วโมง)/.test(await page.locator('[data-error-summary]').textContent()), 'UI states the wait time from Retry-After');
     await shot(page, 'desktop-rate-limited');
     await ctx.close();
     setState('open'); // clears synthetic counters
   }
+
+  // N7. Human check before OTP (Core c01defd §12) — only when the build has a Turnstile site key and the origin a synthetic siteverify.
+  if (process.env.TURNSTILE_SYNTHETIC === '1') {
+    console.log('N0: Turnstile before OTP');
+    setState('open');
+    const ctx = await ctxFor(1280, 900); const page = await ctx.newPage();
+    await page.goto(base + '/register'); await page.locator('#reg-form').waitFor({ state: 'visible' });
+    ok(await humanOn(page), 'Turnstile widget is shown with the form (loaded only after the backend reported "open")');
+    let posts = 0; page.on('request', (r) => r.method() === 'POST' && posts++);
+    const c0 = email('ts-none'); await fillForm(page, { contact: c0 });
+    await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+    ok((await page.locator('#err-human').textContent()).includes('ยืนยันว่าคุณไม่ใช่โปรแกรมอัตโนมัติ') && posts === 0, 'without the human check nothing is sent');
+    for (const [prefix, code, text] of [['synthetic-fail-', 'HUMAN_CHECK_FAILED', 'ไม่ผ่าน'], ['synthetic-expired-', 'HUMAN_CHECK_EXPIRED', 'หมดอายุ'], ['synthetic-host-', 'HUMAN_CHECK_FAILED', 'ไม่ผ่าน']]) {
+      const c = email('ts-' + prefix.split('-')[1]);
+      await page.locator('#f-contact').fill(c);
+      const resp = page.waitForResponse((r) => r.url().endsWith('/api/public/waitlist') && r.request().method() === 'POST');
+      await submit(page, prefix + randomInt(1e9, 9e9));
+      const r = await resp; const body = await r.json();
+      await page.locator('#err-human').filter({ hasText: text }).waitFor();
+      ok(r.status() === 403 && body.error === code && !latestCodeFor(c) && (await visiblePanel(page)) === 'form', `${prefix}* → 403 ${code}, message shown, no code sent, form kept`);
+    }
+    {
+      const c = email('ts-down'); await page.locator('#f-contact').fill(c);
+      const resp = page.waitForResponse((r) => r.url().endsWith('/api/public/waitlist') && r.request().method() === 'POST');
+      await submit(page, 'synthetic-down-' + randomInt(1e9, 9e9));
+      const r = await resp;
+      await page.locator('[data-error-summary]').filter({ hasText: 'ไม่พร้อมชั่วคราว' }).waitFor();
+      ok(r.status() === 503 && (await r.json()).error === 'HUMAN_CHECK_UNAVAILABLE' && !latestCodeFor(c), 'verification service down → 503 HUMAN_CHECK_UNAVAILABLE (fail closed), no code sent');
+      await shot(page, 'desktop-human-check-unavailable');
+    }
+    const v = (await page.evaluate(async () => (await fetch('/api/public/waitlist/config')).json())).processing_notice.version;
+    const base0 = { kind: 'TECHNICIAN', name: 'x', consent_processing: true, notice_version: v, website: '' };
+    const none = await apiPost(page, '/api/public/waitlist', { ...base0, contact: email('ts-missing') });
+    ok(none.status === 403 && none.data.error === 'HUMAN_CHECK_REQUIRED', 'API without a token → 403 HUMAN_CHECK_REQUIRED');
+    const tok = passToken();
+    const first = await apiPost(page, '/api/public/waitlist', { ...base0, contact: email('ts-replay-a'), turnstile_token: tok });
+    const again = await apiPost(page, '/api/public/waitlist', { ...base0, contact: email('ts-replay-b'), turnstile_token: tok });
+    ok(first.status === 202 && again.status === 403 && again.data.error === 'HUMAN_CHECK_REPLAYED', 'a token works once; reuse → 403 HUMAN_CHECK_REPLAYED');
+    await ctx.close();
+    setState('open');
+  } else console.log('N0: Turnstile section skipped (TURNSTILE_SYNTHETIC not set)');
+
+  // N8. Trusted ingress (Core c01defd §12): the origin accepts only requests signed by the edge.
+  if (process.env.FINDFIX_EDGE_KEY && process.env.N0_ORIGIN) {
+    console.log('N0: signed trusted ingress');
+    const { createHmac } = await import('node:crypto');
+    const http = await import('node:http');
+    const key = process.env.FINDFIX_EDGE_KEY, origin = new URL(process.env.N0_ORIGIN), site = new URL(base);
+    const sig = (ts, m, p, ip) => createHmac('sha256', Buffer.from(key, 'hex')).update(`${ts}|${m}|${p}|${ip}`).digest('hex');
+    const raw = (path, headers) => new Promise((resolve) => { const q = http.request({ host: origin.hostname, port: origin.port, path, method: 'GET', headers: { host: site.host, accept: 'application/json', ...headers } }, (r) => { let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => { let j = {}; try { j = JSON.parse(b); } catch {} resolve({ status: r.statusCode, data: j }); }); }); q.on('error', () => resolve({ status: 0, data: {} })); q.end(); });
+    const P = '/api/public/waitlist/config', now = () => String(Math.floor(Date.now() / 1000));
+    const unsigned = await raw(P, {});
+    ok(unsigned.status === 401 && unsigned.data.error === 'EDGE_AUTH_REQUIRED', 'origin direct, unsigned → 401 EDGE_AUTH_REQUIRED');
+    const forged = await raw(P, { 'x-forwarded-for': '198.51.100.1', 'cf-connecting-ip': '198.51.100.1', 'x-findfix-client-ip': '198.51.100.1' });
+    ok(forged.status === 401, 'origin direct with forged X-Forwarded-For / CF-Connecting-IP / X-FindFix-Client-IP → 401');
+    const t0 = now();
+    ok((await raw(P, { 'x-findfix-client-ip': '198.51.100.7', 'x-findfix-edge-ts': t0, 'x-findfix-edge-sig': sig(t0, 'GET', P, '198.51.100.7') })).status === 200, 'origin direct with a correct edge signature → 200 (website formula = Core formula)');
+    const old = String(Math.floor(Date.now() / 1000) - 120);
+    ok((await raw(P, { 'x-findfix-client-ip': '198.51.100.7', 'x-findfix-edge-ts': old, 'x-findfix-edge-sig': sig(old, 'GET', P, '198.51.100.7') })).status === 401, 'signature older than 60 s → 401');
+    ok((await raw(P, { 'x-findfix-client-ip': '198.51.100.8', 'x-findfix-edge-ts': t0, 'x-findfix-edge-sig': sig(t0, 'GET', P, '198.51.100.7') })).status === 401, 'address not the one signed → 401');
+    ok((await raw(P, { 'x-findfix-client-ip': '198.51.100.7', 'x-findfix-edge-ts': t0, 'x-findfix-edge-sig': sig(t0, 'GET', '/api/public/waitlist/manage', '198.51.100.7') })).status === 401, 'signature for another path → 401');
+    const viaProxy = await fetch(base + P, { headers: { 'X-FindFix-Client-IP': '198.51.100.9', 'X-FindFix-Edge-Ts': '1', 'X-FindFix-Edge-Sig': 'f'.repeat(64) } });
+    ok(viaProxy.status === 200, 'through the website edge, browser-supplied X-FindFix-* headers are replaced by the edge signature → 200');
+  } else console.log('N0: trusted-ingress section skipped (FINDFIX_EDGE_KEY / N0_ORIGIN not set)');
 
   // 9. N0 exposure: only the allowlisted public routes answer through the website origin.
   console.log('exposure (Phase G)');

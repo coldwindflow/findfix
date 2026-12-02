@@ -5,10 +5,18 @@
 //     Enabled only when BOTH N0_UPSTREAM (https origin of the N0 edge, e.g. a dedicated Cloudflare Tunnel hostname whose ingress
 //     sets httpHostHeader to findfix.net) and N0_ENABLED="true" are configured — a deliberate, separate deployment step that
 //     requires the N0 release profile and Founder authorization (docs/N0_RUNBOOK.md). Nothing here stores or logs request data.
+//     Every forwarded request is signed (secret N0_EDGE_KEY, Core docs/N0_PREREGISTRATION.md §12); without the key nothing is forwarded.
 //  3. Everything else: the production build in ../../dist.
 export const ROUTES = new Map([['/api/public/waitlist/config', 'GET'], ['/api/public/waitlist', 'POST'], ['/api/public/waitlist/manage', 'POST']]);
 const MAX_BODY = 16 * 1024; // same as the N0 edge
 const UPSTREAM_TIMEOUT_MS = 15000;
+const HEX64 = /^[0-9a-f]{64}$/;
+/** hex(HMAC-SHA256(hex-decoded key, `${ts}|${METHOD}|${pathWithQuery}|${clientIp}`)) — identical to Core server/edge-auth.js edgeSignature. */
+export async function edgeSignature(keyHex, ts, method, pathWithQuery, ip) {
+  const key = await crypto.subtle.importKey('raw', new Uint8Array(keyHex.match(/../g).map((h) => parseInt(h, 16))), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${ts}|${method}|${pathWithQuery}|${ip}`));
+  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 /** Returns a Response for an allowlisted, enabled N0 route, or null to fall through to the static assets. */
@@ -22,7 +30,11 @@ export async function proxyN0(request, env, fetchImpl = fetch) {
   if (upstream.protocol !== 'https:' || upstream.pathname !== '/' || upstream.search || upstream.username) return json(503, { error: 'UPSTREAM_NOT_CONFIGURED' });
   const client = request.headers.get('CF-Connecting-IP');
   if (!client) return json(503, { error: 'CLIENT_ADDRESS_UNAVAILABLE' }); // fail closed: never let all visitors share one rate-limit bucket
-  const headers = { Accept: 'application/json', Origin: env.SITE_ORIGIN || 'https://findfix.net', 'X-Forwarded-For': client, 'X-Forwarded-Proto': 'https' };
+  if (!HEX64.test(env.N0_EDGE_KEY || '')) return json(503, { error: 'EDGE_KEY_NOT_CONFIGURED' }); // the origin refuses unsigned requests (401 EDGE_AUTH_REQUIRED)
+  const ts = String(Math.floor(Date.now() / 1000));
+  // Signed trusted ingress: the origin trusts only this signed address (X-Forwarded-For/CF-Connecting-IP are ignored there). Nothing the
+  // browser sends under X-FindFix-* is forwarded — the header set below is built from scratch.
+  const headers = { Accept: 'application/json', Origin: env.SITE_ORIGIN || 'https://findfix.net', 'X-FindFix-Client-IP': client, 'X-FindFix-Edge-Ts': ts, 'X-FindFix-Edge-Sig': await edgeSignature(env.N0_EDGE_KEY, ts, method, url.pathname, client) };
   let body;
   if (method === 'POST') {
     if (!(request.headers.get('Content-Type') || '').toLowerCase().startsWith('application/json')) return json(415, { error: 'UNSUPPORTED_MEDIA_TYPE' });

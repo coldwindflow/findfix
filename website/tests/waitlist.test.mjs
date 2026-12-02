@@ -58,6 +58,12 @@ test('success is only what the API confirmed', () => {
   assert.equal(interpret(429, { error: 'OTP_CAPACITY_REACHED' }, { retryAfter: '3600' }).action, 'wait');
   assert.equal(waitText(45), '45 วินาที'); assert.equal(waitText('x'), 'สักครู่');
   assert.match(manageErrorMessage(429, 'TOO_MANY_REQUESTS', '120'), /2 นาที/);
+  // Core c01defd: human check before OTP
+  for (const code of ['HUMAN_CHECK_REQUIRED', 'HUMAN_CHECK_FAILED', 'HUMAN_CHECK_EXPIRED', 'HUMAN_CHECK_REPLAYED']) { const r = interpret(403, { error: code }); assert.equal(r.action, 'human', code); assert.match(r.message, /ยังไม่ถูกบันทึก/); }
+  assert.equal(interpret(503, { error: 'HUMAN_CHECK_UNAVAILABLE' }).action, 'retry');
+  const withToken = buildPayload({ kind: 'TECHNICIAN', name: 'x', contact: 'a@b.co', consent: true }, { processing_notice: { version: 1 }, marketing_notice: null }, { turnstileToken: 'tok-1234567890' });
+  assert.equal(withToken.turnstile_token, 'tok-1234567890');
+  assert.equal(buildPayload({ kind: 'TECHNICIAN', name: 'x', contact: 'a@b.co', consent: true }, { processing_notice: { version: 1 }, marketing_notice: null }).turnstile_token, undefined, 'no token field without Turnstile');
 });
 
 test('contact is masked when echoed back', () => {

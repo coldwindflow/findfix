@@ -35,6 +35,12 @@ export const applicantKinds = [
 ];
 export const enabledKinds = applicantKinds.filter((k) => k.enabled);
 
+// Human verification before an OTP request (Core c01defd, docs/N0_PREREGISTRATION.md §12; Founder decision D13). Only the PUBLIC site key
+// lives here (from the build environment PUBLIC_TURNSTILE_SITE_KEY); the secret stays at the origin. null = no widget, no third-party script.
+// The widget loads only on /register and only after the backend reports that collection is open.
+const envKey = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.PUBLIC_TURNSTILE_SITE_KEY) || (typeof process !== 'undefined' && process.env && process.env.PUBLIC_TURNSTILE_SITE_KEY) || null;
+export const turnstile = { siteKey: envKey || null, action: 'waitlist_otp', origin: 'https://challenges.cloudflare.com', script: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit' };
+
 // The only API paths a public visitor can reach through the website origin (Phase G / N0).
 export const publicApiAllowlist = [
   ['GET', '/api/public/waitlist/config'],

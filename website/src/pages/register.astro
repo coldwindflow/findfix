@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import Faq from '../components/Faq.astro';
 import Icon from '../components/Icon.astro';
 import { registerSteps, registerFaqs } from '../content/site.mjs';
-import { enabledKinds } from '../config/integration.mjs';
+import { enabledKinds, turnstile } from '../config/integration.mjs';
 import '../styles/forms.css';
 // Informational release profile: registration is not offered at all — no API call, the closed state is static.
 const staticClosed = import.meta.env.PUBLIC_FINDFIX_PROFILE === 'informational';
@@ -88,6 +88,14 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
           </div>
           <div class="hp" aria-hidden="true"><label for="f-website">เว็บไซต์</label><input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
 
+          {turnstile.siteKey && (
+            <div class="field" data-turnstile data-sitekey={turnstile.siteKey} data-action={turnstile.action} data-script={turnstile.script}>
+              <p class="label" id="ts-label">ยืนยันว่าคุณไม่ใช่โปรแกรมอัตโนมัติ</p>
+              <div id="ts-widget" role="group" aria-labelledby="ts-label"></div>
+              <p class="hint">ตรวจสอบโดย Cloudflare Turnstile ซึ่งได้รับที่อยู่ IP และข้อมูลเบราว์เซอร์ของคุณเพื่อป้องกันการใช้งานโดยโปรแกรมอัตโนมัติ</p>
+              <p class="err" id="err-human" data-err="human" role="alert" hidden></p>
+            </div>
+          )}
           <button type="submit" class="btn btn--primary btn--block" data-submit>ส่งรหัสยืนยัน<Icon name="arrow" /></button>
           <p class="hint center">การลงทะเบียนไม่มีค่าใช้จ่าย ไม่มีข้อผูกมัด และไม่ใช่การรับประกันงานหรือรายได้</p>
         </form>
@@ -162,6 +170,17 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
   let stored = {};
   try { stored = JSON.parse(sessionStorage.getItem(ATTR_KEY) || '{}'); } catch { /* storage blocked */ }
   let cfg = null, avail = offer(null), pending = null, challengeId = null;
+  // Turnstile (only when the build has a public site key): loaded after the backend reports "open"; tokens are single-use.
+  const human = form.querySelector('[data-turnstile]');
+  let humanToken = null, humanWidget = null, humanLoading = null;
+  function loadHuman() {
+    if (!human || humanLoading) return humanLoading;
+    humanLoading = new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = human.dataset.script; s.async = true; s.onload = resolve; s.onerror = reject; document.head.append(s); })
+      .then(() => { humanWidget = window.turnstile.render('#ts-widget', { sitekey: human.dataset.sitekey, action: human.dataset.action, language: 'th', callback: (t) => { humanToken = t; showErrors({}); }, 'expired-callback': () => { humanToken = null; }, 'error-callback': () => { humanToken = null; } }); })
+      .catch(() => { humanLoading = null; showErrors({ human: 'โหลดการตรวจสอบไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วโหลดหน้านี้ใหม่' }); });
+    return humanLoading;
+  }
+  const resetHuman = () => { humanToken = null; if (humanWidget !== null && window.turnstile) window.turnstile.reset(humanWidget); };
 
   const show = (state, focus = true) => {
     root.dataset.state = state;
@@ -199,6 +218,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
     mk.hidden = !cfg.marketing_notice;
     if (cfg.marketing_notice) form.querySelector('[data-notice="marketing"]').textContent = cfg.marketing_notice.body;
     show('form', false);
+    loadHuman();
   }
 
   // The backend decides which applicant and contact kinds are accepted now (GET config, Core 9ab462f).
@@ -247,6 +267,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
       const e = otpForm.querySelector('[data-otp-error]'); e.hidden = false; e.textContent = res.message; return;
     }
     if (from === 'otp') show('form');
+    if (res.action === 'human') { resetHuman(); if (from === 'otp') show('form'); showErrors({ human: res.message }); return; }
     if (res.field) { showErrors({ [res.field]: res.message }); return; }
     formAlert(res.message);
   }
@@ -258,7 +279,9 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
     const errs = validate(f, avail);
     showErrors(errs);
     if (Object.keys(errs).length) return;
-    pending = buildPayload(f, cfg, { source: sourceFrom(params, stored), ref: refFrom(params, stored) });
+    if (human && !humanToken) { showErrors({ human: 'กรุณายืนยันว่าคุณไม่ใช่โปรแกรมอัตโนมัติก่อนส่ง' }); return; }
+    pending = buildPayload(f, cfg, { source: sourceFrom(params, stored), ref: refFrom(params, stored), turnstileToken: humanToken });
+    if (human) resetHuman(); // the token is now spent, whatever the answer
     busy(form, true, 'กำลังส่ง…');
     const res = await send(pending);
     busy(form, false);
@@ -271,7 +294,8 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
     const err = otpForm.querySelector('[data-otp-error]');
     if (!/^\d{6}$/.test(code)) { err.hidden = false; err.textContent = 'กรอกรหัสยืนยันเป็นตัวเลข 6 หลัก'; document.getElementById('f-code').focus(); return; }
     busy(otpForm, true, 'กำลังยืนยัน…');
-    const res = await send({ ...pending, challenge_id: challengeId, code });
+    const { turnstile_token: _spent, ...proof } = pending; // the code confirmation needs no human-check token
+    const res = await send({ ...proof, challenge_id: challengeId, code });
     busy(otpForm, false);
     handle(res, 'otp');
   });
@@ -281,6 +305,7 @@ const trades = ['ล้างและซ่อมแอร์', 'ไฟฟ้�
     if (!a) return;
     if (a.dataset.action === 'reload') return loadConfig();
     if (a.dataset.action === 'edit') { show('form'); return; }
+    if (a.dataset.action === 'resend' && human) { show('form'); showErrors({ human: 'ยืนยันว่าไม่ใช่โปรแกรมอัตโนมัติอีกครั้ง แล้วกดส่งรหัสยืนยันเพื่อขอรหัสใหม่' }); return; }
     if (a.dataset.action === 'resend') {
       a.disabled = true;
       const res = await send(pending);

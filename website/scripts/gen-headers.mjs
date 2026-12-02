@@ -14,9 +14,10 @@ export function inlineScriptHashes(dir) {
   return [...hashes].sort();
 }
 
-export function headersFile(dir) {
+export function headersFile(dir, { turnstile = false } = {}) {
+  const ts = turnstile ? ' https://challenges.cloudflare.com' : ''; // only when the build carries a Turnstile site key (D13)
   const csp = [
-    "default-src 'self'", `script-src 'self' ${inlineScriptHashes(dir).join(' ')}`.trim(), "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
+    "default-src 'self'", `script-src 'self'${ts} ${inlineScriptHashes(dir).join(' ')}`.trim(), ...(turnstile ? ['frame-src https://challenges.cloudflare.com'] : []), "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
     "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'", 'upgrade-insecure-requests',
   ].join('; ');
   return `/*

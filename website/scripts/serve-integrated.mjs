@@ -8,7 +8,13 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
+import { createHmac } from 'node:crypto';
 import { publicApiAllowlist } from '../src/config/integration.mjs';
+// Trusted ingress (Core c01defd): when FINDFIX_EDGE_KEY (64 hex, the origin's N0_EDGE_KEY) is set, every forwarded request is signed exactly
+// like the production Worker does. Incoming X-FindFix-* headers are never forwarded (the header set is built from scratch).
+const EDGE_KEY = process.env.FINDFIX_EDGE_KEY || '';
+if (EDGE_KEY && !/^[0-9a-f]{64}$/.test(EDGE_KEY)) throw new Error('FINDFIX_EDGE_KEY must be 64 hex characters');
+const sign = (ts, method, path, ip) => createHmac('sha256', Buffer.from(EDGE_KEY, 'hex')).update(`${ts}|${method}|${path}|${ip}`).digest('hex');
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const PORT = Number(arg('--port', process.env.PORT || 3002));
@@ -28,6 +34,11 @@ function proxy(req, res, path) {
     if (res.writableEnded) return;
     const headers = { host: req.headers.host, accept: 'application/json', 'x-forwarded-for': req.socket.remoteAddress, 'x-forwarded-proto': 'http' };
     for (const h of ['origin', 'content-type', 'user-agent']) if (req.headers[h]) headers[h] = req.headers[h];
+    if (EDGE_KEY) {
+      const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+      const ts = String(Math.floor(Date.now() / 1000));
+      Object.assign(headers, { 'x-findfix-client-ip': ip, 'x-findfix-edge-ts': ts, 'x-findfix-edge-sig': sign(ts, req.method, path, ip) });
+    }
     const body = Buffer.concat(chunks);
     if (body.length) headers['content-length'] = body.length;
     const up = http.request({ hostname: UPSTREAM.hostname, port: UPSTREAM.port, method: req.method, path, headers, timeout: 15000 }, (r) => {
