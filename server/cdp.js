@@ -5,6 +5,7 @@
 // projection grants can be recorded and authorized but cannot run (cdp_projection_active is off and owner-only).
 const crypto = require("node:crypto");
 const { fail, text, integer, uuid, hash, token, audit } = require("./lib");
+const { idempotent } = require("./jobs");
 const { signedContext } = require("./security-context");
 
 const CHANNELS = ["EMAIL", "SMS", "LINE", "PUSH", "IN_APP"];
@@ -217,13 +218,28 @@ function installCdp(route, app, db) {
     return { id: c.id, status: req.body.decision };
   });
   route("get", "/api/crm/identity-links", staff, async (client, req, ctx) => (await client.query("SELECT id,customer_id,basis,linked_at,unlinked_at FROM cdp_links WHERE tenant_id=$1 ORDER BY linked_at DESC LIMIT 200", [ctx.tenant_id])).rows);
-  route("post", "/api/crm/import", staff, async (client, req, ctx) => {
+  route("post", "/api/crm/import", staff, async (client, req, ctx) => idempotent(client, req, ctx, async () => {
     if (!Array.isArray(req.body.rows) || req.body.rows.length < 1 || req.body.rows.length > 500) fail(400, "INVALID_ROWS");
-    const imp = (await client.query("INSERT INTO crm_imports(tenant_id,imported_by,source_label,row_count) VALUES($1,$2,$3,$4) RETURNING id", [ctx.tenant_id, ctx.user_id, text(req.body.source_label, 120), req.body.rows.length])).rows[0];
-    for (const row of req.body.rows) await client.query("INSERT INTO customers(tenant_id,name,phone,email,import_id) VALUES($1,$2,$3,$4,$5)", [ctx.tenant_id, text(row.name, 200), String(row.phone || "").slice(0, 50), String(row.email || "").slice(0, 254), imp.id]);
-    await audit(client, ctx, "crm.imported", imp.id, { rows: req.body.rows.length });
-    return { import_id: imp.id, imported: req.body.rows.length, platform_marketing_basis: "NONE", note: "Imported customers are tenant records only; they carry no platform marketing permission and create no platform profile." };
-  });
+    const digits = (v) => { let d = String(v || "").replace(/\D/g, ""); if (d.startsWith("66") && d.length >= 11) d = "0" + d.slice(2); return d; };
+    const rows = req.body.rows.map((row) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) fail(400, "INVALID_ROW");
+      const email = row.email === undefined || row.email === null || row.email === "" ? "" : typeof row.email === "string" ? row.email.trim().toLowerCase() : fail(400, "INVALID_EMAIL");
+      const phone = row.phone === undefined || row.phone === null || row.phone === "" ? "" : typeof row.phone === "string" ? row.phone.trim() : fail(400, "INVALID_PHONE");
+      if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) fail(400, "INVALID_EMAIL");
+      if (phone && !/^[+()\d .-]{5,50}$/.test(phone)) fail(400, "INVALID_PHONE");
+      return { name: text(row.name, 200), phone, email, keys: [digits(phone), email].filter(Boolean) };
+    });
+    // De-duplicate on the server (phone digits or e-mail), inside the file and against customers already on file. Duplicates are reported, never silently created.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["crm-import:" + ctx.tenant_id]);
+    const seen = new Set((await client.query("SELECT phone,email FROM customers WHERE tenant_id=$1", [ctx.tenant_id])).rows.flatMap((c) => [digits(c.phone), String(c.email || "").toLowerCase()]).filter(Boolean));
+    const fresh = [];
+    let skipped = 0;
+    for (const r of rows) { if (r.keys.some((k) => seen.has(k))) { skipped++; continue; } r.keys.forEach((k) => seen.add(k)); fresh.push(r); }
+    const imp = (await client.query("INSERT INTO crm_imports(tenant_id,imported_by,source_label,row_count) VALUES($1,$2,$3,$4) RETURNING id", [ctx.tenant_id, ctx.user_id, text(req.body.source_label, 120), fresh.length])).rows[0];
+    for (const r of fresh) await client.query("INSERT INTO customers(tenant_id,name,phone,email,import_id) VALUES($1,$2,$3,$4,$5)", [ctx.tenant_id, r.name, r.phone, r.email, imp.id]);
+    await audit(client, ctx, "crm.imported", imp.id, { rows: fresh.length, skipped_duplicates: skipped });
+    return { import_id: imp.id, imported: fresh.length, skipped_duplicates: skipped, platform_marketing_basis: "NONE", note: "Imported customers are tenant records only; they carry no platform marketing permission and create no platform profile." };
+  }));
   route("post", "/api/crm/projection-grants", staff, async (client, req, ctx) => {
     const r = await client.query("INSERT INTO cdp_projection_grants(tenant_id,purpose_code,fields,legal_basis_note,proposed_by) VALUES($1,$2,$3,$4,$5) RETURNING id,status", [ctx.tenant_id, text(req.body.purpose_code, 40), Array.isArray(req.body.fields) ? req.body.fields.map(String) : [], text(req.body.legal_basis_note, 1000), ctx.user_id]);
     await audit(client, ctx, "crm.projection_proposed", r.rows[0].id);

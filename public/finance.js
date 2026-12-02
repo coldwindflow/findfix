@@ -267,7 +267,7 @@ export async function financeView(ctx) {
     },
     // Manual compensation records (the system never computes or deducts wages). Corrections are explicit reversal records, never edits.
     async compensation() {
-      const [rows, techs] = await Promise.all([api("/compensation-records"), api("/technicians").catch(() => [])]);
+      const [rows, techs] = await Promise.all([api("/compensation-records"), api("/compensation-records/payees")]);
       const nameOf = Object.fromEntries(techs.map((x) => [x.id, x.name]));
       const basis = { PER_JOB: "ต่องาน", HOURLY: "รายชั่วโมง", SALARY_ALLOCATION: "จัดสรรจากเงินเดือน", AGREED_AMOUNT: "ตามที่ตกลง", OTHER: "อื่น ๆ" };
       const payee = { EMPLOYEE: "พนักงาน", PARTNER_PROVIDER: "พาร์ตเนอร์" };

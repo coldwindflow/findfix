@@ -37,7 +37,7 @@ function sessionToken(req) {
 function cookie(res, value, age = 43200) {
   res.setHeader(
     "Set-Cookie",
-    `ff_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}`,
+    require("./config").sessionCookie("ff_session", value, "/", age),
   );
 }
 async function newSession(db, res, user, tenantId) {

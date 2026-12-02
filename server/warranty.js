@@ -145,7 +145,12 @@ function installWarranty(route) {
     const schedules = (await db.query("SELECT s.id,s.service_id,s.status,s.last_service_on::text AS last_service_on,s.next_due_on::text AS next_due_on FROM service_schedules s WHERE s.tenant_id=$1 AND s.customer_id=$2 ORDER BY s.next_due_on", [ctx.tenant_id, customerId])).rows;
     return { jobs, documents, warranties, schedules };
   };
-  route("get", "/api/customers/:id/history", readers, async (db, req, ctx) => customerHistory(db, ctx, uuid(req.params.id)));
+  route("get", "/api/customers/:id/history", readers, async (db, req, ctx) => {
+    const id = uuid(req.params.id);
+    // Object-level contract: an id that is not a customer of this tenant is 404, not an empty 200.
+    if (!(await db.query("SELECT 1 FROM customers WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, id])).rowCount) fail(404, "NOT_FOUND");
+    return customerHistory(db, ctx, id);
+  });
   route("get", "/api/my/history", ["customer"], async (db, req, ctx) => {
     const c = (await db.query("SELECT id FROM customers WHERE tenant_id=$1 AND user_id=$2", [ctx.tenant_id, ctx.user_id])).rows[0];
     if (!c) fail(409, "CUSTOMER_PROFILE_REQUIRED");

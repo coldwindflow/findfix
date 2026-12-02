@@ -8,6 +8,9 @@ const DOMAIN_ERRORS = new Set(["FOUNDING_CAPACITY_FULL", "FOUNDING_CAPACITY_NOT_
 function createApp(db, config, dependencies = {}) {
   const app = express();
   app.disable("x-powered-by");
+  require("./config").setCookieSecurity(config.secureCookies === true);
+  // Staging only: the TLS proxy or tunnel runs on this host, so X-Forwarded-For is trusted from loopback and nowhere else (per-client rate limits).
+  if (config.trustProxy === "loopback") app.set("trust proxy", "loopback");
   app.enable("case sensitive routing");
   app.enable("strict routing");
   app.use(require("./ops").middleware);
@@ -21,6 +24,8 @@ function createApp(db, config, dependencies = {}) {
       "Cache-Control": "no-store",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     });
+    if (config.noindex) res.set({ "X-Robots-Tag": "noindex, nofollow", "Strict-Transport-Security": "max-age=31536000" });
+    if (config.noindex && req.method === "GET" && req.path === "/robots.txt") return res.type("text/plain").send("User-agent: *\nDisallow: /\n");
     if (req.headers.host !== new URL(config.origin).host)
       return res.status(403).json({ error: "HOST_REJECTED" });
     // Provider webhooks have no browser origin; they are authenticated by their signature instead (server/integrations.js) and must still be JSON.

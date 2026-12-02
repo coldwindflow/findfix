@@ -118,9 +118,12 @@ function installCosts(route) {
       return r.rows[0];
     }),
   );
-  route("get", "/api/job-costs", finance, async (db, req, ctx) =>
-    (await db.query("SELECT * FROM job_costs WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at", [ctx.tenant_id, uuid(req.query.job_id)])).rows,
-  );
+  route("get", "/api/job-costs", finance, async (db, req, ctx) => {
+    const jobId = uuid(req.query.job_id);
+    // Object-level contract: a job outside this tenant is 404, not an empty 200.
+    if (!(await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, jobId])).rowCount) fail(404, "NOT_FOUND");
+    return (await db.query("SELECT * FROM job_costs WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at", [ctx.tenant_id, jobId])).rows;
+  });
   // Compensation is a manual record. The system neither computes wages nor deducts them from anyone.
   route("post", "/api/compensation-records", finance, async (db, req, ctx) =>
     idempotent(db, req, ctx, async () => {
@@ -149,6 +152,10 @@ function installCosts(route) {
       await audit(db, ctx, "compensation.reversed", r.rows[0].id, { reverses: o.id, amount_satang: req.body.amount_satang });
       return r.rows[0];
     }),
+  );
+  // Minimum data needed to record compensation: id, display name and employment type of this tenant's technicians (no contact data, no schedule, no other workforce fields).
+  route("get", "/api/compensation-records/payees", finance, async (db, req, ctx) =>
+    (await db.query("SELECT t.id,u.name,t.employment_type FROM technicians t JOIN users u ON u.id=t.id WHERE t.tenant_id=$1 ORDER BY u.name", [ctx.tenant_id])).rows,
   );
   route("get", "/api/compensation-records", finance, async (db, req, ctx) =>
     (await db.query("SELECT * FROM compensation_records WHERE tenant_id=$1 AND ($2::uuid IS NULL OR job_id=$2) AND ($3::uuid IS NULL OR technician_id=$3) ORDER BY created_at DESC LIMIT 200", [ctx.tenant_id, req.query.job_id ? uuid(req.query.job_id) : null, req.query.technician_id ? uuid(req.query.technician_id) : null])).rows,

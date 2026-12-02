@@ -1,32 +1,60 @@
 "use strict";
+// Fail-closed runtime configuration.
+//   development / test: loopback listener, http://127.0.0.1 origin, loopback findfix_* database (unchanged since M01).
+//   staging (FINDFIX-M08): the SAME loopback listener behind a TLS-terminating proxy or tunnel on this host, an https origin, a dedicated loopback
+//     findfix_staging* database with synthetic data only, a separate tracking key, Secure cookies, noindex, X-Forwarded-For trusted from loopback only.
+//   Anything else (production included) is refused: production is not authorized.
+const HEX64 = /^[a-f0-9]{64}$/;
+function database(env, pattern) {
+  let db;
+  try {
+    db = new URL(env.DATABASE_URL);
+  } catch {
+    throw new Error("DATABASE_URL is required");
+  }
+  if (!["postgres:", "postgresql:"].includes(db.protocol) || db.hostname !== "127.0.0.1" || !pattern.test(db.pathname))
+    throw new Error("Only loopback findfix_* databases authorized");
+  return env.DATABASE_URL;
+}
+function staging(env, port, host) {
+  if (env.FINDFIX_STAGING_SYNTHETIC_ONLY !== "true") throw new Error("staging requires FINDFIX_STAGING_SYNTHETIC_ONLY=true (synthetic data only)");
+  let origin;
+  try {
+    origin = new URL(env.APP_ORIGIN);
+  } catch {
+    throw new Error("staging requires an https APP_ORIGIN");
+  }
+  if (origin.protocol !== "https:" || origin.port || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash || env.APP_ORIGIN !== origin.origin || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(origin.hostname))
+    throw new Error("staging requires APP_ORIGIN=https://<hostname> (no port, path, query or credentials)");
+  if (env.STAGING_TRUSTED_PROXY !== "loopback") throw new Error("staging requires STAGING_TRUSTED_PROXY=loopback (the TLS proxy or tunnel runs on this host)");
+  if (!HEX64.test(env.TRACKING_LINK_KEY || "")) throw new Error("staging requires TRACKING_LINK_KEY (64 hexadecimal characters)");
+  if (env.TRACKING_LINK_KEY === env.CONTEXT_SIGNING_KEY) throw new Error("TRACKING_LINK_KEY must differ from CONTEXT_SIGNING_KEY");
+  const databaseUrl = database(env, /^\/findfix_staging[a-z0-9_]*$/);
+  if (env.MIGRATION_DATABASE_URL && new URL(env.MIGRATION_DATABASE_URL).pathname !== new URL(databaseUrl).pathname)
+    throw new Error("MIGRATION_DATABASE_URL must point at the same staging database");
+  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true };
+}
 function config(env = process.env) {
-  if (!["development", "test"].includes(env.NODE_ENV || "development"))
-    throw new Error("M01 is authorized for local development/test only");
+  const mode = env.NODE_ENV || "development";
+  if (!["development", "test", "staging"].includes(mode))
+    throw new Error("Only local development/test and the synthetic staging mode are authorized");
   const port = Number(env.PORT || 3210);
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
     throw new Error("Invalid PORT");
   const host = env.HOST || "127.0.0.1";
-  if (host !== "127.0.0.1") throw new Error("M01 must bind to loopback");
-  const origin = env.APP_ORIGIN || `http://${host}:${port}`;
-  if (origin !== `http://${host}:${port}`)
-    throw new Error("APP_ORIGIN must match local listener");
-  const databaseUrl = env.DATABASE_URL;
-  let db;
-  try {
-    db = new URL(databaseUrl);
-  } catch {
-    throw new Error("DATABASE_URL is required");
-  }
-  if (
-    !["postgres:", "postgresql:"].includes(db.protocol) ||
-    db.hostname !== "127.0.0.1" ||
-    !/^\/findfix_[a-z0-9_]+$/.test(db.pathname)
-  )
-    throw new Error("Only loopback findfix_* databases authorized");
-  if (!/^[a-f0-9]{64}$/.test(env.CONTEXT_SIGNING_KEY || ""))
+  if (host !== "127.0.0.1") throw new Error("The application must bind to loopback");
+  if (!HEX64.test(env.CONTEXT_SIGNING_KEY || ""))
     throw new Error(
       "CONTEXT_SIGNING_KEY must contain 64 random hexadecimal characters",
     );
-  return { port, host, origin, databaseUrl };
+  if (mode === "staging") return staging(env, port, host);
+  const origin = env.APP_ORIGIN || `http://${host}:${port}`;
+  if (origin !== `http://${host}:${port}`)
+    throw new Error("APP_ORIGIN must match local listener");
+  return { mode, port, host, origin, databaseUrl: database(env, /^\/findfix_[a-z0-9_]+$/), secureCookies: false, trustProxy: false, noindex: false };
 }
-module.exports = { config };
+// Session cookies carry Secure whenever the configuration says so (staging, https origin). Set once per process by createApp.
+let secure = false;
+const setCookieSecurity = (value) => { secure = value === true; };
+const sessionCookie = (name, value, path, age) => `${name}=${value}; HttpOnly;${secure ? " Secure;" : ""} SameSite=Strict; Path=${path}; Max-Age=${age}`;
+module.exports = { config, setCookieSecurity, sessionCookie };
