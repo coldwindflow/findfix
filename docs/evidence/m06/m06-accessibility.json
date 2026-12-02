@@ -4,86 +4,86 @@
     {
       "page": "landing-closed",
       "issues": 0,
-      "contrast_checked": 43,
-      "contrast_skipped": 4
+      "contrast_checked": 47,
+      "contrast_skipped": 0
     },
     {
       "page": "landing-done",
       "issues": 0,
-      "contrast_checked": 38,
-      "contrast_skipped": 4
+      "contrast_checked": 42,
+      "contrast_skipped": 0
     },
     {
       "page": "landing-mobile-done",
       "issues": 0,
-      "contrast_checked": 38,
-      "contrast_skipped": 4
+      "contrast_checked": 42,
+      "contrast_skipped": 0
     },
     {
       "page": "platform-waitlist",
       "issues": 0,
-      "contrast_checked": 77,
+      "contrast_checked": 71,
       "contrast_skipped": 0
     },
     {
       "page": "provider-founding-submitted",
       "issues": 0,
-      "contrast_checked": 119,
+      "contrast_checked": 114,
       "contrast_skipped": 0
     },
     {
       "page": "platform-founding",
       "issues": 0,
-      "contrast_checked": 62,
+      "contrast_checked": 56,
       "contrast_skipped": 0
     },
     {
       "page": "provider-public-profile",
       "issues": 0,
-      "contrast_checked": 148,
+      "contrast_checked": 135,
       "contrast_skipped": 0
     },
     {
       "page": "platform-moderation",
       "issues": 0,
-      "contrast_checked": 51,
+      "contrast_checked": 43,
       "contrast_skipped": 0
     },
     {
       "page": "landing-directory-detail",
       "issues": 0,
-      "contrast_checked": 61,
-      "contrast_skipped": 4
+      "contrast_checked": 65,
+      "contrast_skipped": 0
     },
     {
       "page": "technician-home",
       "issues": 0,
-      "contrast_checked": 35,
-      "contrast_skipped": 0
+      "contrast_checked": 62,
+      "contrast_skipped": 1
     },
     {
       "page": "technician-jobs",
       "issues": 0,
-      "contrast_checked": 31,
-      "contrast_skipped": 0
+      "contrast_checked": 29,
+      "contrast_skipped": 1
     },
     {
       "page": "platform-policies",
       "issues": 0,
-      "contrast_checked": 29,
+      "contrast_checked": 73,
       "contrast_skipped": 0
     },
     {
       "page": "tenant-subscription-terms",
       "issues": 0,
-      "contrast_checked": 102,
+      "contrast_checked": 148,
       "contrast_skipped": 0
     },
     {
       "page": "provider-panels-mobile",
       "issues": 0,
-      "contrast_checked": 102,
-      "contrast_skipped": 0
+      "contrast_checked": 136,
+      "contrast_skipped": 1
     }
   ]
 }
