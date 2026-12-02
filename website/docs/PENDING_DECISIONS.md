@@ -10,6 +10,7 @@ Run `npm run release:check` for the live list; production build refuses until it
 - Gate flags in `src/config/release.mjs`: all false.
 
 ## PRELAUNCH-FINAL — 2026-12-02 · campaign-ready informational site; registration still closed
+- **Production:** commit `b1a5bda` deployed 2026-12-02 07:12 UTC as Worker `findfix-site` version `b1ddb173-bf16-4cc1-8edc-93565413a070` via `npm run deploy:site`; previous version `cc2ad1b2-00da-424d-82e9-74af08d83214` (rollback: `cd workers/site && npx wrangler@4 rollback cc2ad1b2-00da-424d-82e9-74af08d83214`). After deploy: `check:public-access` PASS (Thailand 12/12 IPv4 + 12/12 IPv6, consumer ISPs 11/12 — TELUS resolver refusal), artifact smoke 71/71, live axe 0 violations, live screenshots in `screenshots/public/`.
 - Conversion fixes (confirmed problems only): buttons no longer say "register" while collection is closed (labels follow `prelaunch.registrationAuthorized`); four audience entry points on the homepage incl. corporate customers, each linking to its pre-selected form type; Founding page and homepage have their own 1200×630 sharing cards (`npm run og`).
 - Attribution without tracking: `npm run campaign:links`, `docs/CAMPAIGN_ATTRIBUTION.md`; a test fails the build if any tracker or cookie code appears.
 - Verified: `npm test` 103/103 · `test:register` 68/68 against the unmodified N0 edge (all four kinds through the full data-subject lifecycle) · browser 5 × 19 pages · axe 0 violations.
