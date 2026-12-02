@@ -34,10 +34,11 @@ function sessionToken(req) {
       ?.slice(11) || ""
   );
 }
+const { secureAttr } = require("./cookie-flags");
 function cookie(res, value, age = 43200) {
   res.setHeader(
     "Set-Cookie",
-    `ff_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}`,
+    `ff_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secureAttr(res)}`,
   );
 }
 async function newSession(db, res, user, tenantId) {

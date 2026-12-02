@@ -9,7 +9,8 @@ const { installPublicWaitlist } = require("./acquisition");
 // Approved external surface (mirrored in the website allowlist and docs/N0_PREREGISTRATION.md).
 const PUBLIC_ROUTES = [["GET", "/api/public/waitlist/config"], ["POST", "/api/public/waitlist"], ["POST", "/api/public/waitlist/manage"]];
 
-function createN0App(db, cfg, log = () => {}) {
+function createN0App(db, cfg, log = () => {}, deps = {}) {
+  const state = deps.state || { ready: true }; // main() sets ready only after the erasure ledger has been reconciled with the database
   const app = express();
   app.disable("x-powered-by");
   app.enable("case sensitive routing");
@@ -24,7 +25,8 @@ function createN0App(db, cfg, log = () => {}) {
       "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Cache-Control": "no-store",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     });
-    if (req.path === "/healthz" && req.method === "GET") return res.json({ status: "ok" });
+    if (req.path === "/healthz" && req.method === "GET") return state.ready ? res.json({ status: "ok" }) : res.status(503).json({ status: "not_ready" });
+    if (!state.ready) return res.status(503).json({ error: "SERVICE_NOT_READY", request_id: id });
     if (req.headers.host !== new URL(cfg.origin).host) return res.status(403).json({ error: "HOST_REJECTED", request_id: id });
     if (!["GET", "HEAD"].includes(req.method) && (req.headers.origin !== cfg.origin || !req.is("application/json"))) return res.status(403).json({ error: "ORIGIN_OR_CONTENT_TYPE_REJECTED", request_id: id });
     next();

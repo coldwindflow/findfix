@@ -10,7 +10,8 @@ const sub = require("./subscription");
 const COOKIE = "ff_platform";
 const AGE = 8 * 3600;
 const cookieValue = (req) => (req.headers.cookie || "").match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`))?.[1] || "";
-const setCookie = (res, value, age) => res.append("Set-Cookie", `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/api/platform; Max-Age=${age}`);
+const { secureAttr } = require("./cookie-flags");
+const setCookie = (res, value, age) => res.append("Set-Cookie", `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/api/platform; Max-Age=${age}${secureAttr(res)}`);
 const PERIOD_MONTHS = { MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 };
 
 function validatePlan(b, current = {}) {

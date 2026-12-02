@@ -12,6 +12,8 @@ const { otp } = require("./integrations");
 // Anti-abuse limits are operational safeguards, not commercial policy.
 const IP_PER_HOUR = 20, CONTACT_PER_DAY = 5, MANAGE_PER_HOUR = 30;
 const APPLICANT_KINDS = ["TECHNICIAN", "BUSINESS", "CORPORATE_CUSTOMER", "CONSUMER"];
+const intEnv = (k, d, lo, hi) => { const n = Number(process.env[k]); return Number.isInteger(n) && n >= lo && n <= hi ? n : d; };
+const CONTACT_GAP_SECONDS = () => intEnv("N0_OTP_CONTACT_GAP_SECONDS", 30, 0, 3600), OTP_HOURLY_CAP = () => intEnv("N0_OTP_HOURLY_CAP", 100, 1, 100000);
 const OTP_DAILY_CAP = () => { const n = Number(process.env.N0_OTP_DAILY_CAP); return Number.isInteger(n) && n >= 1 && n <= 100000 ? n : 300; };
 const SOURCE_KEYS = ["utm_source", "utm_medium", "utm_campaign", "variant"];
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -40,9 +42,8 @@ const system = (c) => signedContext(c, {}, { kind: "system", scope: "waitlist" }
 const flag = async (c, key) => (await c.query("SELECT value FROM platform_settings WHERE key=$1", [key])).rows[0]?.value === true;
 const activeNotices = async (c) => Object.fromEntries((await c.query("SELECT id,purpose,version,locale,body FROM privacy_notices WHERE status='ACTIVE'")).rows.map((n) => [n.purpose, n]));
 
-async function withdrawAdminConsents(client, entryId) {
-  await client.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) SELECT $1,purpose,'WITHDRAWN','ADMIN' FROM (SELECT DISTINCT ON (purpose) purpose,status FROM waitlist_consents WHERE entry_id=$1 ORDER BY purpose,seq DESC) current_consent WHERE status='GRANTED'", [entryId]);
-}
+const wa = require("./waitlist-admin");
+const { recordPrivacyOp } = wa;
 
 function collectionBlocker(open, notices) {
   if (!open) return "COLLECTION_NOT_ACTIVE";
@@ -88,7 +89,9 @@ function installPublicWaitlist(app, db) {
       if (marketing && (!n.WAITLIST_MARKETING || Number(b.marketing_notice_version) !== n.WAITLIST_MARKETING.version)) fail(409, "NOTICE_OUTDATED");
       const cHash = idHash("WAITLIST:" + contact.kind, contact.value);
       if (!b.challenge_id) {
+        if (CONTACT_GAP_SECONDS() > 0) await rateLimit(c, "waitlist:contactgap:" + cHash, 1, CONTACT_GAP_SECONDS(), "TOO_MANY_REQUESTS");
         await rateLimit(c, "waitlist:contact:" + cHash, CONTACT_PER_DAY, 86400, "TOO_MANY_REQUESTS");
+        await rateLimit(c, "waitlist:otp:global:hour", OTP_HOURLY_CAP(), 3600, "OTP_CAPACITY_REACHED");
         await rateLimit(c, "waitlist:otp:global", OTP_DAILY_CAP(), 86400, "OTP_CAPACITY_REACHED");
         const id = crypto.randomUUID(), code = String(crypto.randomInt(1000000)).padStart(6, "0");
         await c.query("DELETE FROM waitlist_challenges WHERE expires_at<=now()");
@@ -146,6 +149,7 @@ function installPublicWaitlist(app, db) {
       }
       if (action === "delete") {
         await c.query("UPDATE waitlist_entries SET display_name=NULL,contact_value=NULL,contact_hash=NULL,manage_token_hash=NULL,province=NULL,trade=NULL,source='{}',erased_at=now() WHERE id=$1", [e.id]);
+        await recordPrivacyOp(c, "erase", e.ref_code, "SUBJECT");
         if (current(await consents(), "WAITLIST_MARKETING")) await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_MARKETING','WITHDRAWN','MANAGE')", [e.id]);
         await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_PROCESSING','WITHDRAWN','MANAGE')", [e.id]);
         await c.query("INSERT INTO waitlist_events(entry_id,action,actor) VALUES($1,'erased','SUBJECT')", [e.id]);
@@ -158,10 +162,12 @@ function installPublicWaitlist(app, db) {
         if (!n) fail(409, "PRIVACY_NOTICE_NOT_ACTIVE");
         if (Number(req.body.notice_version) !== n.version) fail(409, "NOTICE_OUTDATED");
         if (!current(await consents(), "WAITLIST_MARKETING")) await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,notice_id,via) VALUES($1,'WAITLIST_MARKETING','GRANTED',$2,'MANAGE')", [e.id, n.id]);
+        await recordPrivacyOp(c, "mk_grant", e.ref_code, "SUBJECT");
         return { marketing_consent: true };
       }
       if (current(await consents(), "WAITLIST_MARKETING")) await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_MARKETING','WITHDRAWN','MANAGE')", [e.id]);
       await c.query("INSERT INTO waitlist_events(entry_id,action,actor) VALUES($1,'marketing_withdrawn','SUBJECT')", [e.id]);
+      await recordPrivacyOp(c, "mk_withdraw", e.ref_code, "SUBJECT");
       return { marketing_consent: false };
     });
     res.set("Cache-Control", "no-store").json(out);
@@ -179,22 +185,15 @@ function installPlatformAcquisition(proute, audit) {
   proute("get", "/api/platform/privacy-notices", read, async (client) => { await needScope(client, S); return (await client.query("SELECT id,purpose,version,locale,body,status,created_at,activated_at FROM privacy_notices ORDER BY purpose,version DESC")).rows; });
   proute("post", "/api/platform/privacy-notices", write, async (client, req, ctx) => {
     await needScope(client, S);
-    if (!["WAITLIST_PROCESSING", "WAITLIST_MARKETING"].includes(req.body.purpose)) fail(400, "INVALID_PURPOSE");
-    await client.query("SELECT pg_advisory_xact_lock(548001)");
-    const next = (await client.query("SELECT COALESCE(max(version),0)+1 AS v FROM privacy_notices WHERE purpose=$1", [req.body.purpose])).rows[0].v;
-    const r = await client.query("INSERT INTO privacy_notices(purpose,version,body,created_by) VALUES($1,$2,$3,$4) RETURNING id,version,status", [req.body.purpose, next, text(req.body.body, 8000), ctx.user_id]);
-    await audit(client, ctx, "privacy_notice.drafted", null, { purpose: req.body.purpose, version: next });
-    return r.rows[0];
+    const r = await wa.draftNotice(client, req.body.purpose, req.body.body, ctx.user_id);
+    await audit(client, ctx, "privacy_notice.drafted", null, { purpose: r.purpose, version: r.version });
+    return { id: r.id, version: r.version, status: r.status };
   });
   proute("post", "/api/platform/privacy-notices/:id/activate", write, async (client, req, ctx) => {
     await needScope(client, S);
-    await client.query("SELECT pg_advisory_xact_lock(548001)");
-    const n = (await client.query("SELECT * FROM privacy_notices WHERE id=$1 FOR UPDATE", [uuid(req.params.id)])).rows[0];
-    if (!n || n.status !== "DRAFT") fail(409, "NOTICE_STATE_INVALID");
-    await client.query("UPDATE privacy_notices SET status='RETIRED' WHERE purpose=$1 AND status='ACTIVE'", [n.purpose]);
-    await client.query("UPDATE privacy_notices SET status='ACTIVE',activated_by=$2,activated_at=now() WHERE id=$1", [n.id, ctx.user_id]);
-    await audit(client, ctx, "privacy_notice.activated", null, { purpose: n.purpose, version: n.version });
-    return { id: n.id, status: "ACTIVE", note: "Activating a notice does not open collection: that switch is owner-only." };
+    const r = await wa.activateNotice(client, req.params.id, ctx.user_id);
+    await audit(client, ctx, "privacy_notice.activated", null, { purpose: r.purpose, version: r.version });
+    return { id: r.id, status: "ACTIVE", note: "Activating a notice does not open collection: that switch is owner-only." };
   });
   proute("get", "/api/platform/waitlist", read, async (client, req) => {
     await needScope(client, S);
@@ -215,57 +214,28 @@ function installPlatformAcquisition(proute, audit) {
   proute("post", "/api/platform/waitlist/export", write, async (client, req, ctx) => {
     await needScope(client, S);
     const kind = req.body.kind ? String(req.body.kind) : null;
-    if (kind && !APPLICANT_KINDS.includes(kind)) fail(400, "INVALID_KIND");
-    const rows = (await client.query(`SELECT e.id,e.kind,e.display_name,e.contact_kind,e.contact_value,e.province,e.trade,e.status,e.source,e.ref_code,e.created_at,
-        COALESCE((SELECT status='GRANTED' FROM waitlist_consents k WHERE k.entry_id=e.id AND k.purpose='WAITLIST_MARKETING' ORDER BY seq DESC LIMIT 1),false) AS marketing_consent
-      FROM waitlist_entries e WHERE e.erased_at IS NULL AND ($1::text IS NULL OR e.kind=$1) ORDER BY e.created_at LIMIT 5000`, [kind])).rows;
+    const rows = await wa.exportEntries(client, kind, APPLICANT_KINDS);
     await audit(client, ctx, "waitlist.export", null, { count: rows.length, kind });
     return { exported_at: new Date().toISOString(), count: rows.length, rows, note: "Contains personal data. Handle under the approved privacy notice and retention period." };
   });
   // Erasure on a verified request (the subject's manage code is the normal route; this is for requests received another way).
   proute("post", "/api/platform/waitlist/:id/erase", write, async (client, req, ctx) => {
     await needScope(client, S);
-    const e = (await client.query("SELECT id FROM waitlist_entries WHERE id=$1 AND erased_at IS NULL FOR UPDATE", [uuid(req.params.id)])).rows[0];
+    const e = (await client.query("SELECT id,ref_code FROM waitlist_entries WHERE id=$1 AND erased_at IS NULL FOR UPDATE", [uuid(req.params.id)])).rows[0];
     if (!e) fail(404, "NOT_FOUND");
-    await client.query("UPDATE waitlist_entries SET display_name=NULL,contact_value=NULL,contact_hash=NULL,manage_token_hash=NULL,province=NULL,trade=NULL,source='{}',erased_at=now() WHERE id=$1", [e.id]);
-    await withdrawAdminConsents(client, e.id);
-    await client.query("INSERT INTO waitlist_events(entry_id,action,actor,actor_id,detail) VALUES($1,'erased','PLATFORM',$2,$3)", [e.id, ctx.user_id, { reason: text(req.body.reason, 200) }]);
+    await wa.eraseEntry(client, e, "PLATFORM", { kind: "PLATFORM", id: ctx.user_id }, { reason: text(req.body.reason, 200) });
     return { erased: true };
   });
   proute("post", "/api/platform/waitlist/purge", write, async (client, req, ctx) => {
     await needScope(client, S);
-    const days = Number(req.body.older_than_days);
-    if (!Number.isInteger(days) || days < 1 || days > 3650) fail(400, "RETENTION_PERIOD_REQUIRED"); // no default: the Founder sets the retention period
-    const statuses = Array.isArray(req.body.statuses) && req.body.statuses.length ? req.body.statuses : ["CLOSED"];
-    if (statuses.some((s) => !["NEW", "CONTACTED", "INVITED", "CLOSED"].includes(s))) fail(400, "INVALID_STATUS");
-    await client.query("DELETE FROM waitlist_challenges WHERE expires_at<=now()");
-    const ids = (await client.query("SELECT id FROM waitlist_entries WHERE erased_at IS NULL AND status=ANY($1::text[]) AND created_at<now()-$2::int*interval '1 day' FOR UPDATE", [statuses, days])).rows.map((r) => r.id);
-    for (const id of ids) {
-      await client.query("UPDATE waitlist_entries SET display_name=NULL,contact_value=NULL,contact_hash=NULL,manage_token_hash=NULL,province=NULL,trade=NULL,source='{}',erased_at=now() WHERE id=$1", [id]);
-      await withdrawAdminConsents(client, id);
-      await client.query("INSERT INTO waitlist_events(entry_id,action,actor,actor_id,detail) VALUES($1,'retention_purged','PLATFORM',$2,$3)", [id, ctx.user_id, { older_than_days: days }]);
-    }
-    await audit(client, ctx, "waitlist.retention_purge", null, { count: ids.length, days, statuses });
-    return { purged: ids.length, older_than_days: days, statuses };
+    const out = await wa.purge(client, { days: Number(req.body.older_than_days), statuses: req.body.statuses }, { kind: "PLATFORM", id: ctx.user_id });
+    await audit(client, ctx, "waitlist.retention_purge", null, { count: out.purged, days: out.older_than_days, statuses: out.statuses });
+    return out;
   });
   // Acquisition analytics: counts of real stored records only; no projection or conversion estimate.
   proute("get", "/api/platform/acquisition/analytics", read, async (client) => {
     await needScope(client, S);
-    const q = async (sql) => (await client.query(sql)).rows;
-    const total = (await q("SELECT count(*)::int n,count(*) FILTER (WHERE erased_at IS NOT NULL)::int erased FROM waitlist_entries"))[0];
-    return {
-      totals: { entries: total.n - total.erased, erased: total.erased },
-      by_kind: await q("SELECT kind,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY 1"),
-      by_status: await q("SELECT status,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY 1"),
-      by_source: await q("SELECT COALESCE(source->>'utm_source','(none)') AS utm_source,COALESCE(source->>'utm_campaign','(none)') AS utm_campaign,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1,2 ORDER BY n DESC,1,2 LIMIT 50"),
-      by_day: await q("SELECT (created_at AT TIME ZONE 'UTC')::date::text AS day,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 60"),
-      by_trade: await q("SELECT COALESCE(lower(trim(trade)),'(none)') AS trade,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY n DESC,1 LIMIT 50"),
-      by_province: await q("SELECT COALESCE(trim(province),'(none)') AS province,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1 ORDER BY n DESC,1 LIMIT 80"),
-      by_kind_trade: await q("SELECT kind,COALESCE(lower(trim(trade)),'(none)') AS trade,count(*)::int n FROM waitlist_entries WHERE erased_at IS NULL GROUP BY 1,2 ORDER BY n DESC,1,2 LIMIT 100"),
-      referrals: (await q("SELECT count(*)::int n FROM waitlist_entries WHERE referred_by IS NOT NULL AND erased_at IS NULL"))[0].n,
-      marketing_opt_in: (await q("SELECT count(*)::int n FROM waitlist_entries e WHERE erased_at IS NULL AND (SELECT status FROM waitlist_consents k WHERE k.entry_id=e.id AND k.purpose='WAITLIST_MARKETING' ORDER BY seq DESC LIMIT 1)='GRANTED'"))[0].n,
-      definitions: "Counts of stored, non-erased entries (UTC days). Referrals count entries that arrived with another entry's code. Marketing opt-in is the current state of the separate optional consent. No conversion or forecast is computed.",
-    };
+    return wa.analytics(client);
   });
 }
-module.exports = { installPublicWaitlist, installPlatformAcquisition, normalizeContact, clientKey, APPLICANT_KINDS };
+module.exports = { setLedger: wa.setLedger, installPublicWaitlist, installPlatformAcquisition, normalizeContact, clientKey, APPLICANT_KINDS };

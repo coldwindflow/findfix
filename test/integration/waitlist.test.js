@@ -7,6 +7,9 @@ const { Client } = require("pg");
 const { harness } = require("./helpers");
 
 test("waitlist: closed by default, notices and consent, dedupe, attribution, anti-spam, data-subject rights, scoped administration", async (t) => {
+  // These scenarios send several codes to one contact back to back; the N0 per-contact cool-down (default 30 s) is covered in test/isolated/n0-hardening.test.js.
+  const gap = process.env.N0_OTP_CONTACT_GAP_SECONDS; process.env.N0_OTP_CONTACT_GAP_SECONDS = "0";
+  t.after(() => { if (gap === undefined) delete process.env.N0_OTP_CONTACT_GAP_SECONDS; else process.env.N0_OTP_CONTACT_GAP_SECONDS = gap; });
   const h = await harness();
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();

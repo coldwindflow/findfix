@@ -64,3 +64,6 @@ Approvals (Founder, not code): [ ] OTP provider, domain, budget · [ ] privacy n
 
 ## 10. Independent review scope (security-sensitive)
 `server/n0.js`, `n0-config.js`, `n0-main.js`, `otp-email.js`; `server/acquisition.js` (kinds, contact-kind gate, OTP cap, IPv6 buckets, export); `server/auth.js` `rateLimit` (adds `retryAfter`); `server/app.js` error handler (Retry-After); `server/integrations.js` (`contactKinds`); migration 056; tests `n0-edge`, `n0-config`.
+
+## 11. Hardening (FINDFIX-N0-HARDENING-001)
+Dedicated cluster/database, restricted runtime role, operations CLI, scheduler, erasure ledger and reconciliation: see `docs/N0_HARDENING.md`. Contract changes for the website: a second code request for the same contact within `N0_OTP_CONTACT_GAP_SECONDS` (default 30 s) answers 429 `TOO_MANY_REQUESTS` with `Retry-After`; an hourly global cap (`N0_OTP_HOURLY_CAP`, default 100) can answer 429 `OTP_CAPACITY_REACHED`; before reconciliation the edge answers 503 `SERVICE_NOT_READY` and `/healthz` 503 (in practice the process does not listen until reconciled). New required environment: `N0_DATABASE_NAME`, `N0_IDENTITY_ID`, `N0_LEDGER_DIR`, `N0_LEDGER_KEY`; optional `N0_RETENTION_DAYS` + `N0_RETENTION_STATUSES` (no default), `N0_MAINTENANCE_MINUTES`.

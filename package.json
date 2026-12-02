@@ -34,7 +34,11 @@
     "uat:start": "node --env-file=.env scripts/uat-start.js",
     "uat:flash": "node scripts/uat-flash.js",
     "n0:start": "node server/n0-main.js",
-    "n0:readiness": "node scripts/n0-readiness.js"
+    "n0:readiness": "node scripts/n0-readiness.js",
+    "n0:cluster": "node scripts/n0-local-cluster.js",
+    "n0:provision": "node --env-file=.env.n0 scripts/n0-provision.js",
+    "n0:admin": "node --env-file=.env.n0 scripts/n0-admin.js",
+    "n0:start:local": "node --env-file=.env.n0 server/n0-main.js"
   },
   "dependencies": {
     "@fontsource/noto-sans-thai": "5.2.8",

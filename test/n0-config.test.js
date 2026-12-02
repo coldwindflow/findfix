@@ -7,8 +7,8 @@ const { createEmailOtpAdapter, describe, registerConfiguredOtp } = require("../s
 const { otp } = require("../server/integrations");
 const { clientKey } = require("../server/acquisition");
 
-const HEX = "a".repeat(64);
-const good = { NODE_ENV: "production", N0_PUBLIC_ORIGIN: "https://example.com", N0_LISTEN_PORT: "3300", N0_TRUSTED_PROXIES: "127.0.0.1", DATABASE_URL: "postgresql://findfix_app:pw@db.internal:5432/findfix_prod?sslmode=require", CONTEXT_SIGNING_KEY: HEX, TRACKING_LINK_KEY: HEX };
+const HEX = "a".repeat(64), HEX2 = "b".repeat(64), HEX3 = "c".repeat(64);
+const good = { NODE_ENV: "production", N0_PUBLIC_ORIGIN: "https://example.com", N0_LISTEN_PORT: "3300", N0_TRUSTED_PROXIES: "127.0.0.1", DATABASE_URL: "postgresql://findfix_app:pw@db.internal:5432/findfix_n0_prod?sslmode=require", N0_DATABASE_NAME: "findfix_n0_prod", N0_IDENTITY_ID: "11111111-1111-4111-8111-111111111111", N0_LEDGER_KEY: HEX3, N0_LEDGER_DIR: "/var/lib/findfix-n0/ledger", CONTEXT_SIGNING_KEY: HEX, TRACKING_LINK_KEY: HEX2 };
 const refuses = (over, re) => assert.throws(() => n0Config({ ...good, ...over }), re);
 
 test("production configuration: valid example passes; every unsafe or missing setting stops the process", () => {
@@ -20,11 +20,18 @@ test("production configuration: valid example passes; every unsafe or missing se
   refuses({ N0_LISTEN_HOST: "0.0.0.0" }, /loopback/); refuses({ N0_LISTEN_PORT: undefined }, /N0_LISTEN_PORT/); refuses({ N0_LISTEN_PORT: "80" }, /N0_LISTEN_PORT/);
   refuses({ N0_TRUSTED_PROXIES: undefined }, /N0_TRUSTED_PROXIES is required/); refuses({ N0_TRUSTED_PROXIES: "true" }, /not an address/); refuses({ N0_TRUSTED_PROXIES: "*" }, /not an address/);
   refuses({ N0_TRUSTED_PROXIES: "0.0.0.0/0" }, /too wide/); refuses({ N0_TRUSTED_PROXIES: "10.0.0.0/4" }, /too wide/); refuses({ N0_TRUSTED_PROXIES: "0.0.0.0" }, /unspecified/); refuses({ N0_TRUSTED_PROXIES: "::/0" }, /too wide|unspecified/);
-  refuses({ DATABASE_URL: undefined }, /DATABASE_URL/); refuses({ DATABASE_URL: "postgresql://postgres:pw@db.internal/findfix_prod?sslmode=require" }, /findfix_app/); refuses({ DATABASE_URL: "postgresql://findfix_app:pw@db.internal/other" }, /findfix_\*/);
-  refuses({ DATABASE_URL: "postgresql://findfix_app:pw@db.internal/findfix_prod" }, /sslmode/);
+  refuses({ DATABASE_URL: undefined }, /DATABASE_URL/); refuses({ DATABASE_URL: "postgresql://postgres:pw@db.internal/findfix_n0_prod?sslmode=require" }, /findfix_app/); refuses({ DATABASE_URL: "postgresql://findfix_app:pw@db.internal/other" }, /findfix_\*/);
+  refuses({ DATABASE_URL: "postgresql://findfix_app:pw@db.internal/findfix_n0_prod" }, /sslmode/);
   refuses({ CONTEXT_SIGNING_KEY: "short" }, /CONTEXT_SIGNING_KEY/); refuses({ TRACKING_LINK_KEY: undefined }, /TRACKING_LINK_KEY/);
+  refuses({ DATABASE_URL: "postgresql://findfix_app:pw@db.internal/findfix_prod?sslmode=require" }, /findfix_n0/); // the Core database name is never accepted
+  refuses({ N0_DATABASE_NAME: "findfix_n0_other" }, /N0_DATABASE_NAME/); refuses({ N0_IDENTITY_ID: undefined }, /N0_IDENTITY_ID/); refuses({ N0_LEDGER_KEY: undefined }, /N0_LEDGER_KEY/);
+  refuses({ N0_LEDGER_KEY: HEX }, /different/); refuses({ N0_LEDGER_DIR: "relative/dir" }, /absolute/); refuses({ N0_LEDGER_DIR: undefined }, /N0_LEDGER_DIR/);
+  refuses({ N0_RETENTION_DAYS: "30" }, /N0_RETENTION_STATUSES/); refuses({ N0_RETENTION_DAYS: "0", N0_RETENTION_STATUSES: "CLOSED" }, /N0_RETENTION_DAYS/); refuses({ N0_RETENTION_DAYS: "30", N0_RETENTION_STATUSES: "ALL" }, /N0_RETENTION_STATUSES/);
+  refuses({ N0_MAINTENANCE_MINUTES: "0" }, /N0_MAINTENANCE_MINUTES/);
+  assert.equal(n0Config(good).retention, null, "no retention period exists unless the owner sets one");
+  assert.deepEqual(n0Config({ ...good, N0_RETENTION_DAYS: "90", N0_RETENTION_STATUSES: "CLOSED,NEW" }).retention, { days: 90, statuses: ["CLOSED", "NEW"] });
   refuses({ FINDFIX_OTP_SANDBOX_FILE: "/tmp/otp.jsonl" }, /sandbox/);
-  assert.ok(n0Config({ ...good, DATABASE_URL: "postgresql://findfix_app:pw@127.0.0.1:55432/findfix_prod" }), "a loopback database needs no TLS");
+  assert.ok(n0Config({ ...good, DATABASE_URL: "postgresql://findfix_app:pw@127.0.0.1:55433/findfix_n0_prod" }), "a loopback database needs no TLS");
   assert.equal(proxyEntry("loopback"), "loopback"); assert.equal(proxyEntry("10.0.0.0/8"), "10.0.0.0/8"); assert.throws(() => proxyEntry("10.0.0.0/8/9"));
 });
 test("outside production only explicit local synthetic settings are accepted", () => {

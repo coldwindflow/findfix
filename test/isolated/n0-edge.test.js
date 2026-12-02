@@ -21,6 +21,9 @@ const raw = (port, method, path, body, headers = {}, rawBody) => new Promise((re
 const listen = (app) => new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
 
 test("N0 edge: route isolation, OTP, applicant types, consent, proxy-aware rate limits, kill switch, scoped administration", async (t) => {
+  // Several scenarios here re-send to one contact back to back; the per-contact cool-down added later is covered in n0-hardening.test.js.
+  const gap = process.env.N0_OTP_CONTACT_GAP_SECONDS; process.env.N0_OTP_CONTACT_GAP_SECONDS = "0";
+  t.after(() => { if (gap === undefined) delete process.env.N0_OTP_CONTACT_GAP_SECONDS; else process.env.N0_OTP_CONTACT_GAP_SECONDS = gap; });
   const h = await harness();
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();

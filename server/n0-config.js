@@ -3,6 +3,7 @@
 // This process is a separate, minimal public edge (server/n0.js): it mounts only the pre-registration routes, so even a misconfigured reverse proxy cannot reach
 // tenant, platform, Marketplace, payment or internal routes. Every problem below stops the process from starting; nothing falls back to a permissive default.
 const net = require("node:net");
+const path = require("node:path");
 const { describe } = require("./otp-email");
 
 const HEX64 = /^[a-f0-9]{64}$/;
@@ -45,8 +46,26 @@ function n0Config(env = process.env) {
   if (production && !loopbackDb && !["require", "verify-ca", "verify-full"].includes(db.searchParams.get("sslmode"))) throw new Error("a remote DATABASE_URL needs sslmode=require or stricter");
   if (!HEX64.test(env.CONTEXT_SIGNING_KEY || "")) throw new Error("CONTEXT_SIGNING_KEY must contain 64 hexadecimal characters");
   if (!HEX64.test(env.TRACKING_LINK_KEY || "")) throw new Error("TRACKING_LINK_KEY must contain 64 hexadecimal characters (contact hashing key)");
+  const dbName = db.pathname.slice(1);
+  if (!/^findfix_n0[a-z0-9_]*$/.test(dbName)) throw new Error("the N0 database name must start with findfix_n0: N0 never uses the Core database");
+  if (env.N0_DATABASE_NAME !== dbName) throw new Error("N0_DATABASE_NAME must equal the database named in DATABASE_URL");
+  if (!/^[0-9a-f-]{36}$/.test(env.N0_IDENTITY_ID || "")) throw new Error("N0_IDENTITY_ID is required (the identity written when the N0 database was provisioned)");
+  if (!HEX64.test(env.N0_LEDGER_KEY || "")) throw new Error("N0_LEDGER_KEY must contain 64 hexadecimal characters");
+  if (new Set([env.CONTEXT_SIGNING_KEY, env.TRACKING_LINK_KEY, env.N0_LEDGER_KEY]).size !== 3) throw new Error("CONTEXT_SIGNING_KEY, TRACKING_LINK_KEY and N0_LEDGER_KEY must all be different");
+  if (!env.N0_LEDGER_DIR || !path.isAbsolute(env.N0_LEDGER_DIR)) throw new Error("N0_LEDGER_DIR must be an absolute directory outside the database host's data");
+  // Retention: no default period exists (Founder decision). Only an explicit pair of settings enables the purge.
+  let retention = null;
+  if (env.N0_RETENTION_DAYS !== undefined && env.N0_RETENTION_DAYS !== "") {
+    const days = Number(env.N0_RETENTION_DAYS), statuses = (env.N0_RETENTION_STATUSES || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) throw new Error("N0_RETENTION_DAYS must be an integer from 1 to 3650");
+    if (!statuses.length || statuses.some((x) => !["NEW", "CONTACTED", "INVITED", "CLOSED"].includes(x))) throw new Error("N0_RETENTION_STATUSES is required with N0_RETENTION_DAYS (NEW, CONTACTED, INVITED, CLOSED)");
+    retention = { days, statuses };
+  }
+  const minutes = env.N0_MAINTENANCE_MINUTES === undefined ? 60 : Number(env.N0_MAINTENANCE_MINUTES);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error("N0_MAINTENANCE_MINUTES must be an integer from 1 to 1440");
+  const ms = !production && env.N0_MAINTENANCE_MS ? Number(env.N0_MAINTENANCE_MS) : minutes * 60000;
   const otp = describe(env);
   if (production && env.FINDFIX_OTP_SANDBOX_FILE) throw new Error("the OTP sandbox file is refused in production");
-  return { production, origin: origin.origin, host, port, trustProxy: trustedProxies.length ? trustedProxies : false, databaseUrl: env.DATABASE_URL, otp };
+  return { databaseName: dbName, identityId: env.N0_IDENTITY_ID, ledger: { dir: env.N0_LEDGER_DIR, key: env.N0_LEDGER_KEY }, retention, maintenanceMs: ms, production, origin: origin.origin, host, port, trustProxy: trustedProxies.length ? trustedProxies : false, databaseUrl: env.DATABASE_URL, otp };
 }
 module.exports = { n0Config, proxyEntry };
