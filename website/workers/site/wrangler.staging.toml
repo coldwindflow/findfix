@@ -1,0 +1,30 @@
+# FINDFIX-WEB-INFRA-001 — isolated STAGING edge for real Cloudflare ingress verification. NOT deployed. Deploy only with Founder
+# authorization (docs/N0_INFRASTRUCTURE.md §5):   npx wrangler@4 deploy -c wrangler.staging.toml
+# - Separate Worker (findfix-site-staging): production findfix-site is never touched by this file.
+# - staging.findfix.net custom domain (Cloudflare creates the DNS record + certificate; nothing else in the zone changes). The account's
+#   workers.dev subdomain is deliberately NOT used (it is public and identifies the account owner).
+# - Basic-auth gate for the whole host (staging.js; secret STAGING_BASIC_AUTH), noindex, no-store.
+# - Static assets: the staging build in ../../dist-staging (node scripts/build-staging.mjs — preview build, Turnstile TEST site key).
+# - The N0 proxy stays OFF until N0_UPSTREAM is set to the STAGING origin (never the production origin) and N0_ENABLED = "true".
+#   Secrets (never in this file): STAGING_BASIC_AUTH, N0_EDGE_KEY (staging key ≠ production key), optional ACCESS_CLIENT_ID/SECRET.
+name = "findfix-site-staging"
+main = "staging.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "staging.findfix.net", custom_domain = true }]
+
+[vars]
+SITE_ORIGIN = "https://staging.findfix.net"
+N0_ENABLED = "false"
+N0_UPSTREAM = ""
+
+[assets]
+directory = "../../dist-staging"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+
+[observability]
+enabled = false

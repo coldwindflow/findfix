@@ -81,9 +81,11 @@ const allGranted = () => ({ features, products: productStatus, modules, productC
   company: { ...company, email: 'x@y.z' }, legal: { ...legal, approved: true }, pricing: { ...pricing, mode: 'contact' },
   prelaunch: Object.fromEntries(Object.keys(prelaunch).map((k) => [k, true])) });
 
-test('release profiles: informational passes today ONLY through the recorded Founder performance deferral', () => {
+test('release profiles: informational passes; the Founder performance deferral is superseded by isolated evidence and never extends to N0/full', () => {
   assert.deepEqual(readinessProblems(undefined, 'informational'), []);
-  assert.match(performanceStatus(undefined, 'informational'), /^DEFERRED \/ UNVERIFIED/);
+  // docs/perf-evidence.json (Cloudflare Browser Run, 2026-12-02) replaces the deferral: the status is the evidence, not the waiver
+  assert.equal(performanceStatus(undefined, 'informational'), 'PASSED (isolated runner)');
+  assert.ok(!readinessProblems(undefined, 'n0').some((x) => /^performance/.test(x)), 'N0 performance requirement met by the isolated evidence');
   const base = { ...allGranted(), prelaunch, perfEvidence: null, company, legal, pricing };
   assert.ok(readinessProblems({ ...base, deferrals: {} }, 'informational').some((x) => /^performance evidence/.test(x)), 'without the deferral the informational gate blocks');
   assert.ok(readinessProblems({ ...base, deferrals }, 'n0').some((x) => /^performance evidence/.test(x)), 'the deferral never applies to N0');

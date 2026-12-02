@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-02T09:57:59.992Z",
+  "url": "https://findfix.net/",
+  "runner": {
+    "kind": "cloudflare-browser-run",
+    "isolated": true,
+    "note": "Lighthouse default mobile config; a fresh remote Chromium per run on Cloudflare Browser Run (not the development machine); orchestrated over CDP"
+  },
+  "runs": [
+    {
+      "formFactor": "mobile",
+      "path": "/",
+      "perf": 98,
+      "tbt": 0,
+      "lcp": 1903,
+      "cls": 0,
+      "fetchTime": "2026-12-02T09:56:53.700Z",
+      "lighthouseVersion": "13.6.0",
+      "chromium": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36",
+      "throttlingMethod": "simulate",
+      "emulatedFormFactor": "mobile",
+      "report": "docs/perf-isolated-run1.json"
+    },
+    {
+      "formFactor": "mobile",
+      "path": "/",
+      "perf": 100,
+      "tbt": 13,
+      "lcp": 1483,
+      "cls": 0.003,
+      "fetchTime": "2026-12-02T09:57:16.933Z",
+      "lighthouseVersion": "13.6.0",
+      "chromium": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36",
+      "throttlingMethod": "simulate",
+      "emulatedFormFactor": "mobile",
+      "report": "docs/perf-isolated-run2.json"
+    },
+    {
+      "formFactor": "mobile",
+      "path": "/",
+      "perf": 100,
+      "tbt": 20,
+      "lcp": 1454,
+      "cls": 0.003,
+      "fetchTime": "2026-12-02T09:57:41.023Z",
+      "lighthouseVersion": "13.6.0",
+      "chromium": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.0.0 Safari/537.36",
+      "throttlingMethod": "simulate",
+      "emulatedFormFactor": "mobile",
+      "report": "docs/perf-isolated-run3.json"
+    }
+  ],
+  "build": {
+    "profile": "informational",
+    "candidate": false,
+    "performance": "DEFERRED / UNVERIFIED (Founder decision 2026-12-02)",
+    "site": "https://findfix.net",
+    "commit": "b1a5bda",
+    "builtAt": "2026-12-02T07:10:37.692Z"
+  }
+}

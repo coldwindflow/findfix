@@ -143,3 +143,44 @@ test('deploy guard: only a clean, current informational production build may go 
   assert.ok(deployProblems(ok, 'def5678', false).some((x) => /rebuild/.test(x)));
   assert.ok(deployProblems(ok, 'abc1234', true).some((x) => /uncommitted/.test(x)));
 });
+
+test('deploy guard (N0): only an n0 build, a production https upstream, and an installed edge key', () => {
+  const n0b = { profile: 'n0', candidate: false, site: 'https://findfix.net', commit: 'abc1234' };
+  const good = { upstream: 'https://n0-origin.findfix.net', secrets: ['N0_EDGE_KEY', 'ACCESS_CLIENT_ID'] };
+  assert.deepEqual(deployProblems(n0b, 'abc1234', false, undefined, good), []);
+  assert.match(deployProblems(n0b, 'abc1234', false)[0], /only the informational profile/, 'an n0 build never goes out without --n0');
+  assert.ok(deployProblems({ ...n0b, profile: 'informational' }, 'abc1234', false, undefined, good).some((x) => /n0-profile build/.test(x)));
+  for (const upstream of [undefined, 'http://n0-origin.findfix.net', 'https://n0-origin.findfix.net/api', 'https://findfix.net', 'https://n0-staging-origin.findfix.net', 'https://u:p@n0-origin.findfix.net'])
+    assert.ok(deployProblems(n0b, 'abc1234', false, undefined, { ...good, upstream }).some((x) => /--upstream/.test(x)), String(upstream));
+  assert.ok(deployProblems(n0b, 'abc1234', false, undefined, { ...good, secrets: [] }).some((x) => /N0_EDGE_KEY/.test(x)));
+  assert.ok(deployProblems({ ...n0b, candidate: true }, 'abc1234', false, undefined, good).some((x) => /CANDIDATE/.test(x)));
+});
+
+// FINDFIX-WEB-INFRA-001: staging edge gate and secret helpers (no deployment, no network).
+test('staging Worker: closed without the gate secret; Basic auth required; https first; noindex on every response; credentials never forwarded', async () => {
+  const { default: staging, authorized } = await import('../workers/site/staging.js');
+  const sreq = (path, h = {}, scheme = 'https') => new Request(`${scheme}://staging.findfix.net${path}`, { headers: { 'CF-Connecting-IP': '203.0.113.9', ...h } });
+  const PAIR = 'findfix-staging:' + 'x'.repeat(32);
+  const basic = (s) => ({ Authorization: 'Basic ' + btoa(s) });
+  for (const bad of [undefined, '', 'short:pw', 'no-colon-but-long-enough-value']) assert.equal((await staging.fetch(sreq('/'), { ASSETS, STAGING_BASIC_AUTH: bad })).status, 503, String(bad));
+  const http = await staging.fetch(sreq('/', basic(PAIR), 'http'), { ASSETS, STAGING_BASIC_AUTH: PAIR });
+  assert.equal(http.status, 301); assert.equal(http.headers.get('location'), 'https://staging.findfix.net/');
+  for (const h of [{}, basic(PAIR + 'y'), basic('findfix-staging:wrong'), { Authorization: 'Basic %%%' }, { Authorization: 'Bearer ' + PAIR }]) {
+    const r = await staging.fetch(sreq('/', h), { ASSETS, STAGING_BASIC_AUTH: PAIR });
+    assert.equal(r.status, 401); assert.match(r.headers.get('www-authenticate'), /Basic/); assert.match(r.headers.get('x-robots-tag'), /noindex/);
+  }
+  const okr = await staging.fetch(sreq('/', basic(PAIR)), { ASSETS, STAGING_BASIC_AUTH: PAIR });
+  assert.equal(okr.status, 200); assert.match(okr.headers.get('x-robots-tag'), /noindex/); assert.match(okr.headers.get('cache-control'), /no-store/);
+  let init; const env = { ...ON, ASSETS, STAGING_BASIC_AUTH: PAIR, N0_UPSTREAM: 'https://n0-staging-origin.findfix.net' };
+  const orig = globalThis.fetch; globalThis.fetch = async (u, i) => { init = i; return new Response('{}', { headers: json }); };
+  try { await staging.fetch(sreq('/api/public/waitlist/config', basic(PAIR)), env); } finally { globalThis.fetch = orig; }
+  assert.ok(init && !Object.keys(init.headers).some((k) => /authorization/i.test(k)), 'the staging Basic credentials are never sent to the origin');
+  assert.equal(authorized(sreq('/', basic(PAIR)), PAIR), true);
+});
+
+test('secret helpers: edge key has the exact format the Worker and origin require; fingerprints never reveal the secret', async () => {
+  const { newEdgeKey, newBasicAuth, fingerprint } = await import('../scripts/n0-secrets.mjs');
+  const k = newEdgeKey(); assert.match(k, /^[0-9a-f]{64}$/); assert.notEqual(k, newEdgeKey());
+  const b = newBasicAuth(); assert.ok(b.startsWith('findfix-staging:') && b.length >= 40);
+  assert.equal(fingerprint(k).length, 12); assert.ok(!k.includes(fingerprint(k)));
+});

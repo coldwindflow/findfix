@@ -1,4 +1,5 @@
 # N0 pre-registration — production setup runbook (prepared, NOT executed)
+> Exact dashboard values, secrets matrix, staging, costs and the activation / rollback / emergency-shutdown commands: `docs/N0_INFRASTRUCTURE.md` (FINDFIX-WEB-INFRA-001). Production deploys of the n0 build go through `npm run deploy:site -- --n0 --upstream <origin>`.
 
 Status 2026-12-02: nothing below is deployed. findfix.net serves the **informational** profile only (registration static-closed, `/api/*` → 404).
 Core contract: `docs/N0_PREREGISTRATION.md` @ `9ab462f` (read-only). Core-owned items are marked **[CORE]**; website-owned items **[WEB]**; Founder decisions **[F]** (see `N0_FOUNDER_APPROVAL_PACKAGE.md`).

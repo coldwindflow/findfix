@@ -27,7 +27,11 @@
     "check:public-access": "node tests/public-access.mjs",
     "deploy:site": "node scripts/deploy-site.mjs",
     "og": "node scripts/make-og.mjs",
-    "campaign:links": "node scripts/campaign-links.mjs"
+    "campaign:links": "node scripts/campaign-links.mjs",
+    "perf:browser-run": "node tests/perf-browser-run.mjs",
+    "build:staging": "node scripts/build-staging.mjs",
+    "verify:ingress": "node tests/ingress-verify.mjs",
+    "n0:secrets": "node scripts/n0-secrets.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",
