@@ -200,6 +200,12 @@ export async function showJob(id, ctx) {
           el("dt", {}, "เวลาเดินทางหลังงาน"),
           el("dd", {}, `${job.buffer_min} นาที`),
         ),
+        job.arrival_ack_method === "STAFF_RECORDED"
+          ? el("div", {}, el("dt", {}, "ยืนยันช่างถึงหน้างาน"), el("dd", {}, "เจ้าหน้าที่บันทึกแทนลูกค้า", job.arrival_ack_note ? el("small", {}, job.arrival_ack_note) : null))
+          : null,
+        job.acceptance_method === "STAFF_RECORDED"
+          ? el("div", {}, el("dt", {}, "การตรวจรับงาน"), el("dd", {}, "เจ้าหน้าที่บันทึกแทนลูกค้า", job.acceptance_note ? el("small", {}, job.acceptance_note) : null))
+          : null,
       ),
       card(
         "รายการบริการ",
@@ -251,7 +257,7 @@ export async function showJob(id, ctx) {
           el(
             "p",
             { class: "hint" },
-            "รอลูกค้ายืนยันช่างถึงหน้างานและขอบเขตบริการก่อนเริ่มงาน",
+            "รอลูกค้ายืนยันช่างถึงหน้างานและขอบเขตบริการก่อนเริ่มงาน (ลูกค้าที่ไม่มีแอป ให้แอดมินโทรยืนยันและบันทึกแทน)",
           ),
         );
       if (job.state === "IN_PROGRESS") {
@@ -355,6 +361,26 @@ export async function showJob(id, ctx) {
           ),
         );
       });
+    // M08: customer without an app account (booked by phone / walk-in). Staff record the reviewed evidence; a customer with an account confirms in the app.
+    const recordFor = (title, actionName, hintText) => () => {
+      let d;
+      d = modal(title, form([
+        el("p", {}, hintText),
+        area("หลักฐานที่ตรวจสอบแล้ว (เช่น โทรยืนยันกับลูกค้า เวลา และชื่อผู้รับสาย)", "note"),
+      ], async (data) => {
+        await mutate(`/jobs/${id}/transition`, { action: actionName, note: data.note });
+        d.close();
+        await refresh();
+      }, title));
+    };
+    if (["owner", "admin", "dispatcher"].includes(role) && job.customer_app_account === false) {
+      if (job.state === "EN_ROUTE" && !job.arrival_acknowledged_at)
+        action("บันทึกการยืนยันช่างถึงหน้างาน (แทนลูกค้า)", recordFor("บันทึกการยืนยันช่างถึงหน้างาน", "record_arrival",
+          `ลูกค้ารายนี้ไม่มีบัญชีแอป บันทึกว่าคุณได้ยืนยันกับลูกค้าแล้วว่าช่างถึงหน้างาน และลูกค้ายอมรับรายการบริการ รวม ${money(job.price_satang)} ระบบจะบันทึกชื่อคุณและหลักฐานนี้ไว้ในประวัติ`));
+      if (job.state === "COMPLETION_SUBMITTED")
+        action("บันทึกการตรวจรับงาน (แทนลูกค้า)", recordFor("บันทึกการตรวจรับงาน", "record_acceptance",
+          "ลูกค้ารายนี้ไม่มีบัญชีแอป บันทึกว่าลูกค้าได้ตรวจงานและหลักฐานแล้วและยืนยันรับมอบงาน การบันทึกนี้ไม่ตัดสิทธิ์ตามกฎหมายของลูกค้า ระบบจะบันทึกชื่อคุณและหลักฐานนี้ไว้ในประวัติ"));
+    }
     if (
       (staff(role) || role === "customer") &&
       ["CONFIRMED", "EN_ROUTE", "SEARCHING", "ADMIN_FALLBACK"].includes(

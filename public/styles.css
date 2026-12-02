@@ -1911,3 +1911,8 @@ body.mp { background: var(--bg, #f8f9fb); }
 .card-head .btn, .card-head button { white-space: nowrap; flex: 0 0 auto; }
 
 .agenda .ag-item { cursor: pointer; }
+
+/* M08: equipment chips open the equipment history */
+button.asset-chip { border: 0; cursor: pointer; font: inherit; font-size: 14px; min-height: 32px; }
+button.asset-chip:hover { background: #dde9ff; }
+button.asset-chip:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }

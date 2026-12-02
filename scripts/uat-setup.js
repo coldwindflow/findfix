@@ -5,7 +5,8 @@ const { Client } = require("pg");
 const { config } = require("../server/config");
 const { migrate } = require("./migrate");
 const { grant } = require("./grant-app");
-const NAME = "findfix_uat";
+const NAME = process.env.UAT_DB_NAME || "findfix_uat";
+if (!/^findfix_uat[a-z0-9_]*$/.test(NAME)) throw new Error("UAT_DB_NAME must be findfix_uat or findfix_uat_*");
 (async () => {
   config();
   const owner = new URL(process.env.MIGRATION_DATABASE_URL), app = new URL(process.env.DATABASE_URL);

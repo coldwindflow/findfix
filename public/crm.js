@@ -5,6 +5,7 @@ import { showJob } from "./jobs.js";
 import { head } from "./workspace.js";
 import { listDetail, tabs, facts, agendaItem, tzOf, lineName } from "./kit.js";
 import { kpiTile } from "./ui.js";
+import { assetHistory } from "./history.js";
 
 const docKinds = { QUOTATION: "ใบเสนอราคา", INVOICE: "ใบแจ้งหนี้", TAX_INVOICE: "ใบกำกับภาษี", RECEIPT: "ใบเสร็จรับเงิน", CREDIT_NOTE: "ใบลดหนี้" };
 const docStatus = { DRAFT: "ร่าง", ISSUED: "ออกแล้ว", PAID: "ชำระแล้ว", VOID: "ยกเลิก", ACCEPTED: "ลูกค้าตอบรับ", REJECTED: "ลูกค้าปฏิเสธ" };
@@ -82,7 +83,7 @@ export async function business(ctx) {
         el("div", { class: "row spread" }, el("h3", { class: "sub-h" }, "สถานที่ให้บริการ"), button("＋ เพิ่มสถานที่", () => addSite(c), "small")),
         mySites.length ? mySites.map((s) => el("section", { class: "site-card" },
           el("div", { class: "row spread" }, el("div", {}, el("strong", {}, s.name), el("div", { class: "hint" }, s.address)), button(s.service_zone ? `เขต: ${s.service_zone}` : "กำหนดเขตบริการ", () => setZone(s), "small")),
-          el("div", { class: "asset-row" }, myAssets.filter((a) => a.site_id === s.id).map((a) => el("span", { class: "asset-chip" }, a.name, a.serial ? el("small", {}, ` · ${a.serial}`) : null)),
+          el("div", { class: "asset-row" }, myAssets.filter((a) => a.site_id === s.id).map((a) => el("button", { type: "button", class: "asset-chip", title: "ดูประวัติอุปกรณ์", onclick: () => assetHistory(a, ctx) }, a.name, a.serial ? el("small", {}, ` · ${a.serial}`) : null)),
             button("＋ อุปกรณ์", () => addAsset(s), "small ghost")))) : empty("ยังไม่มีสถานที่", "เพิ่มสถานที่เพื่อรับงานของลูกค้ารายนี้")) },
       { id: "jobs", label: "ประวัติงาน", badge: history.jobs.length, build: () => history.jobs.length
         ? el("ul", { class: "agenda" }, history.jobs.map((j) => agendaItem({ ...j, snapshot: { lines: [{ name: j.services }] }, duration_min: j.duration_min ?? 0, customer_name: c.name }, ctx, (x) => showJob(x.id, ctx), { showDate: true, history: true })))

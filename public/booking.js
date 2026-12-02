@@ -17,6 +17,7 @@ import { api, post, command } from "./api.js";
 import { head } from "./workspace.js";
 import { showJob } from "./jobs.js";
 import { normalizePublicSlots, hhmmToMinutes } from "./availability.js";
+import { assetHistory, myHistoryCard } from "./history.js";
 export async function locations(ctx) {
   let profile;
   try {
@@ -68,10 +69,11 @@ export async function locations(ctx) {
       ),
     );
   }
+  const historyCard = profile ? await myHistoryCard(ctx) : null;
   return el(
     "div",
     {},
-    head("ข้อมูลและสถานที่", "ข้อมูลติดต่อและสถานที่ที่คุณต้องการรับบริการ"),
+    head("ข้อมูลและสถานที่", "ข้อมูลติดต่อ สถานที่ อุปกรณ์ และประวัติบริการของคุณ"),
     el(
       "div",
       { class: "grid two-col" },
@@ -133,6 +135,7 @@ export async function locations(ctx) {
                     {},
                     `${sites.find((s) => s.id === a.site_id)?.name} · ${a.serial || "ไม่ระบุ Serial"}`,
                   ),
+                  button("ประวัติอุปกรณ์", () => assetHistory(a, ctx), "small ghost"),
                 ),
               ),
             )
@@ -140,6 +143,7 @@ export async function locations(ctx) {
         sites.length ? button("＋ เพิ่มอุปกรณ์", addAsset, "small") : null,
       ),
     ),
+    historyCard ? el("div", { class: "section-space" }, historyCard) : null,
   );
 }
 export async function booking(ctx) {

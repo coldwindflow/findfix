@@ -115,3 +115,10 @@ ACCEPTANCE-001 (2026-12-01): UI only (public/finance.js, crm.js, inventory.js, n
 RC-001 (2026-12-02): review the tag rc-001 (git checkout rc-001), read docs/RC001_REVIEW_HANDOFF.md first. Restart previews with: node --env-file=.env server/main.js (PORT=3280 APP_ORIGIN=http://127.0.0.1:3280) and node --env-file=.env scripts/uat-start.js (3285 + 3290). Back up before any restart: node --env-file=.env scripts/backup.js --out=.local/backups/<name> (stop the servers first, otherwise the worker changes the source during the backup and the script refuses).
 
 HQ-CONNECT-001: read docs/HQ_INDEX.md first. Publication is waiting for (1) the Founder creating the empty PRIVATE repo coldwindflow/findfix (or authorizing a CLI login), (2) confirmation of the push scope and commit-author e-mail in docs/STAGING_READINESS.md §A. The existing cloudflared tunnel on this computer belongs to CWF: do not reuse it for FindFix staging.
+
+M08 (2026-12-02): read docs/M08_COMPLETION.md first. Resume in C:\Projects\FindFix-M08 (.env = findfix_m08, PORT 3300). New files:
+- server: config.js staging mode and sessionCookie; jobs.js record_arrival and record_acceptance, customer_app_account; cdp.js import; costs.js payees and 404; warranty.js 404.
+- public/history.js; migrations 057 (+ rollback).
+- tests: test/integration/m08-*.test.js, test/isolated/m08-staging.test.js, scripts/browser-m08-test.js.
+- uat-setup, uat-seed and uat-start accept UAT_DB_NAME=findfix_uat_* (the default stays findfix_uat).
+Reviewer focus: staging config and cookies, the staff-recorded confirmation rule (owner/admin/dispatcher only, customers without an app account only, evidence note enforced by the DB), and CRM import concurrency.

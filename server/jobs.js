@@ -359,7 +359,11 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
           [ctx.tenant_id, job.site_id],
         )
       ).rows[0];
-      return { ...job, location, evidence, quotes, reschedules };
+      // Staff need to know whether the customer can confirm in the app or whether a staff-recorded confirmation is the only route.
+      const customer_app_account = staff.includes(ctx.role)
+        ? (await db.query("SELECT user_id IS NOT NULL AS a FROM customers WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, job.customer_id])).rows[0]?.a === true
+        : undefined;
+      return { ...job, location, evidence, quotes, reschedules, customer_app_account };
     },
   );
   route("post", "/api/jobs", [...staff, "customer"], async (db, req, ctx) => {
@@ -639,13 +643,39 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
           if (ctx.role !== "customer" || job.state !== "EN_ROUTE")
             fail(403, "CUSTOMER_ARRIVAL_ACK_REQUIRED");
           const r = await db.query(
-            "UPDATE jobs SET arrival_acknowledged_at=now(),arrival_acknowledged_by=$3,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",
+            "UPDATE jobs SET arrival_acknowledged_at=now(),arrival_acknowledged_by=$3,arrival_ack_method='CUSTOMER',version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",
             [ctx.tenant_id, job.id, ctx.user_id],
           );
           await audit(db, ctx, "arrival.acknowledged", job.id, {
             scope_version: job.version,
             price_satang: job.price_satang,
           });
+          return r.rows[0];
+        }
+        // M08: "alternate reviewed evidence" (Blueprint V2 §7.2) for a customer who has NO app account (booked by phone or walk-in, the CWF admin flow).
+        // Only owner/admin/dispatcher, never the technician doing the work; a reviewed evidence note is mandatory; a customer with an account must act in the app.
+        if (action === "record_arrival" || action === "record_acceptance") {
+          if (!["owner", "admin", "dispatcher"].includes(ctx.role)) fail(403, "ROLE_FORBIDDEN");
+          const account = (await db.query("SELECT user_id FROM customers WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, job.customer_id])).rows[0];
+          if (account?.user_id) fail(409, "CUSTOMER_APP_ACTION_REQUIRED");
+          const note = typeof req.body.note === "string" ? req.body.note.trim() : "";
+          if (note.length < 3 || note.length > 500) fail(400, "EVIDENCE_NOTE_REQUIRED");
+          if (action === "record_arrival") {
+            if (job.state !== "EN_ROUTE" || job.arrival_acknowledged_at) fail(409, "INVALID_TRANSITION");
+            const r = await db.query(
+              "UPDATE jobs SET arrival_acknowledged_at=now(),arrival_acknowledged_by=$3,arrival_ack_method='STAFF_RECORDED',arrival_ack_note=$4,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",
+              [ctx.tenant_id, job.id, ctx.user_id, note],
+            );
+            await audit(db, ctx, "arrival.acknowledged", job.id, { scope_version: job.version, price_satang: job.price_satang, method: "STAFF_RECORDED", note });
+            return r.rows[0];
+          }
+          if (job.state !== "COMPLETION_SUBMITTED") fail(409, "INVALID_TRANSITION");
+          const r = await db.query(
+            "UPDATE jobs SET state='ACCEPTED',acceptance_method='STAFF_RECORDED',acceptance_note=$4,accepted_by=$3,accepted_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",
+            [ctx.tenant_id, job.id, ctx.user_id, note],
+          );
+          // Same audit action as the customer's own approval, so warranty issuance, retention and the completion notice follow unchanged.
+          await audit(db, ctx, "job.approve", job.id, { from: job.state, to: "ACCEPTED", method: "STAFF_RECORDED", note });
           return r.rows[0];
         }
         if (action === "accept_assignment") {
@@ -723,8 +753,10 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
           }
         }
         const r = await db.query(
-          "UPDATE jobs SET state=$3,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",
-          [ctx.tenant_id, job.id, next],
+          next === "ACCEPTED"
+            ? "UPDATE jobs SET state=$3,acceptance_method='CUSTOMER',accepted_by=$4,accepted_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *"
+            : "UPDATE jobs SET state=$3,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",
+          next === "ACCEPTED" ? [ctx.tenant_id, job.id, next, ctx.user_id] : [ctx.tenant_id, job.id, next],
         );
         if (next === "CANCELLED") {
           await db.query(

@@ -17,7 +17,10 @@ async function auditPage(page) {
     let last = 0;
     for (const hd of document.querySelectorAll("main h1,main h2,main h3,main h4,#main h1,#main h2,#main h3,#main h4")) { const l = Number(hd.tagName[1]); if (last && l > last + 1) out.push(`heading level jumps h${last} to h${l}: ${hd.textContent.slice(0, 40)}`); last = l; }
     if (!document.querySelector("h1")) out.push("no h1");
-    for (const d of document.querySelectorAll("dialog[open]")) { if (!d.querySelector("h2")) out.push("dialog without heading"); if (!d.contains(document.activeElement)) out.push("focus is outside the open dialog"); }
+    // Every open dialog needs a heading. Focus must be inside the TOP-MOST modal dialog (stacked native modals make the ones below inert, so focus cannot and must not be there).
+    const open = [...document.querySelectorAll("dialog[open]")];
+    for (const d of open) if (!d.querySelector("h2")) out.push("dialog without heading");
+    if (open.length && !open.at(-1).contains(document.activeElement)) out.push("focus is outside the open dialog");
     // contrast
     const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r, g, b, a }; };
     const lum = ({ r, g, b }) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };

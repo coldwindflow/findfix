@@ -266,3 +266,17 @@ Backup and restore of the two synthetic databases before restarting the previews
 Test modifications since the SEC-001 baseline (6148741) reviewed line by line: 25 deleted lines in existing tests, all navigation-helper, selector, label-wording or cache-version (sw.test v3→v4) replacements; no assertion was removed; the only loosening is browser-m05 comparing the business menu as a set instead of an exact order (recorded in docs/RC001_REVIEW_HANDOFF.md).
 NOT RUN: Founder acceptance, independent review, real devices, real OTP/provider, production TLS/DNS/hosting, off-host backup.
 
+
+## FINDFIX-M08 verification (2026-12-02) | Claude Code | Founder UAT PENDING | independent review REQUIRED
+| Suite | Command (Node 22, `--env-file=.env`, free PORT/APP_ORIGIN) | Result |
+|---|---|---|
+| Unit | `node --test test/*.test.js` | PASS 37/37 |
+| Integration (all) | `node scripts/test-integration.js` (integration then isolated) | PASS 366/366 integration, PASS 29/29 isolated |
+| M08 core remediation | `scripts/test-files.js test/integration/m08-core-remediation.test.js` | PASS. It FAILS on 9f46f12 (null row → 500): this is the before evidence. |
+| M08 staging and cookies | `scripts/test-files.js test/isolated/m08-staging.test.js` | PASS 2/2 |
+| M08 lifecycle | `scripts/test-files.js test/integration/m08-lifecycle.test.js` | PASS 8/8 |
+| Rollback 057 → 020 and re-apply | inside the integration suite (`rollback.test.js`) | PASS |
+| Browser journeys | `node scripts/browser-{acc001,m05,m06,m08}-test.js` | PASS acc001, m05 (34 audits, 0 issues), m06 (14 audits incl. contrast, 0 issues), m08 (desktop + phone) |
+| UAT seed on `findfix_uat_m08` | `uat:setup` + `uat:seed` | PASS, no gaps |
+| Other browser journeys (m02, m03, m04, m07, mp001, mp003, r3, ui001, scheduling) | | NOT RUN in M08 (unaffected screens; last PASS at rc-001) |
+Screenshots: docs/evidence/m08 (desktop 1440x900, phone 390x844). Self-verification only; no independent approval is claimed.

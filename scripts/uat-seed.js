@@ -8,7 +8,8 @@ const crypto = require("node:crypto");
 const { Client } = require("pg");
 const { seedMarketplace, PASSWORD, NET, png } = require("./lib/mp-fixture");
 
-const NAME = "findfix_uat";
+const NAME = process.env.UAT_DB_NAME || "findfix_uat";
+if (!/^findfix_uat[a-z0-9_]*$/.test(NAME)) throw new Error("UAT_DB_NAME must be findfix_uat or findfix_uat_*");
 process.env.PORT = process.env.UAT_SEED_PORT || "3285";
 process.env.APP_ORIGIN = `http://127.0.0.1:${process.env.PORT}`;
 for (const k of ["DATABASE_URL", "MIGRATION_DATABASE_URL"]) { const u = new URL(process.env[k]); u.pathname = "/" + NAME; process.env[k] = u.href; }
@@ -21,7 +22,7 @@ const gaps = [];
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
   await admin.connect();
   if ((await admin.query("SELECT current_database() d")).rows[0].d !== NAME) throw new Error("wrong database");
-  if ((await admin.query("SELECT count(*)::int n FROM tenants")).rows[0].n) throw new Error("findfix_uat already holds data; nothing was changed");
+  if ((await admin.query("SELECT count(*)::int n FROM tenants")).rows[0].n) throw new Error(`${NAME} already holds data; nothing was changed`);
   const h = await harness();
   const key = () => ({ "Idempotency-Key": crypto.randomUUID() });
   const raw = (m, p, b, s, hdr = {}) => h.request(m, p, b, s, { ...key(), ...hdr });
@@ -146,6 +147,38 @@ const gaps = [];
         for (const tb of ["jobs", "allocations", "warranties"]) await admin.query(`ALTER TABLE ${tb} ENABLE TRIGGER USER`);
         await admin.query("COMMIT");
         done.push({ job: fin, svc, c, t, d: day(off) });
+      } finally { h.setTime(null); }
+    }
+  });
+
+  // ------------------------------------------------------------------ M08: walk-in customers (no app account) served end to end with staff-recorded confirmations.
+  // Three jobs moved to TODAY: on the way (awaiting the dispatcher's recorded arrival), submitted (awaiting the recorded acceptance), and accepted (warranty issued).
+  await step("walk-in jobs with staff-recorded confirmations (M08)", async () => {
+    const disp = staff.dispatcher;
+    const plan = [[0, 540, svcWash, 0, 2, "EN_ROUTE"], [1, 600, svcCheck, 1, 3, "COMPLETION_SUBMITTED"], [2, 660, svcWash, 2, 3, "ACCEPTED"]];
+    for (const [i, minute, svc, ti, ci, target] of plan) {
+      const d = day(40 + i), t = techs[ti], c = cust[ci];
+      h.setTime(`${d}T00:30:00Z`);
+      try {
+        const job = await book(d, minute, svc, t, c);
+        const go = (action, s, extra = {}) => ok("POST", `/api/jobs/${job.id}/transition`, { action, ...extra }, s);
+        h.setTime(job.start_at);
+        await go("accept_assignment", t); await go("travel", t);
+        if (target !== "EN_ROUTE") {
+          await go("record_arrival", disp, { note: "โทรยืนยันกับลูกค้า ลูกค้ารับทราบรายการและราคา" });
+          await go("checkin", t);
+          await ok("POST", `/api/jobs/${job.id}/evidence`, { note: "งานเสร็จเรียบร้อย", checklist: { safety: true, service: true, cleanup: true }, photo_base64: photo }, t);
+          await go("complete", t);
+        }
+        if (target === "ACCEPTED") await go("record_acceptance", disp, { note: "ลูกค้าตรวจงานกับช่างและเซ็นใบงานกระดาษ" });
+        const n = 40 + i;
+        await admin.query("BEGIN");
+        for (const tb of ["jobs", "allocations", "warranties"]) await admin.query(`ALTER TABLE ${tb} DISABLE TRIGGER USER`);
+        await admin.query("UPDATE jobs SET start_at=start_at-$2::int*interval '1 day', created_at=start_at-$2::int*interval '1 day'-interval '1 day' WHERE id=$1", [job.id, n]);
+        await admin.query("UPDATE allocations SET start_at=start_at-$2::int*interval '1 day', busy_end_at=busy_end_at-$2::int*interval '1 day' WHERE job_id=$1", [job.id, n]);
+        await admin.query("UPDATE warranties SET starts_on=starts_on-$2::int, expires_on=expires_on-$2::int WHERE job_id=$1", [job.id, n]);
+        for (const tb of ["jobs", "allocations", "warranties"]) await admin.query(`ALTER TABLE ${tb} ENABLE TRIGGER USER`);
+        await admin.query("COMMIT");
       } finally { h.setTime(null); }
     }
   });

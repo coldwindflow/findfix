@@ -101,6 +101,11 @@ messages.QUOTE_CHANGED =
   "ราคา / ระยะเวลาบริการเปลี่ยนแล้ว กรุณาค้นหาเวลาและตรวจสอบรายการใหม่";
 messages.CUSTOMER_ARRIVAL_ACK_REQUIRED =
   "รอลูกค้ายืนยันช่างถึงหน้างานและขอบเขตบริการก่อนเริ่มงาน";
+messages.CUSTOMER_APP_ACTION_REQUIRED = "ลูกค้ารายนี้มีบัญชีแอป ต้องให้ลูกค้ายืนยันในแอปเอง";
+messages.EVIDENCE_NOTE_REQUIRED = "กรุณาระบุหลักฐานที่ตรวจสอบแล้ว (3–500 ตัวอักษร)";
+messages.INVALID_ROW = "ข้อมูลบางแถวไม่ถูกต้อง";
+messages.INVALID_EMAIL = "อีเมลบางแถวไม่ถูกต้อง";
+messages.INVALID_PHONE = "เบอร์โทรบางแถวไม่ถูกต้อง";
 Object.assign(messages, {
   INVALID_WORK_WINDOW: "ช่วงเวลาไม่ถูกต้อง ตรวจสอบเวลาเริ่มและสิ้นสุด (ไม่เกิน 24 ชั่วโมงต่อช่วง)",
   INVALID_POLICY: "ข้อมูลนโยบายไม่ครบหรือไม่ถูกต้อง",
