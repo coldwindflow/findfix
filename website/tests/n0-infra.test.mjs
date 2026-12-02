@@ -115,3 +115,17 @@ test('performance evidence: raw isolated reports convert faithfully; thresholds 
   assert.match(perfEvidenceProblem(bad), /not met/, 'a failing measurement stays a failure');
   assert.match(perfEvidenceProblem(evidenceFromReports([report(96, 120), report(95, 150), report(97, 90)], 'dev-machine')), /isolated/, 'a development machine is never accepted');
 });
+
+// ---- guarded production deploy ------------------------------------------------------------------------------------------------
+import { deployProblems } from '../scripts/deploy-site.mjs';
+test('deploy guard: only a clean, current informational production build may go to findfix.net', () => {
+  const ok = { profile: 'informational', candidate: false, site: 'https://findfix.net', commit: 'abc1234' };
+  assert.deepEqual(deployProblems(ok, 'abc1234', false), []);
+  assert.match(deployProblems(null, 'abc1234', false)[0], /missing/);
+  assert.match(deployProblems({ ...ok, profile: 'n0' }, 'abc1234', false)[0], /only the informational profile/);
+  assert.match(deployProblems({ ...ok, profile: 'full' }, 'abc1234', false)[0], /only the informational profile/);
+  assert.ok(deployProblems({ ...ok, candidate: true }, 'abc1234', false).some((x) => /CANDIDATE/.test(x)));
+  assert.ok(deployProblems({ ...ok, site: 'https://staging.example.net' }, 'abc1234', false).some((x) => /expected/.test(x)));
+  assert.ok(deployProblems(ok, 'def5678', false).some((x) => /rebuild/.test(x)));
+  assert.ok(deployProblems(ok, 'abc1234', true).some((x) => /uncommitted/.test(x)));
+});

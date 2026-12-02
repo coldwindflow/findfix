@@ -79,7 +79,7 @@ try {
   {
     const ctx = await ctxFor(1440, 900); const page = await ctx.newPage();
     await page.goto(base + '/founding?utm_source=facebook&utm_medium=social&utm_campaign=prelaunch');
-    await page.getByRole('link', { name: 'ลงทะเบียนในฐานะช่าง' }).first().click();
+    await page.locator('a[href^="/register?type=technician"]').first().click(); // label follows the registration gate; the destination does not
     await page.locator('#reg-form').waitFor({ state: 'visible' });
     ok(await page.locator('input[value="TECHNICIAN"]').isChecked(), 'type=technician preselects the applicant type');
     ok(await page.locator('[data-variant]').isVisible(), 'founding variant is shown');
@@ -244,6 +244,33 @@ try {
       const ex = await manage(page, mc, 'export');
       ok(ex.status === 200 && ex.data.entry.kind === kind && ex.data.entry.name === name, `${kind}: registered and stored with the right kind`);
       if (kind === 'CORPORATE_CUSTOMER') await shot(page, 'mobile-done-corporate');
+    }
+    await ctx.close();
+  }
+
+  // N1b. Full data-subject lifecycle for EVERY applicant kind (synthetic data): OTP → consent → export → withdraw → re-grant → delete.
+  console.log('N0: lifecycle per applicant kind');
+  setState('open');
+  {
+    const ctx = await ctxFor(1280, 900); const page = await ctx.newPage();
+    await page.goto(base + '/register');
+    await page.locator('#reg-form').waitFor({ state: 'visible' });
+    const cfg = await page.evaluate(async () => (await fetch('/api/public/waitlist/config')).json());
+    ok(await page.locator('[data-marketing]').isVisible(), 'separate optional marketing consent is offered when a marketing notice is active');
+    for (const kind of cfg.applicant_kinds) {
+      await page.goto(base + '/register'); await page.locator('#reg-form').waitFor({ state: 'visible' });
+      const c = email('life-' + kind.toLowerCase().slice(0, 4));
+      await fillForm(page, { kind, name: 'สังเคราะห์ ' + kind, contact: c, marketing: true });
+      await page.getByRole('button', { name: /ส่งรหัสยืนยัน/ }).click();
+      await confirmOtp(page, c);
+      await page.locator('[data-panel="done"]').waitFor({ state: 'visible' });
+      const mc = (await page.locator('[data-manage]').textContent()).trim();
+      let ex = await manage(page, mc, 'export');
+      ok(ex.status === 200 && ex.data.entry.kind === kind && ex.data.marketing_consent === true, kind + ': registered with the separate marketing consent recorded');
+      ok((await manage(page, mc, 'withdraw_marketing')).status === 200 && (await manage(page, mc, 'export')).data.marketing_consent === false, kind + ': marketing consent withdrawn');
+      const re = await page.evaluate(async ([code, v]) => { const r = await fetch('/api/public/waitlist/manage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manage_code: code, action: 'grant_marketing', notice_version: v }) }); return r.status; }, [mc, cfg.marketing_notice.version]);
+      ok(re === 200 && (await manage(page, mc, 'export')).data.marketing_consent === true, kind + ': marketing consent re-granted against the current notice');
+      ok((await manage(page, mc, 'delete')).status === 200 && (await manage(page, mc, 'export')).status === 404, kind + ': deleted — the manage code no longer finds data');
     }
     await ctx.close();
   }

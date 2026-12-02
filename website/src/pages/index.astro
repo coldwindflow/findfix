@@ -12,11 +12,13 @@ import { byId } from '../content/modules.mjs';
 import { isVisible, isProductVisible } from '../config/features.mjs';
 import { moduleMedia } from '../config/media.mjs';
 import { firstReady } from '../config/cta.mjs';
+import { prelaunch } from '../config/release.mjs';
 
 // Layout only: each story takes the colour of a logo element (blue roof · green F · gold windows).
 const toneOf = { booking: 'blue', field: 'green', finance: 'gold', customers: 'blue', portal: 'green' };
-const pillarTone = ['blue', 'green', 'gold'];
-const pillarIcon = ['globe', 'route', 'users'];
+const pillarTone = ['blue', 'green', 'gold', 'blue'];
+const pillarIcon = ['globe', 'route', 'users', 'shield'];
+const registrationOpen = prelaunch.registrationAuthorized === true;
 const chapters = home.chapters.filter((c) => isVisible(c.module)).map((c) => ({ ...c, m: byId[c.module], media: moduleMedia[c.module] }));
 const pair = home.pair.filter(isVisible).map((id) => ({ m: byId[id], media: moduleMedia[id] }));
 const visibleFaqs = [...registerFaqs.slice(0, 3), ...faqs.filter((f) => !f.requires || f.requires.every(isVisible)).slice(0, 3)];
@@ -46,7 +48,7 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
       </div>
       <h2 class="sr-only">ทำไมต้อง FindFix</h2>
       <div class="pillars">
-        {home.pillars.map((p, i) => <div class={`pillar tone-${pillarTone[i % 3]}`}><span class="tile"><Icon name={pillarIcon[i % 3]} /></span><h3><a class="pillar-link" href={p.href}>{p.title}</a></h3><p>{p.text}</p></div>)}
+        {home.pillars.map((p, i) => { const c = p.cta && firstReady(p.cta); return <div class={`pillar tone-${pillarTone[i % 4]}`}><span class="tile"><Icon name={pillarIcon[i % 4]} /></span><h3><a class="pillar-link" href={p.href}>{p.title}</a></h3><p>{p.text}</p>{registrationOpen && c ? <a class="pillar-cta" href={c.href}>{c.label}<Icon name="arrow" /></a> : <a class="pillar-cta" href={p.href}>ดูรายละเอียด<Icon name="arrow" /></a>}</div>; })}
       </div>
     </div>
   </section>

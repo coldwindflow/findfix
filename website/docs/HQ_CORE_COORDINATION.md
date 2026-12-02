@@ -5,8 +5,11 @@ Written by the website owner. **No Core file was modified or read for write; not
 ## A. Checkpoint for HQ-CONNECT-002 (replaces the stale "Website integration candidate" mapping)
 | Item | Value |
 |---|---|
-| Branch / head | `feat/commercial-website` — this document's commit or newer (earlier: `a1500da`; HQ_INDEX lists `3b7950f`) |
-| Live | https://findfix.net — **informational profile only**, commit `3b7950f`, Cloudflare Worker `findfix-site` version `cc2ad1b2`; registration static-closed; `/api/*` → 404; no Core service deployed |
+| Branch / head | `feat/commercial-website` — the commit that last changed this file, or newer (HQ_INDEX lists `3b7950f`, stale) |
+| Live | https://findfix.net — **informational profile only** (current deployment and commit: `docs/PENDING_DECISIONS.md` top section); registration static-closed; `/api/*` → 404; no Core service deployed. Public reachability is checked with `npm run check:public-access` (no DNS overrides, external probes) |
+| N0-HARDENING-001 | `feat/n0-hardening-001` (`9f46f12`) has the **same N0 code** as `9ab462f` (`acquisition.js`, `n0.js`, `n0-config.js`, `otp-email.js`, N0 doc identical); the website suite re-ran against it: `test:register` **68/68**, now including the full lifecycle (OTP → consent → export → withdraw → re-grant → delete) for all four applicant kinds |
+| Screenshots (live, no DNS override) | `website/screenshots/public/` (desktop and mobile; home at three scroll positions) |
+| GitHub publication | `docs/GITHUB_PUBLICATION_SCOPE.md`: scan clean; proposed fresh snapshot without history or legal drafts; author e-mail decision is the Founder's; nothing pushed |
 | Release profiles | `scripts/release.mjs`: informational ⊂ n0 ⊂ full. Performance for informational = **DEFERRED / UNVERIFIED** (Founder decision 2026-12-02); n0 and full still require isolated evidence. All approvals in `src/config/release.mjs` are `false` |
 | N0 contract integration | Verified against the **unmodified N0 edge `9ab462f`** (`server/n0-main.js`, e-mail OTP adapter to a loopback stub, fresh synthetic DB): `test:register` 51/51 — 4 applicant kinds from `config.applicant_kinds`, e-mail-only from `contact_kinds`, `CONTACT_KIND_NOT_SUPPORTED`, `OTP_DELIVERY_FAILED`, `OTP_CAPACITY_REACHED`, `Retry-After`, `request_id`, kill switch, 20 internal paths 404 |
 | What HQ's `docs/WEBSITE_INTEGRATION_CANDIDATE.md` should now say | The earlier proposal (`/v1/public/leads`, CORS, Idempotency-Key) is **superseded**; the website calls the three existing routes same-origin through a 3-route allowlist (`workers/site/index.js`, off by default); success is shown only on a 2xx from the Core; `Retry-After` and `request_id` are now consumed; applicant kinds and contact kinds come from the Core's config answer |

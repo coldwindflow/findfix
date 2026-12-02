@@ -8,7 +8,7 @@
     "dev": "astro dev --port 3001 --host 127.0.0.1",
     "build": "astro build",
     "preview": "astro preview --port 3001 --host 127.0.0.1",
-    "test": "astro build && node --test tests/build.test.mjs tests/contrast.test.mjs tests/config.test.mjs tests/waitlist.test.mjs tests/n0-infra.test.mjs",
+    "test": "astro build && node --test tests/build.test.mjs tests/contrast.test.mjs tests/config.test.mjs tests/waitlist.test.mjs tests/n0-infra.test.mjs tests/campaign.test.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:register": "node tests/register.mjs",
     "serve:integrated": "node scripts/serve-integrated.mjs",
@@ -24,7 +24,10 @@
     "smoke:public": "node tests/smoke-public.mjs",
     "deploy:cf": "node scripts/deploy-cloudflare.mjs",
     "screenshots:public": "node tests/shots-public.mjs",
-    "check:public-access": "node tests/public-access.mjs"
+    "check:public-access": "node tests/public-access.mjs",
+    "deploy:site": "node scripts/deploy-site.mjs",
+    "og": "node scripts/make-og.mjs",
+    "campaign:links": "node scripts/campaign-links.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",

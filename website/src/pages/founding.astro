@@ -12,7 +12,7 @@ const cta = (id) => { const c = firstReady(id); return c && { ...c, href: withVa
 const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="nbd">${w}</span>` : w)).join(' ');
 const tech = cta('registerTech'), biz = cta('registerBiz');
 ---
-<Base title={founding.title} description={founding.description} path="/founding">
+<Base ogCard="founding" title={founding.title} description={founding.description} path="/founding">
   <section class="hero founding-hero">
     <div class="wrap">
       <div class="hero-grid">

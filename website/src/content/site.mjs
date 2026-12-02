@@ -26,12 +26,14 @@ export const home = {
   },
   // Three audiences of the network; each claim is tied to the products it describes (release gate).
   pillars: [
-    { title: 'ลูกค้าหาช่างได้ง่ายขึ้น', text: 'ค้นหาบริการ ดูโปรไฟล์ผู้ให้บริการ และติดตามงานได้เอง', href: '/marketplace', requires: ['marketplace'],
+    { title: 'ลูกค้าหาช่างได้ง่ายขึ้น', text: 'ค้นหาบริการ ดูโปรไฟล์ผู้ให้บริการ และติดตามงานได้เอง', href: '/marketplace', cta: 'registerConsumer', requires: ['marketplace'],
       pre: { title: 'ให้ลูกค้าหาช่างได้ง่ายขึ้น', text: 'FindFix Marketplace ออกแบบให้ลูกค้าค้นหาบริการ ดูโปรไฟล์ผู้ให้บริการ และติดตามงานได้เองเมื่อเปิดให้บริการ' } },
-    { title: 'ช่างมีพื้นที่ทำงานของตัวเอง', text: 'งาน ตาราง และขั้นตอนหน้างาน อยู่ในมือถือเครื่องเดียว', href: '/partner', requires: ['partner'],
+    { title: 'ช่างมีพื้นที่ทำงานของตัวเอง', text: 'งาน ตาราง และขั้นตอนหน้างาน อยู่ในมือถือเครื่องเดียว', href: '/partner', cta: 'registerTech', requires: ['partner'],
       pre: { title: 'พื้นที่ทำงานของช่างเอง', text: 'FindFix Partner รวมงาน ตาราง และขั้นตอนหน้างานไว้ในมือถือเครื่องเดียว ช่างที่ลงทะเบียนล่วงหน้าจะได้รับแจ้งเมื่อเริ่มใช้งานได้' } },
-    { title: 'ธุรกิจบริการเติบโตอย่างเป็นระบบ', text: 'บริหารทีม ลูกค้า และการเงินจากระบบเดียว', href: '/business', requires: ['business'],
+    { title: 'ธุรกิจบริการเติบโตอย่างเป็นระบบ', text: 'บริหารทีม ลูกค้า และการเงินจากระบบเดียว', href: '/business', cta: 'registerBiz', requires: ['business'],
       pre: { title: 'ระบบเดียวสำหรับธุรกิจบริการ', text: 'FindFix Business ออกแบบให้บริหารทีม ลูกค้า และเอกสารการเงินได้จากที่เดียว เตรียมเปิดให้ธุรกิจที่ลงทะเบียนไว้ก่อน' } },
+    { title: 'องค์กรติดตามงานบริการได้ในที่เดียว', text: 'ตัวแทนองค์กรดูงาน อุปกรณ์ และเอกสารเฉพาะขององค์กรตนเอง จากธุรกิจบริการที่ใช้ FindFix Pro', href: '/pro', cta: 'registerCorp', requires: ['pro'],
+      pre: { title: 'พื้นที่สำหรับตัวแทนองค์กร', text: 'FindFix Pro ออกแบบให้ตัวแทนองค์กรดูงาน อุปกรณ์ และเอกสารเฉพาะขององค์กรตนเอง เมื่อธุรกิจบริการที่คุณใช้เปิดให้บริการ' } },
   ],
   chapters: [
     { module: 'booking', kicker: 'จองคิว' },

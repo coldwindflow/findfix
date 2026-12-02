@@ -42,4 +42,8 @@ export const deferrals = {
   informationalPerformance: { decidedBy: 'Founder', date: '2026-12-02', status: 'DEFERRED_UNVERIFIED', profile: 'informational' },
 };
 
+// Search engine ownership verification meta tags (rendered only in production builds). null until the Founder provides the codes
+// from Google Search Console / Bing Webmaster Tools — nothing is invented. DNS TXT verification needs DNS-write access instead.
+export const seo = { googleSiteVerification: null, bingSiteVerification: null };
+
 export const hasContact =() => Boolean(company.email || company.phone || company.lineId);

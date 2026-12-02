@@ -11,10 +11,11 @@ export function getStaticPaths() {
   if (production && !legal.approved) return [];
   const docs = import.meta.glob('../../docs/legal/*.md', { eager: true });
   const pick = (f) => docs[`../../docs/legal/${f}`];
+  // A publication snapshot may omit the unapproved drafts (docs/GITHUB_PUBLICATION_SCOPE.md): routes without a source document are skipped.
   return [
     { params: { legal: 'privacy' }, props: { doc: pick('PRIVACY_POLICY_DRAFT.md'), title: 'นโยบายความเป็นส่วนตัว', description: 'นโยบายความเป็นส่วนตัวของ FindFix ข้อมูลที่เราเก็บจากเว็บไซต์และการลงทะเบียนล่วงหน้า วัตถุประสงค์ และสิทธิของเจ้าของข้อมูล' } },
     { params: { legal: 'registration-terms' }, props: { doc: pick('REGISTRATION_TERMS_DRAFT.md'), title: 'เงื่อนไขการลงทะเบียนล่วงหน้า', description: 'เงื่อนไขการลงทะเบียนล่วงหน้ากับ FindFix สำหรับช่างอิสระและธุรกิจบริการ รวมถึงโครงการช่างผู้ก่อตั้งและการจัดการข้อมูลของคุณ' } },
-  ];
+  ].filter((r) => r.props.doc);
 }
 const { doc, title, description } = Astro.props;
 // The internal approval checklist after the final <hr> is for the Founder/counsel, not for visitors.

@@ -6,12 +6,12 @@ import Footer from '../components/Footer.astro';
 import { brand } from '../content/site.mjs';
 import { products as productStatus } from '../config/features.mjs';
 import { firstReady } from '../config/cta.mjs';
-import { prelaunch } from '../config/release.mjs';
+import { prelaunch, seo } from '../config/release.mjs';
 import thai400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-400-normal.woff2?url';
 import thai600 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-600-normal.woff2?url';
 import latin400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-400-normal.woff2?url';
 
-const { title, description, path = Astro.url.pathname, jsonLd = [], noindex: pageNoindex = false } = Astro.props;
+const { title, description, path = Astro.url.pathname, jsonLd = [], noindex: pageNoindex = false, ogCard = 'default' } = Astro.props;
 // Pre-launch status is stated on every page while any shown product is not live (N0: pre-registration only).
 const prelaunchStatus = Object.values(productStatus).some((p) => p.visible && p.status !== 'live');
 const registerCta = firstReady('register');
@@ -21,14 +21,16 @@ const noindex = !isProduction || pageNoindex;
 const site = Astro.site;
 const clean = path === '/' ? '/' : path.replace(/\/$/, '');
 const canonical = new URL(clean, site).href;
-const ogImage = new URL(brand.logo, site).href;
+const ogImage = new URL(`/og/${ogCard}.png`, site).href; // 1200×630 card (scripts/make-og.mjs)
+const logoUrl = new URL(brand.logo, site).href;
+const verify = import.meta.env.PUBLIC_FINDFIX_RELEASE === 'production' ? seo : {};
 const fullTitle = path === '/' ? title : `${title} | FindFix`;
 const orgLd = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
   name: 'FindFix',
   url: new URL('/', site).href,
-  logo: ogImage,
+  logo: logoUrl,
   slogan: brand.tagline,
 };
 ---
@@ -51,7 +53,11 @@ const orgLd = {
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogImage} />
-    <meta property="og:image:alt" content="โลโก้ FindFix ทุกปัญหา หาช่างได้ที่นี่" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={ogCard === 'founding' ? 'โครงการช่างผู้ก่อตั้ง 1,000 คน — เป้าหมายของโครงการ ไม่ใช่จำนวนผู้ลงทะเบียน' : 'FindFix ลูกค้า ช่าง ธุรกิจ เติบโตไปด้วยกัน'} />
+    {verify.googleSiteVerification && <meta name="google-site-verification" content={verify.googleSiteVerification} />}
+    {verify.bingSiteVerification && <meta name="msvalidate.01" content={verify.bingSiteVerification} />}
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={fullTitle} />
     <meta name="twitter:description" content={description} />

@@ -20,6 +20,9 @@ npm run deploy:cf -- check|candidate|list   # Cloudflare Pages candidate (tempor
 cd workers/site && npx wrangler@4 deploy           # PRODUCTION findfix.net (serves ../../dist); rollback: npx wrangler@4 deployments list → npx wrangler@4 rollback <version>
 RESOLVE_VIA=1.1.1.1 BASE=https://findfix.net npm run screenshots:public  # live screenshots → screenshots/public/
 npm run perf:isolated -- https://candidate.<project>.pages.dev        # PageSpeed Insights ×3 → docs/perf-evidence.json
+npm run deploy:site                                 # guarded production deploy of dist (informational only) + public accessibility check
+npm run campaign:links                              # tracked campaign links (no cookies/trackers)
+npm run og                                          # re-render the 1200×630 sharing cards
 npm run check:public-access                         # real public reachability: no DNS overrides, system + public resolvers, external networks (Globalping)
 BASE=https://findfix.net WWW=https://www.findfix.net npm run smoke:public   # origin/page checks (RESOLVE_VIA=… is NOT accessibility evidence)
 npm run perf:trace         # diagnosis: Lighthouse defaults + names the long main-thread task → docs/perf-trace.json

@@ -9,6 +9,13 @@ Run `npm run release:check` for the live list; production build refuses until it
 - Performance: still DEFERRED / UNVERIFIED (PSI keyless quota exhausted; no key; no repo for CI). N0 and full still require isolated evidence.
 - Gate flags in `src/config/release.mjs`: all false.
 
+## PRELAUNCH-FINAL — 2026-12-02 · campaign-ready informational site; registration still closed
+- Conversion fixes (confirmed problems only): buttons no longer say "register" while collection is closed (labels follow `prelaunch.registrationAuthorized`); four audience entry points on the homepage incl. corporate customers, each linking to its pre-selected form type; Founding page and homepage have their own 1200×630 sharing cards (`npm run og`).
+- Attribution without tracking: `npm run campaign:links`, `docs/CAMPAIGN_ATTRIBUTION.md`; a test fails the build if any tracker or cookie code appears.
+- Verified: `npm test` 103/103 · `test:register` 68/68 against the unmodified N0 edge (all four kinds through the full data-subject lifecycle) · browser 5 × 19 pages · axe 0 violations.
+- Deploy procedure: `npm run build:production` (informational) → `npm run deploy:site` (refuses non-informational, candidate, stale or uncommitted builds; then runs the public accessibility check and prints the rollback command).
+- Decisions added: D11 cookieless analytics (proposal: off), D12 GitHub publication scope (`docs/GITHUB_PUBLICATION_SCOPE.md`).
+
 ## INCIDENT — "findfix.net not reachable from a real device / ChatGPT" (2026-12-02, reopened deployment)
 | Question | Finding (evidence) |
 |---|---|
