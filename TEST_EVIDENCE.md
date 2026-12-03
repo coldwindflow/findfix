@@ -293,3 +293,10 @@ Candidate: branch release/rc-002 (base M08 8466f16). Self-verification only.
 | Before/after | proxied /api/metrics 200 → 404; corporate booking for a busy chosen technician 409 → 201 |
 | Staging install, smoke, verified backup, restore drill | PASS (docs/RC002_RELEASE_MANIFEST.md §5) |
 Not repeated (no change since M08): full integration 366, browser acc001/m06/m08. NOT RUN: the real Cloudflare tunnel and Access, real devices, screen reader, remote CI.
+
+## FINDFIX-RC002 review remediation (2026-12-03) | fresh-context AI reviewer | ACCEPTED for restricted private staging at 96b94111 (not a human/organisational approval)
+- F1 (Access enforcement), F2 (corporate booking lock time), F3 (branch scope), N1 (direct-local exemption limited to the probe endpoints) and N2 (key-fetch throttling): fixed.
+- Each fix has a regression test that fails before it and passes after.
+- Author results: unit 37/37; full integration 367/367 at 8b9df93; isolated 30/30 at 96b9411; browser M03 and M05 PASS.
+- Reviewer: probes A1–A7, K1–K12 and V2–V4 pass; isolated m08-staging 4/4.
+- NOT RUN: the real Cloudflare Access and tunnel, and the Founder's server.

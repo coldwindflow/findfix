@@ -95,3 +95,10 @@ Targeted verification of 8b9df93: **ACCEPTED for restricted private staging** (a
 Regression: `test/isolated/m08-staging.test.js` fails 2 assertions before the fix and passes 3/3 after it; unit 37/37 and isolated 30/30 pass. Integration is unaffected: the change only applies in restricted mode, and the integration suite runs in development mode.
 
 Still not verified: the real Cloudflare Access and tunnel, the server topology, and browser suites on the final commit. The browser suites cover no UI change since 78facde.
+
+## 10. Acceptance status (code at tag rc-002 = 96b94111f2748e9b1f4eeb517e475f9c4924f4ab)
+Targeted verification of 96b9411: N1 CLOSED, N2 CLOSED, **ACCEPTED for restricted private staging**. This was a fresh-context AI review, not a human or organisational approval.
+- Direct same-host requests are exempt only for GET/HEAD `/api/ready`, `/api/health` and `/api/metrics`. Path, case, encoding and method variants → 403.
+- After a key-endpoint outage, access recovers about 5 s after the endpoint returns.
+
+Acceptance still depends on deployment steps that have not run yet: the real Cloudflare Access application and tunnel on the Founder's server, and the real `CF_ACCESS_TEAM_DOMAIN`/`CF_ACCESS_AUD`.
