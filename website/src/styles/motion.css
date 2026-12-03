@@ -1,0 +1,77 @@
+/* =========================================================================
+   FINDFIX MOTION SYSTEM (FF-WEB-VISUAL-002) — loaded after refine.css.
+   One set of tokens for every component. Only transform / opacity / clip-path animate.
+   Content never waits for motion: hidden states exist only under `.js` (set by an inline
+   script in <head>), and `prefers-reduced-motion` removes all of them.
+   ========================================================================= */
+:root {
+  --dur-fast: 160ms;     /* hover colour, press */
+  --dur: 240ms;          /* lift, menu, accordion, page transition */
+  --dur-reveal: 560ms;   /* scroll entrance */
+  --stagger: 60ms;       /* per item in a group */
+  --ease-standard: cubic-bezier(.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(.16, 1, .3, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --lift: -4px;
+  --shadow-lift: 0 1px 2px rgba(6,35,77,.06), 0 18px 36px -18px rgba(6,35,77,.32);
+}
+
+/* ---- Scroll reveal ---------------------------------------------------- */
+/* Legacy `.reveal` and the new `[data-reveal]` share the tokens. Variants: up (default) · fade · scale · mask. */
+.js .reveal, .js [data-reveal] {
+  opacity: 0; transform: translateY(18px);
+  transition: opacity var(--dur-reveal) var(--ease-enter), transform var(--dur-reveal) var(--ease-enter), clip-path calc(var(--dur-reveal) * 1.4) var(--ease-enter);
+  transition-delay: calc(var(--d, 0ms) + var(--i, 0) * var(--stagger));
+}
+.js [data-reveal='fade'] { transform: none; }
+.js [data-reveal='scale'] { transform: scale(.96); }
+.js [data-reveal='mask'] { opacity: 1; transform: none; clip-path: inset(0 0 100% 0 round var(--r-lg)); }
+.js .reveal.in, .js [data-reveal].in { opacity: 1; transform: none; clip-path: inset(0 0 0 0 round var(--r-lg)); }
+/* Staggered groups: children enter one after another once the group is in view */
+.js [data-stagger] > * { opacity: 0; transform: translateY(16px); transition: opacity var(--dur-reveal) var(--ease-enter), transform var(--dur-reveal) var(--ease-enter); transition-delay: calc(var(--i, 0) * var(--stagger)); }
+.js [data-stagger].in > * { opacity: 1; transform: none; }
+
+/* ---- Micro-interactions ---------------------------------------------- */
+.btn { transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-standard), box-shadow var(--dur) var(--ease-standard); }
+.btn:active { transform: translateY(0) scale(.98); }
+.btn svg, .arrow-link svg, .pillar-cta svg, .row svg, .go svg { transition: transform var(--dur) var(--ease-standard); }
+.btn:hover svg, .arrow-link:hover svg, .pillar-cta:hover svg, a:hover > .go svg, a:focus-visible > .go svg, .row:hover svg { transform: translateX(4px); }
+/* Navigation indicator: grows from the centre on hover, stays for the current page */
+.nav-link::after { content: ''; position: absolute; left: .85rem; right: .85rem; bottom: 8px; height: 2px; border-radius: 2px; background: var(--ff-blue); transform: scaleX(0); transition: transform var(--dur) var(--ease-standard); }
+.nav-link:hover::after, .nav-link[aria-current='page']::after { transform: scaleX(1); }
+.nav-link[aria-current='page']::after { background: var(--ff-navy); }
+/* Mobile menu: panel fades, links slide in with a short stagger */
+.mobile-nav a.m-link { transform: translateY(8px); opacity: 0; transition: transform var(--dur) var(--ease-enter), opacity var(--dur) var(--ease-enter); }
+.mobile-nav.open a.m-link { transform: none; opacity: 1; }
+.mobile-nav.open a.m-link:nth-child(2) { transition-delay: 30ms; } .mobile-nav.open a.m-link:nth-child(3) { transition-delay: 60ms; }
+.mobile-nav.open a.m-link:nth-child(4) { transition-delay: 90ms; } .mobile-nav.open a.m-link:nth-child(5) { transition-delay: 120ms; }
+.mobile-nav.open a.m-link:nth-child(n + 6) { transition-delay: 150ms; }
+/* Accordion: smooth expand where the browser supports animating to auto height */
+@supports (interpolate-size: allow-keywords) {
+  :root { interpolate-size: allow-keywords; }
+  .faq details::details-content { height: 0; overflow: clip; transition: height var(--dur) var(--ease-standard), content-visibility var(--dur) allow-discrete; }
+  .faq details[open]::details-content { height: auto; }
+}
+/* Focus: one visible, consistent ring (keyboard only) */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.band :focus-visible, .on-dark :focus-visible { outline-color: #fff; }
+
+/* ---- Decorative motion (only where it supports hierarchy) ------------- */
+@keyframes ff-float { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -8px, 0); } }
+@keyframes ff-drift { from { transform: translate3d(-2%, 0, 0); } to { transform: translate3d(2%, 0, 0); } }
+@keyframes ff-hero-in { from { transform: translateY(20px) scale(.985); } to { transform: none; } }
+@keyframes ff-draw { to { stroke-dashoffset: 0; } }
+@keyframes ff-appear { from { opacity: 0; } to { opacity: 1; } }
+
+/* Page transition: native cross-document view transition (no JS, never blocks navigation) */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur); animation-timing-function: var(--ease-standard); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur: 0ms; --dur-reveal: 0ms; --stagger: 0ms; }
+  .js .reveal, .js [data-reveal], .js [data-stagger] > * { opacity: 1 !important; transform: none !important; clip-path: none !important; transition: none !important; }
+  .mobile-nav a.m-link { opacity: 1; transform: none; transition: none; }
+  .ff-float, .ff-drift, [data-float] { animation: none !important; }
+  @view-transition { navigation: none; }
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}

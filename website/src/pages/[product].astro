@@ -10,6 +10,9 @@ import { modules } from '../content/modules.mjs';
 import { isProductVisible, isVisible, products as productStatus } from '../config/features.mjs';
 import { moduleMedia } from '../config/media.mjs';
 import { firstReady } from '../config/cta.mjs';
+import Visual from '../components/Visual.astro';
+import NetworkMap from '../components/NetworkMap.astro';
+import { visual, logo, showReviewNotes } from '../config/visuals.mjs';
 
 export function getStaticPaths() {
   return products.filter((p) => isProductVisible(p.id)).map((p) => ({ params: { product: p.id }, props: { p } }));
@@ -24,9 +27,37 @@ const others = products.filter((x) => x.id !== p.id && isProductVisible(x.id));
 const shown = p.modules ? modules.filter((m) => isVisible(m.id)) : [];
 const major = shown.filter((m) => moduleMedia[m.id]);
 const more = shown.filter((m) => !moduleMedia[m.id]);
+// FF-WEB-VISUAL-002 signature hero: product logo plate + B03 object stage (Partner: FF-NET-002 photo). Falls back to the
+// previous hero when the visuals are not released for this build. B04 banners are BLOCKED (visual() returns null), so this section never renders.
+const OBJ = { marketplace: 'FF-OBJ-001', partner: 'FF-OBJ-002', business: 'FF-OBJ-003', growth: 'FF-OBJ-004', pay: 'FF-OBJ-005', pro: 'FF-OBJ-006' };
+const BANNER = { marketplace: 'FF-HERO-001', partner: 'FF-HERO-002', business: 'FF-HERO-003', growth: 'FF-HERO-004', pay: 'FF-HERO-005', pro: 'FF-HERO-006' };
+const photoHero = p.id === 'partner' && visual('FF-NET-002');
+const objHero = !photoHero && visual(OBJ[p.id]);
+const plate = logo(p.id);
+const sigHero = Boolean((photoHero || objHero) && plate);
+const banner = !visual(BANNER[p.id])?.released && showReviewNotes ? visual(BANNER[p.id]) : null;
 const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="nbd">${w}</span>` : w)).join(' ');
 ---
 <Base title={`${p.name} ${p.short}`} description={p.description} path={`/${p.id}`}>
+  {sigHero ? (
+  <section class:list={['phero', `p-${p.id}`, `tone-${p.tone}`, { 'phero--photo': photoHero, 'on-dark': p.id === 'pro' }]} style={`--plate:${plate.plate}`}>
+    <div class="wrap phero-grid">
+      <div class="hero-copy">
+        <span class="phero-plate"><img src={`/visuals/${plate.file}`} width={plate.w} height={plate.h} alt={plate.alt} decoding="async" /></span>
+        {STATUS_LABEL[status] && <p class="status-chip">{STATUS_LABEL[status]}</p>}
+        <h1 set:html={nbd(p.title)} />
+        <p class="lead">{p.lead}</p>
+        <div class="actions">
+          {primary && <a class="btn btn--primary" href={primary.href}>{primary.label}<Icon name="arrow" /></a>}
+          {secondary && <a class="arrow-link" href={secondary.href}>{secondary.label}<Icon name="arrow" /></a>}
+        </div>
+      </div>
+      {photoHero
+        ? <div class="photo-frame hero-in"><Visual id="FF-NET-002" frame eager /></div>
+        : <div class="phero-stage hero-in"><Visual id={OBJ[p.id]} eager /></div>}
+    </div>
+  </section>
+  ) : (
   <section class={`page-hero product-hero tone-${p.tone}`}>
     <div class="wrap product-hero-grid">
       <div>
@@ -42,6 +73,16 @@ const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="
       <div class="reveal" style="--d:120ms"><Media id={p.media} tone={p.tone} /></div>
     </div>
   </section>
+  )}
+
+  {banner && (
+    <section class="banner-sec" aria-label="ภาพแคมเปญที่รอตรวจ">
+      <div class="wrap">
+        <span class="eyebrow">ภาพแคมเปญ {banner.id} · แสดงเฉพาะในเว็บทดสอบเพื่อประเมินองค์ประกอบ</span>
+        <Visual id={banner.id} frame />
+      </div>
+    </section>
+  )}
 
   <ProductScreen id={p.id} name={p.name} />
 
@@ -65,7 +106,7 @@ const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="
               <p class="lead" style="margin-top:1.25rem">{m.summary}</p>
               <ul class="points">{m.points.map((x) => <li>{x}</li>)}</ul>
             </div>
-            <div class="reveal" style="--d:120ms"><Media id={moduleMedia[m.id]} /></div>
+            <div class="reveal" style="--d:120ms">{m.id === 'customers' && visual('FF-ILL-003') ? <div class="canvas canvas--blue ill-canvas"><Visual id="FF-ILL-003" /></div> : <Media id={moduleMedia[m.id]} />}</div>
           </article>
         ))}
         {more.length > 0 && (
@@ -80,6 +121,7 @@ const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="
   <section class="sec">
     <div class="wrap">
       <div class="head reveal" style="margin-bottom:clamp(2rem, 1.5rem + 2vw, 3rem)"><span class="eyebrow">ระบบนิเวศ FindFix</span><h2 class="h2">ทำงานร่วมกันในเครือข่ายเดียว</h2></div>
+      <NetworkMap class="netmap--product" />
       <div class="rows reveal">
         {others.map((o) => <a class="row" href={`/${o.id}`}><h3>{o.name}</h3><p>{o.short}</p><Icon name="arrow" /></a>)}
       </div>

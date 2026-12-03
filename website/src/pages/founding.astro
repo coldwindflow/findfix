@@ -6,14 +6,19 @@ import BrandRoof from '../components/BrandRoof.astro';
 import Windows from '../components/Windows.astro';
 import { founding, registerSteps, registerFaqs } from '../content/site.mjs';
 import { firstReady } from '../config/cta.mjs';
+import Visual from '../components/Visual.astro';
+import { visual } from '../config/visuals.mjs';
 // Campaign links carry the variant so registrations from this page are attributed to the campaign.
 const withVariant = (href) => href + (href.includes('?') ? '&' : '?') + 'variant=founding-1000';
 const cta = (id) => { const c = firstReady(id); return c && { ...c, href: withVariant(c.href) }; };
 const nbd = (t) => t.split(' ').map((w) => ([...w].length <= 14 ? `<span class="nbd">${w}</span>` : w)).join(' ');
-const tech = cta('registerTech'), biz = cta('registerBiz');
+const tech = cta('registerTech'), biz0 = cta('registerBiz');
+// While registration is closed both resolve to the same status link: show it once (no duplicate buttons).
+const biz = biz0 && biz0.label !== tech?.label ? biz0 : null;
+const photo = visual('FF-NET-001');
 ---
 <Base ogCard="founding" title={founding.title} description={founding.description} path="/founding">
-  <section class="hero founding-hero">
+  <section class:list={['hero', 'founding-hero', { 'founding-hero--sig': photo }]}>
     <div class="wrap">
       <div class="hero-grid">
         <div class="hero-copy">
@@ -24,13 +29,20 @@ const tech = cta('registerTech'), biz = cta('registerBiz');
             {tech && <a class="btn btn--primary" href={tech.href}>{tech.label}<Icon name="arrow" /></a>}
             {biz && <a class="btn btn--secondary" href={biz.href}>{biz.label}</a>}
           </div>
+          {photo && (
+            <div class="goal goal--light">
+              <p class="goal-num">{founding.target.value}</p>
+              <div><p class="goal-label">{founding.target.label}</p><p class="goal-note">{founding.target.note}</p></div>
+            </div>
+          )}
         </div>
+        {photo ? <div class="photo-frame hero-in"><Visual id="FF-NET-001" frame eager /></div> : (
         <div class="target" aria-describedby="target-note">
           <BrandRoof class="target-roof" />
           <p class="target-num">{founding.target.value}</p>
           <p class="target-label">{founding.target.label}</p>
           <p class="target-note" id="target-note">{founding.target.note}</p>
-        </div>
+        </div>)}
       </div>
     </div>
   </section>

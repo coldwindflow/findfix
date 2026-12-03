@@ -1,0 +1,36 @@
+---
+// Product ecosystem card. With released visuals: the Founder-supplied product logo on its own navy plate (never altered)
+// + the matching B03 product object (decorative, alpha, object-fit: contain). Without them (production until released):
+// the previous icon card. The whole card is one link, so it is a single keyboard stop.
+import Icon from './Icon.astro';
+import { visual, logo } from '../config/visuals.mjs';
+const { p, heading = 'h3', wide = false, i = 0 } = Astro.props;
+const OBJ = { marketplace: 'FF-OBJ-001', partner: 'FF-OBJ-002', business: 'FF-OBJ-003', growth: 'FF-OBJ-004', pay: 'FF-OBJ-005', pro: 'FF-OBJ-006' };
+const o = visual(OBJ[p.id]);
+const l = logo(p.id);
+const H = heading;
+---
+{l && (o || Astro.props.iconStage !== false) ? (
+  <a class:list={['pcard', `p-${p.id}`, { 'pcard--wide': wide }]} href={`/${p.id}`} style={`--i:${i};--plate:${l.plate}`}>
+    <span class="pcard-stage" aria-hidden="true">
+      {o ? <picture>
+        <source media="(max-width: 699px)" srcset={`/visuals/${o.mobile.file}`} width={o.mobile.w} height={o.mobile.h} />
+        <img class="pcard-obj" src={`/visuals/${o.desktop.file}`} width={o.desktop.w} height={o.desktop.h} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+      </picture> : <span class="pcard-icon"><Icon name={p.icon} /></span>}
+    </span>
+    <span class="pcard-body">
+      <H class="pcard-name"><span class="pcard-plate"><img src={`/visuals/${l.file}`} width={l.w} height={l.h} alt={l.alt} loading="lazy" decoding="async" /></span></H>
+      <span class="pcard-aud">{p.audience}</span>
+      <span class="pcard-text">{p.short}</span>
+      <span class="go">ดูรายละเอียด<Icon name="arrow" /></span>
+    </span>
+  </a>
+) : (
+  <a class={`family-card tone-${p.tone}`} href={`/${p.id}`}>
+    <span class="tile"><Icon name={p.icon} /></span>
+    <span class="family-aud">{p.audience}</span>
+    <H>{p.name}</H>
+    <p>{p.short}</p>
+    {Astro.props.more && <span class="arrow-link" aria-hidden="true">ดูรายละเอียด<Icon name="arrow" /></span>}
+  </a>
+)}

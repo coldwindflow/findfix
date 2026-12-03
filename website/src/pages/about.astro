@@ -2,7 +2,9 @@
 import Base from '../layouts/Base.astro';
 import PageHero from '../components/PageHero.astro';
 import Cta from '../components/Cta.astro';
+import Visual from '../components/Visual.astro';
 import { about, brand } from '../content/site.mjs';
+import { visual } from '../config/visuals.mjs';
 ---
 <Base title="เกี่ยวกับเรา" description="FindFix สร้างเครื่องมือบริหารงานระดับมืออาชีพสำหรับธุรกิจบริการทุกขนาด" path="/about">
   <PageHero eyebrow="เกี่ยวกับเรา" title="เครื่องมือระดับมืออาชีพ สำหรับธุรกิจบริการทุกขนาด" lead={about.lead} />
@@ -12,6 +14,11 @@ import { about, brand } from '../content/site.mjs';
       <div class="reveal" style="--d:120ms"><img src={brand.logo} alt="โลโก้ FindFix ทุกปัญหา หาช่างได้ที่นี่" width="1536" height="774" loading="lazy" decoding="async" style="width:100%;height:auto" /></div>
     </div>
   </section>
+  {visual('FF-WEB-002') && (
+    <section class="sec" style="padding-top:0;border-top:0">
+      <div class="wrap wide-figure" data-reveal="mask"><Visual id="FF-WEB-002" frame /></div>
+    </section>
+  )}
   <section class="sec">
     <div class="wrap">
       <div class="head reveal" style="margin-bottom:3rem"><span class="eyebrow">สิ่งที่เรายึดถือ</span><h2 class="h2">หลักการในการสร้าง FindFix</h2></div>

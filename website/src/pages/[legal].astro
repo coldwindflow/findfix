@@ -26,7 +26,7 @@ const body = full.slice(0, full.lastIndexOf('<hr>') === -1 ? full.length : full.
   <section class="sec legal-page">
     <div class="wrap legal">
       <span class="eyebrow">เอกสารทางกฎหมาย</span>
-      {!legal.approved && <PreviewSlot label="ร่างเอกสาร — รออนุมัติจาก Founder และที่ปรึกษากฎหมาย" hint=" เนื้อหาจาก docs/legal/ ยังไม่ผ่านการอนุมัติ เว็บไซต์จริงจะไม่สร้างหน้านี้จนกว่า legal.approved = true" />}
+      {!legal.approved && <PreviewSlot always label="ร่างเอกสาร — รออนุมัติจาก Founder และที่ปรึกษากฎหมาย" hint=" เนื้อหาจาก docs/legal/ ยังไม่ผ่านการอนุมัติ เว็บไซต์จริงจะไม่สร้างหน้านี้จนกว่า legal.approved = true" />}
       <article class="legal-body" set:html={body} />
     </div>
   </section>

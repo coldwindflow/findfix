@@ -3,6 +3,11 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
 import Cta from '../components/Cta.astro';
+import ProductCard from '../components/ProductCard.astro';
+import Visual from '../components/Visual.astro';
+import { visual } from '../config/visuals.mjs';
+const sig = Boolean(visual('FF-OBJ-003'));
+const ORDER = ['business', 'partner', 'growth', 'pay', 'pro', 'marketplace'];
 import { products } from '../content/products.mjs';
 import { modules } from '../content/modules.mjs';
 import { isProductVisible, isVisible } from '../config/features.mjs';
@@ -13,22 +18,19 @@ const shown = modules.filter((m) => isVisible(m.id));
   <PageHero eyebrow="ผลิตภัณฑ์" title="หนึ่งเครือข่าย เครื่องมือครบ สำหรับทุกคนในงานบริการ" lead="FindFix เชื่อมลูกค้า ช่าง และธุรกิจบริการไว้ด้วยกัน แต่ละผลิตภัณฑ์ออกแบบมาเพื่อผู้ใช้แต่ละกลุ่ม และทำงานร่วมกันบนข้อมูลชุดเดียว" />
   <section class="sec">
     <div class="wrap">
-      <div class="family reveal">
-        {family.map((p) => (
-          <a class={`family-card tone-${p.tone}`} href={`/${p.id}`}>
-            <span class="tile"><Icon name={p.icon} /></span>
-            <span class="family-aud">{p.audience}</span>
-            <h2>{p.name}</h2>
-            <p>{p.short}</p>
-            <span class="arrow-link" aria-hidden="true">ดูรายละเอียด<Icon name="arrow" /></span>
-          </a>
-        ))}
-      </div>
+      {sig ? (
+        <div class="pgrid" data-stagger>{ORDER.map((id) => family.find((p) => p.id === id)).filter(Boolean).map((p, i) => <ProductCard p={p} i={i} heading="h2" wide={p.id === 'business'} />)}</div>
+      ) : (
+        <div class="family reveal">{family.map((p) => <ProductCard p={p} heading="h2" more />)}</div>
+      )}
     </div>
   </section>
   <section class="sec sec--tint">
     <div class="wrap">
-      <div class="head reveal" style="margin-bottom:3rem"><span class="eyebrow">ความสามารถหลัก</span><h2 class="h2">ครบทุกขั้นตอนของงานบริการ</h2><p class="lead">ตั้งแต่ลูกค้าจองคิว จนถึงปิดงานและดูแลหลังการขาย ทุกขั้นตอนเชื่อมต่อกันโดยไม่ต้องกรอกข้อมูลซ้ำ</p></div>
+      <div class:list={[{ flow: visual('FF-ILL-002') }]}>
+        <div class="head reveal" style="margin-bottom:3rem"><span class="eyebrow">ความสามารถหลัก</span><h2 class="h2">ครบทุกขั้นตอนของงานบริการ</h2><p class="lead">ตั้งแต่ลูกค้าจองคิว จนถึงปิดงานและดูแลหลังการขาย ทุกขั้นตอนเชื่อมต่อกันโดยไม่ต้องกรอกข้อมูลซ้ำ</p></div>
+        <Visual id="FF-ILL-002" reveal="scale" />
+      </div>
       <div class="index reveal">
         {shown.map((m) => <div id={m.id}><Icon name={m.icon} class="ic" /><h3>{m.title}</h3><p>{m.summary}</p></div>)}
       </div>

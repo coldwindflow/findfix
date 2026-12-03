@@ -1,7 +1,9 @@
 ---
-// Review slot for missing founder-supplied facts. Rendered ONLY in preview builds; production renders nothing
-// (and the release gate refuses to build while the fact is missing).
+// Review slot for missing founder-supplied facts and asset review notes. Production renders nothing (and the release gate
+// refuses to build while a fact is missing). Preview builds are CLEAN by default (FF-WEB-VISUAL-003): notes appear only with
+// PUBLIC_FINDFIX_REVIEW_NOTES=1. `always` keeps a notice that states what the page itself is (draft legal text).
 const isProduction = import.meta.env.PUBLIC_FINDFIX_RELEASE === 'production';
-const { label, hint } = Astro.props;
+const notes = import.meta.env.PUBLIC_FINDFIX_REVIEW_NOTES === '1';
+const { label, hint, always = false } = Astro.props;
 ---
-{!isProduction && <div class="preview-slot" data-preview-slot><b>Preview · {label}</b>{hint}</div>}
+{!isProduction && (notes || always) && <div class="preview-slot" data-preview-slot><b>Preview · {label}</b>{hint}</div>}

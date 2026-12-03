@@ -1,0 +1,18 @@
+---
+// FF-NET-003 — accessible inline SVG (Thai labels are real text and use the site font). Desktop 21:9, mobile 4:5.
+// Four equal roles, conceptual only: no live network data. Nodes and connections reveal in sequence (motion.css).
+import PreviewSlot from './PreviewSlot.astro';
+import { visual, showReviewNotes } from '../config/visuals.mjs';
+import { scopeSvg } from '../lib/svg.mjs';
+import desktop from '../assets/svg/ff-net-003-ecosystem-desktop.svg?raw';
+import mobile from '../assets/svg/ff-net-003-ecosystem-mobile.svg?raw';
+const v = visual('FF-NET-003');
+const { class: cls = '' } = Astro.props;
+---
+{v && (
+  <figure class:list={['netmap', cls]} data-reveal="fade">
+    <div class="netmap-d" set:html={scopeSvg(desktop, 'netd')} />
+    <div class="netmap-m" set:html={scopeSvg(mobile, 'netm')} />
+    {showReviewNotes && v.note && <div class="visual-note"><PreviewSlot label="รอตรวจ FF-NET-003" hint={` ${v.note}`} /></div>}
+  </figure>
+)}

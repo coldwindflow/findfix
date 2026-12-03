@@ -2,13 +2,27 @@
 import Base from '../layouts/Base.astro';
 import PageHero from '../components/PageHero.astro';
 import Cta from '../components/Cta.astro';
+import Visual from '../components/Visual.astro';
 import { solutions } from '../content/site.mjs';
+import { visual } from '../config/visuals.mjs';
+const SOL = { aircon: 'FF-NET-002', 'plumb-elec': 'FF-WEB-002', multi: 'FF-SVC-003' } // FF-SVC-001/002 blocked (unsafe work shown); safe library photos reused;
+const withImg = (s) => SOL[s.id] && visual(SOL[s.id]);
 ---
 <Base title="โซลูชัน" description="FindFix สำหรับธุรกิจล้างและซ่อมแอร์ ไฟฟ้า ประปา ซ่อมบำรุง ธุรกิจหลายทีมหลายสาขา และธุรกิจที่สร้างแบรนด์ของตัวเอง" path="/solutions">
   <PageHero eyebrow="โซลูชัน" title="ออกแบบมาให้เข้ากับวิธีทำงานของคุณ" lead="ธุรกิจบริการแต่ละแบบมีจังหวะงานต่างกัน FindFix ให้คุณกำหนดบริการ ราคา และเวลาได้เอง" />
   <section class="sec">
     <div class="wrap">
-      {solutions.map((s, i) => (
+      {solutions.map((s, i) => withImg(s) ? (
+        <article class:list={['sol', { 'sol--flip': i % 2 === 1 }]} id={s.id}>
+          <div class="reveal">
+            <span class="eyebrow subtle" style="color:var(--ink-3)">{String(i + 1).padStart(2, '0')}</span>
+            <h2 class="h2" style="font-size:clamp(1.7rem, 1.3rem + 1.5vw, 2.5rem)">{s.title}</h2>
+            <p class="lead" style="margin-top:1rem">{s.lead}</p>
+            <ul class="points">{s.points.map((p) => <li>{p}</li>)}</ul>
+          </div>
+          <div class="sol-media" data-reveal="mask"><Visual id={SOL[s.id]} frame /></div>
+        </article>
+      ) : (
         <article class="detail reveal" id={s.id}>
           <div>
             <span class="eyebrow subtle" style="color:var(--ink-3)">{String(i + 1).padStart(2, '0')}</span>

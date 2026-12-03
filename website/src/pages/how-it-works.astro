@@ -3,7 +3,9 @@ import Base from '../layouts/Base.astro';
 import Media from '../components/Media.astro';
 import PageHero from '../components/PageHero.astro';
 import Cta from '../components/Cta.astro';
+import Visual from '../components/Visual.astro';
 import { steps } from '../content/site.mjs';
+import { visual } from '../config/visuals.mjs';
 const visuals = ['platform', 'schedule', 'dispatch', 'revenue'];
 ---
 <Base title="วิธีการทำงาน" description="เริ่มใช้ FindFix ใน 4 ขั้นตอน ตั้งค่าธุรกิจ รับจองและจัดคิว ส่งงานและติดตาม ปิดงานและเติบโต" path="/how-it-works">
@@ -17,7 +19,7 @@ const visuals = ['platform', 'schedule', 'dispatch', 'revenue'];
             <h2 class="h2" style="font-size:clamp(1.7rem, 1.3rem + 1.5vw, 2.5rem)">{s.title}</h2>
             <p class="lead" style="margin-top:1rem">{s.text}</p>
           </div>
-          <Media id={visuals[i]} />
+          {i === 2 && visual('FF-HUM-003') ? <div data-reveal="mask"><Visual id="FF-HUM-003" frame /></div> : <Media id={visuals[i]} />}
         </article>
       ))}
     </div>

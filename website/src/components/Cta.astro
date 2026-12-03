@@ -2,12 +2,17 @@
 import Icon from './Icon.astro';
 import { firstReady } from '../config/cta.mjs';
 import BrandRoof from './BrandRoof.astro';
+import { visual } from '../config/visuals.mjs';
+import { scopeSvg } from '../lib/svg.mjs';
+import ctaSvg from '../assets/svg/ff-dec-011-ff-web-003-closing-cta.svg?raw';
 const { title = 'ร่วมเติบโตไปกับเครือข่าย FindFix', lead = 'การลงทะเบียนล่วงหน้าไม่มีค่าใช้จ่ายและไม่มีข้อผูกมัด สำหรับช่าง ธุรกิจบริการ องค์กร และผู้ใช้บริการ', dark = true } = Astro.props;
 const primary = firstReady('register', 'demo', 'signup', 'contact', 'features');
 const secondary = firstReady('founding');
+// FF-WEB-003 signature edge graphic (decorative, aria-hidden) replaces the roof once released; the roof stays otherwise.
+const sig = dark && visual('FF-WEB-003');
 ---
 <section class:list={['sec', 'cta', { band: dark }]}>
-  {dark && <BrandRoof class="cta-roof" />}
+  {sig ? <div class="cta-sig" set:html={scopeSvg(ctaSvg, 'cta')} /> : dark && <BrandRoof class="cta-roof" />}
   <div class="wrap">
     <h2 class="h2 reveal">{title}</h2>
     <p class="lead reveal">{lead}</p>

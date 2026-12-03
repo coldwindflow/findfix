@@ -43,6 +43,26 @@ export const home = {
   pair: ['customers', 'portal'],
 };
 
+// Customer experience story (FF-WEB-VISUAL-002). Wording describes what the product is designed to do — the photos are
+// AI scenarios (B05), never real customers, staff or completed work. Each line maps to an existing Core capability
+// (job notes, assigned-technician status, before/after evidence + customer acceptance, customer & equipment history).
+export const experience = [
+  { visual: 'FF-HUM-001', n: '01', title: 'คุยงานให้ชัดตั้งแต่ก่อนเริ่ม', text: 'ลูกค้าเล่าปัญหา ช่างอธิบายสิ่งที่จะทำและเวลาที่ใช้ รายละเอียดงานถูกบันทึกไว้ในงานบริการเดียว ไม่กระจายอยู่ในแชต' },
+  { visual: 'FF-HUM-003', n: '02', title: 'ลูกค้ารู้ว่าใครจะมา และมาถึงเมื่อไร', text: 'FindFix ออกแบบให้ลูกค้าเห็นช่างที่ได้รับมอบหมายและสถานะงานของตัวเอง ไม่ต้องโทรถามซ้ำ' },
+  { visual: 'FF-HUM-002', n: '03', title: 'ส่งมอบงานพร้อมหลักฐาน', text: 'รูปก่อนและหลังทำงานถูกเก็บไว้กับงานบริการ ลูกค้ายืนยันรับงานได้เอง และเห็นเอกสารของงานนั้น' },
+  { visual: 'FF-HUM-004', n: '04', title: 'ดูแลลูกค้าต่อเนื่องตามรอบบริการ', text: 'ประวัติงานและอุปกรณ์ของลูกค้าแต่ละราย ช่วยให้ธุรกิจนัดรอบบริการครั้งถัดไปได้ตรงเวลา' },
+];
+
+// Network ecosystem copy: four equal roles; a business never depends on Marketplace jobs.
+export const network = {
+  title: 'สี่บทบาท บนข้อมูลชุดเดียวกัน',
+  lead: 'ลูกค้า ช่าง ธุรกิจบริการ และองค์กร ทำงานร่วมกันบน FindFix โดยแต่ละฝ่ายเห็นเฉพาะข้อมูลของตัวเอง',
+  notes: [
+    'ธุรกิจบริการใช้ FindFix Business กับลูกค้าของตัวเองได้ โดยไม่ต้องพึ่งงานจากเครือข่าย',
+    'Marketplace เป็นช่องทางเสริมสำหรับลูกค้าที่ยังไม่มีช่างประจำ เมื่อเครือข่ายเปิดในพื้นที่',
+  ],
+};
+
 export const steps = [
   { n: '01', title: 'ตั้งค่าธุรกิจของคุณ', text: 'เพิ่มบริการ ราคา ทีมช่าง และเวลาทำการ ในแบบที่ธุรกิจคุณทำงานจริง' },
   { n: '02', title: 'รับจองและจัดคิว', text: 'ลูกค้าจองผ่านลิงก์ของคุณ หรือทีมสร้างงานเอง ทุกงานเข้าปฏิทินเดียวโดยไม่ชนกัน' },

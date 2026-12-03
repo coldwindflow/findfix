@@ -1,10 +1,14 @@
 ---
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import { visual } from '../config/visuals.mjs';
+import { scopeSvg } from '../lib/svg.mjs';
+import toolbox from '../assets/svg/ff-web-004-empty-toolbox.svg?raw';
 ---
 <Base title="ไม่พบหน้าที่ต้องการ" description="ไม่พบหน้าที่คุณค้นหา" path="/404" noindex={true}>
   <section class="sec nf">
     <div class="wrap">
+      {visual('FF-WEB-004') && <div class="nf-art" aria-hidden="true" set:html={scopeSvg(toolbox, 'nf')} />}
       <div class="code" aria-hidden="true">404</div>
       <h1 class="h2" style="margin-top:1.5rem">ไม่พบหน้าที่คุณต้องการ</h1>
       <p class="lead" style="margin-top:1rem">ลิงก์อาจเปลี่ยนไปหรือพิมพ์ไม่ถูกต้อง</p>

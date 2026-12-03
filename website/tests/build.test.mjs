@@ -26,7 +26,8 @@ test('every page is built with SEO + OG metadata, one h1, th lang', () => {
     for (const p of ['og:title', 'og:description', 'og:image', 'og:url']) assert.ok(h.includes(`property="${p}"`), `${path} ${p}`);
     assert.equal((h.match(/<h1[ >]/g) || []).length, 1, `${path} h1 count`);
     assert.ok(h.includes('id="main"') && h.includes('skip-link'), `${path} landmarks`);
-    for (const img of h.match(/<img [^>]*>/g) || []) assert.match(img, /alt="[^"]+"/, `${path} img alt`);
+    // Meaningful images need a text alternative; purely decorative ones are explicitly hidden (alt="" + aria-hidden).
+    for (const img of h.match(/<img [^>]*>/g) || []) assert.ok(/alt="[^"]+"/.test(img) || (/\salt(=""|(?=[\s/>]))/.test(img) && /aria-hidden="true"/.test(img)), `${path} img alt ${img.slice(0, 120)}`);
   }
 });
 
@@ -129,7 +130,7 @@ test('website assets only', () => {
   assert.ok(readdirSync(dist).includes('_astro'));
 });
 
-test('static visual files are valid standalone SVG (FF-WEB-004)', () => {
+test('static visual files are valid standalone SVG (FF-WEB-004)', async () => {
   const dir = join(dist, 'media');
   const files = readdirSync(dir).filter((f) => f.endsWith('.svg'));
   assert.ok(files.length >= 1, 'no /media/*.svg emitted');
@@ -139,11 +140,20 @@ test('static visual files are valid standalone SVG (FF-WEB-004)', () => {
     assert.ok(!/data-astro-cid/.test(s), `${f} contains Astro scoping attributes (invalid XML)`);
     assert.ok(!/<script/i.test(s), `${f} must not contain script`);
   }
-  // N0-WEB-FINAL: the hero uses WebP rasters of that SVG (first-frame GPU raster, docs/PENDING_DECISIONS.md).
-  const img = html('index.html').match(/<img class="viz-img"[^>]*>/)?.[0] ?? '';
-  assert.match(img, /src="\/media\/platform-blue-1460\.webp"/);
-  assert.match(img, /srcset="\/media\/platform-blue-720\.webp 720w, \/media\/platform-blue-1080\.webp 1080w, \/media\/platform-blue-1460\.webp 1460w"/);
+  // N0-WEB-FINAL: the platform-blue hero rasters stay built (fallback and /pro, /how-it-works). The PRODUCTION hero is chosen by the
+  // release gate: FF-WEB-001 once the Founder released it (FF-WEB-RELEASE-001), the platform raster otherwise. Either way it must be
+  // the responsive 720/1080/1460 WebP set with explicit 1460×912 size and high fetch priority.
+  const { visuals: V } = await import('../src/config/visuals.mjs');
+  const prodHome = readFileSync(join(prodDir, 'index.html'), 'utf8');
+  const img = V['FF-WEB-001'].released
+    ? prodHome.match(/<figure[^>]*data-visual="FF-WEB-001"[\s\S]*?<img [^>]*>/)?.[0].match(/<img [^>]*>/)?.[0] ?? ''
+    : prodHome.match(/<img class="viz-img"[^>]*>/)?.[0] ?? '';
+  const base = V['FF-WEB-001'].released ? '/visuals/ff-web-001-home-hero-v2-' : '/media/platform-blue-';
+  assert.ok(img, 'production hero image missing');
+  assert.ok(img.includes(`src="${base}1460`), `production hero must be ${base}1460…: ${img.slice(0, 160)}`);
+  assert.ok(img.includes(`srcset="${base}720w.webp 720w, ${base}1080w.webp 1080w, ${base}1460w.webp 1460w"`) || img.includes(`srcset="${base}720.webp 720w, ${base}1080.webp 1080w, ${base}1460.webp 1460w"`), 'production hero srcset');
   assert.match(img, /width="1460" height="912"/);
+  if (V['FF-WEB-001'].released) { assert.match(img, /fetchpriority="high"/); assert.match(prodHome, /ภาพหน้าจอจริง · ข้อมูลตัวอย่างสังเคราะห์/, 'synthetic-data disclosure must stay'); }
   for (const w of [720, 1080, 1460]) {
     const b = readFileSync(join(dir, `platform-blue-${w}.webp`));
     assert.equal(b.subarray(8, 12).toString(), 'WEBP', `platform-blue-${w}.webp is not WebP`);
@@ -211,4 +221,53 @@ test('informational production output: registration static-closed, no API use, s
   assert.match(robots, /Disallow: \/api\//); assert.match(robots, /Disallow: \/register\/manage/);
   const sm = readdirSync(prodDir).filter((f) => /^sitemap-\d+\.xml$/.test(f)).map((f) => readFileSync(join(prodDir, f), 'utf8')).join('');
   assert.ok(sm.includes(PROD_SITE + '/') && !sm.includes('/register/manage') && !sm.includes('/404'), 'sitemap: public pages only');
+});
+
+// ---- FF-WEB-VISUAL-002: gated visual assets -------------------------------------------------------------------------
+test('unreleased visual assets never reach production: no /visuals/ reference, and pruning removes the files', async () => {
+  const { pruneVisuals } = await import('../scripts/prune-visuals.mjs');
+  const { visuals, logosReleased } = await import('../src/config/visuals.mjs');
+  const { releasedFiles } = await import('../src/config/visuals.mjs');
+  const allowed = new Set(releasedFiles());
+  for (const f of [...Object.values(pages), '404.html']) {
+    const h = readFileSync(join(prodDir, f), 'utf8');
+    // every /visuals/ reference in production must be a released file — nothing else may be linked
+    for (const m of h.matchAll(/\/visuals\/([\w.-]+)/g)) assert.ok(allowed.has(m[1]), `${f} references unreleased /visuals/${m[1]} in production`);
+    for (const m of h.matchAll(/data-visual="([\w-]+)"/g)) assert.ok(visuals[m[1]]?.released, `${f} renders unreleased ${m[1]} in production`);
+    assert.ok(!/data-visual="FF-HERO-/.test(h), `${f} shows a B04 banner in production`);
+    if (!logosReleased) assert.ok(!/\/visuals\/logo-/.test(h), `${f} shows an unreleased logo`);
+  }
+  const r = pruneVisuals(prodDir);
+  // after pruning, exactly the released files remain, and each one referenced by a page exists
+  const left = existsSync(join(prodDir, 'visuals')) ? readdirSync(join(prodDir, 'visuals')) : [];
+  assert.deepEqual([...left].sort(), [...r.kept].sort());
+  for (const f of left) assert.ok(allowed.has(f), `pruning left unreleased ${f}`);
+});
+
+test('preview: every referenced visual exists, hero composite is responsive and prioritised, no masters or concepts shipped', () => {
+  const files = new Set(readdirSync(join(dist, 'visuals')));
+  for (const f of files) assert.ok(!/master|concept|contact|sheet|\.png$/i.test(f) || /^(favicon-32|apple-touch-icon)\.png$/.test(f), `${f} must not ship`);
+  for (const f of [...Object.values(pages), '404.html']) for (const m of html(f).matchAll(/\/visuals\/([\w.-]+)/g)) assert.ok(files.has(m[1]), `${f} → missing /visuals/${m[1]}`);
+  const hero = html('index.html').match(/<figure[^>]*data-visual="FF-WEB-001"[\s\S]*?<\/figure>/)?.[0] ?? '';
+  assert.match(hero, /srcset="\/visuals\/ff-web-001-home-hero-v2-720w\.webp 720w, [^"]*1080w, [^"]*1460w"/);
+  assert.match(hero, /width="1460" height="912"/);
+  assert.match(hero, /fetchpriority="high"/);
+  assert.match(hero, /ภาพหน้าจอจริง · ข้อมูลตัวอย่างสังเคราะห์/);
+  assert.ok(Buffer.byteLength(readFileSync(join(dist, 'visuals', 'ff-web-001-home-hero-v2-1460w.webp'))) <= 120000, 'hero 1460w over budget');
+  // the Pay banner states online payment, which does not exist: preview shows it only with its blocking note
+  const pay = html('pay.html');
+  if (pay.includes('data-visual="FF-HERO-005"')) assert.match(pay, /ห้ามเผยแพร่/);
+});
+
+test('blocked assets (unsafe work, unsupported claims, AI-drawn logos) render in no build', async () => {
+  const { visuals } = await import('../src/config/visuals.mjs');
+  const blocked = Object.values(visuals).filter((v) => v.blocked);
+  assert.ok(blocked.length >= 8, 'B04 ×6 + FF-SVC-001/002 must stay blocked');
+  for (const dir of [dist, prodDir]) for (const f of [...Object.values(pages), '404.html']) {
+    const h = readFileSync(join(dir, f), 'utf8');
+    for (const v of blocked) {
+      assert.ok(!h.includes(`data-visual="${v.id}"`), `${dir} ${f} renders blocked ${v.id}`);
+      for (const file of [v.desktop?.file, v.mobile?.file].filter(Boolean)) assert.ok(!h.includes(`/visuals/${file}`), `${f} references blocked file ${file}`);
+    }
+  }
 });

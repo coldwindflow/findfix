@@ -1,6 +1,9 @@
 ---
 import '../styles/site.css';
 import '../styles/refine.css';
+import '../styles/motion.css';
+import '../styles/signature.css';
+import { logo } from '../config/visuals.mjs';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { brand } from '../content/site.mjs';
@@ -44,7 +47,7 @@ const orgLd = {
     <meta name="theme-color" content="#ffffff" />
     {[thai400, thai600, latin400].map((f) => <link rel="preload" as="font" type="font/woff2" href={f} crossorigin />)}
     <link rel="canonical" href={canonical} />
-    <link rel="icon" href="data:," />
+    {logo('symbol') ? <><link rel="icon" type="image/png" sizes="32x32" href="/visuals/favicon-32.png" /><link rel="apple-touch-icon" href="/visuals/apple-touch-icon.png" /></> : <link rel="icon" href="data:," />}
     {noindex && <meta name="robots" content="noindex, nofollow" />}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="FindFix" />
@@ -126,11 +129,14 @@ const orgLd = {
         tilt.addEventListener('pointerleave', () => { house.style.transform = ''; });
       }
 
-      const els = document.querySelectorAll('.reveal');
+      // Motion system (src/styles/motion.css): one observer for `.reveal`, `[data-reveal]` and `[data-stagger]` groups.
+      // An element already scrolled past (fast scroll, anchor jump, restored position) is revealed too, so content can
+      // never stay hidden. Without IntersectionObserver everything is shown at once.
+      const els = document.querySelectorAll('.reveal, [data-reveal], [data-stagger]');
       if ('IntersectionObserver' in window) {
         const io = new IntersectionObserver((entries) => {
-          entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
-        }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+          entries.forEach((en) => { if (en.isIntersecting || en.boundingClientRect.top < 0) { en.target.classList.add('in'); io.unobserve(en.target); } });
+        }, { rootMargin: '0px 0px -6% 0px', threshold: 0 });
         els.forEach((el) => io.observe(el));
       } else els.forEach((el) => el.classList.add('in'));
     </script>

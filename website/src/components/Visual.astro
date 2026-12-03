@@ -1,0 +1,28 @@
+---
+// One gated image from src/config/visuals.mjs. Renders nothing when the asset is not released for this build
+// (callers render their previous visual in that case: `visual(id) ? <Visual/> : <Old/>`).
+// Art direction: mobile file below 700px, desktop file above; explicit width/height (no CLS); lazy unless `eager`.
+// Decorative assets get alt="" + aria-hidden. Preview builds show the asset's review note under it (never in production).
+import PreviewSlot from './PreviewSlot.astro';
+import { visual, showReviewNotes } from '../config/visuals.mjs';
+const { id, class: cls = '', eager = false, sizes, note = true, reveal, frame = false } = Astro.props;
+const v = visual(id);
+const base = '/visuals/';
+const multi = v?.widths;
+const img = v && (multi
+  ? { src: base + v.file(v.w), srcset: v.widths.map((w) => `${base}${v.file(w)} ${w}w`).join(', '), w: v.w, h: v.h }
+  : { src: base + v.desktop.file, w: v.desktop.w, h: v.desktop.h });
+const deco = v?.decorative;
+---
+{v && (
+  <figure class:list={['vis', cls]} data-visual={id} data-reveal={reveal}>
+    <div class:list={[{ frame }]}><picture>
+      {!multi && <source media="(max-width: 699px)" srcset={base + v.mobile.file} width={v.mobile.w} height={v.mobile.h} />}
+      <img src={img.src} srcset={img.srcset} sizes={multi ? sizes : undefined} width={img.w} height={img.h}
+        alt={deco ? '' : v.alt} aria-hidden={deco ? 'true' : undefined}
+        loading={eager ? 'eager' : 'lazy'} decoding={eager ? 'sync' : 'async'} fetchpriority={eager ? 'high' : undefined} />
+    </picture></div>
+    <slot />
+    {showReviewNotes && note && v.note && <div class="visual-note"><PreviewSlot label={`รอตรวจ ${v.id}`} hint={` ${v.note}`} /></div>}
+  </figure>
+)}

@@ -6,7 +6,11 @@ import Faq from '../components/Faq.astro';
 import Cta from '../components/Cta.astro';
 import BrandRoof from '../components/BrandRoof.astro';
 import Windows from '../components/Windows.astro';
-import { home, solutions, faqs, registerSteps, registerFaqs, founding } from '../content/site.mjs';
+import Visual from '../components/Visual.astro';
+import ProductCard from '../components/ProductCard.astro';
+import NetworkMap from '../components/NetworkMap.astro';
+import { home, solutions, faqs, registerSteps, registerFaqs, founding, experience, network } from '../content/site.mjs';
+import { visual } from '../config/visuals.mjs';
 import { products } from '../content/products.mjs';
 import { byId } from '../content/modules.mjs';
 import { isVisible, isProductVisible } from '../config/features.mjs';
@@ -28,11 +32,26 @@ const secondary = firstReady('founding');
 const foundingCta = firstReady('founding');
 // keep each phrase unbroken; lines wrap only between phrases. `accentLast` colours the final phrase brand blue.
 const nbs = (t, accentLast = false) => { const w = t.split(' '); return w.map((p, i) => `<span class="nb${accentLast && i === w.length - 1 ? ' accent' : ''}">${p}</span>`).join(' '); };
+// FF-WEB-VISUAL-002: each new block renders only when its visuals are released for this build (src/config/visuals.mjs);
+// otherwise the previous block renders unchanged.
+const heroVisual = visual('FF-WEB-001');
+const sig = Boolean(visual('FF-OBJ-003'));
+// SaaS first, Marketplace (a supporting service) last; Business gets the wide card.
+const ORDER = ['business', 'partner', 'growth', 'pay', 'pro', 'marketplace'];
+const ordered = sig ? ORDER.map((id) => family.find((p) => p.id === id)).filter(Boolean) : family;
+const foundingPhoto = visual('FF-NET-001');
+const stories = experience.filter((s) => visual(s.visual));
+// A story whose photo is not released (FF-HUM-003, Founder decision) keeps its text and uses the existing abstract visual.
+const STORY_FALLBACK = { 'FF-HUM-001': 'customers', 'FF-HUM-002': 'experience', 'FF-HUM-003': 'experience', 'FF-HUM-004': 'customers' };
+const SOL = { aircon: 'FF-NET-002', 'plumb-elec': 'FF-WEB-002', multi: 'FF-SVC-003' } // FF-SVC-001/002 blocked (unsafe work shown); safe library photos reused;
+const solCards = solutions.filter((s) => SOL[s.id] && visual(SOL[s.id]));
+// phrases stay whole from 700px up; narrow phones may break inside a phrase rather than overflow
+const nbd = (t) => t.split(" ").map((w) => `<span class="nbd">${w}</span>`).join(" ");
 const faqLd = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: visibleFaqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) };
 const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'FindFix', inLanguage: 'th' };
 ---
 <Base title={home.title} description={home.description} path="/" jsonLd={[websiteLd, faqLd]}>
-  <section class="hero">
+  <section class:list={['hero', { 'hero--sig': heroVisual }]}>
     <div class="wrap">
       <div class="hero-grid">
       <div class="hero-copy">
@@ -44,7 +63,14 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
           {secondary && <a class="arrow-link" href={secondary.href}>{secondary.label}<Icon name="arrow" /></a>}
         </div>
       </div>
-      <div class="hero-media" data-tilt><div class="house"><BrandRoof /><Media id="platform" class="canvas--hero" eager /></div></div>
+      {heroVisual ? (
+        <div class="hero-visual">
+          <span class="deco deco--win" aria-hidden="true"></span>
+          <Visual id="FF-WEB-001" frame eager sizes="(max-width: 899px) 92vw, 640px"><figcaption>ภาพหน้าจอจริง · ข้อมูลตัวอย่างสังเคราะห์</figcaption></Visual>
+        </div>
+      ) : (
+        <div class="hero-media" data-tilt><div class="house"><BrandRoof /><Media id="platform" class="canvas--hero" eager /></div></div>
+      )}
       </div>
       <h2 class="sr-only">ทำไมต้อง FindFix</h2>
       <div class="pillars">
@@ -59,19 +85,34 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
         <div><span class="eyebrow">ระบบนิเวศ FindFix</span><h2 class="h2">หนึ่งเครือข่าย สำหรับทุกคนในงานบริการ</h2></div>
         <p class="lead">แต่ละผลิตภัณฑ์ออกแบบมาเพื่อผู้ใช้แต่ละกลุ่ม และทำงานร่วมกันบนข้อมูลชุดเดียว</p>
       </div>
-      <div class="family reveal">
-        {family.map((p) => (
-          <a class={`family-card tone-${p.tone}`} href={`/${p.id}`}>
-            <span class="tile"><Icon name={p.icon} /></span>
-            <span class="family-aud">{p.audience}</span>
-            <h3>{p.name}</h3>
-            <p>{p.short}</p>
-          </a>
-        ))}
-      </div>
+      {sig ? (
+        <div class="pgrid" data-stagger>
+          {ordered.map((p, i) => <ProductCard p={p} i={i} wide={p.id === 'business'} />)}
+        </div>
+      ) : (
+        <div class="family reveal">{family.map((p) => <ProductCard p={p} />)}</div>
+      )}
     </div>
   </section>
 
+  {foundingPhoto ? (
+  <section class="sec fband on-dark">
+    {visual('FF-DEC-009') && <div class="fband-tex" aria-hidden="true"><Visual id="FF-DEC-009" note={false} /></div>}
+    <div class="wrap fband-grid">
+      <div class="reveal">
+        <span class="eyebrow">{founding.eyebrow}</span>
+        <h2 class="h2">{founding.title}</h2>
+        <p class="lead">{founding.lead}</p>
+        <div class="goal">
+          <p class="goal-num">{founding.target.value}</p>
+          <div><p class="goal-label">{founding.target.label}</p><p class="goal-note">{founding.target.note}</p></div>
+        </div>
+        {foundingCta && <div class="actions" style="margin-top:2rem"><a class="btn btn--primary" href={foundingCta.href}>รู้จักโครงการ<Icon name="arrow" /></a></div>}
+      </div>
+      <div class="photo-frame" data-reveal="scale" style="--d:120ms"><Visual id="FF-NET-001" frame /></div>
+    </div>
+  </section>
+  ) : (
   <section class="sec band founding-band">
     <div class="wrap founding-band-grid">
       <div class="reveal">
@@ -87,11 +128,24 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
       </div>
     </div>
   </section>
+  )}
 
-  <section class="sec" id="product">
+  <section class:list={['sec', { 'sec--sky': sig }]} id="product">
     <div class="wrap">
       <div class="head reveal" style="margin-bottom:clamp(3rem, 2rem + 3vw, 5rem)"><span class="eyebrow">FindFix Business</span><h2 class="h2">เครื่องมือบริหารงานที่ออกแบบมาเพื่อการทำงานทุกวัน</h2></div>
-      {chapters.map((c, i) => (
+      {sig ? (
+        <div class="tools" data-stagger>
+          {chapters.map((c, i) => (
+            <article class={`tool tone-${toneOf[c.module] ?? 'blue'}`} style={`--i:${i}`}>
+              {c.media && <Media id={c.media} tone={toneOf[c.module] ?? 'blue'} />}
+              <span class="eyebrow">{c.kicker}</span>
+              <h3>{c.m.title}</h3>
+              <p>{c.m.summary}</p>
+              <ul class="points">{c.m.points.map((p) => <li>{p}</li>)}</ul>
+            </article>
+          ))}
+        </div>
+      ) : chapters.map((c, i) => (
         <article class:list={['chapter', `tone-${toneOf[c.module] ?? 'blue'}`, { 'chapter--flip': i % 2 === 1 }]}>
           <div class="chapter-copy reveal">
             <span class="eyebrow">{c.kicker}</span>
@@ -105,6 +159,26 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
     </div>
   </section>
 
+  {stories.length >= 3 ? (
+  <section class="sec" id="experience">
+    <div class="wrap">
+      <div class="head reveal" style="margin-bottom:clamp(3rem, 2rem + 3vw, 5rem)">
+        <span class="eyebrow">ประสบการณ์ของลูกค้า</span>
+        <h2 class="h2" set:html={nbd('ดูแลลูกค้าได้ดีขึ้น ทุกครั้งที่ให้บริการ')} />
+      </div>
+      {experience.map((s, i) => (
+        <article class:list={['story', { 'story--flip': i % 2 === 1 }]}>
+          <div class="story-media" data-reveal="mask">{visual(s.visual) ? <Visual id={s.visual} frame /> : <Media id={STORY_FALLBACK[s.visual]} tone="blue" />}</div>
+          <div class="reveal" style="--d:100ms">
+            <span class="story-n">{s.n}</span>
+            <h3>{s.title}</h3>
+            <p class="lead">{s.text}</p>
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+  ) : (
   <section class="sec sec--tint">
     <div class="wrap">
       <div class="head reveal" style="margin-bottom:clamp(3rem, 2rem + 3vw, 4.5rem)">
@@ -122,6 +196,20 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
       </div>
     </div>
   </section>
+  )}
+
+  {visual('FF-NET-003') && (
+  <section class="sec sec--leaf" id="network">
+    <div class="wrap">
+      <div class="head--split reveal">
+        <div><span class="eyebrow">ระบบนิเวศ FindFix</span><h2 class="h2" set:html={nbd(network.title)} /></div>
+        <p class="lead">{network.lead}</p>
+      </div>
+      <NetworkMap />
+      <div class="net-note reveal">{network.notes.map((n) => <p>{n}</p>)}</div>
+    </div>
+  </section>
+  )}
 
   <section class="sec band band--blue" id="how">
     <div class="wrap">
@@ -141,11 +229,25 @@ const websiteLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: 
         <div><span class="eyebrow">โซลูชัน</span><h2 class="h2">สร้างมาเพื่อธุรกิจบริการ</h2></div>
         <p class="lead">ปรับบริการ ราคา และเวลาทำงานได้ตามธุรกิจของคุณ</p>
       </div>
-      <div class="rows reveal">
-        {solutions.map((s) => (
-          <a class="row" href={`/solutions#${s.id}`}><h3>{s.title}</h3><p>{s.lead}</p><Icon name="arrow" /></a>
-        ))}
-      </div>
+      {solCards.length === 3 ? (
+        <div class="scards" data-stagger>
+          {solCards.map((s, i) => (
+            <a class="scard" href={`/solutions#${s.id}`} style={`--i:${i}`}>
+              <Visual id={SOL[s.id]} frame />
+              <h3>{s.title}</h3>
+              <p>{s.lead}</p>
+              <span class="go">ดูโซลูชัน<Icon name="arrow" /></span>
+            </a>
+          ))}
+        </div>
+      ) : (
+        <div class="rows reveal">
+          {solutions.map((s) => (
+            <a class="row" href={`/solutions#${s.id}`}><h3>{s.title}</h3><p>{s.lead}</p><Icon name="arrow" /></a>
+          ))}
+        </div>
+      )}
+      {solCards.length === 3 && <p class="mt reveal"><a class="arrow-link" href="/solutions">ดูโซลูชันทั้งหมด รวมถึงธุรกิจที่สร้างแบรนด์ของตัวเอง<Icon name="arrow" /></a></p>}
     </div>
   </section>
 
