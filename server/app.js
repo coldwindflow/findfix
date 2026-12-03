@@ -37,6 +37,17 @@ function createApp(db, config, dependencies = {}) {
       return res.status(403).json({ error: "ORIGIN_OR_CONTENT_TYPE_REJECTED" });
     next();
   });
+  // RC-002 review F1: restricted (staging) mode admits only requests authenticated by Cloudflare Access, or made directly on this host without any
+  // forwarding header (health/readiness/metrics probes by the operator). Fails closed when the token or the signing keys are missing or invalid.
+  if (config.access) {
+    const verify = require("./access").verifier({ team: config.access.team, aud: config.access.aud, getKeys: dependencies.accessKeys });
+    const direct = require("./ops").directLocal;
+    app.use(async (req, res, next) => {
+      if (direct(req)) return next();
+      if (await verify(req.headers["cf-access-jwt-assertion"])) return next();
+      res.status(403).json({ error: "ACCESS_REQUIRED" });
+    });
+  }
   app.use(express.json({ limit: "2mb", strict: true, verify: (req, res, buf) => { if (/^\/api\/webhooks\//.test(req.url)) req.rawBody = Buffer.from(buf); } }));
   // Resource-heavy scheduling computations: bounded per process so they cannot exhaust the pool.
   const heavyLimit = Number(dependencies.heavyConcurrency || 6);

@@ -18,6 +18,13 @@ const {
 const { validateLockedDaySafeEdit } = require("./scheduling/cwf/calendar");
 const { mergeMinIntervals } = require("./scheduling/cwf/intervals");
 const { normalizeUrgentTechType } = require("./scheduling/cwf/urgent");
+// RC-002 review F3: a branch-scoped staff member may only book a technician of their own branches (same rule as /assign). Unknown ids get the same 403.
+async function technicianInScope(db, ctx, technicianId) {
+  const scope = await require("./branches").branchScope(db, ctx);
+  if (!scope) return;
+  const t = (await db.query("SELECT branch_id FROM technicians WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, technicianId])).rows[0];
+  if (!t || !t.branch_id || !scope.includes(t.branch_id)) fail(403, "BRANCH_SCOPE_FORBIDDEN");
+}
 async function dispatchZone(db, ctx, siteId) {
   if (!siteId) return null;
   // The zone is also needed when any branch is restricted to territories, regardless of the tenant's urgent zone filter.
@@ -221,8 +228,10 @@ async function createBooking(db, ctx, b, extra = {}) {
       urgentGroup: group,
       zone: await dispatchZone(db, ctx, site),
     });
-    if (b.technician_id && ctx.role !== "customer")
+    if (b.technician_id && ctx.role !== "customer") {
+      await technicianInScope(db, ctx, uuid(b.technician_id));
       eligible = eligible.filter((t) => t.id === uuid(b.technician_id));
+    }
     if (mode === "scheduled" && !eligible.length)
       fail(409, "CUSTOMER_SLOT_STALE");
     const fee=eligible[0]?.after_hours_satang||0;
@@ -1188,4 +1197,4 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     },
   );
 }
-module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking };
+module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking, technicianInScope, dispatchZone };

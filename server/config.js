@@ -24,15 +24,18 @@ function staging(env, port, host) {
   } catch {
     throw new Error("staging requires an https APP_ORIGIN");
   }
-  if (origin.protocol !== "https:" || origin.port || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash || env.APP_ORIGIN !== origin.origin || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(origin.hostname))
-    throw new Error("staging requires APP_ORIGIN=https://<hostname> (no port, path, query or credentials)");
+  if (origin.protocol !== "https:" || origin.port || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash || env.APP_ORIGIN !== origin.origin || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]+$/.test(origin.hostname))
+    throw new Error("staging requires APP_ORIGIN=https://<hostname> (no port, path, query, credentials or IP address)");
+  // RC-002 review F1: the restricted deployment refuses to start without Cloudflare Access verification settings.
+  if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.CF_ACCESS_TEAM_DOMAIN || "")) throw new Error("staging requires CF_ACCESS_TEAM_DOMAIN=https://<team>.cloudflareaccess.com");
+  if (!/^[a-f0-9]{64}$/.test(env.CF_ACCESS_AUD || "")) throw new Error("staging requires CF_ACCESS_AUD (the Access application's 64-hex audience tag)");
   if (env.STAGING_TRUSTED_PROXY !== "loopback") throw new Error("staging requires STAGING_TRUSTED_PROXY=loopback (the TLS proxy or tunnel runs on this host)");
   if (!HEX64.test(env.TRACKING_LINK_KEY || "")) throw new Error("staging requires TRACKING_LINK_KEY (64 hexadecimal characters)");
   if (env.TRACKING_LINK_KEY === env.CONTEXT_SIGNING_KEY) throw new Error("TRACKING_LINK_KEY must differ from CONTEXT_SIGNING_KEY");
   const databaseUrl = database(env, /^\/findfix_staging[a-z0-9_]*$/);
   if (env.MIGRATION_DATABASE_URL && new URL(env.MIGRATION_DATABASE_URL).pathname !== new URL(databaseUrl).pathname)
     throw new Error("MIGRATION_DATABASE_URL must point at the same staging database");
-  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true };
+  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true, access: { team: env.CF_ACCESS_TEAM_DOMAIN, aud: env.CF_ACCESS_AUD } };
 }
 function config(env = process.env) {
   const mode = env.NODE_ENV || "development";

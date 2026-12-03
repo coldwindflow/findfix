@@ -3,9 +3,8 @@
 // (enforced by database policies), requests service under an active agreement, reviews the contract-priced estimate and approves within authority and limits.
 // Booking stays with staff and the single scheduling engine; invoices, claims and warranties are the existing modules.
 const { fail, text, integer, uuid, token, hash, email, audit } = require("./lib");
-const { quote } = require("./scheduling/core");
-const { calendarLock } = require("./scheduling/core");
-const { idempotent, createBooking, availabilityFor } = require("./jobs");
+const { quote, prepare, calendarLock } = require("./scheduling/core");
+const { idempotent, createBooking, availabilityFor, technicianInScope, dispatchZone } = require("./jobs");
 
 const rep = ["representative"];
 const staff = ["owner", "admin", "dispatcher"];
@@ -64,27 +63,38 @@ function installRepresentative(route, origin) {
       const items = [{ service_id: r.service_id, quantity: r.quantity }];
       const today = (await db.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].d;
       let day = r.pref && r.pref > today ? r.pref : today, slot = null, job = null;
-      // A slot is offered when ANY technician is free; when staff choose a technician, that technician must be free too (RC-002 defect: the first team-wide
-      // slot was booked for the chosen technician and failed with CUSTOMER_SLOT_STALE). createBooking stays the single authority; a refused slot is rolled back.
-      for (let i = 0; i < 21 && !job; i++) {
-        const d = new Date(Date.parse(day + "T00:00:00Z") + i * 86400000).toISOString().slice(0, 10);
-        const av = await availabilityFor(db, ctx, { mode: "scheduled", date: d, items, site_id: r.site_id });
-        for (const s of av.slots) {
-          const body = { date: d, minute: s.minute, site_id: r.site_id, customer_id: r.customer_id, items, agreement_id: r.agreement_id, representative_id: r.representative_id, technician_id: req.body.technician_id };
-          await db.query("SAVEPOINT corporate_slot");
-          try {
-            const extra = await require("./agreements").bookingExtra(db, ctx, body, { approvedUpToSatang: r.estimated_price_satang });
-            job = await createBooking(db, ctx, body, extra);
-            await db.query("RELEASE SAVEPOINT corporate_slot");
-            slot = { date: d, minute: s.minute };
-            break;
-          } catch (e) {
-            await db.query("ROLLBACK TO SAVEPOINT corporate_slot");
-            if (!(req.body.technician_id && e.code === "CUSTOMER_SLOT_STALE")) throw e;
+      const dayN = (i) => new Date(Date.parse(day + "T00:00:00Z") + i * 86400000).toISOString().slice(0, 10);
+      const bodyAt = (d, minute) => ({ date: d, minute, site_id: r.site_id, customer_id: r.customer_id, items, agreement_id: r.agreement_id, representative_id: r.representative_id, technician_id: req.body.technician_id });
+      const book = async (d, minute) => createBooking(db, ctx, bodyAt(d, minute), await require("./agreements").bookingExtra(db, ctx, bodyAt(d, minute), { approvedUpToSatang: r.estimated_price_satang }));
+      if (!req.body.technician_id) {
+        // Unchanged: the first team-wide slot, one booking attempt.
+        for (let i = 0; i < 21 && !slot; i++) {
+          const av = await availabilityFor(db, ctx, { mode: "scheduled", date: dayN(i), items, site_id: r.site_id });
+          if (av.slots.length) slot = { date: dayN(i), minute: av.slots[0].minute };
+        }
+        if (!slot) fail(409, "NO_AVAILABILITY");
+        job = await book(slot.date, slot.minute);
+      } else {
+        // Chosen technician (RC-002 review F2/F3). Checked once, up front: active technician member of this tenant who offers the service and is inside the
+        // caller's branch scope; otherwise refused immediately (no slot scan under the tenant calendar lock). Then only slots where THIS technician is a
+        // candidate are tried, within a time budget; createBooking remains the single authority.
+        const tech = uuid(req.body.technician_id);
+        await technicianInScope(db, ctx, tech);
+        const ok = (await db.query(
+          "SELECT 1 FROM technicians t JOIN memberships m ON m.tenant_id=t.tenant_id AND m.user_id=t.id WHERE t.tenant_id=$1 AND t.id=$2 AND m.active AND m.role='technician' AND EXISTS(SELECT 1 FROM technician_services s WHERE s.tenant_id=t.tenant_id AND s.technician_id=t.id AND s.service_id=$3)",
+          [ctx.tenant_id, tech, r.service_id])).rowCount;
+        if (!ok) fail(409, "TECHNICIAN_NOT_ELIGIBLE");
+        const q = await quote(db, ctx, items), zone = await dispatchZone(db, ctx, r.site_id), deadline = Date.now() + 2000;
+        for (let i = 0; i < 21 && !slot && Date.now() < deadline; i++) {
+          const plan = await prepare(db, ctx, dayN(i), q, { zone });
+          for (const minute of plan.grid) {
+            if (Date.now() >= deadline) break;
+            if ((await plan.at(minute)).some((t) => t.id === tech)) { slot = { date: dayN(i), minute }; break; }
           }
         }
+        if (!slot) fail(409, "NO_AVAILABILITY");
+        job = await book(slot.date, slot.minute);
       }
-      if (!job) fail(409, "NO_AVAILABILITY");
       await db.query("UPDATE corporate_requests SET status='SCHEDULED',job_id=$3,version=version+1 WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, r.id, job.id]);
       await audit(db, ctx, "corporate_request.scheduled", r.id, { job_id: job.id });
       return { job_id: job.id, date: slot.date, minute: slot.minute, price_satang: job.price_satang };

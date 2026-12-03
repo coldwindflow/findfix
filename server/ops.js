@@ -63,7 +63,7 @@ function middleware(req, res, next) {
 }
 // A same-host scraper connects from loopback WITHOUT forwarding headers. Behind the staging TLS proxy or tunnel every visitor also arrives from loopback,
 // but always with a forwarding header, so any forwarded request is treated as external (RC-002).
-const FORWARDED = ["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
+const FORWARDED = ["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "true-client-ip", "x-forwarded-proto", "x-forwarded-host", "cf-ray", "cdn-loop", "via", "cf-access-jwt-assertion"];
 const loopback = (req) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) && !FORWARDED.some((h) => req.headers[h] !== undefined);
 const esc = (s) => String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 
@@ -94,4 +94,4 @@ function install(app, db) {
     res.type("text/plain; version=0.0.4").send(L.join("\n") + "\n");
   });
 }
-module.exports = { log, redact, middleware, install, workerTick, workerHealth };
+module.exports = { log, redact, middleware, install, workerTick, workerHealth, directLocal: loopback };

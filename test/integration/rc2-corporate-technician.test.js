@@ -58,6 +58,50 @@ test("corporate request booked for a chosen technician uses that technician's fi
     const other = await ok("POST", "/api/rep/requests", { site_id: site.id, service_id: svc.id, preferred_date: D }, rep);
     const any = await ok("POST", `/api/corporate-requests/${other.id}/book`, {}, dispatcher);
     assert.deepEqual([any.date, any.minute], [D, first]);
+
+    // RC-002 review F2: an ineligible chosen technician is refused at once (no 21-day scan under the tenant calendar lock), nothing is written,
+    // and other bookings of the tenant are not blocked meanwhile.
+    const foreign = await h.register("rc2corpx");
+    const ftech = await h.invite(foreign, "technician", "rc2fx");
+    const noSvc = await h.invite(owner, "technician", "rc2ns");
+    await ok("POST", "/api/technicians", { user_id: noSvc.user_id, branch_id: branch.id, visible: true, work_start: 480, work_end: 1020, work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: [(await ok("POST", "/api/services", { name: "งานอื่น", price_satang: 10000, first_min: 30, additional_min: 30 }, owner)).id] }, owner);
+    const pending = await ok("POST", "/api/rep/requests", { site_id: site.id, service_id: svc.id, preferred_date: D }, rep);
+    const jobsBefore = (await admin.query("SELECT count(*)::int n FROM jobs WHERE tenant_id=(SELECT tenant_id FROM corporate_requests WHERE id=$1)", [pending.id])).rows[0].n;
+    for (const [label, id] of [["other tenant", ftech.user_id], ["no service", noSvc.user_id], ["random", randomUUID()], ["a customer user", (await h.invite(owner, "customer", "rc2cu")).user_id]]) {
+      const t0 = Date.now();
+      const r = await req("POST", `/api/corporate-requests/${pending.id}/book`, { technician_id: id }, dispatcher);
+      assert.deepEqual([r.status, r.data.error], [409, "TECHNICIAN_NOT_ELIGIBLE"], label);
+      assert.ok(Date.now() - t0 < 1500, `${label}: refused quickly (${Date.now() - t0} ms)`);
+    }
+    assert.equal((await admin.query("SELECT count(*)::int n FROM jobs WHERE tenant_id=(SELECT tenant_id FROM corporate_requests WHERE id=$1)", [pending.id])).rows[0].n, jobsBefore, "nothing written");
+    // A chosen technician who is busy at the first slot: the booking finishes quickly and a concurrent owner booking still succeeds.
+    const q2 = await ok("POST", "/api/availability", { date: day(7), items }, owner);
+    const [slow, parallel] = await Promise.all([
+      req("POST", `/api/corporate-requests/${pending.id}/book`, { technician_id: techs[0].user_id }, dispatcher),
+      req("POST", "/api/jobs", { date: day(7), minute: q2.slots[0].minute, site_id: hs.id, customer_id: home.id, items, quote_fingerprint: q2.quote_fingerprint }, owner),
+    ]);
+    assert.ok([201, 409].includes(slow.status), JSON.stringify(slow.data));
+    assert.equal(parallel.status, 201, `concurrent booking not blocked: ${JSON.stringify(parallel.data)}`);
+
+    // RC-002 review F3: a branch-scoped dispatcher cannot book a technician of another branch, neither directly nor through a corporate request.
+    const branch2 = await ok("POST", "/api/branches", { name: "B2", address: "Synthetic" }, owner);
+    const t2 = await h.invite(owner, "technician", "rc2b2");
+    await ok("POST", "/api/technicians", { user_id: t2.user_id, branch_id: branch2.id, visible: true, work_start: 480, work_end: 1020, work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: [svc.id] }, owner);
+    const scoped = await h.invite(owner, "dispatcher", "rc2scoped");
+    await ok("PUT", `/api/members/${scoped.user_id}/branches`, { branch_ids: [branch.id] }, owner, 200);
+    const q3 = await ok("POST", "/api/availability", { date: day(8), items }, owner);
+    const direct = await req("POST", "/api/jobs", { date: day(8), minute: q3.slots[0].minute, site_id: hs.id, customer_id: home.id, items, quote_fingerprint: q3.quote_fingerprint, technician_id: t2.user_id }, scoped);
+    assert.deepEqual([direct.status, direct.data.error], [403, "BRANCH_SCOPE_FORBIDDEN"], "POST /api/jobs");
+    const corp = await ok("POST", "/api/rep/requests", { site_id: site.id, service_id: svc.id, preferred_date: day(8) }, rep);
+    const viaCorp = await req("POST", `/api/corporate-requests/${corp.id}/book`, { technician_id: t2.user_id }, scoped);
+    assert.deepEqual([viaCorp.status, viaCorp.data.error], [403, "BRANCH_SCOPE_FORBIDDEN"], "corporate book");
+    // The unrestricted dispatcher may still book that technician; the scoped one may book a technician of their own branch.
+    assert.equal((await req("POST", `/api/corporate-requests/${corp.id}/book`, { technician_id: t2.user_id }, dispatcher)).status, 201);
+    const q4 = await ok("POST", "/api/availability", { date: day(9), items }, owner);
+    assert.equal((await req("POST", "/api/jobs", { date: day(9), minute: q4.slots[0].minute, site_id: hs.id, customer_id: home.id, items, quote_fingerprint: q4.quote_fingerprint, technician_id: techs[1].user_id }, scoped)).status, 201);
+    // No technician is ever double-booked.
+    const overlaps = (await admin.query("SELECT count(*)::int n FROM allocations a JOIN allocations b ON a.tenant_id=b.tenant_id AND a.technician_id=b.technician_id AND a.job_id<b.job_id AND a.active AND b.active AND tstzrange(a.start_at,a.busy_end_at) && tstzrange(b.start_at,b.busy_end_at)")).rows[0].n;
+    assert.equal(overlaps, 0);
   } finally {
     await admin.end();
     await h.close();

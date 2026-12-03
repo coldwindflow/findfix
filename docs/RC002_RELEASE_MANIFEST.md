@@ -74,3 +74,15 @@ Staging runs on this computer only while it is on. An always-on host is option B
 - Off-host backup storage (`--copy-to` exists; same-disk copies are not off-host).
 
 **Not run:** real devices, screen reader, remote CI, the real tunnel and Access (needs steps 1–3), a POSIX host.
+
+## 8. Review remediation (after the CHANGES REQUIRED verdict on 78facde)
+Reviewer: a fresh-context AI review, not a human or organisational approval.
+| Finding | Fix | Regression (fails before, passes after) |
+|---|---|---|
+| F1 (P1): the app did not enforce Cloudflare Access | Restricted mode requires `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD`, otherwise the app refuses to start. `server/access.js` verifies the RS256 Access token against the team keys, plus aud, iss, exp and nbf; it rejects `alg none` and fails closed when the keys are unavailable. `server/app.js` admits only verified requests, or requests made directly on the host with no forwarding header (operator probes). Metrics are never served through the proxy. The staging origin may not be an IP address. | `test/isolated/m08-staging.test.js`: 10 forged or invalid token kinds × pages, API and register → 403 ACCESS_REQUIRED; a valid token reaches the app; the config refuses a missing or wrong team or AUD |
+| F2 (P2): the corporate booking held the calendar lock for 10–17 s | Before scanning, the chosen technician is checked once (active technician member, offers the service, inside the caller's branch scope). Only slots where that technician is a candidate are tried, within a 2 s budget, with one `createBooking` attempt. | `test/integration/rc2-corporate-technician.test.js`: other tenant, no service, random id and customer user → 409 TECHNICIAN_NOT_ELIGIBLE in under 1.5 s with nothing written; a concurrent owner booking → 201 |
+| F3 (P2): branch scope was bypassed on a chosen-technician booking | `technicianInScope()` in `createBooking` and in the corporate booking follows the same rule as `/assign`. | Same test: a scoped dispatcher gets 403 BRANCH_SCOPE_FORBIDDEN through both `/api/jobs` and the corporate booking; own branch → 201; 0 overlapping allocations |
+| P3 metrics headers | `Cf-Ray`, `Cdn-Loop`, `Via`, `X-Forwarded-Proto/Host` and `Cf-Access-Jwt-Assertion` also mark a request as forwarded | m08-staging test |
+
+Regression on the remediation: unit 37/37, full integration 367/367, isolated 30/30, browser M03 and M05 PASS.
+Workstation staging is cancelled (Founder decision 2026-12-03): its app and cluster are stopped and its files are kept. The deployment target is the Founder's server. Read-only inventory: `ops/server-inspect.sh`.
