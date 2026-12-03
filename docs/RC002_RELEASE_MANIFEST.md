@@ -86,3 +86,12 @@ Reviewer: a fresh-context AI review, not a human or organisational approval.
 
 Regression on the remediation: unit 37/37, full integration 367/367, isolated 30/30, browser M03 and M05 PASS.
 Workstation staging is cancelled (Founder decision 2026-12-03): its app and cluster are stopped and its files are kept. The deployment target is the Founder's server. Read-only inventory: `ops/server-inspect.sh`.
+
+## 9. Targeted verification result, and closing the condition
+Targeted verification of 8b9df93: **ACCEPTED for restricted private staging** (a fresh-context AI review, not a human or organisational approval). It came with one condition, N1: direct same-host requests bypassed Access for the whole application. Fixed in the next commit:
+- Only direct same-host GET/HEAD requests to `/api/ready`, `/api/health` and `/api/metrics` are exempt. Every other request, local or not, needs a verified Access token.
+- N2: Access key loading is shared and throttled to one attempt every 5 s.
+
+Regression: `test/isolated/m08-staging.test.js` fails 2 assertions before the fix and passes 3/3 after it; unit 37/37 and isolated 30/30 pass. Integration is unaffected: the change only applies in restricted mode, and the integration suite runs in development mode.
+
+Still not verified: the real Cloudflare Access and tunnel, the server topology, and browser suites on the final commit. The browser suites cover no UI change since 78facde.

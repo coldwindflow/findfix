@@ -18,8 +18,14 @@ function keyStore(team, fetchImpl = fetch) {
     if (!next.size) throw new Error("ACCESS_KEYS_UNAVAILABLE");
     keys = next; loadedAt = Date.now();
   }
+  // Review N2: one shared in-flight load, and at most one fetch attempt every 5 s (first load, refresh and unknown key ids alike).
+  let inflight = null;
   return async (kid) => {
-    if (!loadedAt || Date.now() - loadedAt > 600e3 || (!keys.has(kid) && Date.now() - lastTry > 30e3)) await load().catch(() => {});
+    const due = !loadedAt || Date.now() - loadedAt > 600e3 || !keys.has(kid);
+    if (due && (inflight || Date.now() - lastTry > 5e3)) {
+      inflight ||= load().catch(() => {}).finally(() => { inflight = null; });
+      await inflight;
+    }
     return keys.get(kid) || null;
   };
 }

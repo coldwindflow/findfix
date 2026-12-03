@@ -111,6 +111,12 @@ test("staging app: Access required, Secure session cookie, noindex, HSTS, robots
       assert.equal((await raw("GET", "/api/metrics", undefined, { ...h, "Cf-Access-Jwt-Assertion": good() })).status, 404, JSON.stringify(h));
     assert.equal((await raw("GET", "/api/metrics")).status, 200);
     assert.equal((await raw("GET", "/api/ready")).status, 200);
+    assert.equal((await raw("GET", "/api/health")).status, 200);
+    // Review N1: a direct same-host request WITHOUT Access gets only the probes; the application itself still needs Access (other local services, SSRF, a bare proxy).
+    for (const [m, p, b] of [["GET", "/", undefined], ["GET", "/app.js", undefined], ["GET", "/api/session", undefined], ["POST", "/api/register", { email: "l@example.test", password: "Synthetic-password-123", name: "l", tenant_name: "l", slug: "l-" + hex().slice(0, 6) }], ["POST", "/api/ready", {}]]) {
+      const r = await raw(m, p, b, { Origin: "https://staging.example.test" });
+      assert.equal(r.status, 403, `direct-local ${m} ${p}`);
+    }
     // Rate-limit identity: X-Forwarded-For is honoured only because the peer is loopback (trust proxy "loopback").
     const app = createApp(db, settings, { accessKeys: async () => null });
     assert.equal(app.get("trust proxy fn")("127.0.0.1", 0), true);
@@ -135,4 +141,12 @@ test("Access key store fails closed when the team keys cannot be loaded", async 
   const v2 = verifier({ team: TEAM, aud: AUD, getKeys: up });
   assert.equal(await v2(`${h}.${b}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${b}`), kp.privateKey).toString("base64url")}`), true);
   assert.equal(asked, `${TEAM}/cdn-cgi/access/certs`);
+  // Review N2: concurrent first loads share one fetch, and a failing endpoint is retried at most every 5 s.
+  let calls = 0;
+  const slowDown = keyStore(TEAM, async () => { calls++; await new Promise((r) => setTimeout(r, 200)); throw new Error("offline"); });
+  const v3 = verifier({ team: TEAM, aud: AUD, getKeys: slowDown });
+  const tok = `${h}.${b}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${b}`), privateKey).toString("base64url")}`;
+  assert.deepEqual(await Promise.all([1, 2, 3, 4, 5].map(() => v3(tok))), [false, false, false, false, false]);
+  for (let i = 0; i < 5; i++) assert.equal(await v3(tok), false);
+  assert.equal(calls, 1, "one shared fetch, then throttled");
 });

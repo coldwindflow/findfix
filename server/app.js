@@ -42,8 +42,10 @@ function createApp(db, config, dependencies = {}) {
   if (config.access) {
     const verify = require("./access").verifier({ team: config.access.team, aud: config.access.aud, getKeys: dependencies.accessKeys });
     const direct = require("./ops").directLocal;
+    const PROBES = new Set(["/api/ready", "/api/health", "/api/metrics"]);
     app.use(async (req, res, next) => {
-      if (direct(req)) return next();
+      // Review N1: only the operator probes are exempt, and only for a direct same-host GET/HEAD. Everything else, local or not, needs Access.
+      if (direct(req) && (req.method === "GET" || req.method === "HEAD") && PROBES.has(req.path)) return next();
       if (await verify(req.headers["cf-access-jwt-assertion"])) return next();
       res.status(403).json({ error: "ACCESS_REQUIRED" });
     });
