@@ -161,7 +161,11 @@ async function main() {
     await c.connect();
     const r = (await c.query("SELECT current_database() db,(SELECT count(*)::int FROM schema_migrations) migrations,(SELECT count(*)::int FROM tenants) tenants")).rows[0];
     await c.end();
-    const ready = await fetch(`http://127.0.0.1:${s.port}/api/ready`, { headers: { Host: new URL(s.origin).host } }).then((x) => x.status).catch(() => "not running");
+    // node:http, not fetch: fetch drops a custom Host header, and the application (correctly) refuses any Host but the staging hostname.
+    const ready = await new Promise((resolve) => {
+      const q = require("node:http").get({ host: "127.0.0.1", port: s.port, path: "/api/ready", headers: { Host: new URL(s.origin).host } }, (res) => { res.resume(); resolve(res.statusCode); });
+      q.on("error", () => resolve("not running"));
+    });
     return console.log(JSON.stringify({ cluster: `127.0.0.1:${PG_PORT}`, ...r, app_ready: ready, origin: s.origin }));
   }
   throw new Error("unknown command; see the header of scripts/staging.js");
