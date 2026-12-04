@@ -2,7 +2,9 @@
 
 Written for: the owner and the Creative Director, for visual acceptance.
 
-**Status: VISUAL CORRECTION COMPLETED — OWNER APPROVAL REQUIRED.** Nothing was deployed.
+**Status: OWNER APPROVED (2026-12-04).** The owner approved the delivered correction at `8a70274` for use, as reported. Nothing was deployed. Production deployment still needs its own Founder approval and the applicable release gates.
+
+The open items under "Remaining visual issues and decisions for the owner" were not part of this approval and remain open: OPS-001/002/003 embedded logo, STATE-001 and MKT-004 semantic review. Those assets stay unused.
 
 ## Source and baseline
 - **Branch:** `feat/app-visual-correction-002`, worktree `C:\Projects\FindFix-VIS`.
