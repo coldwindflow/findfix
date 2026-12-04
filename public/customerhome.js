@@ -2,7 +2,7 @@
 // Everything shown comes from the API: bookable services and their starting prices, the customer's own bookings, the business profile and the real after-sales pages.
 // There is no cross-provider discovery, rating, review count, promotion or verification badge here: none exists in the backend yet (see docs/UI_SCREEN_INVENTORY.md).
 // Availability, final prices and payment are decided by the server in the booking flow; nothing here promises a slot.
-import { visual, serviceArtwork } from "./app-visuals.js";
+import { visual, visualHero, serviceArtwork, surface } from "./app-visuals.js";
 import { api } from "./api.js";
 import { el, empty, badge, money, button, icon } from "./ui.js";
 import { showJob } from "./jobs.js";
@@ -32,12 +32,13 @@ export async function customerHomeView(ctx) {
   const book = () => ctx.navigate(profile ? "booking" : "locations");
   const root = el("div", { class: "stack customer-home" });
 
-  root.append(el("section", { class: "mk-hero visual-customer-hero" },
-    el("div", { class: "hero-copy" }, el("small", {}, `สวัสดี ${first}`),
+  // One card: the approved artwork fills the hero; greeting, heading, one short line and the existing booking action sit in its left safe zone.
+  root.append(visualHero("hero-customer-home", [
+    el("small", {}, `สวัสดี ${first}`),
     el("h1", {}, "จองบริการช่างถึงบ้าน"),
-    el("p", {}, profile ? `เลือกบริการ สถานที่ และเวลาที่สะดวกกับ ${ctx.session.tenant_name}` : "เพิ่มชื่อและสถานที่ของคุณก่อน เพื่อให้ทีมช่างเข้ารับบริการได้ถูกต้อง"),
-    el("button", { type: "button", class: "btn accent", onclick: book }, profile ? "จองบริการ" : "เพิ่มข้อมูลและสถานที่")),
-    visual("hero-customer-home", { size: "hero", priority: true })));
+    el("p", {}, profile ? `กับ ${ctx.session.tenant_name}` : "เพิ่มชื่อและสถานที่ก่อนจอง"),
+    el("button", { type: "button", class: "btn accent", onclick: book }, profile ? "จองบริการ" : "เพิ่มข้อมูลและสถานที่"),
+  ]));
 
   // Search over the business's real services.
   const results = el("div", { class: "mk-results", "aria-live": "polite" });
@@ -46,11 +47,13 @@ export async function customerHomeView(ctx) {
     const term = search.value.trim().toLowerCase();
     const rows = active.filter((s) => !term || s.name.toLowerCase().includes(term));
     results.replaceChildren(...(rows.length
-      ? rows.slice(0, 12).map((s) => el("button", { type: "button", class: "mk-service", onclick: book },
-          visual(serviceArtwork(s.name), { size: "category" }),
-          el("strong", {}, s.name),
-          el("small", {}, `เริ่มต้น ${money(s.price_satang)}`),
-          el("small", { class: "mk-dur" }, mins(s.first_min))))
+      // Product card (price and duration need a readable information area): the artwork is the card's edge-to-edge media, not an inset thumbnail.
+      ? rows.slice(0, 12).map((s) => el("button", { type: "button", class: "mk-service ff-media-card", onclick: book },
+          el("span", { class: "ff-media-card__media" }, visual(serviceArtwork(s.name), { size: "category" })),
+          el("span", { class: "ff-media-card__body" },
+            el("strong", {}, s.name),
+            el("small", {}, `เริ่มต้น ${money(s.price_satang)}`),
+            el("small", { class: "mk-dur" }, mins(s.first_min)))))
       : [el("div", { class: "mk-none visual-result-empty" }, active.length ? visual("state-no-results") : null, el("p", {}, active.length ? "ไม่พบบริการที่ค้นหา" : "ยังไม่มีบริการที่เปิดรับจอง"))]));
   }
   paint();
@@ -59,7 +62,7 @@ export async function customerHomeView(ctx) {
     el("div", { class: "row spread" }, el("h2", { id: "svc-title" }, "บริการยอดนิยม"), active.length > 6 ? button("ดูทั้งหมด", book, "ghost small") : null), results));
 
   // The provider (this business) as a card; its profile lists only real services and the shop link.
-  root.append(el("button", { type: "button", class: "mk-provider", onclick: () => ctx.navigate("provider"), "aria-label": `ดูโปรไฟล์ ${ctx.session.tenant_name}` },
+  root.append(el("button", { type: "button", class: `mk-provider ${surface("light")}`, onclick: () => ctx.navigate("provider"), "aria-label": `ดูโปรไฟล์ ${ctx.session.tenant_name}` },
     el("span", { class: "mk-avatar", "aria-hidden": true }, ctx.session.tenant_name.slice(0, 1)),
     el("span", { class: "mk-prov-main" }, el("small", {}, "ผู้ให้บริการของคุณ"), el("strong", {}, ctx.session.tenant_name), el("small", {}, `${active.length} บริการที่เปิดให้จอง`)),
     el("span", { class: "mk-chev", "aria-hidden": true }, icon("chevron"))));
@@ -67,7 +70,7 @@ export async function customerHomeView(ctx) {
   root.append(el("section", { class: "stack", "aria-labelledby": "bk-title" },
     el("div", { class: "row spread" }, el("h2", { id: "bk-title" }, "การจองของฉัน"), button("ดูทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
     upcoming.length ? el("ul", { class: "bk-list" }, upcoming.slice(0, 3).map((j) => bookingCard(j, ctx)))
-      : el("div", { class: "mk-none visual-inline-state" }, visual("state-empty-bookings"), el("p", {}, profile ? "ยังไม่มีการจอง เมื่อคุณจองบริการ รายการจะแสดงที่นี่พร้อมสถานะจริง" : "เพิ่มข้อมูลของคุณเพื่อเริ่มจอง"))));
+      : el("div", { class: "mk-none visual-inline-state" }, visual("state-empty-jobs"), el("p", {}, profile ? "ยังไม่มีการจอง เมื่อคุณจองบริการ รายการจะแสดงที่นี่พร้อมสถานะจริง" : "เพิ่มข้อมูลของคุณเพื่อเริ่มจอง"))));
 
   root.append(el("section", { class: "stack", "aria-labelledby": "more-title" }, el("h2", { id: "more-title" }, "เอกสารและหลังการขาย"),
     el("div", { class: "mk-links" }, ...[["documents", "เอกสารของฉัน", "doc"], ["service", "หลังการขาย", "shield"], ["claims", "เคลมและข้อร้องเรียน", "flag"], ["notifications", "การแจ้งเตือน", "bell"]]

@@ -25,7 +25,7 @@ import {
   kpiTile,
 } from "./ui.js";
 import { api, post, command } from "./api.js";
-import { visual } from "./app-visuals.js";
+import { visual, surface } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { dispatchBoard } from "./scheduler.js";
 import { tabs, facts, regroup } from "./kit.js";
@@ -148,7 +148,7 @@ export async function dashboard(ctx) {
   return el(
     "div",
     { class: "stack" },
-    el("div", { class: "visual-business-header" }, head("ภาพรวมกิจการ", ctx.session.tenant_name, button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"))),
+    el("div", { class: `ff-brand-header ${surface("navy")}` }, head("ภาพรวมกิจการ", ctx.session.tenant_name, button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"))),
     el("div", { class: "kpi-row" },
       kpi("▤", "", "งานวันนี้", todays.length, `เสร็จแล้ว ${todays.filter((j) => j.state === "ACCEPTED").length} · กำลังดำเนินการ ${todays.filter((j) => runningStates.includes(j.state)).length}`, () => ctx.navigate("jobs")),
       kpi("◷", "gold", "รอจัดช่าง", live.filter((j) => waitingStates.includes(j.state)).length, "งานที่ยังไม่มีช่างรับ", () => ctx.navigate("calendar")),

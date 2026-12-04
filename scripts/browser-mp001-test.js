@@ -65,10 +65,12 @@ async function run() {
     assert.equal(await m.locator(".mp-verified").count(), 3, "verified badge only for the three manually verified providers");
     assert.equal(await m.locator(".mp-norating").count(), 4, "no invented ratings: nobody has reviews yet");
     await m.locator(".mp-cat").first().waitFor();
-    assert.ok(await m.locator(".mp-cat img.visual-category").count() >= 3, "category illustrations render");
-    await m.locator(".visual-market-hero img").evaluate(img => img.decode());
+    assert.ok(await m.locator(".mp-cat.ff-cat-card > img.ff-cat-card__artwork").count() >= 3, "category artwork is the card itself");
+    await m.locator(".ff-hero--marketplace-discovery > img.ff-visual-hero__artwork").evaluate(img => img.decode());
     await m.locator(".mp-cat img").first().evaluate(img => img.decode());
-    assert.equal(await m.locator(".visual-market-hero img").getAttribute("alt"), "");
+    assert.equal(await m.locator(".ff-hero--marketplace-discovery img").getAttribute("alt"), "");
+    // FF-APP-UI-CORRECTION-002: the live heading is inside the artwork card, not stacked above a separate image.
+    assert.equal(await m.locator(".ff-hero--marketplace-discovery > .ff-visual-hero__content h1").count(), 1);
     await a11y(m, "marketplace home"); await widths(m, "marketplace home"); await shot(m, "home-mobile.png");
     await m.getByLabel("ค้นหาผู้ให้บริการ").fill("ไม่พบผู้ให้บริการสังเคราะห์");
     await m.getByText("ไม่พบผู้ให้บริการ", { exact: true }).waitFor();
@@ -114,7 +116,7 @@ async function run() {
     await admin.query("UPDATE platform_settings SET value='false' WHERE key='public_directory_active'");
     await m.goto(origin + "/marketplace.html#/"); await m.reload(); await m.locator('[data-marketplace="closed"]').waitFor();
     assert.equal(await m.locator(".mp-card").count(), 0);
-    assert.equal(await m.locator(".visual-market-hero img").count(), 0, "closed directory does not present discovery artwork");
+    assert.equal(await m.locator(".ff-hero--marketplace-discovery img").count(), 0, "closed directory does not present discovery artwork");
     await shot(m, "closed-mobile.png");
     await admin.query("UPDATE platform_settings SET value='true' WHERE key='public_directory_active'");
 

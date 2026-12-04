@@ -2,7 +2,7 @@
 // Every job here is the same job the dispatcher sees (one calendar, any intake channel); acting on it (accept, travel, check-in, evidence, completion) stays in the "งานบริการ" dialog that already implements it.
 // Compensation is NOT shown: wage visibility needs an approved authorization policy, so the page says so instead of inventing a view. No GPS tracking and no push are active.
 // Nothing here is simulated: counts, states, times and offers come from the API; a state that the API cannot tell us (for example urgent readiness) is not displayed.
-import { visual } from "./app-visuals.js";
+import { visual, surface } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { api } from "./api.js";
 import { el, card, empty, badge, datetime, channelLabel, button, time, icon } from "./ui.js";
@@ -52,7 +52,7 @@ export async function techHomeView(ctx) {
   const doneToday = jobs.filter((j) => j.state === "ACCEPTED" && dayKey(j.start_at) === today).length;
   const others = upcoming.filter((j) => j !== current).slice(0, 4);
   const root = el("div", { class: "stack partner-home" });
-  root.append(el("header", { class: "partner-top" },
+  root.append(el("header", { class: `partner-top ${surface("navy")}` },
     el("span", { class: "avatar", "aria-hidden": true }, ctx.session.name.slice(0, 1)),
     el("div", {}, el("p", { class: "hint" }, dayLabel(today)), el("h1", {}, `สวัสดี ${ctx.session.name}`),
       current && running.has(current.state) ? el("span", { class: "status-chip busy" }, "กำลังให้บริการ") : el("span", { class: "status-chip" }, "ไม่มีงานที่กำลังทำ")),
@@ -63,8 +63,8 @@ export async function techHomeView(ctx) {
     el("div", { class: "m" }, el("strong", {}, String(doneToday)), el("span", {}, "เสร็จวันนี้")),
     el("div", { class: "m" }, el("strong", {}, String(history.length)), el("span", {}, "เสร็จทั้งหมด"))));
   root.append(current ? featured(current, open) : card("งานถัดไป", empty("ยังไม่มีงานที่รอ", "เมื่อมีงานมอบหมายหรือมีข้อเสนองาน จะแสดงที่นี่", null, visual("state-empty-jobs"))));
-  if (pending.length) root.append(el("button", { type: "button", class: "offer-banner", onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, icon("bolt")), el("span", {}, el("strong", {}, "มีข้อเสนองานรอตอบ"), el("span", {}, `${pending.length} งาน · ตอบรับก่อนหมดเวลา`))));
-  else root.append(el("button", { type: "button", class: "offer-banner", onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, icon("bolt")), el("span", {}, el("strong", {}, "ความพร้อมรับงานด่วน"), el("span", {}, "ตั้งค่าว่าพร้อมรับงานด่วนหรือไม่ · ไม่มีข้อเสนอรอตอบ"))));
+  if (pending.length) root.append(el("button", { type: "button", class: `offer-banner ${surface("green")}`, onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, icon("bolt")), el("span", {}, el("strong", {}, "มีข้อเสนองานรอตอบ"), el("span", {}, `${pending.length} งาน · ตอบรับก่อนหมดเวลา`))));
+  else root.append(el("button", { type: "button", class: `offer-banner ${surface("green")}`, onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, icon("bolt")), el("span", {}, el("strong", {}, "ความพร้อมรับงานด่วน"), el("span", {}, "ตั้งค่าว่าพร้อมรับงานด่วนหรือไม่ · ไม่มีข้อเสนอรอตอบ"))));
   root.append(el("section", { class: "stack", "aria-labelledby": "next-title" }, el("div", { class: "row spread" }, el("h2", { id: "next-title" }, "งานถัดไป"), button("ดูทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
     others.length ? el("ul", { class: "next-list" }, others.map((j) => jobItem(j, open))) : el("p", { class: "hint" }, "ไม่มีงานอื่นที่รอ")));
   // Today's timeline from real start times.
@@ -89,7 +89,7 @@ export async function techProfileView(ctx) {
   const open = (job) => showJob(job.id, ctx);
   const futureLeave = (leave || []).filter((l) => !["CANCELLED", "REJECTED"].includes(l.status));
   return el("div", { class: "stack partner-home" },
-    el("header", { class: "partner-top" }, el("span", { class: "avatar", "aria-hidden": true }, ctx.session.name.slice(0, 1)), el("div", {}, el("h1", {}, ctx.session.name), el("p", { class: "hint" }, `ช่างเทคนิค · ${ctx.session.tenant_name}`))),
+    el("header", { class: `partner-top ${surface("navy")}` }, el("span", { class: "avatar", "aria-hidden": true }, ctx.session.name.slice(0, 1)), el("div", {}, el("h1", {}, ctx.session.name), el("p", { class: "hint" }, `ช่างเทคนิค · ${ctx.session.tenant_name}`))),
     card("โปรไฟล์ของฉัน", el("div", { class: "stack" }, el("dl", { class: "details" }, ...[["ชื่อ", ctx.session.name], ["บทบาท", "ช่างเทคนิค"], ["ใบรับรองที่บันทึกไว้", String((certs || []).length)]].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])), el("p", { class: "hint" }, "ทักษะและใบรับรองดูและแก้ได้ที่เมนู “ทักษะและทีมช่าง”"), button("ทักษะและใบรับรอง", () => ctx.navigate("workforce"), "small"))),
     card("การลา", futureLeave.length ? el("ul", { class: "plain-list stack" }, futureLeave.slice(0, 5).map((l) => el("li", {}, `${String(l.start_date || l.starts_on || "").slice(0, 10)} – ${String(l.end_date || l.ends_on || "").slice(0, 10)} · ${l.status}`))) : el("p", { class: "hint" }, "ไม่มีการลาที่รออนุมัติหรืออนุมัติแล้ว"), button("จัดการการลา", () => ctx.navigate("leave"), "small")),
     card("ประวัติงานที่เสร็จแล้ว", history.length ? el("ul", { class: "next-list" }, history.slice(0, 20).map((j) => jobItem(j, open))) : empty("ยังไม่มีประวัติ", "งานที่ลูกค้ายืนยันแล้วจะอยู่ที่นี่")),

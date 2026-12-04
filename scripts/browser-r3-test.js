@@ -200,7 +200,7 @@ async function run() {
     await screen(t, { label: "การลา", product: "partner", name: "leave", expect: async (p) => { await p.getByRole("button", { name: "＋ ขอลา" }).waitFor(); await p.locator(".leave-card").first().waitFor(); assert.equal(await p.locator(".leave-card").count(), 2, "both requests are listed as cards"); const list = await p.locator(".leave-list").innerText(); assert.ok(list.includes("รออนุมัติ") && list.includes("อนุมัติแล้ว"), "pending and approved states are both shown"); } });
     await screen(t, { label: "การแจ้งเตือน", product: "partner", name: "notifications" });
     const c = await open(customer, { width: 390, height: 844 }, "customer");
-    await screen(c, { label: "หน้าหลัก", product: "marketplace", name: "home", expect: async (p) => { await p.locator(".mk-hero").waitFor(); assert.equal(await p.locator(".mk-service").count(), 2, "real services only"); } });
+    await screen(c, { label: "หน้าหลัก", product: "marketplace", name: "home", expect: async (p) => { await p.locator(".ff-visual-hero.ff-hero--hero-customer-home").waitFor(); assert.equal(await p.locator(".ff-visual-hero__content h1").count(), 1, "hero heading is live text inside the artwork composition"); assert.equal(await p.locator(".mk-service").count(), 2, "real services only"); } });
     await c.locator(".mk-provider").click();
     await c.locator(".pv-head").waitFor();
     await a11y(c, "marketplace/provider"); await widths(c, "marketplace/provider"); await shot(c, "marketplace", "provider.png"); covered.push("marketplace/provider");

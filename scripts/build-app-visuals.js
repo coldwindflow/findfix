@@ -6,7 +6,7 @@ const { createHash } = require("node:crypto");
 const { chromium } = require("@playwright/test");
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const selections = {
-  "hero-customer-home": [480, 960],
+  "hero-customer-home": [480, 768, 1200],
   "hero-booking": [240],
   "category-aircon": [320, 640],
   "category-plumbing": [320, 640],
@@ -14,18 +14,18 @@ const selections = {
   "category-cleaning": [320, 640],
   "category-repair": [320, 640],
   "category-tools": [320, 640],
-  "marketplace-discovery": [640],
+  "marketplace-discovery": [480, 768, 1200],
   "marketplace-request": [240],
   "business-team": [240],
-  "state-empty-bookings": [240],
   "state-empty-jobs": [240],
   "state-no-results": [240],
   "state-booking-success": [240],
   "state-job-completed": [240],
   "state-pending-response": [240],
   "support-report-issue": [240],
-  "background-signature-navy": [640],
-  "background-signature-light": [960],
+  "background-signature-navy": [640, 1280],
+  "background-signature-light": [640, 1280],
+  "background-signature-green": [640, 1280],
 };
 async function run() {
   if (!process.argv[2]) throw new Error("Pass the approved master archive directory");

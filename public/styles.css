@@ -1917,65 +1917,167 @@ button.asset-chip { border: 0; cursor: pointer; font: inherit; font-size: 14px; 
 button.asset-chip:hover { background: #dde9ff; }
 button.asset-chip:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
 
-/* App artwork. Operational tables, controls and labels keep their opaque surfaces. */
+/* ==========================================================================================================
+   FF-APP-UI-CORRECTION-002 — approved artwork integration. One card, one composition:
+   full-bleed artwork is the card's bottom layer; live text and the existing action sit in the artwork's own text-safe area.
+   Transparent illustrations (empty / success / pending / support) stay beside live text. Dense data never sits on artwork.
+   ========================================================================================================== */
 .app-visual { display: block; max-inline-size: 100%; object-fit: contain; }
-.visual-customer-hero {
-  grid-template-columns: minmax(0, 1fr) minmax(0, .9fr);
-  align-items: center;
-  gap: clamp(12px, 3vw, 24px);
-  padding: clamp(16px, 3vw, 24px);
-  border-radius: var(--radius);
+
+/* ---- Layered hero (customer home, Marketplace discovery) ---- */
+.ff-visual-hero {
+  position: relative; isolation: isolate; overflow: hidden;
+  display: grid; align-items: center;
+  min-height: clamp(184px, 46vw, 300px);
+  border-radius: 20px;
   background: var(--navy);
-  box-shadow: var(--shadow);
+  color: #fff;
+  box-shadow: 0 10px 26px #06234d29;
 }
-.hero-copy { display: grid; gap: 8px; min-width: 0; justify-items: start; }
-.visual-customer-hero .visual-hero {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 16 / 9;
-  border-radius: 12px;
+.ff-visual-hero__artwork {
+  position: absolute; inset: 0; z-index: -2;
+  width: 100%; height: 100%;
+  object-fit: cover; object-position: var(--focus, 70% 30%);
+  pointer-events: none; user-select: none;
 }
-.mk-service:has(.visual-category) { padding: 8px 8px 12px; }
-.mk-service:has(.visual-category) > :is(strong, small) { margin-inline: 4px; }
-.visual-category { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 9px; object-fit: cover; object-position: right center; }
+/* Localized contrast only behind the text-safe zone (never over the subject). */
+.ff-visual-hero::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--scrim, linear-gradient(90deg, #06234de0 0%, #06234dad 34%, #06234d1f 58%, transparent 70%));
+}
+.ff-visual-hero__content {
+  position: relative; box-sizing: border-box; min-width: 0;
+  width: var(--safe, 56%);
+  padding: clamp(16px, 4vw, 32px);
+  display: grid; gap: 6px; justify-items: start; align-content: center;
+}
+.ff-visual-hero__content small { color: #d6e5fb; font-size: 13px; font-weight: 600; letter-spacing: .01em; }
+.ff-visual-hero__content h1, .ff-visual-hero__content h2 {
+  margin: 0; color: #fff; font-weight: 800;
+  font-size: clamp(20px, 5.2vw, 32px); line-height: 1.22; overflow-wrap: anywhere; text-wrap: balance;
+}
+.ff-visual-hero__content p { margin: 0; color: #e3ecfa; font-size: clamp(13px, 3.4vw, 16px); line-height: 1.45; max-width: 34ch; overflow-wrap: anywhere; }
+.ff-visual-hero__content .btn { margin-top: 8px; min-height: 44px; padding-inline: 18px; }
+
+/* HERO-001 customer home: technician on the right (55–90% x, face in the upper third); blue wave = text-safe area on the left. */
+.ff-hero--hero-customer-home { --focus: 78% 22%; --safe: 58%; }
+/* MKT-001 discovery: three technicians from ~35% x, faces in the upper half; left third is the safe area. */
+.ff-hero--marketplace-discovery { --focus: 100% 24%; --safe: 52%; }
+
+@media (max-width: 480px) {
+  .ff-visual-hero { min-height: 196px; border-radius: 18px; }
+  .ff-hero--hero-customer-home { --focus: 74% 18%; --safe: 60%; }
+  /* Narrow phones: anchor the Marketplace copy to the lower left (over uniforms, never over faces). */
+  .ff-hero--marketplace-discovery { align-items: end; --focus: 82% 18%; --safe: 66%;
+    --scrim: linear-gradient(90deg, #06234de6 0%, #06234dbf 38%, #06234d30 62%, transparent 74%), linear-gradient(0deg, #06234dcc 0%, transparent 55%); }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content { padding-bottom: 16px; }
+}
+@media (max-width: 359px) {
+  .ff-visual-hero__content { --safe: 70%; padding: 14px; }
+  .ff-visual-hero__content p { display: none; }
+}
+@media (min-width: 900px) {
+  .ff-visual-hero { min-height: 260px; }
+  .ff-hero--hero-customer-home { --focus: 80% 28%; --safe: 50%; }
+  .ff-hero--marketplace-discovery { --focus: 100% 28%; --safe: 44%; }
+}
+
+/* ---- Category navigation card (B02): the artwork is the card; the live name sits in the left gradient zone. ---- */
+.ff-cat-card {
+  position: relative; isolation: isolate; overflow: hidden; display: grid; align-items: end;
+  aspect-ratio: 16 / 10; min-width: 0;
+  padding: 0; border: 0; border-radius: 16px;
+  background: var(--navy); color: #fff; font: inherit; text-align: left;
+  box-shadow: 0 4px 14px #06234d1f;
+}
+button.ff-cat-card { cursor: pointer; }
+.ff-cat-card__artwork { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: 78% 50%; }
+.ff-cat-card::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #06234dcc 0%, #06234d8c 42%, transparent 66%), linear-gradient(0deg, #06234d99 0%, transparent 52%); }
+.ff-cat-card__label { display: block; width: 62%; padding: 10px 12px; font-weight: 700; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; text-shadow: 0 1px 2px #06234d66; }
+button.ff-cat-card:hover { transform: translateY(-1px); box-shadow: 0 8px 20px #06234d2e; }
+button.ff-cat-card:focus-visible { outline: 3px solid var(--gold, #ffc107); outline-offset: 2px; }
+.ff-cat-card[aria-pressed="true"] { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--blue, #005bc5); }
+.ff-cat-card[aria-pressed="true"] .ff-cat-card__label::after { content: " ✓"; }
+.mp-cats .ff-cat-card { flex: 0 0 auto; width: 156px; }
+.mp-cats { padding: 4px 4px 10px; }
+.mp-svc-grid .ff-cat-card { width: auto; }
+
+/* ---- Service product card: artwork as the edge-to-edge media region, live information below (prices stay readable). ---- */
+.mk-service.ff-media-card { padding: 0; overflow: hidden; gap: 0; align-content: start; }
+.ff-media-card__media { display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--navy); }
+.ff-media-card__media .visual-category { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; object-fit: cover; object-position: 80% 50%; }
+.ff-media-card__body { display: grid; gap: 4px; justify-items: start; padding: 10px 12px 12px; min-width: 0; }
+.ff-media-card__body strong { font-size: 15px; overflow-wrap: anywhere; }
+.ff-media-card__body small { color: var(--text-2); }
+
+/* ---- Brand backgrounds (B07) as the container's own background; content stays live and readable. ---- */
+.ff-surface { background-repeat: no-repeat; background-size: cover; }
+.ff-surface--navy { background-color: #06234d; background-image: image-set(url("/assets/visual-background-signature-navy-640.webp") 1x, url("/assets/visual-background-signature-navy-1280.webp") 2x); background-position: 70% 60%; color: #fff; }
+.ff-surface--light { background-color: #f6f9ff; background-image: image-set(url("/assets/visual-background-signature-light-640.webp") 1x, url("/assets/visual-background-signature-light-1280.webp") 2x); background-position: 100% 0%; color: var(--navy); }
+.ff-surface--green { background-color: #0f7a35; background-image: image-set(url("/assets/visual-background-signature-green-640.webp") 1x, url("/assets/visual-background-signature-green-1280.webp") 2x); background-position: 0% 40%; color: #fff; }
+
+/* Business dashboard header on the navy signature background: title, business name and the existing action, nothing nested. */
+.ff-brand-header { border-radius: 18px; padding: clamp(16px, 3vw, 24px) clamp(16px, 3vw, 28px); margin-bottom: var(--space-5, 20px); box-shadow: 0 8px 22px #06234d24; }
+.ff-brand-header .page-head { margin: 0; align-items: center; }
+.ff-brand-header .page-head h1 { color: #fff; }
+.ff-brand-header .page-head .subtitle { color: #d6e5fb; }
+.ff-brand-header .page-head .btn.primary { background: #fff; color: var(--navy); border-color: #fff; }
+.ff-brand-header .page-head .btn.primary:hover { background: #eaf2ff; }
+
+/* Technician (Partner) home header on the navy signature background. */
+.partner-top.ff-surface--navy { padding: 14px 16px; border-radius: 18px; box-shadow: 0 8px 22px #06234d24; }
+.partner-top.ff-surface--navy h1 { color: #fff; overflow-wrap: anywhere; }
+.partner-top.ff-surface--navy .hint { color: #d6e5fb; }
+.partner-top.ff-surface--navy .avatar { background: #fff; color: var(--navy); }
+/* Opaque fills on the artwork surface: contrast must not depend on which part of the background sits behind the chip. */
+.partner-top.ff-surface--navy .bell { background: #1d3d6b; color: #fff; border-color: #ffffff59; }
+.partner-top.ff-surface--navy .status-chip { background: #1d3d6b; color: #fff; border-color: #ffffff59; }
+.partner-top.ff-surface--navy .status-chip.busy { background: var(--gold, #ffc107); color: #3d2e00; }
+
+/* Customer's provider information card on the light signature background. */
+.mk-provider.ff-surface--light { border-color: #d7e4f7; background-position: 100% 0%; }
+
+/* Transparent functional illustrations beside live text. */
 .visual-state { width: 80px; height: 80px; flex: none; }
 .empty > .visual-state { margin-inline: auto; }
 .visual-inline-state, .visual-result-empty, .visual-job-state { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.visual-inline-state .visual-state, .visual-result-empty .visual-state, .visual-job-state .visual-state { width: 52px; height: 52px; }
+.visual-inline-state .visual-state, .visual-result-empty .visual-state, .visual-job-state .visual-state { width: 56px; height: 56px; }
 .visual-result-empty { grid-column: 1 / -1; }
 .visual-job-state { justify-content: end; }
 .visual-directory-art:empty { display: none; }
-.visual-directory-art > img { width: min(100%, 360px); height: auto; border-radius: 12px; }
 .visual-directory-art > .visual-state { width: 72px; }
-.visual-business-header {
-  padding: 16px;
-  background: #f7faff url("/assets/visual-background-signature-light-960.webp") right center / cover no-repeat;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.visual-business-header .page-head { margin: 0; }
-.visual-business-header .page-head > div:first-child { background: #f7faff; border-radius: 8px; padding: 6px 10px; }
-.partner-home .partner-top {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: linear-gradient(90deg, #06234d 0%, #06234d 55%, #06234da6 78%, #06234d38),
-    var(--navy) url("/assets/visual-background-signature-navy-640.webp") center / cover no-repeat;
-}
-.partner-home .partner-top > div { min-width: 0; }
-.partner-home .partner-top .hint, .partner-home .partner-top h1 {
-  color: #fff;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 560px) {
-  .visual-customer-hero { grid-template-columns: 1fr; }
-  .visual-customer-hero .visual-hero { aspect-ratio: 16 / 6; height: auto; object-fit: cover; object-position: right top; }
-  .mk-results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .visual-business-header { padding: 12px; }
-}
-
-.visual-market-hero .visual-discovery { width: 100%; height: auto; border-radius: 12px; }
 .visual-request-heading .visual-state { width: 60px; height: 60px; }
+
 @media (max-width: 560px) {
-  .visual-market-hero .visual-discovery { aspect-ratio: 16 / 6; object-fit: cover; object-position: right 20%; }
+  .mk-results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .mp-cats .ff-cat-card { width: 140px; }
+  .ff-brand-header { padding: 14px 16px; }
+}
+@media (prefers-reduced-motion: reduce) { button.ff-cat-card:hover { transform: none; } }
+
+/* Technician quick-offer banner on the green signature background; a localized dark scrim keeps white text at AA over the bright zones. */
+.offer-banner.ff-surface--green {
+  border-color: transparent; color: #fff;
+  background-image: linear-gradient(90deg, #08461fd9 0%, #08461fb3 55%, #08461f40 85%), image-set(url("/assets/visual-background-signature-green-640.webp") 1x, url("/assets/visual-background-signature-green-1280.webp") 2x);
+  background-size: cover; background-position: 0% 40%;
+}
+.offer-banner.ff-surface--green .bolt { color: var(--gold, #ffc107); }
+@media (max-width: 760px) {
+  .ff-brand-header .page-head { align-items: stretch; text-align: left; }
+  .ff-brand-header .page-head > div:first-child { justify-self: start; text-align: left; }
+}
+/* Category cards inside the Marketplace row/grid: neutralise the earlier .mp-cat/.mp-svc pill styles (centering, padding, white fill). */
+.mp-cats .ff-cat-card, .mp-svc-grid .ff-cat-card { justify-items: stretch; padding: 0; gap: 0; border: 0; background: var(--navy); color: #fff; }
+.mp-cats .ff-cat-card[aria-pressed="true"] { background: var(--navy); }
+.ff-cat-card__label { width: 58%; padding: 0 10px 10px 12px; }
+/* Art-direction refinements from rendered review (FF-APP-UI-CORRECTION-002). */
+.ff-visual-hero { min-height: clamp(184px, 38vw, 260px); }
+.ff-visual-hero__content h1, .ff-visual-hero__content h2 { font-size: clamp(20px, 4.6vw, 30px); }
+@media (min-width: 900px) {
+  .ff-hero--hero-customer-home { --focus: 80% 12%; }
+  .ff-hero--marketplace-discovery { --focus: 100% 16%; }
+}
+@media (min-width: 481px) and (max-width: 899px) {
+  .ff-hero--marketplace-discovery { --safe: 44%; }
+  .ff-hero--hero-customer-home { --safe: 52%; }
 }
