@@ -2196,3 +2196,10 @@ button.ff-cat-tile:focus-visible { outline: 3px solid var(--blue); outline-offse
 @media (max-width: 359px) {
   .mp-cat-grid { grid-template-columns: 1fr; }
 }
+
+/* Business dashboard "กรองงานวันนี้" filter: 44px touch targets (was 36px) without changing the shared segmented control elsewhere. */
+.segmented.dash-filter button { min-height: 44px; padding-inline: 16px; }
+/* Service requirement form: multiple-choice question as one labelled group. */
+.mp-multi { display: grid; gap: 6px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.mp-multi legend { padding: 0 4px; font-weight: 600; color: var(--navy); }
+.mp-multi .check { min-height: 40px; }

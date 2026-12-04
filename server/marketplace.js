@@ -14,20 +14,41 @@ const { calendarLock } = require("./scheduling/core");
 
 const MODES = ["INSTANT_BOOKING", "REQUEST_QUOTATION", "BOTH"];
 const PRICE_KINDS = ["FIXED", "STARTING", "QUOTE_ONLY"];
-const ATTRIBUTE_KINDS = ["TEXT", "NUMBER", "SELECT", "BOOLEAN"];
+const ATTRIBUTE_KINDS = ["TEXT", "NUMBER", "SELECT", "MULTISELECT", "BOOLEAN"];
+// What an answer changes in the EXISTING booking engine: QUANTITY = the answer is the booking quantity (per-unit price, first/additional-minute duration,
+// therefore availability); PRICE = it changes the price in a way the engine cannot compute, so the service is quotation-only; NONE = information only.
+const AFFECTS = ["NONE", "QUANTITY", "PRICE"];
+const QUANTITY_MAX = 20; // the instant booking engine's quantity bound
 // Tenant-defined service attributes: generic definitions only (no trade-specific rule exists in the platform).
 function attributeList(list) {
   if (!Array.isArray(list) || list.length > 20) fail(400, "INVALID_ATTRIBUTES");
   const seen = new Set();
-  return list.map((a) => {
+  const out = list.map((a) => {
     if (!a || typeof a !== "object" || !/^[a-z][a-z0-9_]{1,39}$/.test(String(a.key)) || seen.has(a.key) || !ATTRIBUTE_KINDS.includes(a.kind)) fail(400, "INVALID_ATTRIBUTES");
     seen.add(a.key);
     const num = (v) => (v === undefined || v === null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : fail(400, "INVALID_ATTRIBUTES"));
-    const options = a.kind === "SELECT" ? (Array.isArray(a.options) && a.options.length >= 1 && a.options.length <= 30 ? a.options.map((o) => text(o, 80)) : fail(400, "INVALID_ATTRIBUTES")) : [];
+    const choice = a.kind === "SELECT" || a.kind === "MULTISELECT";
+    const options = choice ? (Array.isArray(a.options) && a.options.length >= 1 && a.options.length <= 30 ? a.options.map((o) => text(o, 80)) : fail(400, "INVALID_ATTRIBUTES")) : [];
+    if (new Set(options).size !== options.length) fail(400, "INVALID_ATTRIBUTES");
     const min = a.kind === "NUMBER" ? num(a.min) : null, max = a.kind === "NUMBER" ? num(a.max) : null;
     if (min !== null && max !== null && min > max) fail(400, "INVALID_ATTRIBUTES");
-    return { key: a.key, label: text(a.label, 80), kind: a.kind, required: a.required === true, unit: a.unit ? text(a.unit, 20) : "", min, max, options };
+    const affects = a.affects === undefined ? "NONE" : a.affects;
+    if (!AFFECTS.includes(affects)) fail(400, "INVALID_ATTRIBUTES");
+    // The quantity driver must be a required whole number inside the engine's bounds, so it can never produce a quantity the engine would not quote.
+    if (affects === "QUANTITY" && (a.kind !== "NUMBER" || a.required !== true || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > QUANTITY_MAX)) fail(400, "INVALID_QUANTITY_ATTRIBUTE");
+    return { key: a.key, label: text(a.label, 80), kind: a.kind, required: a.required === true, unit: a.unit ? text(a.unit, 20) : "", min, max, options, affects };
   });
+  if (out.filter((a) => a.affects === "QUANTITY").length > 1) fail(400, "INVALID_QUANTITY_ATTRIBUTE");
+  return out;
+}
+const quantityDef = (defs) => defs.find((d) => d.affects === "QUANTITY") || null;
+// Booking quantity: the QUANTITY answer when the service defines one (validated as that question), otherwise the generic quantity.
+function bookingQuantity(defs, given) {
+  const q = quantityDef(defs);
+  if (!q) return integer(given ?? 1, 1, QUANTITY_MAX);
+  const v = Number(given);
+  if (!Number.isInteger(v) || v < q.min || v > q.max) fail(400, "ATTRIBUTE_INVALID");
+  return v;
 }
 // Validate a customer's answers against the published definitions and return the snapshot that is stored with the request (labels and units included).
 function answers(defs, given) {
@@ -38,11 +59,17 @@ function answers(defs, given) {
     const v = input[d.key];
     if (v === undefined || v === null || v === "") { if (d.required) fail(400, "ATTRIBUTE_REQUIRED"); continue; }
     let value;
-    if (d.kind === "NUMBER") { value = Number(v); if (!Number.isFinite(value) || (d.min !== null && value < d.min) || (d.max !== null && value > d.max)) fail(400, "ATTRIBUTE_INVALID"); }
+    const min = d.min ?? null, max = d.max ?? null;
+    if (d.kind === "NUMBER") { value = Number(v); if (!Number.isFinite(value) || (min !== null && value < min) || (max !== null && value > max) || (d.affects === "QUANTITY" && !Number.isInteger(value))) fail(400, "ATTRIBUTE_INVALID"); }
     else if (d.kind === "SELECT") { if (!d.options.includes(v)) fail(400, "ATTRIBUTE_INVALID"); value = v; }
+    else if (d.kind === "MULTISELECT") {
+      if (!Array.isArray(v) || new Set(v).size !== v.length || v.some((x) => !d.options.includes(x))) fail(400, "ATTRIBUTE_INVALID");
+      if (!v.length) { if (d.required) fail(400, "ATTRIBUTE_REQUIRED"); continue; }
+      value = d.options.filter((o) => v.includes(o)); // canonical order of the business's options
+    }
     else if (d.kind === "BOOLEAN") { if (typeof v !== "boolean") fail(400, "ATTRIBUTE_INVALID"); value = v; }
     else { if (typeof v !== "string" || v.length > 200) fail(400, "ATTRIBUTE_INVALID"); value = v; }
-    out.push({ key: d.key, label: d.label, kind: d.kind, unit: d.unit, value });
+    out.push({ key: d.key, label: d.label, kind: d.kind, unit: d.unit, value, ...(d.affects && d.affects !== "NONE" ? { affects: d.affects } : {}) });
   }
   return out;
 }
@@ -58,7 +85,7 @@ function installMarketplace(app, db, route) {
     const rows = (await client.query(
       `SELECT s.id AS service_id,s.name,s.price_satang,s.active,m.category_id,COALESCE(m.mode,'REQUEST_QUOTATION') AS mode,COALESCE(m.published,false) AS published,COALESCE(m.headline,'') AS headline,
          COALESCE(m.price_kind,'STARTING') AS price_kind,m.comparison_group,
-         COALESCE((SELECT jsonb_agg(jsonb_build_object('key',a.key,'label',a.label,'kind',a.kind,'required',a.required,'unit',a.unit,'min',a.min_value,'max',a.max_value,'options',a.options) ORDER BY a.position,a.key)
+         COALESCE((SELECT jsonb_agg(jsonb_build_object('key',a.key,'label',a.label,'kind',a.kind,'required',a.required,'unit',a.unit,'min',a.min_value,'max',a.max_value,'options',a.options,'affects',a.affects) ORDER BY a.position,a.key)
            FROM marketplace_service_attributes a WHERE a.tenant_id=s.tenant_id AND a.service_id=s.id),'[]'::jsonb) AS attributes
        FROM services s LEFT JOIN marketplace_services m ON m.tenant_id=s.tenant_id AND m.service_id=s.id WHERE s.tenant_id=$1 ORDER BY s.name`, [ctx.tenant_id])).rows;
     const open = (await client.query("SELECT public.marketplace_tenant_open($1) AS o", [ctx.tenant_id])).rows[0].o;
@@ -83,6 +110,9 @@ function installMarketplace(app, db, route) {
       if (kind === "QUOTE_ONLY") fail(400, "QUOTE_ONLY_NOT_COMPARABLE");
     }
     const attrs = b.attributes === undefined ? null : attributeList(b.attributes);
+    // A price-affecting question cannot be priced by the instant engine: such a service is offered through the quotation workflow only.
+    const effective = attrs || (await client.query("SELECT affects FROM marketplace_service_attributes WHERE tenant_id=$1 AND service_id=$2", [ctx.tenant_id, id])).rows;
+    if (b.mode !== "REQUEST_QUOTATION" && effective.some((a) => a.affects === "PRICE")) fail(400, "INSTANT_PRICING_UNSUPPORTED");
     const r = (await client.query(
       `INSERT INTO marketplace_services(tenant_id,service_id,category_id,mode,published,headline,price_kind,comparison_group,published_at,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $5 THEN now() END,$9)
        ON CONFLICT(tenant_id,service_id) DO UPDATE SET category_id=EXCLUDED.category_id,mode=EXCLUDED.mode,published=EXCLUDED.published,headline=EXCLUDED.headline,price_kind=EXCLUDED.price_kind,comparison_group=EXCLUDED.comparison_group,
@@ -91,8 +121,8 @@ function installMarketplace(app, db, route) {
     if (attrs) {
       await client.query("DELETE FROM marketplace_service_attributes WHERE tenant_id=$1 AND service_id=$2", [ctx.tenant_id, id]);
       for (const [i, a] of attrs.entries())
-        await client.query("INSERT INTO marketplace_service_attributes(tenant_id,service_id,key,label,kind,required,unit,min_value,max_value,options,position) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
-          [ctx.tenant_id, id, a.key, a.label, a.kind, a.required, a.unit, a.min, a.max, JSON.stringify(a.options), i]);
+        await client.query("INSERT INTO marketplace_service_attributes(tenant_id,service_id,key,label,kind,required,unit,min_value,max_value,options,position,affects) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+          [ctx.tenant_id, id, a.key, a.label, a.kind, a.required, a.unit, a.min, a.max, JSON.stringify(a.options), i, a.affects]);
     }
     await audit(client, ctx, "marketplace.service_saved", id, { published: r.published, mode: r.mode, price_kind: kind, attributes: attrs ? attrs.length : undefined });
     return r;
@@ -161,11 +191,20 @@ function installMarketplace(app, db, route) {
     if (!t) fail(404, "NOT_FOUND");
     return t;
   };
+  // The published service as the public sees it: its current requirement definitions, their hash and whether instant booking is allowed.
+  const published = async (client, slug, publicId) => {
+    const s = (await client.query("SELECT public.marketplace_public_services($1) AS s", [String(slug).slice(0, 60)])).rows[0].s.find((x) => x.id === publicId);
+    if (!s) fail(404, "NOT_FOUND");
+    if (!s.instant_available) fail(409, "INSTANT_NOT_AVAILABLE");
+    return { ...s, attributes: s.attributes.map((d) => ({ ...d, min: d.min ?? null, max: d.max ?? null })) };
+  };
   let active = 0;
   net("post", "/api/consumer/instant/availability", async (client, req) => {
     await requireActive(client);
-    const b = req.body || {}, qty = integer(b.quantity ?? 1, 1, 20), date = dateText(b.date);
+    const b = req.body || {}, date = dateText(b.date);
     const t = await target(client, b.provider_slug, b.service);
+    const svc = await published(client, b.provider_slug, b.service);
+    const qty = bookingQuantity(svc.attributes, b.quantity);
     if (active >= 8) fail(429, "SCHEDULER_BUSY");
     active++;
     try {
@@ -182,11 +221,19 @@ function installMarketplace(app, db, route) {
   });
   const book = async (client, req, ctx) => {
     await requireActive(client);
-    const b = req.body || {}, qty = integer(b.quantity ?? 1, 1, 20), date = dateText(b.date), minute = integer(b.minute, 0, 1439);
+    const b = req.body || {}, date = dateText(b.date), minute = integer(b.minute, 0, 1439);
     const name = text(b.contact_name, 120), phone = text(b.contact_phone, 40), address = text(b.address, 500), notes = b.notes ? text(b.notes, 1000) : "";
     if (typeof b.quote_fingerprint !== "string" || b.quote_fingerprint.length < 32) fail(400, "QUOTE_REQUIRED");
     const fee = integer(b.after_hours_satang ?? 0, 0, 100000000);
     const t = await target(client, b.provider_slug, b.service);
+    // Requirements: the form the customer answered must be the business's current configuration; answers are validated here, never trusted from the client.
+    const svc = await published(client, b.provider_slug, b.service);
+    if (svc.attributes.length && b.config_hash !== svc.config_hash) fail(409, "ATTRIBUTES_CHANGED");
+    const given = svc.attributes.length ? answers(svc.attributes, b.attributes) : (b.attributes && Object.keys(b.attributes).length ? fail(400, "ATTRIBUTE_UNKNOWN") : []);
+    const qDef = quantityDef(svc.attributes);
+    const qty = qDef ? bookingQuantity(svc.attributes, given.find((a) => a.key === qDef.key)?.value) : bookingQuantity([], b.quantity);
+    if (qDef && b.quantity !== undefined && Number(b.quantity) !== qty) fail(400, "QUANTITY_MISMATCH");
+    const requirements = { booking: "INSTANT", service: { id: svc.id, name: svc.name, price_kind: svc.price_kind }, quantity: qty, attributes: given, config_hash: svc.config_hash };
     if (!(await client.query("SELECT 1 FROM consumer_profiles WHERE user_id=$1", [ctx.user_id])).rowCount) fail(403, "CONSUMER_PROFILE_REQUIRED");
     const netCtx = () => signedContext(client, { user_id: ctx.user_id, session_hash: ctx.session_hash }, { kind: "network", scope: "request" });
     const tenantCtx = async () => {
@@ -217,11 +264,9 @@ function installMarketplace(app, db, route) {
     const site = (await client.query("INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,'Marketplace booking',$3) RETURNING id", [t.tenant_id, customer.id, address])).rows[0];
     // 2) network side: the consumer's request, the engagement and the award (accepted at once because the provider published this service for instant booking)
     await netCtx();
-    const listed = (await client.query("SELECT public.marketplace_public_services($1) AS s", [String(b.provider_slug).slice(0, 60)])).rows[0].s;
-    const serviceName = listed.find((x) => x.id === b.service)?.name || "บริการ";
     const request = (await client.query(
-      "INSERT INTO service_requests(consumer_user_id,channel,category_id,title,description,region_code,preferred_date,contact_name,contact_phone,address_text,expires_at) VALUES($1,'MARKETPLACE',$2,$3,$4,$5,$6,$7,$8,$9,now()+interval '1 hour') RETURNING id",
-      [ctx.user_id, t.category_id, text(serviceName, 160), notes, t.region_code, date, name, phone, address])).rows[0];
+      "INSERT INTO service_requests(consumer_user_id,channel,category_id,title,description,region_code,preferred_date,contact_name,contact_phone,address_text,expires_at,requirements) VALUES($1,'MARKETPLACE',$2,$3,$4,$5,$6,$7,$8,$9,now()+interval '1 hour',$10) RETURNING id",
+      [ctx.user_id, t.category_id, text(svc.name || "บริการ", 160), notes, t.region_code, date, name, phone, address, requirements])).rows[0];
     const ids = await asEvent(client, async () => {
       const e = (await client.query("INSERT INTO engagements(request_id,original_channel,receiving_channel,origin_evidence,consumer_user_id,category_id,region_code,price_satang,accept_due_at) VALUES($1,'MARKETPLACE','MARKETPLACE',$2,$3,$4,$5,$6,now()+interval '1 hour') RETURNING id,correlation_id",
         [request.id, { via: "instant_booking", request_id: request.id }, ctx.user_id, t.category_id, t.region_code, price])).rows[0];
@@ -230,7 +275,7 @@ function installMarketplace(app, db, route) {
       await client.query("UPDATE service_requests SET status='AWARDED',version=version+1 WHERE id=$1", [request.id]);
       await client.query("UPDATE engagement_awards SET status='ACCEPTED',responded_at=now(),responded_by=$2 WHERE id=$1", [a.id, ctx.user_id]);
       await client.query("UPDATE engagements SET status='ACCEPTED',version=version+1 WHERE id=$1", [e.id]);
-      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: t.provider_id, payee_kind: "PROVIDER", payee_provider_id: t.provider_id, warranty_party: "PROVIDER", price_satang: price, terms: { instant_booking: true, quote_fingerprint: av.quote_fingerprint }, reason: "consumer booked a published instant service", created_by: ctx.user_id });
+      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: t.provider_id, payee_kind: "PROVIDER", payee_provider_id: t.provider_id, warranty_party: "PROVIDER", price_satang: price, terms: { instant_booking: true, quote_fingerprint: av.quote_fingerprint, quantity: qty, config_hash: svc.config_hash }, reason: "consumer booked a published instant service", created_by: ctx.user_id });
       return { engagement: e.id, award: a.id, correlation: e.correlation_id };
     });
     // 3) tenant side again: the job through the existing booking engine, source MARKETPLACE, under the calendar lock; any collision rolls the whole transaction back
@@ -240,7 +285,8 @@ function installMarketplace(app, db, route) {
       source: "MARKETPLACE",
       async afterInsert(j) {
         await asEvent(client, async () => {
-          await client.query("UPDATE jobs SET engagement_id=$3 WHERE tenant_id=$1 AND id=$2", [tctx.tenant_id, j.id, ids.engagement]);
+          // The booking snapshot travels with the job (business, assigned technician and the customer read it with the job); immutable once written.
+          await client.query("UPDATE jobs SET engagement_id=$3,booking_requirements=$4 WHERE tenant_id=$1 AND id=$2", [tctx.tenant_id, j.id, ids.engagement, requirements]);
           await client.query("INSERT INTO job_lineage(tenant_id,job_id,original_channel,receiving_channel,engagement_id,correlation_id,hop,transfer_id,origin_evidence) VALUES($1,$2,'MARKETPLACE','MARKETPLACE',$3,$4,0,NULL,$5)",
             [tctx.tenant_id, j.id, ids.engagement, ids.correlation, { via: "instant_booking", request_id: request.id }]);
         });
@@ -269,4 +315,4 @@ function installMarketplace(app, db, route) {
     return { slug, favorite: on };
   });
 }
-module.exports = { installMarketplace, answers, attributeList };
+module.exports = { installMarketplace, answers, attributeList, bookingQuantity };

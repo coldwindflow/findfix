@@ -297,7 +297,9 @@ function installNetwork(app, db, route) {
         const svc = (await client.query("SELECT public.marketplace_public_services($1) AS s", [slug])).rows[0].s.find((s) => s.id === b.service);
         if (!svc) fail(404, "NOT_FOUND");
         const defs = svc.attributes.map((d) => ({ ...d, min: d.min ?? null, max: d.max ?? null }));
-        requirements = { service: { id: b.service, name: tg.service_name, price_kind: tg.price_kind, price_satang: tg.price_satang }, quantity: integer(b.quantity ?? 1, 1, 99), attributes: require("./marketplace").answers(defs, b.attributes) };
+        const given = require("./marketplace").answers(defs, b.attributes), qDef = defs.find((d) => d.affects === "QUANTITY");
+        // When the business defined a quantity question, its answer is the quantity (no second, conflicting quantity field).
+        requirements = { service: { id: b.service, name: tg.service_name, price_kind: tg.price_kind, price_satang: tg.price_satang }, quantity: qDef ? given.find((a) => a.key === qDef.key).value : integer(b.quantity ?? 1, 1, 99), attributes: given, config_hash: svc.config_hash };
       }
       if (targeted) {
         if (!(await client.query("SELECT 1 FROM public.network_provider_directory($1,$2) WHERE provider_id=$3", [category, region, tg.provider_id])).rowCount) fail(409, "PROVIDER_NOT_MATCHED");

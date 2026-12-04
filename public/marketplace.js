@@ -5,6 +5,7 @@
 import { el, button, toast, icon, money, empty } from "./ui.js";
 import { visual, visualHero, categoryTile } from "./app-visuals.js";
 import { taxonomyOf, relatedKeys, rankOf, NEAR, PROBLEMS, hazardOf, hazardText } from "./service-taxonomy.js";
+import { requirementFields, collectAnswers, quantityAttr } from "./requirements-form.js";
 import { tabs } from "./kit.js";
 import { createExt, priceText } from "./marketplace-ext.js";
 
@@ -14,7 +15,8 @@ const messages = {
   REQUEST_STATE_INVALID: "คำขอนี้เปลี่ยนสถานะแล้ว กรุณารีเฟรช", QUOTATION_EXPIRED: "ใบเสนอราคานี้หมดอายุแล้ว", TOO_MANY_REQUESTS: "ทำรายการถี่เกินไป กรุณารอสักครู่", TOO_MANY_ATTEMPTS: "ลองหลายครั้งเกินไป กรุณารอสักครู่",
   AUTH_REQUIRED: "กรุณาเข้าสู่ระบบ", INVALID_EMAIL: "อีเมลไม่ถูกต้อง", NOT_FOUND: "ไม่พบข้อมูล",
   ATTRIBUTE_REQUIRED: "กรุณากรอกข้อมูลที่จำเป็นให้ครบ", ATTRIBUTE_INVALID: "ข้อมูลบางช่องไม่อยู่ในช่วงที่ร้านกำหนด", ATTRIBUTE_UNKNOWN: "แบบฟอร์มเปลี่ยนแล้ว กรุณารีเฟรช", PROVIDER_NOT_MATCHED: "ผู้ให้บริการรายนี้ไม่ให้บริการในพื้นที่หรือหมวดที่เลือก",
-  REVIEW_NOT_ELIGIBLE: "รีวิวได้เมื่อผู้ให้บริการทำงานเสร็จสิ้นแล้วเท่านั้น", INVALID_REQUEST_MODE: "รูปแบบคำขอไม่ถูกต้อง", CATEGORY_REQUIRED: "กรุณาเลือกหมวดบริการ",
+  ATTRIBUTES_CHANGED: "ร้านเปลี่ยนรายละเอียดของบริการนี้แล้ว กรุณาโหลดหน้าใหม่แล้วกรอกอีกครั้ง", INSTANT_NOT_AVAILABLE: "บริการนี้ไม่เปิดให้จองทันที กรุณาขอใบเสนอราคา", QUANTITY_MISMATCH: "จำนวนไม่ตรงกับที่กรอก กรุณาเลือกเวลาอีกครั้ง",
+  REVIEW_NOT_ELIGIBLE:"รีวิวได้เมื่อผู้ให้บริการทำงานเสร็จสิ้นแล้วเท่านั้น", INVALID_REQUEST_MODE: "รูปแบบคำขอไม่ถูกต้อง", CATEGORY_REQUIRED: "กรุณาเลือกหมวดบริการ",
 };
 const regionLabel = { bangkok: "กรุงเทพมหานคร", nonthaburi: "นนทบุรี", "pathum-thani": "ปทุมธานี", "samut-prakan": "สมุทรปราการ", "chiang-mai": "เชียงใหม่", phuket: "ภูเก็ต", "khon-kaen": "ขอนแก่น", "chon-buri": "ชลบุรี" };
 const region = (c) => regionLabel[c] || c;
@@ -82,9 +84,13 @@ async function homeView() {
   const all = first.items, regions = [...new Set(all.flatMap((p) => p.regions))].sort();
   // Every active platform category (several codes may share a name in shared environments: one entry per name); providers are matched by category name.
   const seen = new Set(), cats = [];
-  for (const c of [...catList.items, ...all.flatMap((p) => p.categories).map((name) => ({ code: "", name }))]) if (!seen.has(c.name)) { seen.add(c.name); cats.push(c); }
+  for (const c of [...catList.items, ...all.flatMap((p) => p.categories).map((name) => ({ code: "", name }))]) {
+    if (!seen.has(c.name)) { seen.add(c.name); cats.push({ ...c }); continue; }
+    const same = cats.find((x) => x.name === c.name); if (Number.isInteger(c.providers) && Number.isInteger(same.providers)) same.providers += c.providers;
+  }
   cats.sort((a, b) => rankOf(a) - rankOf(b));
-  const providersIn = (name) => all.filter((p) => p.categories.includes(name)).length;
+  // Provider counts come from the server (every provider the public directory shows, not only the first page loaded here).
+  const providersIn = (name) => { const c = cats.find((x) => x.name === name); return Number.isInteger(c?.providers) ? c.providers : all.filter((p) => p.categories.includes(name)).length; };
   const f = { q: "", region: "", verified: false, cat: "" };
   const list = el("ul", { class: "mp-list", "aria-live": "polite" }), count = el("h2", { class: "mp-count", id: "mp-results", tabindex: -1 });
   const artRow = el("div", { class: "mp-cats", role: "group", "aria-label": "หมวดบริการหลัก" }), tileGrid = el("div", { class: "mp-cat-grid", role: "group", "aria-label": "หมวดบริการอื่น" });
@@ -316,7 +322,7 @@ async function requestDetailView(id) {
   return shell("#/requests", el("div", { class: "stack" },
     el("div", { class: "row" }, button("‹ คำขอทั้งหมด", () => go("#/requests"), "ghost small")),
     el("h1", {}, r.title), el("p", { class: "hint" }, `${region(r.region_code)} · ${requestStatus[r.status] || r.status}${r.request_mode === "TARGETED_REQUEST" ? " · ส่งถึงร้านเดียว" : ""}`),
-    r.requirements?.attributes?.length ? el("dl", { class: "facts", "data-requirements": "" }, r.requirements.attributes.flatMap((a) => [el("dt", {}, a.label), el("dd", {}, `${a.value === true ? "ใช่" : a.value === false ? "ไม่ใช่" : a.value}${a.unit ? " " + a.unit : ""}`)])) : null,
+    r.requirements?.attributes?.length ? el("dl", { class: "facts", "data-requirements": "" }, r.requirements.attributes.flatMap((a) => [el("dt", {}, a.label), el("dd", {}, `${a.value === true ? "ใช่" : a.value === false ? "ไม่ใช่" : Array.isArray(a.value) ? a.value.join(", ") : a.value}${a.unit ? " " + a.unit : ""}`)])) : null,
     r.channel !== "MARKETPLACE" ? el("div", { class: "mp-closed" }, "คำขอนี้อยู่ในช่องทางที่ FindFix ดูแล ผู้ดูแลจะติดต่อกลับ") : null,
     r.status === "OPEN" ? button("ยกเลิกคำขอ", async () => { try { await call(`/consumer/requests/${id}/cancel`, { method: "POST", body: {} }); toast("ยกเลิกคำขอแล้ว"); go("#/requests"); } catch (e) { toast(e.message); } }, "ghost small") : null,
     r.channel === "MARKETPLACE" ? el("section", { class: "stack" }, el("h2", {}, `ใบเสนอราคา (${quotes.length})`), quotes.length
@@ -349,11 +355,14 @@ async function bookView([slug, serviceId]) {
   const [prov, listing] = await Promise.all([call(`/public/providers/${encodeURIComponent(slug)}`), call(`/public/providers/${encodeURIComponent(slug)}/services`)]);
   const svc = listing.services.find((x) => x.id === serviceId && x.instant_available);
   if (!svc || !prov.verified) return shell("#/", el("div", { class: "stack" }, empty("บริการนี้ยังไม่เปิดให้จองทันที", ""), button("กลับโปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "primary")));
-  let qty = 1, date = null, av = null, minute = null;
+  // Service requirements configured by the business: rendered as configured; a quantity question drives the engine's quantity (price, duration, slots).
+  const qAttr = quantityAttr(svc.attributes || []);
+  let qty = qAttr ? (qAttr.min ?? 1) : 1, date = null, av = null, minute = null;
+  const reqNodes = requirementFields(svc.attributes || [], "bk", { onQuantity: (n) => { qty = n; load(); } });
   const summary = el("div", { class: "mp-summary", "aria-live": "polite" }), slotsBox = el("div", { class: "slot-grid" }), err = el("p", { class: "error", role: "alert", hidden: true });
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), plus = (n) => new Date(new Date(today + "T12:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10);
   const paint = () => {
-    summary.replaceChildren(el("dl", { class: "facts" }, el("dt", {}, "บริการ"), el("dd", {}, `${svc.name} × ${qty}`), el("dt", {}, "ผู้ให้บริการ"), el("dd", {}, prov.name),
+    summary.replaceChildren(el("dl", { class: "facts" }, el("dt", {}, "บริการ"), el("dd", {}, qAttr ? `${svc.name} · ${qAttr.label} ${qty}${qAttr.unit ? " " + qAttr.unit : ""}` : `${svc.name} × ${qty}`), el("dt", {}, "ผู้ให้บริการ"), el("dd", {}, prov.name),
       el("dt", {}, "วัน-เวลา"), el("dd", {}, date && minute !== null ? `${date} · ${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}` : "ยังไม่ได้เลือก"),
       el("dt", {}, "ระยะเวลา"), el("dd", {}, av ? `${av.duration_min} นาที` : "-"),
       el("dt", {}, "ค่าบริการ"), el("dd", {}, av ? money(av.price_satang + (av.slots.find((s) => s.minute === minute)?.after_hours_satang || 0)) : "-")));
@@ -362,7 +371,8 @@ async function bookView([slug, serviceId]) {
   const load = async () => {
     err.hidden = true; av = null; minute = null; confirmBtn.disabled = true; paint();
     if (!date) return;
-    try { av = await call("/consumer/instant/availability", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty } }); } catch (e) { err.textContent = e.message; err.hidden = false; }
+    const asked = qty;
+    try { const r = await call("/consumer/instant/availability", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty } }); if (asked !== qty) return; av = r; } catch (e) { err.textContent = e.message; err.hidden = false; }
     paint();
   };
   const strip = el("div", { class: "date-strip", role: "group", "aria-label": "เลือกวันที่รับบริการ" }, Array.from({ length: 14 }, (_, i) => {
@@ -377,11 +387,15 @@ async function bookView([slug, serviceId]) {
     const v = Object.fromEntries(new FormData(f)); confirmBtn.disabled = true; err.hidden = true;
     try {
       const slot = av.slots.find((s) => s.minute === minute);
-      const r = await call("/consumer/instant/book", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty, minute, quote_fingerprint: av.quote_fingerprint, after_hours_satang: slot.after_hours_satang || 0, contact_name: v.contact_name, contact_phone: v.contact_phone, address: v.address, notes: v.notes || undefined } });
+      const attributes = collectAnswers(f, svc.attributes || []);
+      if (qAttr && attributes[qAttr.key] !== qty) { qty = attributes[qAttr.key]; await load(); return; } // the slot must be re-quoted for the answered quantity
+      const r = await call("/consumer/instant/book", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty, minute, quote_fingerprint: av.quote_fingerprint, after_hours_satang: slot.after_hours_satang || 0,
+        attributes, config_hash: svc.config_hash, contact_name: v.contact_name, contact_phone: v.contact_phone, address: v.address, notes: v.notes || undefined } });
       toast("จองสำเร็จ"); go(`#/e/${r.engagement_id}`);
-    } catch (x) { err.textContent = x.code === "CUSTOMER_SLOT_STALE" ? "คิวนี้ถูกจองไปแล้ว กรุณาเลือกเวลาอื่น" : x.message; err.hidden = false; await load(); }
+    } catch (x) { err.textContent = x.code === "CUSTOMER_SLOT_STALE" ? "คิวนี้ถูกจองไปแล้ว กรุณาเลือกเวลาอื่น" : x.message; err.hidden = false; if (x.code === "ATTRIBUTES_CHANGED") return; await load(); }
   } },
-    el("label", { class: "field", for: "bk-qty" }, "จำนวน", qtyInput),
+    reqNodes.length ? el("fieldset", { class: "mp-attrs" }, el("legend", {}, "รายละเอียดที่ร้านต้องการทราบ"), ...reqNodes) : null,
+    qAttr ? null : el("label", { class: "field", for: "bk-qty" }, "จำนวน", qtyInput),
     el("div", {}, el("h2", { class: "sub-h" }, "เลือกวัน"), strip),
     el("div", {}, el("h2", { class: "sub-h" }, "เลือกเวลา"), slotsBox),
     el("label", { class: "field", for: "bk-name" }, "ชื่อผู้ติดต่อ", el("input", { id: "bk-name", name: "contact_name", required: true, value: me.name, autocomplete: "name" })),

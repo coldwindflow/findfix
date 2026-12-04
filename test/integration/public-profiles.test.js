@@ -78,16 +78,28 @@ test("public profiles: private draft, ownership, moderation, public/private isol
       const dir = (await h.request("GET", "/api/public/providers")).data;
       assert.equal(dir.open, true);
       assert.equal(dir.items.length, 1);
-      // public category list: active platform categories only, code and name only (a deactivated one disappears)
+      // public category list: active platform categories only; code, name and the count of providers the public directory shows (no ids, no tenant data)
       const code = `pp-cat-${Date.now()}`, off = `${code}-off`;
       const ids = (await admin.query("INSERT INTO service_categories(code,name,active) VALUES($1,'หมวดทดสอบสาธารณะ',true),($2,'หมวดปิดแล้ว',false) RETURNING id", [code, off])).rows;
+      const capable = [A.id, B.id]; // A is published; B is not (still a private draft): only A may be counted
+      for (const pid of capable) await admin.query("INSERT INTO provider_capabilities(provider_id,category_id) VALUES($1,$2)", [pid, ids[0].id]);
       try {
         const cats = (await h.request("GET", "/api/public/categories")).data;
         assert.equal(cats.open, true);
-        assert.ok(cats.items.some((c) => c.code === code && c.name === "หมวดทดสอบสาธารณะ"));
+        const mine = cats.items.find((c) => c.code === code);
+        assert.ok(mine && mine.name === "หมวดทดสอบสาธารณะ");
+        assert.equal(mine.providers, 1, "only providers visible in the public directory are counted");
         assert.ok(!cats.items.some((c) => c.code === off), "inactive categories are not listed");
-        assert.ok(cats.items.every((c) => Object.keys(c).sort().join() === "code,name"), "no internal ids");
-      } finally { await admin.query("DELETE FROM service_categories WHERE id = ANY($1)", [ids.map((r) => r.id)]); }
+        assert.ok(cats.items.every((c) => Object.keys(c).sort().join() === "code,name,providers"), "no internal ids or tenant data");
+        const body = JSON.stringify(cats);
+        for (const secret of [A.id, B.id, ids[0].id]) assert.ok(!body.includes(secret), "no internal identifiers");
+        await setProvider(A.id, "participation='SUSPENDED'");
+        assert.equal((await h.request("GET", "/api/public/categories")).data.items.find((c) => c.code === code).providers, 0, "a suspended provider is no longer counted");
+      } finally {
+        await setProvider(A.id, "participation='ACTIVE'");
+        await admin.query("DELETE FROM provider_capabilities WHERE category_id=$1", [ids[0].id]);
+        await admin.query("DELETE FROM service_categories WHERE id = ANY($1)", [ids.map((r) => r.id)]);
+      }
     });
 
     await t.test("the public projection exposes only public fields: no contact, no ids, no fabricated rating, synthetic verification never shown as verified", async () => {

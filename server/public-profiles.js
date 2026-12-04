@@ -33,12 +33,13 @@ function installPublicDirectory(app, db) {
     });
     res.json(out);
   }));
-  // Active platform service categories (code and name only) so the public Marketplace can show every configured trade, including those without a provider yet.
+  // Active platform service categories so the public Marketplace can show every configured trade, including those without a provider yet.
+  // Only code, name and the number of providers the public directory itself would show (same eligibility; definer function); nothing about tenants or providers.
   app.get("/api/public/categories", wrap(async (req, res) => {
     await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
     res.json(await asPublic(async (c) => {
       if (!(await c.query("SELECT public.public_directory_open() AS o")).rows[0].o) return { open: false, items: [] };
-      return { open: true, items: (await c.query("SELECT code,name FROM service_categories WHERE active ORDER BY name")).rows };
+      return { open: true, items: (await c.query("SELECT code,name,providers FROM public.public_category_counts()")).rows };
     }));
   }));
   app.get("/api/public/providers/:slug", wrap(async (req, res) => {

@@ -4,6 +4,7 @@
 import { el, button, toast, icon, money, empty } from "./ui.js";
 import { tabs } from "./kit.js";
 import { setSession } from "./api.js";
+import { requirementFields, collectAnswers, quantityAttr } from "./requirements-form.js";
 import { customerHomeView } from "./customerhome.js";
 import { jobs } from "./jobs.js";
 import { booking } from "./booking.js";
@@ -74,25 +75,14 @@ export function createExt(h) {
     if (!svc || !d.verified) return shell("#/requests", el("div", { class: "stack" }, title, empty("ไม่พบบริการนี้", "บริการอาจถูกเลิกเผยแพร่แล้ว")));
     const regions = d.regions;
     const err = el("p", { class: "error", role: "alert", hidden: true });
-    const attrNodes = svc.attributes.map((a) => {
-      const id = `ask-${a.key}`;
-      const req = a.required ? { required: true } : {};
-      if (a.kind === "SELECT") return field(id, a.label + (a.required ? " *" : ""), el("select", { id, name: a.key, ...req }, el("option", { value: "" }, "เลือก"), a.options.map((o) => el("option", { value: o }, o))));
-      if (a.kind === "BOOLEAN") return el("label", { class: "check" }, el("input", { type: "checkbox", id, name: a.key, "data-bool": true }), a.label);
-      if (a.kind === "NUMBER") return field(id, `${a.label}${a.unit ? ` (${a.unit})` : ""}${a.required ? " *" : ""}`, el("input", { id, name: a.key, type: "number", inputmode: "decimal", step: "any", ...(a.min != null ? { min: a.min } : {}), ...(a.max != null ? { max: a.max } : {}), ...req }));
-      return field(id, a.label + (a.required ? " *" : ""), el("input", { id, name: a.key, maxlength: 200, ...req }));
-    });
+    // Exactly the questions this business configured for this service; a configured quantity question replaces the generic quantity.
+    const attrNodes = requirementFields(svc.attributes, "ask"), qAttr = quantityAttr(svc.attributes);
     const f = el("form", { class: "form", onsubmit: async (e) => {
       e.preventDefault(); if (!f.reportValidity()) return;
       const v = Object.fromEntries(new FormData(f));
-      const attributes = {};
-      for (const a of svc.attributes) {
-        const input = f.elements[a.key];
-        if (a.kind === "BOOLEAN") attributes[a.key] = input.checked;
-        else if (v[a.key] !== undefined && v[a.key] !== "") attributes[a.key] = a.kind === "NUMBER" ? Number(v[a.key]) : v[a.key];
-      }
+      const attributes = collectAnswers(f, svc.attributes);
       try {
-        const r = await call("/consumer/requests", { method: "POST", body: { provider_slug: slug, service: serviceId, mode: v.mode, quantity: Number(v.quantity) || 1, attributes, title: v.title, description: v.description || undefined,
+        const r = await call("/consumer/requests", { method: "POST", body: { provider_slug: slug, service: serviceId, mode: v.mode, ...(qAttr ? {} : { quantity: Number(v.quantity) || 1 }), attributes, title: v.title, description: v.description || undefined,
           region_code: v.region_code, preferred_date: v.preferred_date || undefined, preferred_window: v.preferred_window, contact_name: v.contact_name, contact_phone: v.contact_phone, address_text: v.address_text } });
         toast(v.mode === "TARGETED_REQUEST" ? "ส่งคำขอถึงร้านนี้แล้ว" : "ส่งคำขอแล้ว ผู้ให้บริการที่ตรงเงื่อนไขจะเสนอราคา"); go(`#/requests/${r.id}`);
       } catch (x) { err.textContent = x.message; err.hidden = false; }
@@ -102,7 +92,7 @@ export function createExt(h) {
         el("label", { class: "check" }, el("input", { type: "radio", name: "mode", value: "TARGETED_REQUEST", checked: true }), el("span", {}, el("strong", {}, "เฉพาะร้านนี้"), el("small", {}, ` ${d.name} เท่านั้นที่เห็นและเสนอราคาได้`))),
         el("label", { class: "check" }, el("input", { type: "radio", name: "mode", value: "OPEN_REQUEST" }), el("span", {}, el("strong", {}, "เปิดให้ทุกร้านที่ตรงเงื่อนไข"), el("small", {}, " ผู้ให้บริการที่ผ่านการตรวจสอบ ตรงหมวดและพื้นที่ เสนอราคาได้")))),
       field("ask-title", "ต้องการให้ทำอะไร", el("input", { id: "ask-title", name: "title", required: true, maxlength: 160, value: svc.name })),
-      field("ask-qty", "จำนวน", el("input", { id: "ask-qty", name: "quantity", type: "number", min: 1, max: 99, value: 1, required: true })),
+      qAttr ? null : field("ask-qty", "จำนวน", el("input", { id: "ask-qty", name: "quantity", type: "number", min: 1, max: 99, value: 1, required: true })),
       attrNodes.length ? el("fieldset", { class: "mp-attrs" }, el("legend", {}, "รายละเอียดที่ร้านต้องการทราบ"), ...attrNodes) : null,
       field("ask-desc", "รายละเอียดเพิ่มเติม (ไม่บังคับ)", el("textarea", { id: "ask-desc", name: "description", rows: 3, maxlength: 2000 })),
       field("ask-region", "พื้นที่", el("select", { id: "ask-region", name: "region_code", required: true }, regions.map((r) => el("option", { value: r }, region(r))))),

@@ -97,7 +97,7 @@ const gaps = [];
     const g1 = (await admin.query("INSERT INTO service_comparison_groups(code,name,description,category_id) VALUES('wall-clean-1','ล้างแอร์ผนัง 1 เครื่อง','ล้างแอร์ติดผนังทั่วไป คิดราคาต่อเครื่อง',$1) ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name RETURNING id", [cat])).rows[0].id;
     const attrs = [
       { key: "unit_size", label: "ขนาดเครื่อง", kind: "SELECT", required: true, options: ["ไม่เกิน 12,000 BTU", "12,001–24,000 BTU", "มากกว่า 24,000 BTU"] },
-      { key: "units", label: "จำนวนเครื่อง", kind: "NUMBER", required: true, unit: "เครื่อง", min: 1, max: 10 },
+      { key: "units", label: "จำนวนเครื่อง", kind: "NUMBER", required: true, unit: "เครื่อง", min: 1, max: 10, affects: "QUANTITY" },
       { key: "high_place", label: "ติดตั้งในที่สูง ต้องใช้บันไดพิเศษ", kind: "BOOLEAN" },
       { key: "note", label: "อาการหรือหมายเหตุหน้างาน", kind: "TEXT" },
     ];
@@ -126,15 +126,16 @@ const gaps = [];
     acct("Business (บ้านดีมัลติเซอร์วิส หลายประเภทงาน)", "owner", "เจ้าของบ้านดี (สังเคราะห์)", "uat-baandee@example.test", { slug: MSLUG, app: "/" });
     await ok("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false }, mo);
     // [name, price, first_min, category, marketplace mode, price kind, attributes] — each trade asks only its own questions and units.
+    // affects: QUANTITY = the answer is the booking quantity (per-unit price and duration of this service); PRICE = quotation only; default = information for the technician.
     const defs = [
-      ["ตรวจเช็กและวิเคราะห์ปัญหาในบ้าน", 50000, 60, "inspection", "INSTANT_BOOKING", "FIXED", [{ key: "symptom", label: "อาการที่พบ", kind: "TEXT", required: true }]],
-      ["ซ่อมไฟฟ้าและเปลี่ยนเบรกเกอร์", 80000, 90, "electrical", "BOTH", "STARTING", [{ key: "points", label: "จำนวนจุดที่มีปัญหา", kind: "NUMBER", required: true, unit: "จุด", min: 1, max: 20 }, { key: "note", label: "อาการ เช่น ไฟตัด ปลั๊กไม่มีไฟ", kind: "TEXT" }]],
+      ["ตรวจเช็กและวิเคราะห์ปัญหาในบ้าน", 50000, 60, "inspection", "INSTANT_BOOKING", "FIXED", [{ key: "symptom", label: "อาการที่พบ", kind: "TEXT", required: true }, { key: "areas", label: "บริเวณที่พบปัญหา", kind: "MULTISELECT", options: ["ห้องน้ำ", "ห้องครัว", "ผนัง/ฝ้า", "หลังคา", "ระบบไฟ"] }]],
+      ["ซ่อมไฟฟ้าและเปลี่ยนเบรกเกอร์", 80000, 90, "electrical", "BOTH", "STARTING", [{ key: "points", label: "จำนวนจุดที่ต้องแก้ไข", kind: "NUMBER", required: true, unit: "จุด", min: 1, max: 10, affects: "QUANTITY" }, { key: "equipment", label: "อุปกรณ์ที่เกี่ยวข้อง", kind: "MULTISELECT", required: true, options: ["เบรกเกอร์", "ปลั๊กไฟ", "สวิตช์", "โคมไฟ"] }, { key: "note", label: "อาการ เช่น ไฟตัด ปลั๊กไม่มีไฟ", kind: "TEXT" }]],
       ["ตรวจหาจุดรั่วและซ่อมประปา", 60000, 90, "plumbing", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "location", label: "ตำแหน่งที่พบน้ำรั่ว", kind: "SELECT", required: true, options: ["ห้องน้ำ", "ห้องครัว", "ท่อภายนอก", "ไม่ทราบตำแหน่ง"] }, { key: "note", label: "อาการเพิ่มเติม", kind: "TEXT" }]],
-      ["ซ่อมเครื่องซักผ้าและตู้เย็น", 70000, 90, "appliance", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "appliance", label: "เครื่องใช้ไฟฟ้า", kind: "SELECT", required: true, options: ["เครื่องซักผ้า", "ตู้เย็น", "อื่น ๆ"] }, { key: "brand", label: "ยี่ห้อและรุ่น (ถ้าทราบ)", kind: "TEXT" }]],
-      ["ทำความสะอาดบ้านทั่วไป", 120000, 180, "cleaning", "BOTH", "FIXED", [{ key: "size", label: "ขนาดพื้นที่", kind: "SELECT", required: true, options: ["ไม่เกิน 40 ตร.ม.", "41–80 ตร.ม.", "81–150 ตร.ม."] }]],
-      ["ประกอบและติดตั้งเฟอร์นิเจอร์", 50000, 60, "carpentry", "BOTH", "STARTING", [{ key: "pieces", label: "จำนวนชิ้น", kind: "NUMBER", required: true, unit: "ชิ้น", min: 1, max: 10 }]],
-      ["ทาสีผนังภายใน", 300000, 240, "painting", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "area", label: "พื้นที่ผนังโดยประมาณ", kind: "NUMBER", required: true, unit: "ตร.ม.", min: 1, max: 500 }, { key: "rooms", label: "จำนวนห้อง", kind: "NUMBER", unit: "ห้อง", min: 1, max: 20 }]],
-      ["ล้างแอร์ผนัง", 55000, 60, "aircon", "BOTH", "FIXED", [{ key: "unit_size", label: "ขนาดเครื่อง", kind: "SELECT", required: true, options: ["ไม่เกิน 12,000 BTU", "12,001–24,000 BTU", "มากกว่า 24,000 BTU"] }, { key: "units", label: "จำนวนเครื่อง", kind: "NUMBER", required: true, unit: "เครื่อง", min: 1, max: 10 }]],
+      ["ซ่อมเครื่องซักผ้าและตู้เย็น", 70000, 90, "appliance", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "appliance", label: "เครื่องใช้ไฟฟ้า", kind: "SELECT", required: true, options: ["เครื่องซักผ้า", "ตู้เย็น", "อื่น ๆ"] }, { key: "symptoms", label: "อาการ", kind: "MULTISELECT", options: ["เปิดไม่ติด", "มีเสียงดัง", "น้ำรั่ว", "ไม่เย็น/ไม่ร้อน"] }, { key: "brand", label: "ยี่ห้อและรุ่น (ถ้าทราบ)", kind: "TEXT" }]],
+      ["ทำความสะอาดบ้านทั่วไป", 60000, 90, "cleaning", "BOTH", "FIXED", [{ key: "rooms", label: "จำนวนห้อง", kind: "NUMBER", required: true, unit: "ห้อง", min: 1, max: 8, affects: "QUANTITY" }, { key: "size", label: "ขนาดพื้นที่โดยประมาณ", kind: "SELECT", required: true, options: ["ไม่เกิน 40 ตร.ม.", "41–80 ตร.ม.", "81–150 ตร.ม."] }, { key: "pets", label: "มีสัตว์เลี้ยงในบ้าน", kind: "BOOLEAN" }]],
+      ["ประกอบและติดตั้งเฟอร์นิเจอร์", 50000, 60, "carpentry", "BOTH", "STARTING", [{ key: "pieces", label: "จำนวนชิ้น", kind: "NUMBER", required: true, unit: "ชิ้น", min: 1, max: 10, affects: "QUANTITY" }, { key: "types", label: "ประเภทเฟอร์นิเจอร์", kind: "MULTISELECT", required: true, options: ["ตู้", "เตียง", "โต๊ะ", "ชั้นวาง"] }, { key: "wall_mount", label: "ต้องยึดติดผนัง", kind: "BOOLEAN" }]],
+      ["ทาสีผนังภายใน", 300000, 240, "painting", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "area", label: "พื้นที่ผนังโดยประมาณ", kind: "NUMBER", required: true, unit: "ตร.ม.", min: 1, max: 500, affects: "PRICE" }, { key: "rooms", label: "จำนวนห้อง", kind: "NUMBER", unit: "ห้อง", min: 1, max: 20 }]],
+      ["ล้างแอร์ผนัง", 55000, 60, "aircon", "BOTH", "FIXED", [{ key: "unit_size", label: "ขนาดเครื่อง", kind: "SELECT", required: true, options: ["ไม่เกิน 12,000 BTU", "12,001–24,000 BTU", "มากกว่า 24,000 BTU"] }, { key: "units", label: "จำนวนเครื่อง", kind: "NUMBER", required: true, unit: "เครื่อง", min: 1, max: 10, affects: "QUANTITY" }]],
     ];
     const svcs = [];
     for (const [name, price_satang, first_min] of defs) svcs.push(await ok("POST", "/api/services", { name, price_satang, first_min, additional_min: 30 }, mo));
