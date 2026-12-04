@@ -3,6 +3,7 @@
 // Nothing here is invented: no rating without published reviews, no "verified" without manual review, no price list (prices come from quotations), no live availability
 // (a provider schedules the awarded job in its own calendar). The directory and requests stay closed until the platform opens the network.
 import { el, button, toast, icon, money, empty } from "./ui.js";
+import { visual } from "./app-visuals.js";
 import { categoryArt } from "./category-art.js";
 import { tabs } from "./kit.js";
 import { createExt, priceText } from "./marketplace-ext.js";
@@ -86,7 +87,7 @@ async function homeView() {
   const paint = () => {
     const rows = fetched.filter((p) => !f.cat || p.categories.includes(f.cat));
     count.textContent = `พบผู้ให้บริการ ${rows.length} ราย`;
-    list.replaceChildren(...(rows.length ? rows.map(providerCard) : [el("li", {}, empty("ไม่พบผู้ให้บริการ", "ลองเปลี่ยนคำค้น พื้นที่ หรือหมวดบริการ"))]));
+    list.replaceChildren(...(rows.length ? rows.map(providerCard) : [el("li", {}, empty("ไม่พบผู้ให้บริการ", "ลองเปลี่ยนคำค้น พื้นที่ หรือหมวดบริการ", null, visual("state-no-results")))]));
   };
   const refetch = async () => {
     const qs = new URLSearchParams({ limit: "50", ...(f.q ? { q: f.q } : {}), ...(f.region ? { region: f.region } : {}), ...(f.verified ? { verified: "true" } : {}) });
@@ -97,7 +98,9 @@ async function homeView() {
   const verifiedBtn = el("button", { type: "button", class: "chip-btn", "aria-pressed": "false", onclick: (e) => { f.verified = !f.verified; e.currentTarget.setAttribute("aria-pressed", String(f.verified)); refetch(); } }, icon("shield"), "เฉพาะที่ตรวจสอบแล้ว");
   paintCats(); paint();
   return shell("#/", el("div", { class: "stack" },
-    el("section", { class: "mk-hero" }, el("small", {}, "FindFix Marketplace"), el("h1", {}, "ค้นหาช่างและผู้ให้บริการ"), el("p", {}, "ดูโปรไฟล์ที่เปิดเผยข้อมูลได้ เปรียบเทียบใบเสนอราคา แล้วเลือกผู้ให้บริการที่เหมาะกับคุณ")),
+    el("section", { class: "mk-hero visual-customer-hero visual-market-hero" },
+      el("div", { class: "hero-copy" }, el("small", {}, "FindFix Marketplace"), el("h1", {}, "ค้นหาช่างและผู้ให้บริการ"), el("p", {}, "ค้นหาตามพื้นที่และหมวดบริการ")),
+      visual("marketplace-discovery", { size: "discovery", priority: true })),
     el("div", { class: "mk-search" }, icon("search"), search),
     el("div", { class: "mp-filters" }, regionSel, verifiedBtn),
     el("section", { class: "stack", "aria-labelledby": "cat-h" }, el("h2", { id: "cat-h" }, "หมวดบริการ"), catRow, el("p", { class: "hint" }, "ภาพประกอบหมวดหมู่ ไม่ใช่ภาพผลงานของผู้ให้บริการ")),
@@ -218,7 +221,7 @@ async function newRequestView(params) {
     field("rq-addr", "ที่อยู่ให้บริการ", el("textarea", { id: "rq-addr", name: "address_text", rows: 2, required: true })),
     el("p", { class: "hint" }, "ที่อยู่และเบอร์โทรจะเปิดให้ผู้ให้บริการที่คุณเลือกเท่านั้น หลังจากคุณเลือกใบเสนอราคา"),
     err, el("button", { type: "submit", class: "btn primary block" }, "ส่งคำขอ"));
-  return shell("#/requests", el("div", { class: "stack" }, el("h1", {}, "ขอใบเสนอราคา"), f));
+  return shell("#/requests", el("div", { class: "stack" }, el("div", { class: "row spread visual-request-heading" }, el("h1", {}, "ขอใบเสนอราคา"), visual("marketplace-request")), f));
 }
 
 // ---------- my requests, quotation comparison, engagements

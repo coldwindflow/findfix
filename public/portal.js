@@ -1,3 +1,4 @@
+import { visual } from "./app-visuals.js";
 // Network portal: independent providers and consumers sign in here with a network session (no business workspace, no subscription).
 import { el, button, field, form, toast, card, table } from "./ui.js";
 import { providerPanels } from "./network.js";
@@ -59,7 +60,7 @@ const views = {
       r.channel === "MARKETPLACE" ? small("เปรียบเทียบใบเสนอราคา", async () => { const q = await call(`/consumer/requests/${r.id}/quotes`); if (!q.quotes.length) return toast("ยังไม่มีใบเสนอราคา"); dialog("เปรียบเทียบใบเสนอราคา", [select("เลือกผู้ให้บริการ", "quotation_id", q.quotes.map((x) => ({ value: x.id, label: `${x.provider?.display_name || "ผู้ให้บริการ"} · ${baht(x.price_satang)} · ${x.duration_min} นาที${x.lowest_price ? " · ราคาต่ำสุด" : ""}${x.shortest_duration ? " · เร็วสุด" : ""}${x.provider ? ` · ${x.provider.kind === "BUSINESS" ? "ธุรกิจ" : "ช่างอิสระ"} · เสร็จงาน ${x.provider.completed}` : ""}` })))], (d) => post(`/consumer/requests/${r.id}/select`, d), "เลือกผู้ให้บริการนี้", refresh); }) : null,
       r.status === "OPEN" ? small("ยกเลิก", async () => { await post(`/consumer/requests/${r.id}/cancel`, {}); await refresh(); }) : null)]), "ยังไม่มีคำขอ",
     small("สร้างคำขอ", () => dialog("สร้างคำขอใช้บริการ", [select("ประเภทบริการ", "category_id", opts(cats)), field("หัวข้อ", "title"), field("รายละเอียด", "description", { required: false }), field("รหัสพื้นที่", "region_code", { value: "bkk" }), field("วันที่ต้องการ", "preferred_date", { type: "date", required: false }), field("ชื่อผู้ติดต่อ", "contact_name"), field("โทรศัพท์", "contact_phone"), field("ที่อยู่หน้างาน", "address_text"), check("ให้ FindFix จัดผู้ให้บริการให้", "managed")],
-      (d) => post("/consumer/requests", { ...d, managed: d.managed === "on", preferred_date: d.preferred_date || undefined, description: d.description || undefined }), "ส่งคำขอ", refresh), "primary")));
+      (d) => post("/consumer/requests", { ...d, managed: d.managed === "on", preferred_date: d.preferred_date || undefined, description: d.description || undefined }), "ส่งคำขอ", refresh), "primary"), me.network_active && !reqs.length ? visual("marketplace-request") : null));
     const dir = await call("/consumer/providers").catch(() => []);
     root.append(list("ผู้ให้บริการที่ผ่านการอนุมัติ", ["ชื่อ", "ประเภท", "บริการ", "พื้นที่", "งานที่เสร็จ"], dir.map((p) => [p.display_name, p.kind === "BUSINESS" ? "ธุรกิจ" : "ช่างอิสระ", p.categories.join(", "), p.regions.join(", "), p.completed]), "ยังไม่มีผู้ให้บริการที่เปิดรับงาน"));
     return root;

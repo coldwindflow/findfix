@@ -19,8 +19,10 @@ export function dialog(title, fields, submit, label = "บันทึก", done
   }, label));
   return m;
 }
-export const list = (title, headers, rows, emptyText = "ยังไม่มีข้อมูล", action) =>
-  card(title, rows.length ? table(headers, rows) : el("p", { class: "hint" }, emptyText), action);
+export const list = (title, headers, rows, emptyText = "ยังไม่มีข้อมูล", action, illustration) =>
+  card(title, rows.length ? table(headers, rows) : illustration
+    ? el("div", { class: "visual-inline-state" }, illustration, el("p", { class: "hint" }, emptyText))
+    : el("p", { class: "hint" }, emptyText), action);
 export const row = (...buttons) => el("div", { class: "row" }, buttons.filter(Boolean));
 export const small = (label, onClick, kind = "") => button(label, guard(onClick), `small ${kind}`.trim());
 export const opts = (rows, value = "id", label = "name") => rows.map((r) => ({ value: r[value], label: typeof label === "function" ? label(r) : r[label] }));

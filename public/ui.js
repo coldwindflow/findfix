@@ -122,11 +122,11 @@ export function toast(message) {
     5000,
   );
 }
-export const empty = (title, description, action) =>
+export const empty = (title, description, action, illustration) =>
   el(
     "div",
     { class: "empty" },
-    el("div", { class: "empty-symbol", "aria-hidden": true }, "◇"),
+    illustration || el("div", { class: "empty-symbol", "aria-hidden": true }, "◇"),
     el("h2", {}, title),
     el("p", {}, description),
     action,

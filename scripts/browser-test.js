@@ -201,6 +201,9 @@ async function run() {
         .getByText("ยืนยันคิวแล้ว", { exact: true })
         .isVisible(),
     );
+    const confirmedArt = customer.getByRole("dialog").locator('img[src*="state-booking-success"]');
+    await confirmedArt.evaluate(img => img.decode());
+    await customer.screenshot({ path: path.join(dir, "booking-confirmation-390.png") });
     await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
     h.setTime(`${date}T09:00:00+07:00`); // Test-only domain clock; production uses actual time.
     await nav(tech, "งานบริการ");
@@ -400,6 +403,9 @@ async function run() {
       .getByRole("button", { name: "ยืนยันการจอง", exact: true })
       .click();
     await customer.getByRole("dialog").waitFor();
+    await customer.getByRole("dialog").locator('img[src*="state-pending-response"]').evaluate(img => img.decode());
+    assert.equal(await customer.getByRole("dialog").locator('img[src*="state-booking-success"]').count(), 0);
+    await customer.screenshot({ path: path.join(dir, "booking-pending-390.png") });
     await tech.getByRole("button", { name: "รีเฟรช", exact: true }).click();
     await tech.getByLabel("เสนอวันที่", { exact: true }).waitFor();
     await tech.screenshot({ path: path.join(dir, "technician-offer-mobile.png"), fullPage: true });

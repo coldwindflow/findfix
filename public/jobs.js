@@ -19,6 +19,7 @@ import {
   channelLabel,
 } from "./ui.js";
 import { api, post, command } from "./api.js";
+import { visual } from "./app-visuals.js";
 import { financeActions } from "./finance.js";
 import { head, satang } from "./workspace.js";
 import { bookingCard } from "./customerhome.js";
@@ -110,7 +111,7 @@ async function fileBase64(file) {
     reader.readAsDataURL(file);
   });
 }
-export async function showJob(id, ctx) {
+export async function showJob(id, ctx, { fromBooking = false } = {}) {
   let dialog;
   try {
     const job = await api(`/jobs/${id}`);
@@ -139,6 +140,9 @@ export async function showJob(id, ctx) {
       "ACCEPTED",
     ];
     const progressIndex = progress.indexOf(job.state);
+    const statusArt = fromBooking && job.state === "CONFIRMED" ? "state-booking-success"
+      : fromBooking && ["SEARCHING", "ADMIN_FALLBACK"].includes(job.state) ? "state-pending-response"
+      : role === "technician" && job.state === "ACCEPTED" ? "state-job-completed" : null;
     body.append(
       // Element.append(null) would print the text "null", so absent blocks are filtered out
       ...[ticketBlock(job, ctx), rebookButton(job, ctx), financeActions(job, ctx)].filter(Boolean),
@@ -146,7 +150,7 @@ export async function showJob(id, ctx) {
         "div",
         { class: "row spread" },
         badge(job.state),
-        el("small", {}, channelLabel(job.source)),
+        el("div", { class: "visual-job-state" }, el("small", {}, channelLabel(job.source)), statusArt ? visual(statusArt) : null),
       ),
       el(
         "div",

@@ -1,3 +1,4 @@
+import { visual } from "./app-visuals.js";
 // M06 Phase A: public landing page behaviour. Same-origin API only. Success is shown only after a 2xx response; a closed or failing backend never looks like success.
 const $ = (s) => document.querySelector(s);
 const messages = {
@@ -149,8 +150,11 @@ async function loadDirectory(query = "") {
   try {
     const r = await call("/api/public/providers" + query);
     list.replaceChildren();
+    const art = $("#directory-art");
+    art.replaceChildren();
     if (!r.open) { status.textContent = "ยังไม่เปิดให้ค้นหารายชื่อช่าง"; $("#directory-filters").hidden = true; return; }
     $("#directory-filters").hidden = false;
+    if (!r.items.length && query) art.append(visual("state-no-results"));
     status.textContent = r.items.length ? `พบ ${r.items.length} รายการ` : "ยังไม่มีผู้ให้บริการที่เผยแพร่ตรงกับเงื่อนไข";
     list.append(...r.items.map(card));
   } catch { status.textContent = "โหลดรายชื่อไม่สำเร็จ กรุณาลองใหม่ภายหลัง"; }

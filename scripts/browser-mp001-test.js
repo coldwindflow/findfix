@@ -14,7 +14,7 @@ const { config } = require("../server/config");
 const { auditPage } = require("./lib/browser-audit");
 const { seedMarketplace, PASSWORD, NET } = require("./lib/mp-fixture");
 
-const WIDTHS = [320, 390, 768, 1024, 1440];
+const WIDTHS = [320, 360, 390, 430, 768, 1024, 1440];
 const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 async function run() {
   process.env.TRACKING_LINK_KEY ||= crypto.randomBytes(32).toString("hex");
@@ -65,8 +65,15 @@ async function run() {
     assert.equal(await m.locator(".mp-verified").count(), 3, "verified badge only for the three manually verified providers");
     assert.equal(await m.locator(".mp-norating").count(), 4, "no invented ratings: nobody has reviews yet");
     await m.locator(".mp-cat").first().waitFor();
-    assert.ok(await m.locator(".mp-cat svg").count() >= 3, "category illustrations render");
+    assert.ok(await m.locator(".mp-cat img.visual-category").count() >= 3, "category illustrations render");
+    await m.locator(".visual-market-hero img").evaluate(img => img.decode());
+    await m.locator(".mp-cat img").first().evaluate(img => img.decode());
+    assert.equal(await m.locator(".visual-market-hero img").getAttribute("alt"), "");
     await a11y(m, "marketplace home"); await widths(m, "marketplace home"); await shot(m, "home-mobile.png");
+    await m.getByLabel("ค้นหาผู้ให้บริการ").fill("ไม่พบผู้ให้บริการสังเคราะห์");
+    await m.getByText("ไม่พบผู้ให้บริการ", { exact: true }).waitFor();
+    await m.locator(".mp-main .visual-state").evaluate(img => img.decode());
+    await shot(m, "no-results-mobile.png");
     await m.getByLabel("ค้นหาผู้ให้บริการ").fill("ประปา"); await m.waitForFunction(() => document.querySelectorAll(".mp-card").length === 1);
     await m.getByLabel("ค้นหาผู้ให้บริการ").fill("");
     await m.waitForFunction(() => document.querySelectorAll(".mp-card").length === 4);
@@ -107,6 +114,7 @@ async function run() {
     await admin.query("UPDATE platform_settings SET value='false' WHERE key='public_directory_active'");
     await m.goto(origin + "/marketplace.html#/"); await m.reload(); await m.locator('[data-marketplace="closed"]').waitFor();
     assert.equal(await m.locator(".mp-card").count(), 0);
+    assert.equal(await m.locator(".visual-market-hero img").count(), 0, "closed directory does not present discovery artwork");
     await shot(m, "closed-mobile.png");
     await admin.query("UPDATE platform_settings SET value='true' WHERE key='public_directory_active'");
 

@@ -1916,3 +1916,66 @@ body.mp { background: var(--bg, #f8f9fb); }
 button.asset-chip { border: 0; cursor: pointer; font: inherit; font-size: 14px; min-height: 32px; }
 button.asset-chip:hover { background: #dde9ff; }
 button.asset-chip:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+
+/* App artwork. Operational tables, controls and labels keep their opaque surfaces. */
+.app-visual { display: block; max-inline-size: 100%; object-fit: contain; }
+.visual-customer-hero {
+  grid-template-columns: minmax(0, 1fr) minmax(0, .9fr);
+  align-items: center;
+  gap: clamp(12px, 3vw, 24px);
+  padding: clamp(16px, 3vw, 24px);
+  border-radius: var(--radius);
+  background: var(--navy);
+  box-shadow: var(--shadow);
+}
+.hero-copy { display: grid; gap: 8px; min-width: 0; justify-items: start; }
+.visual-customer-hero .visual-hero {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+}
+.mk-service:has(.visual-category) { padding: 8px 8px 12px; }
+.mk-service:has(.visual-category) > :is(strong, small) { margin-inline: 4px; }
+.visual-category { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 9px; object-fit: cover; object-position: right center; }
+.visual-state { width: 80px; height: 80px; flex: none; }
+.empty > .visual-state { margin-inline: auto; }
+.visual-inline-state, .visual-result-empty, .visual-job-state { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.visual-inline-state .visual-state, .visual-result-empty .visual-state, .visual-job-state .visual-state { width: 52px; height: 52px; }
+.visual-result-empty { grid-column: 1 / -1; }
+.visual-job-state { justify-content: end; }
+.visual-directory-art:empty { display: none; }
+.visual-directory-art > img { width: min(100%, 360px); height: auto; border-radius: 12px; }
+.visual-directory-art > .visual-state { width: 72px; }
+.visual-business-header {
+  padding: 16px;
+  background: #f7faff url("/assets/visual-background-signature-light-960.webp") right center / cover no-repeat;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.visual-business-header .page-head { margin: 0; }
+.visual-business-header .page-head > div:first-child { background: #f7faff; border-radius: 8px; padding: 6px 10px; }
+.partner-home .partner-top {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, #06234d 0%, #06234d 55%, #06234da6 78%, #06234d38),
+    var(--navy) url("/assets/visual-background-signature-navy-640.webp") center / cover no-repeat;
+}
+.partner-home .partner-top > div { min-width: 0; }
+.partner-home .partner-top .hint, .partner-home .partner-top h1 {
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .visual-customer-hero { grid-template-columns: 1fr; }
+  .visual-customer-hero .visual-hero { aspect-ratio: 16 / 6; height: auto; object-fit: cover; object-position: right top; }
+  .mk-results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .visual-business-header { padding: 12px; }
+}
+
+.visual-market-hero .visual-discovery { width: 100%; height: auto; border-radius: 12px; }
+.visual-request-heading .visual-state { width: 60px; height: 60px; }
+@media (max-width: 560px) {
+  .visual-market-hero .visual-discovery { aspect-ratio: 16 / 6; object-fit: cover; object-position: right 20%; }
+}

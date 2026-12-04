@@ -15,6 +15,7 @@ import {
 } from "./ui.js";
 import { api, post, command } from "./api.js";
 import { head } from "./workspace.js";
+import { visual } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { normalizePublicSlots, hhmmToMinutes } from "./availability.js";
 import { assetHistory, myHistoryCard } from "./history.js";
@@ -169,6 +170,7 @@ export async function booking(ctx) {
               () => ctx.navigate("locations"),
               "primary",
             ),
+            customer ? visual("hero-booking") : null,
           ),
         ),
       );
@@ -281,7 +283,7 @@ export async function booking(ctx) {
     sessionStorage.removeItem(rebookKey);
     await ctx.navigate("jobs");
     toast("บันทึกงานแล้ว");
-    showJob(result.id, ctx);
+    showJob(result.id, ctx, { fromBooking: customer });
   }
   async function confirm() {
     const bodyData = {

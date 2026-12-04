@@ -25,6 +25,7 @@ import {
   kpiTile,
 } from "./ui.js";
 import { api, post, command } from "./api.js";
+import { visual } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { dispatchBoard } from "./scheduler.js";
 import { tabs, facts, regroup } from "./kit.js";
@@ -147,7 +148,7 @@ export async function dashboard(ctx) {
   return el(
     "div",
     { class: "stack" },
-    head("ภาพรวมกิจการ", ctx.session.tenant_name, button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary")),
+    el("div", { class: "visual-business-header" }, head("ภาพรวมกิจการ", ctx.session.tenant_name, button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"))),
     el("div", { class: "kpi-row" },
       kpi("▤", "", "งานวันนี้", todays.length, `เสร็จแล้ว ${todays.filter((j) => j.state === "ACCEPTED").length} · กำลังดำเนินการ ${todays.filter((j) => runningStates.includes(j.state)).length}`, () => ctx.navigate("jobs")),
       kpi("◷", "gold", "รอจัดช่าง", live.filter((j) => waitingStates.includes(j.state)).length, "งานที่ยังไม่มีช่างรับ", () => ctx.navigate("calendar")),
@@ -155,7 +156,7 @@ export async function dashboard(ctx) {
       kpi("✓", "green", "มูลค่างานที่ลูกค้ายืนยัน", money(done.reduce((n, j) => n + j.price_satang, 0)), "มูลค่าบริการ ไม่ใช่ยอดเงินรับ")),
     el("div", { class: "grid two-col" },
       card(`งานวันนี้ (${todays.length})`, el("div", { class: "stack" }, seg, listBox), button("ดูงานทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
-      card("ความพร้อมทีมช่าง", teamRows.length ? el("ul", { class: "next-list" }, teamRows) : empty("ยังไม่มีทีมช่าง", "เชิญสมาชิกและจัดทีมช่างเพื่อเริ่มรับงาน"), button("จัดการทีมช่าง", () => ctx.navigate("team"), "ghost small"))),
+      card("ความพร้อมทีมช่าง", teamRows.length ? el("ul", { class: "next-list" }, teamRows) : empty("ยังไม่มีทีมช่าง", "เชิญสมาชิกและจัดทีมช่างเพื่อเริ่มรับงาน", null, visual("business-team")), button("จัดการทีมช่าง", () => ctx.navigate("team"), "ghost small"))),
     card("ปฏิทินมอบหมายงาน (Dispatch)", boardBox, button("เปิดปฏิทินงานเต็มรูปแบบ", () => ctx.navigate("calendar"), "ghost small")),
     el("div", { class: "row" }, ...(["owner", "admin"].includes(ctx.session.role) ? [button("ตั้งค่าบริการและราคา", () => ctx.navigate("catalog"), "small")] : []),
       button("เชิญสมาชิก", () => ctx.navigate("team"), "small"), button("เพิ่มลูกค้าและสถานที่", () => ctx.navigate("business"), "small")),

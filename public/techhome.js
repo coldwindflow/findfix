@@ -2,6 +2,7 @@
 // Every job here is the same job the dispatcher sees (one calendar, any intake channel); acting on it (accept, travel, check-in, evidence, completion) stays in the "งานบริการ" dialog that already implements it.
 // Compensation is NOT shown: wage visibility needs an approved authorization policy, so the page says so instead of inventing a view. No GPS tracking and no push are active.
 // Nothing here is simulated: counts, states, times and offers come from the API; a state that the API cannot tell us (for example urgent readiness) is not displayed.
+import { visual } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { api } from "./api.js";
 import { el, card, empty, badge, datetime, channelLabel, button, time, icon } from "./ui.js";
@@ -61,7 +62,7 @@ export async function techHomeView(ctx) {
     el("div", { class: "m" }, el("strong", {}, String(upcoming.length)), el("span", {}, "งานรอทำ")),
     el("div", { class: "m" }, el("strong", {}, String(doneToday)), el("span", {}, "เสร็จวันนี้")),
     el("div", { class: "m" }, el("strong", {}, String(history.length)), el("span", {}, "เสร็จทั้งหมด"))));
-  root.append(current ? featured(current, open) : card("งานถัดไป", empty("ยังไม่มีงานที่รอ", "เมื่อมีงานมอบหมายหรือมีข้อเสนองาน จะแสดงที่นี่")));
+  root.append(current ? featured(current, open) : card("งานถัดไป", empty("ยังไม่มีงานที่รอ", "เมื่อมีงานมอบหมายหรือมีข้อเสนองาน จะแสดงที่นี่", null, visual("state-empty-jobs"))));
   if (pending.length) root.append(el("button", { type: "button", class: "offer-banner", onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, icon("bolt")), el("span", {}, el("strong", {}, "มีข้อเสนองานรอตอบ"), el("span", {}, `${pending.length} งาน · ตอบรับก่อนหมดเวลา`))));
   else root.append(el("button", { type: "button", class: "offer-banner", onclick: () => ctx.navigate("offers") }, el("span", { class: "bolt", "aria-hidden": true }, icon("bolt")), el("span", {}, el("strong", {}, "ความพร้อมรับงานด่วน"), el("span", {}, "ตั้งค่าว่าพร้อมรับงานด่วนหรือไม่ · ไม่มีข้อเสนอรอตอบ"))));
   root.append(el("section", { class: "stack", "aria-labelledby": "next-title" }, el("div", { class: "row spread" }, el("h2", { id: "next-title" }, "งานถัดไป"), button("ดูทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
