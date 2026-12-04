@@ -93,7 +93,8 @@ const views = {
     const { plans, known_features, known_limits } = await api("/plans");
     const editor = (plan) => {
       let m;
-      const features = known_features.map((f) => check(f, "f_" + f, !!plan?.features?.[f]));
+      // A plan saved before "profitability" existed inherits it from "finance" (same rule as the server), so editing such a plan never silently removes it.
+      const features = known_features.map((f) => check(f, "f_" + f, f === "profitability" && plan && plan.features?.profitability === undefined ? !!plan.features?.finance : !!plan?.features?.[f]));
       const limits = known_limits.map((l) => field(l + " (ว่าง = ไม่จำกัด)", "l_" + l, { required: false, type: "number", min: 0, value: plan?.limits?.[l] ?? "" }));
       m = modal(plan ? `แก้ไขแพ็กเกจ ${plan.code}` : "สร้างแพ็กเกจ", form([
         plan ? el("p", {}, plan.code) : field("รหัส (a-z 0-9 _ -)", "code"), field("ชื่อ", "name", { value: plan?.name ?? "" }), field("คำอธิบาย", "description", { value: plan?.description ?? "", required: false }),

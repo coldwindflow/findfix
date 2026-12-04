@@ -86,7 +86,7 @@ async function run() {
     await planForm.getByLabel("รหัส (a-z 0-9 _ -)").fill("pro");
     await planForm.getByLabel("ชื่อ", { exact: true }).fill("แพ็กเกจโปร");
     await planForm.getByLabel("ราคา (สตางค์; ว่าง = ยังไม่กำหนด)").fill("99000");
-    for (const f of ["multi_branch", "finance", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics"]) await planForm.getByLabel(f, { exact: true }).check();
+    for (const f of ["multi_branch", "finance", "profitability", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics"]) await planForm.getByLabel(f, { exact: true }).check();
     await planForm.getByLabel("max_branches (ว่าง = ไม่จำกัด)").fill("3");
     await planForm.getByRole("button", { name: "บันทึก", exact: true }).click();
     await platform.getByText("บันทึกแพ็กเกจแล้ว").waitFor();
