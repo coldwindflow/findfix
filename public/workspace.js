@@ -312,7 +312,7 @@ export async function catalog(ctx) {
               el("div", { class: "form-grid" },
                 el("label", { class: "field" }, "คำถาม", el("input", { value: a.label, maxlength: 80, "aria-label": `คำถามที่ ${i + 1}`, oninput: (e) => { a.label = e.target.value; } })),
                 el("label", { class: "field" }, "ชนิดคำตอบ", el("select", { "aria-label": `ชนิดคำตอบที่ ${i + 1}`, onchange: (e) => { a.kind = e.target.value; drawAttrs(); } }, Object.entries(kindText).map(([v, l]) => el("option", { value: v, selected: a.kind === v }, l))))),
-              el("label", { class: "field" }, "ผลต่อการจอง", el("select", { "aria-label": `ผลต่อการจองของคำถามที่ ${i + 1}`, onchange: (e) => { a.affects = e.target.value; if (a.affects === "QUANTITY") { a.kind = "NUMBER"; a.required = true; a.min ??= 1; a.max ??= 10; } drawAttrs(); } },
+              el("label", { class: "field" }, "ผลต่อการจอง", el("select", { "aria-label": `ผลต่อการจอง ข้อ ${i + 1}`, onchange: (e) => { a.affects = e.target.value; if (a.affects === "QUANTITY") { a.kind = "NUMBER"; a.required = true; a.min ??= 1; a.max ??= 10; } drawAttrs(); } },
                 Object.entries(affectsText).filter(([v]) => v !== "QUANTITY" || a.kind === "NUMBER" || a.affects === "QUANTITY").map(([v, l]) => el("option", { value: v, selected: (a.affects || "NONE") === v }, l)))),
               a.kind === "SELECT" || a.kind === "MULTISELECT" ? el("label", { class: "field" }, "ตัวเลือก (คั่นด้วยจุลภาค)", el("input", { value: a.options.join(", "), "aria-label": `ตัวเลือกที่ ${i + 1}`, oninput: (e) => { a.options = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); } })) : null,
               a.kind === "NUMBER" ? el("div", { class: "form-grid" },

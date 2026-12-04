@@ -170,6 +170,8 @@ async function run() {
     await m.getByRole("heading", { name: "จองบริการ" }).waitFor();
     await m.locator(".date-chip").nth(2).click();
     await m.locator(".slot-grid .slot").first().waitFor(); await m.locator(".slot-grid .slot").first().click();
+    // the business's required questions apply to instant booking too (answered here, validated again on the server)
+    await m.getByLabel(/ขนาดเครื่อง/).selectOption("12,001–24,000 BTU"); await m.getByLabel(/จำนวนเครื่อง/).fill("1");
     await m.getByLabel("เบอร์โทร").fill("0811113333"); await m.getByLabel("ที่อยู่ให้บริการ").fill("12 ถนนสมมติ นนทบุรี");
     await a11y(m, "instant booking"); await shot(m, "instant-booking-mobile.png");
     await m.getByRole("button", { name: "ยืนยันการจอง" }).click();
@@ -177,6 +179,8 @@ async function run() {
     await a11y(m, "booking confirmation"); await shot(m, "booking-confirmation-mobile.png");
     const instant = (await admin.query("SELECT j.id,j.source,e.id AS engagement FROM jobs j JOIN engagements e ON e.id=j.engagement_id WHERE e.origin_evidence->>'via'='instant_booking'")).rows;
     assert.deepEqual(instant.map((r) => r.source), ["MARKETPLACE"]);
+    const snap = (await admin.query("SELECT booking_requirements r FROM jobs WHERE id=$1", [instant[0].id])).rows[0].r;
+    assert.deepEqual(snap.attributes.filter((a) => ["unit_size", "units"].includes(a.key)).map((a) => a.value), ["12,001–24,000 BTU", 1], "the answers are stored with the job");
     assert.equal((await admin.query("SELECT count(*)::int n FROM jobs WHERE source='OWN'")).rows[0].n, 0);
 
     // ------------------------------------------------------------ my work: the existing customer views inside the Marketplace
