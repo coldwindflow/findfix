@@ -165,9 +165,53 @@ No existing asset can serve these trades. SVC-001…006 depict aircon, plumbing,
 > Photorealistic commercial photograph, 16:9, 1672×941. A Thai technician in a plain navy uniform with green shoulder accents (no logo) stands on a short stable ladder and mounts a white dome CCTV camera under the eave of a modern Thai house. A small network box hangs open nearby with neat cabling. The subject is in the right 55%. The left 40% is a smooth deep-blue gradient wave (#06234D to #005BC5) with a thin green (#169C46) curve at the lower left, empty for text. Clean, premium, trustworthy. No logos, no camera brand marks, no text, no watermark.
 
 ## F. Remaining blockers and gaps (actual)
-1. **Instant booking does not collect trade questions.** `/consumer/instant/book` takes only a generic quantity, for every trade including aircon. Trade questions and units appear only in quotation requests. This existed before the change, and closing it needs a booking-engine change, which this task did not make.
+1. ~~Instant booking does not collect trade questions.~~ **Resolved; see G.** Requirements now apply to every booking channel.
 2. **No photo attachment on requests or bookings.** There is no backend storage for request photos, so no attach button was added.
 3. **Urgent assistance is not offered in the Marketplace** (no emergency dispatch there). Tenant urgent booking is unchanged.
 4. Production categories must be added by the platform admin through the existing "หมวดบริการ" screen. The 20 UAT categories exist only in the synthetic seed.
 5. The OPS, STATE-001 and MKT-004 asset decisions are still open, from the previous task.
 6. Real devices and screen readers were not tested.
+
+## G. Service requirements in every booking channel
+Two follow-up tasks: FINDFIX-MULTISERVICE finalization (`084fb92`, `a7f2d71`) and FINDFIX-SHARED-SERVICE-REQUIREMENTS-001.
+
+**Who controls the questions**
+- The business owns the questions for each service:
+  - from the service catalogue: "บริการและราคา" → "คำถามสำหรับลูกค้า", through `PUT /api/services/:id/requirements`;
+  - or from the Marketplace tab, which uses the same editor and the same definitions.
+- The questions apply whether or not the business uses the Marketplace.
+- Answer types: text, number (with unit, minimum and maximum), single choice, multiple choice, yes/no; each can be required or optional.
+- `affects` on a question:
+  - `QUANTITY`: the answer is the booking quantity. The existing engine prices it per unit and computes the first and additional minutes and the slots from it. Only one such question per service: required, a whole number, between 1 and 20.
+  - `PRICE`: the engine cannot compute that price, so customers cannot book the service themselves (`QUOTATION_REQUIRED`) and Marketplace instant booking is off for it. Staff can still create the job.
+  - `NONE`: information for the technician only.
+
+**One engine for every channel**
+- All checks run inside the existing engine, in `server/jobs.js` `requirementLines()` after `quote()`, per line item.
+- Channels covered: the customer app (OWN), staff-created jobs, the storefront availability preview, and Marketplace instant booking.
+- The client's configuration hash must match the current one; every answer is validated on the server.
+- **Concurrency.** `quote()` holds each service row `FOR SHARE`, and a requirement change takes the row `FOR UPDATE`. A change racing a booking is therefore applied either after the booking commits, or before it, in which case the booking gets `ATTRIBUTES_CHANGED`. A booking is never saved with a stale snapshot.
+- **Snapshot.** Written in the same job INSERT and immutable afterwards: `jobs.booking_requirements = {booking: source, lines: [{line, service_id, name, quantity, attributes, config_hash}]}`. It is shown in the job dialog to the business, the assigned technician and the customer.
+- **Exempt callers.** Contract visits (agreements and representatives) and Network award conversions are marked `requirements: "exempt"`, because their terms come from the agreement or the accepted quotation.
+- **OWN jobs** still record `commission_exempt=true`.
+
+**Migrations (additive, with tested rollback)**
+- 058: multiple-choice answers, `affects`, `jobs.booking_requirements` and its immutability guard, the configuration hash, and server-side category counts.
+- 059: `service_requirement_list()`, shared by the tenant engine and the public projection, so both compute the same hash.
+
+**Tests (candidate `4d7f275`)**
+- New `test/integration/service-requirements.test.js`: 9/9 PASS, with Marketplace and Network switched off. It covers:
+  - OWN customer booking with several line items, including the same service on two lines;
+  - staff-created booking and the storefront preview;
+  - missing, invalid, unknown and stale answers;
+  - a configuration change racing a booking;
+  - quantity, price and duration;
+  - snapshot immutability, tenant isolation and the OWN commission exemption.
+- `test/isolated/marketplace-requirements.test.js`: 7/7 PASS.
+- Also PASS: rollback 2/2 (chain 059..020), availability 9/9, storefront 7/7, public-profiles 8/8, marketplace-instant 9/9, marketplace-lifecycle 6/6, unit 37/0.
+- Rendered UAT on the preview (`findfix_uat_ms3`): 48/48 PASS, 0 audit issues at 7 widths. This includes the original 25 multi-trade scenarios, 4 real Marketplace instant bookings and 1 OWN customer-app booking.
+- Browser suites: PASS for core `browser-test`, `browser-scheduling-test`, MP-001, MP-003, UI-001, R3 and M06.
+- Full integration suite (`scripts/test-integration.js`): shared phase 376/376 PASS, isolated phase 37/37 PASS.
+  - The first full run had 9 failures, all in the new test: it assumed the global Network switch was off, but an earlier suite leaves it on.
+  - The test now turns the Marketplace and Network switches off itself and restores them afterwards. The product code is unchanged.
+- Not covered: real devices, screen readers, production data. Nothing is deployed. The branch is not merged into `main`.

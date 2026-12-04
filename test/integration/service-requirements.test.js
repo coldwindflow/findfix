@@ -16,6 +16,9 @@ test("shared service requirements: OWN customer, staff and storefront bookings w
   const req = (m, p, b, s) => h.request(m, p, b, s, { "Idempotency-Key": randomUUID() });
   const ok = async (m, p, b, s, status = 201) => { const r = await req(m, p, b, s); assert.equal(r.status, status, `${m} ${p} ${JSON.stringify(r.data)}`); return r.data; };
   const err = async (m, p, b, s) => (await req(m, p, b, s)).data.error;
+  // OWN booking must not depend on the Marketplace/Network gates: this test switches them OFF itself (other suites may have opened them) and restores them.
+  const gates = (await admin.query("SELECT key,value FROM platform_settings WHERE key IN ('network_active','public_directory_active')")).rows;
+  await admin.query("UPDATE platform_settings SET value='false' WHERE key IN ('network_active','public_directory_active')");
   try {
     await admin.query("DELETE FROM auth_limits");
     const A = await h.register("srq"), B = await h.register("srq2");
@@ -163,6 +166,7 @@ test("shared service requirements: OWN customer, staff and storefront bookings w
       assert.equal((await h.request("POST", store, { date, items: [{ service_id: paint.id, quantity: 1 }] })).data.error, "QUOTATION_REQUIRED", "and the same quotation-only rule");
     });
   } finally {
+    for (const g of gates) await admin.query("UPDATE platform_settings SET value=$2 WHERE key=$1", [g.key, JSON.stringify(g.value)]);
     await admin.end();
     await h.close();
   }
