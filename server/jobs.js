@@ -1,5 +1,5 @@
 "use strict";
-const { fail, text, integer, uuid, hash, canonical, audit } = require("./lib");
+const { fail, text, integer, uuid, hash, canonical, audit, answers } = require("./lib");
 const { ownCustomer, staff } = require("./business");
 const { rateLimit } = require("./auth");
 const { CHANNELS, channelActive } = require("./channels");
@@ -138,6 +138,32 @@ async function expireOffers(db, ctx, jobId) {
   );
   if (result.rowCount) await audit(db, ctx, "dispatch.fallback", jobId);
 }
+// FINDFIX-SHARED-SERVICE-REQUIREMENTS-001: the business's configured questions per service, enforced for every booking channel (OWN customer, staff,
+// storefront preview, Marketplace) by this one engine. Runs after quote(), which holds each service row FOR SHARE; requirement changes take the row
+// FOR UPDATE, so definitions cannot change between this check and the commit. Per line item:
+//  - a QUANTITY question bounds the line quantity (also in availability previews, so no slot is offered for a quantity the form would refuse);
+//  - a PRICE question cannot be priced by this engine: customer self-service gets QUOTATION_REQUIRED (the quotation workflow), staff may still book;
+//  - at confirmation (withAnswers) the client's config hash must equal the current one and the answers are validated; the result is the job snapshot.
+async function requirementLines(db, ctx, items, { withAnswers }) {
+  const out = [];
+  for (const [line, item] of items.entries()) {
+    const r = (await db.query("SELECT l AS list, md5(l::text) AS hash FROM (SELECT public.service_requirement_list($1,$2) AS l) x", [ctx.tenant_id, uuid(item.service_id)])).rows[0];
+    const defs = r.list.map((d) => ({ ...d, min: d.min ?? null, max: d.max ?? null }));
+    if (!defs.length) {
+      if (withAnswers && item.answers && typeof item.answers === "object" && Object.keys(item.answers).length) fail(400, "ATTRIBUTE_UNKNOWN");
+      continue;
+    }
+    const quantity = Number(item.quantity), qDef = defs.find((d) => d.affects === "QUANTITY");
+    if (qDef && (!Number.isInteger(quantity) || quantity < qDef.min || quantity > qDef.max)) fail(400, "ATTRIBUTE_INVALID");
+    if (ctx.role === "customer" && defs.some((d) => d.affects === "PRICE")) fail(409, "QUOTATION_REQUIRED");
+    if (!withAnswers) continue;
+    if (item.config_hash !== r.hash) fail(409, "ATTRIBUTES_CHANGED");
+    const given = answers(defs, item.answers);
+    if (qDef && given.find((a) => a.key === qDef.key).value !== quantity) fail(400, "QUANTITY_MISMATCH");
+    out.push({ line, service_id: item.service_id, quantity, attributes: given, config_hash: r.hash });
+  }
+  return out;
+}
 // Shared by the authenticated availability route and the anonymous storefront (same scheduling engine, same slots).
 async function availabilityFor(db, ctx, body) {
   const mode = body.mode || "scheduled";
@@ -152,6 +178,7 @@ async function availabilityFor(db, ctx, body) {
   const date = dateText(body.date),
     q = await quote(db, ctx, body.items),
     slots = [];
+  await requirementLines(db, ctx, body.items, { withAnswers: false });
   const zone = await dispatchZone(db, ctx, body.site_id);
   const day = await prepare(db, ctx, date, q, {
     urgent: mode === "urgent",
@@ -206,6 +233,8 @@ async function createBooking(db, ctx, b, extra = {}) {
       b.quote_fingerprint !== hash(JSON.stringify(canonical(q)))
     )
       fail(409, "QUOTE_CHANGED");
+    // Contract visits and Network award conversions carry their terms from the agreement or the accepted quotation (extra.requirements = "exempt").
+    const requirementSnapshot = extra.requirements === "exempt" ? [] : await requirementLines(db, ctx, b.items, { withAnswers: true });
     for (const line of q.lines)
       if (
    line.asset_id &&
@@ -246,10 +275,14 @@ async function createBooking(db, ctx, b, extra = {}) {
     if (rebook_of && source !== "OWN") fail(400, "REBOOK_MUST_BE_OWN");
     if (source !== "OWN" && !(await channelActive(db, ctx, source)))
       fail(403, "CHANNEL_INACTIVE");
+    // Immutable booking snapshot: each line's labels, units, kinds and answers as configured at this moment, with the configuration hash.
+    const bookingRequirements = requirementSnapshot.length
+      ? { booking: source, lines: requirementSnapshot.map((l) => ({ ...l, name: q.lines[l.line].name })) }
+      : {};
     const job = (
       await db.query(
-   `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang,rebook_of)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+   `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang,rebook_of,booking_requirements)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
    [
      ctx.tenant_id,
      customer,
@@ -271,6 +304,7 @@ async function createBooking(db, ctx, b, extra = {}) {
      group,
      mode === "urgent" && b.allow_time_proposal === true,fee,
      rebook_of,
+     bookingRequirements,
    ],
       )
     ).rows[0];

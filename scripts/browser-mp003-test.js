@@ -180,7 +180,7 @@ async function run() {
     const instant = (await admin.query("SELECT j.id,j.source,e.id AS engagement FROM jobs j JOIN engagements e ON e.id=j.engagement_id WHERE e.origin_evidence->>'via'='instant_booking'")).rows;
     assert.deepEqual(instant.map((r) => r.source), ["MARKETPLACE"]);
     const snap = (await admin.query("SELECT booking_requirements r FROM jobs WHERE id=$1", [instant[0].id])).rows[0].r;
-    assert.deepEqual(snap.attributes.filter((a) => ["unit_size", "units"].includes(a.key)).map((a) => a.value), ["12,001–24,000 BTU", 1], "the answers are stored with the job");
+    assert.deepEqual(snap.lines[0].attributes.filter((a) => ["unit_size", "units"].includes(a.key)).map((a) => a.value), ["12,001–24,000 BTU", 1], "the answers are stored with the job");
     assert.equal((await admin.query("SELECT count(*)::int n FROM jobs WHERE source='OWN'")).rows[0].n, 0);
 
     // ------------------------------------------------------------ my work: the existing customer views inside the Marketplace

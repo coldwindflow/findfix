@@ -19,6 +19,7 @@ import { visual } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { normalizePublicSlots, hhmmToMinutes } from "./availability.js";
 import { assetHistory, myHistoryCard } from "./history.js";
+import { requirementFields, collectAnswers, quantityAttr } from "./requirements-form.js";
 export async function locations(ctx) {
   let profile;
   try {
@@ -317,6 +318,14 @@ export async function booking(ctx) {
         sessionStorage.removeItem(storageKey);
         pending = null;
       }
+      // The business changed this service's questions while the form was open: reload the current questions (answers kept by key) and re-check them.
+      if (e.code === "ATTRIBUTES_CHANGED") {
+        stage = 1;
+        saveDraft();
+        toast(e.message);
+        await ctx.navigate("booking");
+        return;
+      }
       // Price or slot changed after it was shown: return to time selection instead of retrying blindly.
       if (["AFTER_HOURS_QUOTE_CHANGED", "CUSTOMER_SLOT_STALE", "QUOTE_CHANGED"].includes(e.code)) {
         availability = null;
@@ -399,20 +408,39 @@ export async function booking(ctx) {
         );
         service.addEventListener("change", (e) => {
           item.service_id = e.target.value;
+          delete item.answers;
+          delete item.config_hash;
           availability = null;
           render();
         });
-        const qty = field("จำนวน", `qty_${index}`, {
+        // The business's questions for this service (shared with every booking channel); a quantity question replaces the generic quantity.
+        const svc = services.find((s) => s.id === item.service_id);
+        const reqs = svc.requirements || [], qAttr = quantityAttr(reqs), names = `l${index}_`;
+        if (qAttr) item.quantity = Math.min(qAttr.max, Math.max(qAttr.min, Number(item.answers?.[qAttr.key] ?? item.quantity) || qAttr.min));
+        const qty = qAttr ? null : field("จำนวน", `qty_${index}`, {
           type: "number",
           value: item.quantity,
           min: 1,
           max: 99,
         });
-        qty.addEventListener("change", (e) => {
+        qty?.addEventListener("change", (e) => {
           item.quantity = Number(e.target.value);
           availability = null;
           render();
         });
+        let reqBox = null;
+        if (reqs.length)
+          reqBox = el("fieldset", { class: "mp-attrs booking-reqs", "data-line": index },
+            el("legend", {}, `รายละเอียดที่ร้านต้องการทราบ: ${svc.name}`),
+            customer && reqs.some((a) => a.affects === "PRICE")
+              ? el("p", { class: "hint", role: "note" }, "บริการนี้ร้านต้องประเมินราคาก่อน จองด้วยตนเองไม่ได้ กรุณาติดต่อร้านเพื่อขอใบเสนอราคา")
+              : null,
+            ...requirementFields(reqs, `bk${index}`, {
+              names,
+              values: { ...(item.answers || {}), ...(qAttr ? { [qAttr.key]: item.quantity } : {}) },
+              onQuantity: (n) => { item.quantity = n; availability = null; },
+              onInput: () => { item.answers = collectAnswers(reqBox, reqs, names); saveDraft(); },
+            }));
         lines.append(
           el(
             "div",
@@ -426,6 +454,7 @@ export async function booking(ctx) {
                 })
               : null,
           ),
+          ...(reqBox ? [reqBox] : []),
         );
         if (
           !customer &&
@@ -525,6 +554,16 @@ export async function booking(ctx) {
           ],
           async (values) => {
             allowTimeProposal = values.allow_time === "true";
+            // Answers and the configuration hash of each line travel with the booking; the server re-validates both at confirmation.
+            items.forEach((item, index) => {
+              const svc = services.find((s) => s.id === item.service_id), reqs = svc.requirements || [];
+              if (!reqs.length) { delete item.answers; delete item.config_hash; return; }
+              const box = body.querySelector(`.booking-reqs[data-line="${index}"]`);
+              item.answers = collectAnswers(box, reqs, `l${index}_`);
+              item.config_hash = svc.requirements_hash;
+              const qAttr = quantityAttr(reqs);
+              if (qAttr) item.quantity = item.answers[qAttr.key];
+            });
             minute = null;
             availability = null;
             stage = 2;

@@ -415,6 +415,7 @@ function installNetwork(app, db, route) {
       const site = (await db2.query("INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,$3,$4) RETURNING id", [ctx.tenant_id, cust.id, "Network job", text(contact.address, 500)])).rows[0];
       const body = { date: dateOnly(req.body.date), minute: integer(req.body.minute, 0, 1439), site_id: site.id, customer_id: cust.id, items: [{ service_id: service.id, quantity: 1 }], source: a.receiving_channel, technician_id: req.body.technician_id };
       const job = await createBooking(db2, ctx, body, {
+        requirements: "exempt", // the customer's answers were captured with the request; the price is the accepted quotation
         prices: new Map([[service.id, a.price_satang]]),
         async afterInsert(j) {
           await db2.query("UPDATE jobs SET engagement_id=$3 WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, j.id, a.engagement_id]);

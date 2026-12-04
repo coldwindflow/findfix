@@ -14,65 +14,8 @@ const { calendarLock } = require("./scheduling/core");
 
 const MODES = ["INSTANT_BOOKING", "REQUEST_QUOTATION", "BOTH"];
 const PRICE_KINDS = ["FIXED", "STARTING", "QUOTE_ONLY"];
-const ATTRIBUTE_KINDS = ["TEXT", "NUMBER", "SELECT", "MULTISELECT", "BOOLEAN"];
-// What an answer changes in the EXISTING booking engine: QUANTITY = the answer is the booking quantity (per-unit price, first/additional-minute duration,
-// therefore availability); PRICE = it changes the price in a way the engine cannot compute, so the service is quotation-only; NONE = information only.
-const AFFECTS = ["NONE", "QUANTITY", "PRICE"];
-const QUANTITY_MAX = 20; // the instant booking engine's quantity bound
-// Tenant-defined service attributes: generic definitions only (no trade-specific rule exists in the platform).
-function attributeList(list) {
-  if (!Array.isArray(list) || list.length > 20) fail(400, "INVALID_ATTRIBUTES");
-  const seen = new Set();
-  const out = list.map((a) => {
-    if (!a || typeof a !== "object" || !/^[a-z][a-z0-9_]{1,39}$/.test(String(a.key)) || seen.has(a.key) || !ATTRIBUTE_KINDS.includes(a.kind)) fail(400, "INVALID_ATTRIBUTES");
-    seen.add(a.key);
-    const num = (v) => (v === undefined || v === null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : fail(400, "INVALID_ATTRIBUTES"));
-    const choice = a.kind === "SELECT" || a.kind === "MULTISELECT";
-    const options = choice ? (Array.isArray(a.options) && a.options.length >= 1 && a.options.length <= 30 ? a.options.map((o) => text(o, 80)) : fail(400, "INVALID_ATTRIBUTES")) : [];
-    if (new Set(options).size !== options.length) fail(400, "INVALID_ATTRIBUTES");
-    const min = a.kind === "NUMBER" ? num(a.min) : null, max = a.kind === "NUMBER" ? num(a.max) : null;
-    if (min !== null && max !== null && min > max) fail(400, "INVALID_ATTRIBUTES");
-    const affects = a.affects === undefined ? "NONE" : a.affects;
-    if (!AFFECTS.includes(affects)) fail(400, "INVALID_ATTRIBUTES");
-    // The quantity driver must be a required whole number inside the engine's bounds, so it can never produce a quantity the engine would not quote.
-    if (affects === "QUANTITY" && (a.kind !== "NUMBER" || a.required !== true || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > QUANTITY_MAX)) fail(400, "INVALID_QUANTITY_ATTRIBUTE");
-    return { key: a.key, label: text(a.label, 80), kind: a.kind, required: a.required === true, unit: a.unit ? text(a.unit, 20) : "", min, max, options, affects };
-  });
-  if (out.filter((a) => a.affects === "QUANTITY").length > 1) fail(400, "INVALID_QUANTITY_ATTRIBUTE");
-  return out;
-}
-const quantityDef = (defs) => defs.find((d) => d.affects === "QUANTITY") || null;
-// Booking quantity: the QUANTITY answer when the service defines one (validated as that question), otherwise the generic quantity.
-function bookingQuantity(defs, given) {
-  const q = quantityDef(defs);
-  if (!q) return integer(given ?? 1, 1, QUANTITY_MAX);
-  const v = Number(given);
-  if (!Number.isInteger(v) || v < q.min || v > q.max) fail(400, "ATTRIBUTE_INVALID");
-  return v;
-}
-// Validate a customer's answers against the published definitions and return the snapshot that is stored with the request (labels and units included).
-function answers(defs, given) {
-  const input = given && typeof given === "object" && !Array.isArray(given) ? given : {};
-  for (const k of Object.keys(input)) if (!defs.some((d) => d.key === k)) fail(400, "ATTRIBUTE_UNKNOWN");
-  const out = [];
-  for (const d of defs) {
-    const v = input[d.key];
-    if (v === undefined || v === null || v === "") { if (d.required) fail(400, "ATTRIBUTE_REQUIRED"); continue; }
-    let value;
-    const min = d.min ?? null, max = d.max ?? null;
-    if (d.kind === "NUMBER") { value = Number(v); if (!Number.isFinite(value) || (min !== null && value < min) || (max !== null && value > max) || (d.affects === "QUANTITY" && !Number.isInteger(value))) fail(400, "ATTRIBUTE_INVALID"); }
-    else if (d.kind === "SELECT") { if (!d.options.includes(v)) fail(400, "ATTRIBUTE_INVALID"); value = v; }
-    else if (d.kind === "MULTISELECT") {
-      if (!Array.isArray(v) || new Set(v).size !== v.length || v.some((x) => !d.options.includes(x))) fail(400, "ATTRIBUTE_INVALID");
-      if (!v.length) { if (d.required) fail(400, "ATTRIBUTE_REQUIRED"); continue; }
-      value = d.options.filter((o) => v.includes(o)); // canonical order of the business's options
-    }
-    else if (d.kind === "BOOLEAN") { if (typeof v !== "boolean") fail(400, "ATTRIBUTE_INVALID"); value = v; }
-    else { if (typeof v !== "string" || v.length > 200) fail(400, "ATTRIBUTE_INVALID"); value = v; }
-    out.push({ key: d.key, label: d.label, kind: d.kind, unit: d.unit, value, ...(d.affects && d.affects !== "NONE" ? { affects: d.affects } : {}) });
-  }
-  return out;
-}
+// Service requirement definitions and answer validation are shared with OWN bookings (server/lib.js).
+const { attributeList, answers, bookingQuantity, quantityDef, saveRequirements } = require("./lib");
 const dateText = (v) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(Date.parse(v + "T00:00:00Z"))) fail(400, "INVALID_DATE"); return String(v); };
 
 function installMarketplace(app, db, route) {
@@ -85,8 +28,7 @@ function installMarketplace(app, db, route) {
     const rows = (await client.query(
       `SELECT s.id AS service_id,s.name,s.price_satang,s.active,m.category_id,COALESCE(m.mode,'REQUEST_QUOTATION') AS mode,COALESCE(m.published,false) AS published,COALESCE(m.headline,'') AS headline,
          COALESCE(m.price_kind,'STARTING') AS price_kind,m.comparison_group,
-         COALESCE((SELECT jsonb_agg(jsonb_build_object('key',a.key,'label',a.label,'kind',a.kind,'required',a.required,'unit',a.unit,'min',a.min_value,'max',a.max_value,'options',a.options,'affects',a.affects) ORDER BY a.position,a.key)
-           FROM marketplace_service_attributes a WHERE a.tenant_id=s.tenant_id AND a.service_id=s.id),'[]'::jsonb) AS attributes
+         public.service_requirement_list(s.tenant_id,s.id) AS attributes
        FROM services s LEFT JOIN marketplace_services m ON m.tenant_id=s.tenant_id AND m.service_id=s.id WHERE s.tenant_id=$1 ORDER BY s.name`, [ctx.tenant_id])).rows;
     const open = (await client.query("SELECT public.marketplace_tenant_open($1) AS o", [ctx.tenant_id])).rows[0].o;
     const groups = (await client.query("SELECT id,code,name,description,category_id FROM service_comparison_groups WHERE active ORDER BY name")).rows;
@@ -94,7 +36,8 @@ function installMarketplace(app, db, route) {
   });
   route("put", "/api/marketplace/services/:id", owner, async (client, req, ctx) => {
     const id = uuid(req.params.id), b = req.body || {};
-    if (!(await client.query("SELECT 1 FROM services WHERE tenant_id=$1 AND id=$2 AND active", [ctx.tenant_id, id])).rowCount) fail(404, "SERVICE_NOT_FOUND");
+    // FOR UPDATE: serializes a requirement change with bookings of this service (quote() holds the row FOR SHARE).
+    if (!(await client.query("SELECT 1 FROM services WHERE tenant_id=$1 AND id=$2 AND active FOR UPDATE", [ctx.tenant_id, id])).rowCount) fail(404, "SERVICE_NOT_FOUND");
     if (!MODES.includes(b.mode)) fail(400, "INVALID_MODE");
     if (typeof b.published !== "boolean") fail(400, "INVALID_PUBLISHED");
     const category = uuid(b.category_id);
@@ -118,12 +61,7 @@ function installMarketplace(app, db, route) {
        ON CONFLICT(tenant_id,service_id) DO UPDATE SET category_id=EXCLUDED.category_id,mode=EXCLUDED.mode,published=EXCLUDED.published,headline=EXCLUDED.headline,price_kind=EXCLUDED.price_kind,comparison_group=EXCLUDED.comparison_group,
          published_at=CASE WHEN EXCLUDED.published THEN COALESCE(marketplace_services.published_at,now()) END,updated_by=EXCLUDED.updated_by,updated_at=now()
        RETURNING service_id,category_id,mode,published,headline,price_kind,comparison_group`, [ctx.tenant_id, id, category, b.mode, b.published, headline, kind, group, ctx.user_id])).rows[0];
-    if (attrs) {
-      await client.query("DELETE FROM marketplace_service_attributes WHERE tenant_id=$1 AND service_id=$2", [ctx.tenant_id, id]);
-      for (const [i, a] of attrs.entries())
-        await client.query("INSERT INTO marketplace_service_attributes(tenant_id,service_id,key,label,kind,required,unit,min_value,max_value,options,position,affects) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
-          [ctx.tenant_id, id, a.key, a.label, a.kind, a.required, a.unit, a.min, a.max, JSON.stringify(a.options), i, a.affects]);
-    }
+    if (attrs) await saveRequirements(client, ctx.tenant_id, id, attrs);
     await audit(client, ctx, "marketplace.service_saved", id, { published: r.published, mode: r.mode, price_kind: kind, attributes: attrs ? attrs.length : undefined });
     return r;
   });
@@ -281,12 +219,13 @@ function installMarketplace(app, db, route) {
     // 3) tenant side again: the job through the existing booking engine, source MARKETPLACE, under the calendar lock; any collision rolls the whole transaction back
     tctx = await tenantCtx();
     await calendarLock(client, tctx);
-    const job = await createBooking(client, tctx, { date, minute, site_id: site.id, items, quote_fingerprint: b.quote_fingerprint, after_hours_satang: fee }, {
+    // The shared engine re-validates the answers against the tenant's current definitions and writes the job snapshot (same path as OWN bookings).
+    const bookedItems = [{ ...items[0], answers: b.attributes ?? {}, config_hash: b.config_hash }];
+    const job = await createBooking(client, tctx, { date, minute, site_id: site.id, items: bookedItems, quote_fingerprint: b.quote_fingerprint, after_hours_satang: fee }, {
       source: "MARKETPLACE",
       async afterInsert(j) {
         await asEvent(client, async () => {
-          // The booking snapshot travels with the job (business, assigned technician and the customer read it with the job); immutable once written.
-          await client.query("UPDATE jobs SET engagement_id=$3,booking_requirements=$4 WHERE tenant_id=$1 AND id=$2", [tctx.tenant_id, j.id, ids.engagement, requirements]);
+          await client.query("UPDATE jobs SET engagement_id=$3 WHERE tenant_id=$1 AND id=$2", [tctx.tenant_id, j.id, ids.engagement]);
           await client.query("INSERT INTO job_lineage(tenant_id,job_id,original_channel,receiving_channel,engagement_id,correlation_id,hop,transfer_id,origin_evidence) VALUES($1,$2,'MARKETPLACE','MARKETPLACE',$3,$4,0,NULL,$5)",
             [tctx.tenant_id, j.id, ids.engagement, ids.correlation, { via: "instant_booking", request_id: request.id }]);
         });

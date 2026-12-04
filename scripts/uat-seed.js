@@ -170,8 +170,16 @@ const gaps = [];
   });
 
   // ------------------------------------------------------------------ jobs: completed history with the real lifecycle, using the domain clock
+  // Services with business-defined questions are booked with synthetic answers (the same validation as a real customer booking).
+  const synth = (a) => (a.kind === "SELECT" ? a.options[0] : a.kind === "MULTISELECT" ? [a.options[0]] : a.kind === "NUMBER" ? (a.min ?? 1) : a.kind === "BOOLEAN" ? false : "ข้อมูลสังเคราะห์");
+  const answered = async (items, session) => {
+    const list = await ok("GET", "/api/services", undefined, session);
+    return items.map((i) => { const s = list.find((x) => x.id === i.service_id); if (!s?.requirements?.length) return i;
+      const answers = Object.fromEntries(s.requirements.filter((a) => a.required || a.affects === "QUANTITY").map((a) => [a.key, a.affects === "QUANTITY" ? i.quantity : synth(a)]));
+      return { ...i, answers, config_hash: s.requirements_hash }; });
+  };
   const book = async (d, minute, svc, t, c, s) => {
-    const items = [{ service_id: svc.id, quantity: 1, asset_id: c.assets[0].id }];
+    const items = await answered([{ service_id: svc.id, quantity: 1, asset_id: c.assets[0].id }], o);
     const q = await ok("POST", "/api/availability", { date: d, items }, o);
     return ok("POST", "/api/jobs", { date: d, minute, site_id: c.site.id, customer_id: c.id, items, quote_fingerprint: q.quote_fingerprint, ...(t ? { technician_id: t.user_id } : {}) }, o);
   };
@@ -242,7 +250,7 @@ const gaps = [];
     const plan = [[1, 600, svcWash, 0, 0], [1, 780, svcCheck, 1, 1], [1, 900, svcRepair, null, 2], [2, 600, svcInstall, 2, 3], [2, 840, svcWash, 0, 2], [3, 660, svcRepair, 1, 3], [4, 600, svcWash, null, 0]];
     for (const [off, minute, svc, ti, ci] of plan) upcoming.push(await book(day(off), minute, svc, ti === null ? null : techs[ti], cust[ci]));
     for (const t of techs) await ok("POST", "/api/technicians/ready", { ready: true }, t);
-    const items = [{ service_id: svcRepair.id, quantity: 1, asset_id: cust[0].assets[1].id }];
+    const items = await answered([{ service_id: svcRepair.id, quantity: 1, asset_id: cust[0].assets[1].id }], cust[0].session);
     const q = await ok("POST", "/api/availability", { date: day(1), items }, cust[0].session);
     await soft("urgent (Flash) job", () => ok("POST", "/api/jobs", { date: day(1), minute: 1020, site_id: cust[0].site.id, items, quote_fingerprint: q.quote_fingerprint, mode: "urgent" }, cust[0].session));
   });

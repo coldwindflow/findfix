@@ -52,6 +52,7 @@ async function bookingExtra(db, ctx, b, { approvedUpToSatang = null } = {}) {
     if (!rep || rep.authority === "VIEW") fail(403, "REPRESENTATIVE_NOT_AUTHORIZED");
   }
   return {
+    requirements: "exempt", // contract visits: scope and price come from the agreement, not from the customer booking form
     prices,
     async afterInsert(job) {
       if (approvedUpToSatang !== null && job.price_satang > approvedUpToSatang) fail(403, "REPRESENTATIVE_LIMIT_EXCEEDED");

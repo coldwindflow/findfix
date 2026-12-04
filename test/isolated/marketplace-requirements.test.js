@@ -105,12 +105,14 @@ test("marketplace configurable requirements: configuration, validation, snapshot
 
     await t.test("snapshot: answers with labels, units and config hash on the job and the request; immutable; survives later configuration changes", async () => {
       const job = (await admin.query("SELECT id,booking_requirements r FROM jobs WHERE engagement_id=$1", [booked.engagement_id])).rows[0];
-      assert.equal(job.r.booking, "INSTANT");
-      assert.equal(job.r.quantity, 3);
-      assert.equal(job.r.config_hash, s.config_hash);
-      assert.deepEqual(job.r.attributes.map((a) => [a.key, a.value, a.unit]), [["unit_size", "กลาง", ""], ["units", 3, "เครื่อง"], ["extras", ["เติมน้ำยา", "ตรวจรั่ว"], ""], ["ladder", true, ""], ["note", "ชั้น 2", ""]], "multiple choices in the business's option order");
+      assert.equal(job.r.booking, "MARKETPLACE", "the job snapshot is written by the shared engine, recording the channel");
+      const L = job.r.lines[0];
+      assert.equal(job.r.lines.length, 1);
+      assert.equal(L.quantity, 3);
+      assert.equal(L.config_hash, s.config_hash, "the public and tenant-side configuration hashes are the same");
+      assert.deepEqual(L.attributes.map((a) => [a.key, a.value, a.unit]), [["unit_size", "กลาง", ""], ["units", 3, "เครื่อง"], ["extras", ["เติมน้ำยา", "ตรวจรั่ว"], ""], ["ladder", true, ""], ["note", "ชั้น 2", ""]], "multiple choices in the business's option order");
       const rq = (await admin.query("SELECT r.requirements FROM service_requests r JOIN engagements e ON e.request_id=r.id WHERE e.id=$1", [booked.engagement_id])).rows[0].requirements;
-      assert.deepEqual(rq, job.r, "the network-side request carries the same snapshot");
+      assert.deepEqual([rq.quantity, rq.config_hash, rq.attributes], [L.quantity, L.config_hash, L.attributes], "the network-side request carries the same answers");
       await assert.rejects(admin.query("UPDATE jobs SET booking_requirements='{\"x\":1}' WHERE id=$1", [job.id]), /REQUIREMENTS_IMMUTABLE/);
       await ok("PUT", `/api/marketplace/services/${svc.id}`, { ...base, attributes: [{ ...attrs[0], label: "ขนาด BTU" }, attrs[1]] }, P1.tenant.owner, 200);
       assert.notEqual((await pub()).config_hash, s.config_hash, "a changed form has a new hash");
@@ -134,7 +136,7 @@ test("marketplace configurable requirements: configuration, validation, snapshot
     await t.test("tenant isolation: the snapshot is visible with the job only inside the provider tenant", async () => {
       const jobId = (await admin.query("SELECT id FROM jobs WHERE engagement_id=$1", [booked.engagement_id])).rows[0].id;
       const mine = await ok("GET", `/api/jobs/${jobId}`, undefined, P1.tenant.owner, 200);
-      assert.equal(mine.booking_requirements.quantity, 3, "the business reads its customer's answers");
+      assert.equal(mine.booking_requirements.lines[0].quantity, 3, "the business reads its customer's answers");
       assert.equal((await req("GET", `/api/jobs/${jobId}`, undefined, P6.tenant.owner)).status, 404, "another tenant cannot read the job or its answers");
       const login = await req("POST", "/api/login", { email: "mr-c5@example.test", password: PASSWORD });
       if (login.status === 201) assert.equal((await req("GET", `/api/jobs/${jobId}`, undefined, { cookie: login.cookie, csrf: login.data.csrf_token })).status, 404, "another customer of the same provider cannot read it");
