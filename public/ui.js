@@ -325,6 +325,22 @@ const ICONS = {
   flag: "M5 21V4 M5 4h12l-2 4 2 4H5",
   heart: "M12 21s-7.5-4.6-9.5-9.2C1.2 8.6 3.3 5 6.8 5c2 0 3.5 1.1 5.2 3 1.7-1.9 3.2-3 5.2-3 3.5 0 5.6 3.6 4.3 6.8C19.5 16.4 12 21 12 21z",
   doc: "M7 3h8l4 4v14H7z M15 3v4h4 M10 13h6 M10 17h6",
+  // Multi-service trade icons (same 24px line style).
+  drop: "M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z",
+  appliance: "M5 3h14v18H5z M5 7h14 M12 17.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z M8 5h.01",
+  clean: "M9 3h6v4H9z M8 7h8l1 4v10H7V11z M10 14h4",
+  paint: "M4 4h13v5H4z M17 6.5h3v6h-8v3 M11 15.5h2v6h-2z",
+  hammer: "M15 4l5 5-3 3-5-5z M12 7l-9 9 3 3 9-9",
+  door: "M6 21V3h12v18 M3 21h18 M14.5 12h.01",
+  roof: "M2 13 12 5l10 8 M6 10.5 12 6l6 4.5 M5 12v8h14v-8",
+  bug: "M8 8a4 4 0 0 1 8 0 M7 10h10v5a5 5 0 0 1-10 0z M12 10v10 M3 13h4 M17 13h4 M4 19l3-2 M20 19l-3-2 M4 7l3 2 M20 7l-3 2",
+  leaf: "M5 20c0-9 6-15 15-15 0 9-6 15-15 15z M5 20l8-8",
+  camera: "M3 8l14-4 2 6-14 4z M9 13l1 4H4 M4 15v5",
+  wifi: "M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M12 19.5h.01",
+  truck: "M2 6h12v10H2z M14 9h4l3 3v4h-7 M6 19a2 2 0 100-4 2 2 0 000 4z M17 19a2 2 0 100-4 2 2 0 000 4z",
+  inspect: "M11 19a8 8 0 100-16 8 8 0 000 16z M21 21l-4.3-4.3 M8 11l2 2 4-4",
+  alert: "M12 3l10 18H2z M12 10v5 M12 18h.01",
+  chat: "M4 5h16v11H9l-5 4z M8 10h8",
 };
 export const icon = (name) => {
   const ns = "http://www.w3.org/2000/svg";

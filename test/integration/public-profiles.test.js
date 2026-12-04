@@ -73,10 +73,21 @@ test("public profiles: private draft, ownership, moderation, public/private isol
       assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).profile.status, "PUBLISHED");
       assert.deepEqual((await h.request("GET", "/api/public/providers")).data, { open: false, items: [] }, "the directory is closed until the owner switch is on");
       assert.equal((await h.request("GET", `/api/public/providers/${slugA}`)).status, 404);
+      assert.deepEqual((await h.request("GET", "/api/public/categories")).data, { open: false, items: [] }, "categories stay closed with the directory");
       await admin.query("UPDATE platform_settings SET value='true' WHERE key='public_directory_active'"); // owner switch on the isolated synthetic database
       const dir = (await h.request("GET", "/api/public/providers")).data;
       assert.equal(dir.open, true);
       assert.equal(dir.items.length, 1);
+      // public category list: active platform categories only, code and name only (a deactivated one disappears)
+      const code = `pp-cat-${Date.now()}`, off = `${code}-off`;
+      const ids = (await admin.query("INSERT INTO service_categories(code,name,active) VALUES($1,'หมวดทดสอบสาธารณะ',true),($2,'หมวดปิดแล้ว',false) RETURNING id", [code, off])).rows;
+      try {
+        const cats = (await h.request("GET", "/api/public/categories")).data;
+        assert.equal(cats.open, true);
+        assert.ok(cats.items.some((c) => c.code === code && c.name === "หมวดทดสอบสาธารณะ"));
+        assert.ok(!cats.items.some((c) => c.code === off), "inactive categories are not listed");
+        assert.ok(cats.items.every((c) => Object.keys(c).sort().join() === "code,name"), "no internal ids");
+      } finally { await admin.query("DELETE FROM service_categories WHERE id = ANY($1)", [ids.map((r) => r.id)]); }
     });
 
     await t.test("the public projection exposes only public fields: no contact, no ids, no fabricated rating, synthetic verification never shown as verified", async () => {

@@ -89,7 +89,7 @@ async function run() {
     await m.locator(".mp-card").first().waitFor();
     await m.locator('[data-group="wall-clean-1"]').waitFor();
     assert.equal(await m.locator(".mp-bottom a").count(), 5);
-    await m.getByLabel("ค้นหาผู้ให้บริการ").fill("แอร์"); await m.waitForFunction(() => document.querySelectorAll(".mp-card").length >= 2);
+    await m.getByLabel("ค้นหาบริการหรือบอกปัญหา").fill("แอร์"); await m.waitForFunction(() => document.querySelectorAll(".mp-card").length >= 2);
     await a11y(m, "marketplace home with comparison and results"); await widths(m, "marketplace home"); await shot(m, "home-results-mobile.png");
     await m.locator('[data-group="wall-clean-1"]').click();
     await m.locator(".mp-cmp-card").first().waitFor();

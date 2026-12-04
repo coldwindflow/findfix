@@ -33,6 +33,14 @@ function installPublicDirectory(app, db) {
     });
     res.json(out);
   }));
+  // Active platform service categories (code and name only) so the public Marketplace can show every configured trade, including those without a provider yet.
+  app.get("/api/public/categories", wrap(async (req, res) => {
+    await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
+    res.json(await asPublic(async (c) => {
+      if (!(await c.query("SELECT public.public_directory_open() AS o")).rows[0].o) return { open: false, items: [] };
+      return { open: true, items: (await c.query("SELECT code,name FROM service_categories WHERE active ORDER BY name")).rows };
+    }));
+  }));
   app.get("/api/public/providers/:slug", wrap(async (req, res) => {
     await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
     const d = await asPublic(async (c) => (await c.query("SELECT public.public_provider_detail($1) AS d", [String(req.params.slug).slice(0, 60)])).rows[0].d);

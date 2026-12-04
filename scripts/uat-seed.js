@@ -108,7 +108,59 @@ const gaps = [];
     await put(P.p6, P.p6.tenant.service, { mode: "BOTH", published: true, category_id: cat, headline: "ล้างแอร์ผนัง ราคาประหยัด", price_kind: "STARTING", comparison_group: g1, attributes: [attrs[0], attrs[1]] });
     await admin.query("UPDATE services SET first_min=90 WHERE tenant_id=$1", [P.p6.tenant.id]);
   });
-  await soft("storefront", () => ok("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, headline: "ล้าง ซ่อม ติดตั้งแอร์ โดยทีมช่างมืออาชีพ", description: "ร้านสังเคราะห์สำหรับการตรวจรับ (ไม่ใช่กิจการจริง)" }, o));
+  // ------------------------------------------------------------------ FINDFIX-MULTISERVICE-VISUAL-TRANSFORMATION-001: multi-service taxonomy (platform categories, configurable by
+  // the platform admin in production) and one SYNTHETIC multi-trade business, so non-aircon booking and quotation flows exist in acceptance data.
+  const cats = { ...fx.categories };
+  await step("multi-service categories", async () => {
+    for (const [code, name] of [["appliance", "ซ่อมเครื่องใช้ไฟฟ้า"], ["cleaning", "ทำความสะอาดบ้าน"], ["deep-cleaning", "ทำความสะอาดใหญ่"], ["painting", "ทาสีและตกแต่ง"],
+      ["carpentry", "เฟอร์นิเจอร์และงานไม้"], ["doors-locks", "ประตู หน้าต่าง และกุญแจ"], ["renovation", "ปรับปรุงและต่อเติมบ้าน"], ["roofing", "หลังคาและกันซึม"],
+      ["pest", "กำจัดปลวกและแมลง"], ["garden", "สวนและภูมิทัศน์"], ["security", "กล้องวงจรปิดและระบบความปลอดภัย"], ["smart-home", "อินเทอร์เน็ตและสมาร์ทโฮม"],
+      ["moving", "ขนย้ายและประกอบติดตั้ง"], ["handyman", "ช่างทั่วไป"], ["inspection", "ตรวจเช็กและวิเคราะห์ปัญหา"], ["other", "บริการบ้านอื่น ๆ"]])
+      cats[code] = (await admin.query("INSERT INTO service_categories(code,name) VALUES($1,$2) ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name RETURNING id", [`uat-${code}`, name])).rows[0].id;
+  });
+  await step("multi-trade business (synthetic)", async () => {
+    const MSLUG = "uat-baandee", MNAME = "บ้านดีมัลติเซอร์วิส";
+    const reg = await raw("POST", "/api/register", { email: "uat-baandee@example.test", password: PASSWORD, name: "เจ้าของบ้านดี (สังเคราะห์)", tenant_name: MNAME, slug: MSLUG });
+    if (reg.status !== 201) throw new Error(`register multi-trade: ${JSON.stringify(reg.data)}`);
+    const mo = sess(reg);
+    acct("Business (บ้านดีมัลติเซอร์วิส หลายประเภทงาน)", "owner", "เจ้าของบ้านดี (สังเคราะห์)", "uat-baandee@example.test", { slug: MSLUG, app: "/" });
+    await ok("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false }, mo);
+    // [name, price, first_min, category, marketplace mode, price kind, attributes] — each trade asks only its own questions and units.
+    const defs = [
+      ["ตรวจเช็กและวิเคราะห์ปัญหาในบ้าน", 50000, 60, "inspection", "INSTANT_BOOKING", "FIXED", [{ key: "symptom", label: "อาการที่พบ", kind: "TEXT", required: true }]],
+      ["ซ่อมไฟฟ้าและเปลี่ยนเบรกเกอร์", 80000, 90, "electrical", "BOTH", "STARTING", [{ key: "points", label: "จำนวนจุดที่มีปัญหา", kind: "NUMBER", required: true, unit: "จุด", min: 1, max: 20 }, { key: "note", label: "อาการ เช่น ไฟตัด ปลั๊กไม่มีไฟ", kind: "TEXT" }]],
+      ["ตรวจหาจุดรั่วและซ่อมประปา", 60000, 90, "plumbing", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "location", label: "ตำแหน่งที่พบน้ำรั่ว", kind: "SELECT", required: true, options: ["ห้องน้ำ", "ห้องครัว", "ท่อภายนอก", "ไม่ทราบตำแหน่ง"] }, { key: "note", label: "อาการเพิ่มเติม", kind: "TEXT" }]],
+      ["ซ่อมเครื่องซักผ้าและตู้เย็น", 70000, 90, "appliance", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "appliance", label: "เครื่องใช้ไฟฟ้า", kind: "SELECT", required: true, options: ["เครื่องซักผ้า", "ตู้เย็น", "อื่น ๆ"] }, { key: "brand", label: "ยี่ห้อและรุ่น (ถ้าทราบ)", kind: "TEXT" }]],
+      ["ทำความสะอาดบ้านทั่วไป", 120000, 180, "cleaning", "BOTH", "FIXED", [{ key: "size", label: "ขนาดพื้นที่", kind: "SELECT", required: true, options: ["ไม่เกิน 40 ตร.ม.", "41–80 ตร.ม.", "81–150 ตร.ม."] }]],
+      ["ประกอบและติดตั้งเฟอร์นิเจอร์", 50000, 60, "carpentry", "BOTH", "STARTING", [{ key: "pieces", label: "จำนวนชิ้น", kind: "NUMBER", required: true, unit: "ชิ้น", min: 1, max: 10 }]],
+      ["ทาสีผนังภายใน", 300000, 240, "painting", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "area", label: "พื้นที่ผนังโดยประมาณ", kind: "NUMBER", required: true, unit: "ตร.ม.", min: 1, max: 500 }, { key: "rooms", label: "จำนวนห้อง", kind: "NUMBER", unit: "ห้อง", min: 1, max: 20 }]],
+      ["ล้างแอร์ผนัง", 55000, 60, "aircon", "BOTH", "FIXED", [{ key: "unit_size", label: "ขนาดเครื่อง", kind: "SELECT", required: true, options: ["ไม่เกิน 12,000 BTU", "12,001–24,000 BTU", "มากกว่า 24,000 BTU"] }, { key: "units", label: "จำนวนเครื่อง", kind: "NUMBER", required: true, unit: "เครื่อง", min: 1, max: 10 }]],
+    ];
+    const svcs = [];
+    for (const [name, price_satang, first_min] of defs) svcs.push(await ok("POST", "/api/services", { name, price_satang, first_min, additional_min: 30 }, mo));
+    const br = (await ok("GET", "/api/branches", undefined, mo))[0] || await ok("POST", "/api/branches", { name: "สาขาหลัก", address: "Synthetic" }, mo);
+    const tech = await invite(mo, "technician", "uat-baandee-tech@example.test", "ช่างบ้านดี (สังเคราะห์)");
+    await ok("POST", "/api/technicians", { user_id: tech.user_id, branch_id: br.id, visible: true, work_start: 480, work_end: 1200, work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: svcs.map((s) => s.id) }, mo);
+    acct("Partner (ช่าง)", "technician", "ช่างบ้านดี (สังเคราะห์)", "uat-baandee-tech@example.test", { slug: MSLUG, app: "/" });
+    const cu = await invite(mo, "customer", "uat-home-customer@example.test", "คุณอรุณี (สังเคราะห์)");
+    const c = await ok("POST", "/api/customers", { user_id: cu.user_id, name: "คุณอรุณี (สังเคราะห์)", phone: "0811110009", email: "uat-home-customer@example.test" }, mo);
+    await ok("POST", "/api/sites", { name: "ทาวน์เฮาส์ บางกะปิ", address: "12 ถนนสมมติ บางกะปิ กรุงเทพฯ", customer_id: c.id }, mo);
+    acct("Customer App (ลูกค้าของร้าน)", "customer", "คุณอรุณี (สังเคราะห์)", "uat-home-customer@example.test", { slug: MSLUG, app: "/" });
+    // Marketplace participation: same path as the fixture providers (profile, capabilities, territories, moderation, manual-review verification).
+    const prof = await ok("POST", "/api/network/provider", { display_name: MNAME, description: "รับงานไฟฟ้า ประปา เครื่องใช้ไฟฟ้า ทำความสะอาด เฟอร์นิเจอร์ ทาสี และตรวจเช็กปัญหาในบ้าน (กิจการสังเคราะห์)", contact_phone: "0800000000" }, mo);
+    for (const k of ["inspection", "electrical", "plumbing", "appliance", "cleaning", "carpentry", "painting", "aircon"]) await admin.query("INSERT INTO provider_capabilities(provider_id,category_id) VALUES($1,$2)", [prof.id, cats[k]]);
+    for (const r of ["bangkok", "nonthaburi"]) await admin.query("INSERT INTO provider_territories(provider_id,region_code) VALUES($1,$2)", [prof.id, r]);
+    const setProvider = async (sql) => { await admin.query("ALTER TABLE provider_profiles DISABLE TRIGGER provider_profiles_guard"); try { await admin.query(`UPDATE provider_profiles SET ${sql} WHERE id=$1`, [prof.id]); } finally { await admin.query("ALTER TABLE provider_profiles ENABLE TRIGGER provider_profiles_guard"); } };
+    await setProvider("participation='ACTIVE'");
+    await ok("PUT", "/api/network/public-profile", { slug: MSLUG, headline: "งานบ้านหลายประเภทในทีมเดียว", about: "ทีมช่างหลายสาขางาน นัดหมายผ่านปฏิทินของร้าน (กิจการสังเคราะห์สำหรับการตรวจรับ)" }, mo);
+    await ok("POST", "/api/network/public-profile/submit", {}, mo);
+    await ok("POST", `/api/platform/moderation/profiles/${prof.id}/decide`, { decision: "APPROVE", note: "ข้อมูลครบ (synthetic)" }, fx.moderator);
+    await setProvider("verification='VERIFIED',verification_method='MANUAL_REVIEW',verified_by=gen_random_uuid(),verified_at=now()");
+    await admin.query("INSERT INTO tenant_channels(tenant_id,channel,active,reason) VALUES($1,'MARKETPLACE',true,'synthetic acceptance data') ON CONFLICT DO NOTHING", [reg.data.tenant_id]);
+    for (const [i, [, , , catKey, mode, price_kind, attributes]] of defs.entries())
+      await ok("PUT", `/api/marketplace/services/${svcs[i].id}`, { mode, published: true, category_id: cats[catKey], headline: defs[i][0], price_kind, attributes }, mo);
+  });
+  await soft("storefront", () => ok("PUT", "/api/storefront/settings",{ enabled: true, signup_enabled: true, show_prices: true, headline: "ล้าง ซ่อม ติดตั้งแอร์ โดยทีมช่างมืออาชีพ", description: "ร้านสังเคราะห์สำหรับการตรวจรับ (ไม่ใช่กิจการจริง)" }, o));
 
   // warranty policies must exist before jobs are accepted (the warranty is issued at acceptance)
   await soft("warranty policies", async () => {
