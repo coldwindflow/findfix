@@ -275,6 +275,8 @@ async function createBooking(db, ctx, b, extra = {}) {
     if (rebook_of && source !== "OWN") fail(400, "REBOOK_MUST_BE_OWN");
     if (source !== "OWN" && !(await channelActive(db, ctx, source)))
       fail(403, "CHANNEL_INACTIVE");
+    // Plan quota for every channel that creates a job (customer, staff, storefront customer, Marketplace, contract visit, Network award).
+    await require("./subscription").jobQuota(db, ctx);
     // Immutable booking snapshot: each line's labels, units, kinds and answers as configured at this moment, with the configuration hash.
     const bookingRequirements = requirementSnapshot.length
       ? { booking: source, lines: requirementSnapshot.map((l) => ({ ...l, name: q.lines[l.line].name })) }

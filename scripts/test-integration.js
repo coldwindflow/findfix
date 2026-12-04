@@ -19,9 +19,11 @@ const run = (glob) =>
       }),
   );
 // Phase 1: the shared-database suite. Phase 2: tests whose fixtures open owner switches and publish synthetic providers, so they run on a database of their own
-// (test/isolated) and cannot disturb the shared suite's assertions about an empty directory.
+// (test/isolated) and cannot disturb the shared suite's assertions about an empty directory. Phase 3: commercial catalogue tests activate platform-wide plan and
+// fee policies and the Free-plan onboarding setting, so they get a third database of their own (test/commercial).
 run("test/integration/*.test.js")
   .then(() => run("test/isolated/*.test.js"))
+  .then(() => run("test/commercial/*.test.js"))
   .catch((e) => {
     console.error(e.message);
     process.exitCode = 1;

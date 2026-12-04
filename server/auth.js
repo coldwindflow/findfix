@@ -175,6 +175,9 @@ function installAuth(app, db, route, origin) {
       "INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,'owner')",
       [t.id, u.id],
     );
+    // Fair Share Economy: a new business starts on the platform's configured Free plan (no card, no trial, no expiry). Only a governed
+    // zero-price plan can be granted this way (database guard); nothing in the request body can choose or upgrade the plan.
+    await client.query("SELECT public.start_free_plan($1)", [t.id]);
     const session = await newSession(client, res, u, t.id);
     await audit(
       client,

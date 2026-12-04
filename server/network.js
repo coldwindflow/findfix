@@ -345,7 +345,7 @@ function installNetwork(app, db, route) {
       await client.query("UPDATE engagements SET current_award_id=$2 WHERE id=$1", [e.id, a.id]);
       await client.query("UPDATE provider_quotations SET status=CASE WHEN id=$2 THEN 'SELECTED' ELSE 'NOT_SELECTED' END WHERE request_id=$1 AND status='SUBMITTED'", [request.id, q.id]);
       await client.query("UPDATE service_requests SET status='AWARDED',version=version+1 WHERE id=$1", [request.id]);
-      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: q.provider_id, payee_kind: "PROVIDER", payee_provider_id: q.provider_id, warranty_party: "PROVIDER", price_satang: q.price_satang, terms: { quotation_id: q.id, duration_min: q.duration_min }, reason: "consumer selected quotation", created_by: ctx.user_id });
+      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: q.provider_id, payee_kind: "PROVIDER", payee_provider_id: q.provider_id, warranty_party: "PROVIDER", price_satang: q.price_satang, terms: { quotation_id: q.id, duration_min: q.duration_min, fee: await require("./monetization").feeTermsAt(client, "MARKETPLACE", q.price_satang, (await client.query("SELECT public.provider_plan_code($1) AS c", [q.provider_id])).rows[0].c) }, reason: "consumer selected quotation", created_by: ctx.user_id });
       return { engagement_id: e.id, award_id: a.id, provider_id: q.provider_id, status: "AWARDED" };
     });
   });

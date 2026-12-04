@@ -9,6 +9,7 @@ const { fail, text, integer, uuid, audit } = require("./lib");
 const { signedContext } = require("./security-context");
 const { newSession, context, rateLimit } = require("./auth");
 const { runner, asEvent, requireActive, snapshot } = require("./network");
+const { feeTermsAt } = require("./monetization");
 const { availabilityFor, createBooking, idempotent } = require("./jobs");
 const { calendarLock } = require("./scheduling/core");
 
@@ -188,6 +189,8 @@ function installMarketplace(app, db, route) {
     };
     // 1) tenant side: the customer relationship, the address, the authoritative quote for the chosen slot
     let tctx = await tenantCtx();
+    // The provider's plan at the agreement point selects its commission schedule (Free 12% / Business 10% / Team 8% when configured).
+    const providerPlan = (await require("./subscription").entitlements(client, tctx)).plan?.code ?? null;
     await calendarLock(client, tctx);
     return idempotent(client, req, tctx, async () => {
     const items = [{ service_id: t.service_id, quantity: qty }];
@@ -213,7 +216,7 @@ function installMarketplace(app, db, route) {
       await client.query("UPDATE service_requests SET status='AWARDED',version=version+1 WHERE id=$1", [request.id]);
       await client.query("UPDATE engagement_awards SET status='ACCEPTED',responded_at=now(),responded_by=$2 WHERE id=$1", [a.id, ctx.user_id]);
       await client.query("UPDATE engagements SET status='ACCEPTED',version=version+1 WHERE id=$1", [e.id]);
-      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: t.provider_id, payee_kind: "PROVIDER", payee_provider_id: t.provider_id, warranty_party: "PROVIDER", price_satang: price, terms: { instant_booking: true, quote_fingerprint: av.quote_fingerprint, quantity: qty, config_hash: svc.config_hash }, reason: "consumer booked a published instant service", created_by: ctx.user_id });
+      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: t.provider_id, payee_kind: "PROVIDER", payee_provider_id: t.provider_id, warranty_party: "PROVIDER", price_satang: price, terms: { instant_booking: true, quote_fingerprint: av.quote_fingerprint, quantity: qty, config_hash: svc.config_hash, fee: await feeTermsAt(client, "MARKETPLACE", price, providerPlan) }, reason: "consumer booked a published instant service", created_by: ctx.user_id });
       return { engagement: e.id, award: a.id, correlation: e.correlation_id };
     });
     // 3) tenant side again: the job through the existing booking engine, source MARKETPLACE, under the calendar lock; any collision rolls the whole transaction back
