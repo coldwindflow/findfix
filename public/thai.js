@@ -1,3 +1,4 @@
+import { PROVINCE_NAME } from "./geo/provinces.js";
 // Thai wording for the few explanatory strings that the API returns in English (formula bases, integration states, policy notes).
 // Display only: the API contract is unchanged. Exact-match lookup, so any other text is shown as received.
 const D = new Map(Object.entries({
@@ -47,5 +48,6 @@ export const th = (s) => {
   if (s.startsWith("Not active: ")) return "ยังไม่เปิดใช้: " + (STATE[s.slice(12)] || s.slice(12));
   return s;
 };
-export const REGION_LABEL = { bangkok: "กรุงเทพมหานคร", nonthaburi: "นนทบุรี", "pathum-thani": "ปทุมธานี", "samut-prakan": "สมุทรปราการ", "chiang-mai": "เชียงใหม่", phuket: "ภูเก็ต", "khon-kaen": "ขอนแก่น", "chon-buri": "ชลบุรี" };
+// SYS-02: every province, from the national area master (keys = Marketplace region codes).
+export const REGION_LABEL = PROVINCE_NAME;
 export const JOB_STATE = { SEARCHING: "กำลังหาช่าง", ADMIN_FALLBACK: "รอจัดช่าง", CONFIRMED: "ยืนยันแล้ว", EN_ROUTE: "กำลังเดินทาง", IN_PROGRESS: "กำลังทำงาน", PAUSED: "พักงาน", COMPLETION_SUBMITTED: "รอตรวจรับ", ACCEPTED: "เสร็จสิ้น", CANCELLED: "ยกเลิก" };

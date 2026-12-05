@@ -314,7 +314,7 @@ function installBusiness(route) {
     )
       fail(400, "INVALID_COORDINATES");
     const r = await db.query(
-      "INSERT INTO sites(tenant_id,customer_id,name,address,latitude,longitude) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+      "INSERT INTO sites(tenant_id,customer_id,name,address,latitude,longitude,area_code) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",
       [
         ctx.tenant_id,
         customer,
@@ -322,6 +322,8 @@ function installBusiness(route) {
         text(req.body.address, 1000),
         latitude,
         longitude,
+        // SYS-02: the district of the location (optional); validated against the national master.
+        req.body.area_code ? (await require("./geo").area(db, req.body.area_code, "district")).code : null,
       ],
     );
     await audit(db, ctx, "site.created", r.rows[0].id);
@@ -489,7 +491,15 @@ function installBusiness(route) {
     async (db, req, ctx) =>
       (
         await db.query(
-          "SELECT id,actor_id,action,entity_id,detail,created_at FROM audit_log WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 200",
+          // SYS-02: who did it (name from the account; role only when the entry recorded it) and a readable name for the item.
+          `SELECT a.id,a.actor_id,u.name AS actor_name,a.action,a.entity_id,a.detail,a.created_at,
+             COALESCE((SELECT c.name FROM customers c WHERE c.tenant_id=a.tenant_id AND c.id=a.entity_id),
+               (SELECT d.number FROM documents d WHERE d.tenant_id=a.tenant_id AND d.id=a.entity_id),
+               (SELECT b.name FROM branches b WHERE b.tenant_id=a.tenant_id AND b.id=a.entity_id),
+               (SELECT sv.name FROM services sv WHERE sv.tenant_id=a.tenant_id AND sv.id=a.entity_id),
+               (SELECT 'งานของ '||jc.name FROM jobs j JOIN customers jc ON jc.tenant_id=j.tenant_id AND jc.id=j.customer_id WHERE j.tenant_id=a.tenant_id AND j.id=a.entity_id),
+               (SELECT m.name FROM users m JOIN memberships ms ON ms.user_id=m.id AND ms.tenant_id=a.tenant_id WHERE m.id=a.entity_id)) AS entity_label
+             FROM audit_log a LEFT JOIN users u ON u.id=a.actor_id WHERE a.tenant_id=$1 ORDER BY a.created_at DESC LIMIT 200`,
           [ctx.tenant_id],
         )
       ).rows,
@@ -517,6 +527,8 @@ function installBusiness(route) {
     for (const table of ["documents", "payments", "warranties", "migrated_history"])
       result[table] = (await db.query(`SELECT * FROM ${table} WHERE tenant_id=$1`, [ctx.tenant_id])).rows;
     result.export_note = "Tenant-scoped export: business, customers, sites, assets, services, technicians, jobs, documents, payments, warranties and migrated history. Excluded: credentials, sessions, secrets, platform data and other tenants.";
+    // SYS-02: the business profile (name, time zone, issuer identity and structured address) travels with the copy.
+    result.business_profile = { ...(await db.query("SELECT name,slug,timezone FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0], ...((await db.query("SELECT legal_name,tax_id,branch_code,address,phone,email,address_line,province_code,district_code,subdistrict_code,postcode FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || {}) };
     result.evidence_manifest = (
       await db.query(
         "SELECT id,job_id,note,checklist,photo_type,created_at FROM work_evidence WHERE tenant_id=$1",

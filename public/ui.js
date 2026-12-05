@@ -365,3 +365,19 @@ export const kpiTile = (iconText, tone, label, value, note, onclick) =>
     el("span", { class: `kpi-icon ${tone}`, "aria-hidden": true }, iconText),
     el("span", { class: "kpi-label" }, label), el("span", { class: "kpi-value" }, String(value)),
     note ? el("span", { class: "kpi-note" }, note) : null);
+// SYS-02: contextual help. A small "?" button next to a label opens a short explanation (click or keyboard; Esc or a second press
+// closes it). Text only; one popover open at a time.
+export function help(text, label = "คำอธิบาย") {
+  const id = `help-${Math.random().toString(36).slice(2, 9)}`;
+  const tip = el("span", { id, class: "help-pop", role: "note", hidden: true }, text);
+  const btn = el("button", { type: "button", class: "help-btn", "aria-expanded": "false", "aria-controls": id, "aria-label": label }, "?");
+  const close = () => { tip.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    const open = tip.hidden;
+    document.querySelectorAll(".help-pop:not([hidden])").forEach((p) => { p.hidden = true; p.previousElementSibling?.setAttribute("aria-expanded", "false"); });
+    tip.hidden = !open; btn.setAttribute("aria-expanded", String(open));
+  });
+  btn.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  return el("span", { class: "help" }, btn, tip);
+}

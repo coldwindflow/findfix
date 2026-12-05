@@ -13,6 +13,7 @@ import {
   money,
   datetime,
 } from "./ui.js";
+import { addressPicker } from "./areas.js";
 import { api, post, command } from "./api.js";
 import { head } from "./workspace.js";
 import { visual } from "./app-visuals.js";
@@ -37,10 +38,12 @@ export async function locations(ctx) {
         [
           field("ชื่อสถานที่", "name"),
           field("ที่อยู่", "address", { maxlength: 1000 }),
+          // SYS-02: district of the location (optional), from the national area list.
+          addressPicker({}, { subdistrict: false, labels: { province: "จังหวัด (ไม่บังคับ)", district: "เขต / อำเภอ (ไม่บังคับ)" } }).node,
           ...coordinateFields(),
         ],
         async (data) => {
-          await post("/sites", { ...data, ...siteCoordinates(data) });
+          await post("/sites", { ...data, ...siteCoordinates(data), area_code: data.district_code || undefined });
           d.close();
           ctx.navigate("locations");
           toast("เพิ่มสถานที่แล้ว");

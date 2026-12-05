@@ -24,6 +24,7 @@ import {
   channelLabel,
   kpiTile,
 } from "./ui.js";
+import { zoneChooser } from "./areas.js";
 import { api, post, command } from "./api.js";
 import { visual, surface } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
@@ -373,14 +374,17 @@ export async function catalog(ctx) {
   );
 }
 export async function team(ctx) {
-  const [members, techs, services, branches] = await Promise.all([
+  const [members, techs, services, branches, zones] = await Promise.all([
     api("/members"),
     api("/technicians"),
     api("/services"),
     api("/branches"),
+    // SYS-02: service areas by name for the technician zone picker (null = keep the plain field).
+    api("/service-areas").catch(() => null),
   ]);
   const canEdit = ["owner", "admin"].includes(ctx.session.role);
   const refresh = () => ctx.navigate("team");
+  let newZones = null, editZones = null;
   function invite() {
     let d;
     d = modal(
@@ -509,7 +513,7 @@ export async function team(ctx) {
             .map((s) => check(s.name, `skill_${s.id}`)),
         ),
         check("แสดงในระบบจองลูกค้า", "visible", true),
-        field("เขตบริการหลักและรอง (คั่นด้วยจุลภาค)", "service_zones", {
+        (newZones = zones ? zoneChooser(zones, []) : null)?.node || field("เขตบริการหลักและรอง (คั่นด้วยจุลภาค)", "service_zones", {
           required: false,
         }),
         check("รับงานนอกเขตได้", "allow_out_of_zone", false),
@@ -523,7 +527,7 @@ export async function team(ctx) {
         await post("/technicians", {
           user_id: data.user_id,
           employment_type: data.employment_type,
-          service_zones: data.service_zones
+          service_zones: newZones ? newZones.value() : data.service_zones
             .split(",")
             .map((v) => v.trim())
             .filter(Boolean),
@@ -557,7 +561,7 @@ export async function team(ctx) {
           ],
           t.employment_type,
         ),
-        field("เขตบริการหลักและรอง (คั่นด้วยจุลภาค)", "zones", {
+        (editZones = zones ? zoneChooser(zones, t.service_zones) : null)?.node || field("เขตบริการหลักและรอง (คั่นด้วยจุลภาค)", "zones", {
           value: t.service_zones.join(", "),
           required: false,
         }),
@@ -580,7 +584,7 @@ export async function team(ctx) {
           body: {
             version: t.version,
             employment_type: data.employment_type,
-            service_zones: data.zones
+            service_zones: editZones ? editZones.value() : data.zones
               .split(",")
               .map((z) => z.trim())
               .filter(Boolean),
@@ -669,218 +673,4 @@ export async function team(ctx) {
       kpiTile("◎", "", "สมาชิกที่ใช้งาน", members.filter((m) => m.active).length, `ทั้งหมด ${members.length} บัญชี`),
       kpiTile("◷", "", "ความจุต่อวันรวม", techs.reduce((n, x) => n + (x.max_jobs || 0), 0), "งานต่อวัน (ผลรวมของช่าง)")),
     t.node);
-}
-export async function settings(ctx) {
-  const [s, branches, audit, regions] = await Promise.all([
-    api("/settings"),
-    api("/branches"),
-    api("/audit"),
-    api("/service-regions"),
-  ]);
-  function editRegion(r = {}) {
-    const bounds = [
-      ["south", "ละติจูดใต้"],
-      ["north", "ละติจูดเหนือ"],
-      ["west", "ลองจิจูดตะวันตก"],
-      ["east", "ลองจิจูดตะวันออก"],
-    ];
-    editor(
-      "เขตบริการจากพิกัด",
-      [
-        r.version ? el("strong", {}, r.code) : field("รหัสเขต", "code"),
-        field("ลำดับเมื่อเขตซ้อนกัน (เลขน้อยก่อน)", "priority", {
-          type: "number",
-          min: 1,
-          max: 9999,
-          value: r.priority ?? 1,
-        }),
-        ...bounds.map(([k, label]) =>
-          field(label, k, { type: "number", step: "any", value: r[k] ?? "" }),
-        ),
-        check("เปิดใช้เขตนี้", "active", r.active ?? true),
-      ],
-      async (data, node) => {
-        await post("/service-regions", {
-          code: r.code ?? data.code,
-          version: r.version,
-          priority: Number(data.priority),
-          active: node.elements.active.checked,
-          ...Object.fromEntries(bounds.map(([k]) => [k, Number(data[k])])),
-        });
-        await ctx.navigate("settings");
-      },
-    );
-  }
-  const page = el(
-    "div",
-    {},
-    head(
-      "ตั้งค่ากิจการ",
-      "ข้อมูลกิจการ สาขา และประวัติการทำรายการ",
-      button("ส่งออกข้อมูล", async () => {
-        try {
-          download(`findfix-${s.slug}.json`, await api("/export"));
-          toast("ส่งออกข้อมูลแล้ว");
-        } catch (e) {
-          toast(e.message);
-        }
-      }),
-    ),
-    button("เวลาทำการและการจัดคิว",()=>ctx.navigate("hours"),"primary"),
-    el(
-      "div",
-      { class: "grid two-col" },
-      card(
-        "ข้อมูลกิจการ",
-        form(
-          [
-            field("ชื่อกิจการ", "name", { value: s.name }),
-            field("เขตเวลา", "timezone", { value: s.timezone }),
-            el(
-              "div",
-              { class: "form-grid" },
-              field("เวลาเดินทางหลังงาน (นาที)", "buffer_min", {
-                type: "number",
-                value: s.buffer_min,
-                min: 0,
-                max: 240,
-              }),
-              select(
-                "ช่วงเวลาจอง (นาที)",
-                "step_min",
-                [15, 30, 60].map((v) => ({ value: v, label: v })),
-                s.step_min,
-              ),
-            ),
-            el(
-              "p",
-              { class: "hint" },
-              `รหัสกิจการ: ${s.slug} · สถานะ: ${s.status}`,
-            ),
-          ],
-          async (data) => {
-            await api("/settings", {
-              method: "PATCH",
-              body: {
-                ...data,
-                buffer_min: Number(data.buffer_min),
-                step_min: Number(data.step_min),
-                version: s.version,
-              },
-            });
-            toast("บันทึกแล้ว");
-            ctx.navigate("settings");
-          },
-        ),
-      ),
-      el(
-        "div",
-        { class: "stack" },
-        card(
-          "เปิด / ปิดการจองลูกค้า",
-          form(
-            [
-              check("เปิดรับจองล่วงหน้า", "scheduled_enabled", s.scheduled_enabled),
-              check("เปิดรับงานด่วน", "urgent_enabled", s.urgent_enabled),
-              check(
-                "จำกัดงานด่วนตามเขตบริการของสถานที่",
-                "zone_filter",
-                s.zone_filter,
-              ),
-              check(
-                "รับจองเฉพาะวันที่ช่างลงตารางไว้",
-                "published_days_only",
-                s.published_days_only,
-              ),
-              el(
-                "p",
-                { class: "hint" },
-                "มีผลทันทีต่อคำขอใหม่ งานเดิมยังติดตามและให้บริการต่อได้",
-              ),
-            ],
-            async (data, node) => {
-              await api("/booking-controls", {
-                method: "PATCH",
-                body: {
-                  scheduled_enabled: node.elements.scheduled_enabled.checked,
-                  urgent_enabled: node.elements.urgent_enabled.checked,
-                  zone_filter: node.elements.zone_filter.checked,
-                  published_days_only:
-                    node.elements.published_days_only.checked,
-                },
-              });
-              toast("บันทึกการเปิดรับจองแล้ว");
-              ctx.navigate("settings");
-            },
-            "บันทึกการเปิดรับจอง",
-          ),
-        ),
-        card(
-          "สาขา",
-          branches.length
-            ? el(
-                "div",
-                { class: "stack" },
-                branches.map((b) =>
-                  el(
-                    "div",
-                    {},
-                    el("strong", {}, b.name),
-                    el("p", { class: "muted" }, b.address),
-                  ),
-                ),
-              )
-            : empty("ยังไม่มีสาขา", "เพิ่มสาขาเพื่อจัดกลุ่มทีมช่าง"),
-          button(
-            "＋ เพิ่มสาขา",
-            () =>
-              editor(
-                "เพิ่มสาขา",
-                [field("ชื่อสาขา", "name"), area("ที่อยู่", "address")],
-                async (data) => {
-                  await post("/branches", data);
-                  ctx.navigate("settings");
-                },
-              ),
-            "small",
-          ),
-        ),
-      ),
-    ),
-    el(
-      "div",
-      { class: "section-space" },
-      card(
-        "เขตบริการจากพิกัด",
-        el(
-          "div",
-          { class: "stack" },
-          ...regions.map((r) =>
-            button(
-              `${r.priority}. ${r.code} · ${r.active ? "เปิดใช้" : "ปิดใช้"}`,
-              () => editRegion(r),
-            ),
-          ),
-        ),
-        button("เพิ่มเขตบริการ", () => editRegion(), "small"),
-      ),
-      card(
-        "ประวัติการทำรายการล่าสุด",
-        table(
-          ["เวลา", "การทำรายการ", "รายการอ้างอิง"],
-          audit
-            .slice(0, 25)
-            .map((a) => [
-              datetime(a.created_at, ctx.session.timezone),
-              a.action,
-              a.entity_id?.slice(0, 8) || "—",
-            ]),
-        ),
-      ),
-    ),
-  );
-  return regroup(page, [
-    { id: "business", label: "ข้อมูลกิจการ", titles: ["ข้อมูลกิจการ", "สาขา"] },
-    { id: "booking", label: "การจองและพื้นที่", titles: ["เปิด / ปิดการจอง", "เขตบริการจากพิกัด"] },
-    { id: "history", label: "ประวัติการทำรายการ", titles: ["ประวัติการทำรายการ"] }], undefined, { deep: true });
 }

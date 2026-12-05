@@ -53,7 +53,9 @@ async function run() {
       page.on("console", (m) => m.type() === "error" && errors.push(vp + ": " + m.text()));
       await page.goto(origin);
       await go(page, "ตั้งค่ากิจการ");
-      await page.getByRole("button", { name: "เวลาทำการและการจัดคิว" }).click();
+      // SYS-02: hours live in the booking section of business settings.
+      await page.getByRole("tab", { name: "การรับจองและจัดคิว" }).click();
+      await page.getByRole("button", { name: "ไปที่เวลาทำการและการจัดคิว" }).click();
       await page.getByRole("heading", { name: "เวลาทำการและการจัดคิว" }).waitFor();
       if (vp === "desktop") {
         // 1. Tenant weekday hours 09:00-18:00 regular + 18:00-20:00 overtime, copied to every weekday.
@@ -142,7 +144,8 @@ async function run() {
         // 6. Policy survives reload and is rendered from the database.
         await page.reload();
         await go(page, "ตั้งค่ากิจการ");
-        await page.getByRole("button", { name: "เวลาทำการและการจัดคิว" }).click();
+        await page.getByRole("tab", { name: "การรับจองและจัดคิว" }).click();
+        await page.getByRole("button", { name: "ไปที่เวลาทำการและการจัดคิว" }).click();
         await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
         assert.equal(await page.getByLabel("เวลาปกติ เริ่ม 1").inputValue(), "09:00");
         assert.equal(await page.getByLabel("ค่าบริการนอกเวลา (บาทต่องาน)").inputValue(), "300");

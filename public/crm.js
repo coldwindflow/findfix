@@ -1,5 +1,6 @@
 // UI-001 Phase B: customer workspace (list-detail). Data: /customers, /sites, /assets, /customers/:id/history, /finance/receivables (when allowed).
 import { el, button, field, select, area, form, modal, toast, empty, money, badge, coordinateFields, siteCoordinates } from "./ui.js";
+import { addressPicker } from "./areas.js";
 import { api, post, command } from "./api.js";
 import { showJob } from "./jobs.js";
 import { head } from "./workspace.js";
@@ -59,12 +60,22 @@ export async function business(ctx) {
     }, "นำเข้า"));
   };
   const addSite = (customer) => editor("เพิ่มสถานที่", [
-    select("ลูกค้า", "customer_id", option(customers), customer?.id), field("ชื่อสถานที่", "name"), area("ที่อยู่", "address"), ...coordinateFields()],
-  async (data) => { await post("/sites", { ...data, ...siteCoordinates(data) }); refresh(); });
+    select("ลูกค้า", "customer_id", option(customers), customer?.id), field("ชื่อสถานที่", "name"), area("ที่อยู่", "address"),
+    // SYS-02: the district of the location (optional) links it to the business service areas.
+    addressPicker({}, { subdistrict: false, labels: { province: "จังหวัด (ไม่บังคับ)", district: "เขต / อำเภอ (ไม่บังคับ)" } }).node, ...coordinateFields()],
+  async (data) => { await post("/sites", { ...data, ...siteCoordinates(data), area_code: data.district_code || undefined }); refresh(); });
   const addAsset = (site) => editor("เพิ่มอุปกรณ์", [select("สถานที่", "site_id", option(sites), site?.id), field("ชื่อ / รุ่นอุปกรณ์", "name"), field("Serial", "serial", { required: false })],
     async (data) => { await post("/assets", data); refresh(); });
-  const setZone = (s) => editor("เขตบริการของสถานที่", [field("รหัสเขตบริการ", "service_zone", { value: s.service_zone || "", required: false })],
-    async (values) => { await api(`/sites/${s.id}/zone`, { method: "PATCH", body: { service_zone: values.service_zone, version: s.version } }); refresh(); });
+  // SYS-02: manual override of the location zone, chosen by area name (empty = use the district of the location automatically).
+  const setZone = async (s) => {
+    const zones = await api("/service-areas").catch(() => null);
+    const known = new Map((zones || []).map((z) => [z.id, z]));
+    const name = (z) => (z.province ? `${z.prefix || ""}${z.name} · ${z.province}` : z.name);
+    const pick = zones
+      ? select("พื้นที่ของสถานที่ (กำหนดเอง)", "service_zone", [{ value: "", label: "ใช้พื้นที่จากเขต/อำเภอของสถานที่" }, ...zones.filter((z) => z.active || z.id === s.service_zone).map((z) => ({ value: z.id, label: name(z) })), ...(s.service_zone && !known.has(s.service_zone) ? [{ value: s.service_zone, label: s.service_zone }] : [])], s.service_zone || "", false)
+      : field("รหัสเขตบริการ", "service_zone", { value: s.service_zone || "", required: false });
+    editor("เขตบริการของสถานที่", [pick], async (values) => { await api(`/sites/${s.id}/zone`, { method: "PATCH", body: { service_zone: values.service_zone, version: s.version } }); refresh(); });
+  };
 
   async function detail(c) {
     const mySites = sites.filter((s) => s.customer_id === c.id);

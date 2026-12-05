@@ -5,8 +5,8 @@ import {
   dashboard,
   catalog,
   team,
-  settings,
 } from "./workspace.js";
+import { settings } from "./settings.js";
 import { calendar } from "./scheduler.js";
 import { business } from "./crm.js";
 import { booking, locations } from "./booking.js";

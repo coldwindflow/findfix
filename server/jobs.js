@@ -32,8 +32,10 @@ async function dispatchZone(db, ctx, siteId) {
   const customer =
     ctx.role === "customer" ? (await ownCustomer(db, ctx)).id : null;
   const result = await db.query(
-    `SELECT COALESCE(s.service_zone,(SELECT r.code FROM service_regions r
-      WHERE r.tenant_id=s.tenant_id AND r.active AND s.latitude BETWEEN r.south AND r.north
+    `SELECT COALESCE(s.service_zone,
+      (SELECT r.code FROM service_regions r WHERE r.tenant_id=s.tenant_id AND r.active AND s.area_code IS NOT NULL AND r.area_code=s.area_code),
+      (SELECT r.code FROM service_regions r
+      WHERE r.tenant_id=s.tenant_id AND r.active AND r.area_code IS NULL AND s.latitude BETWEEN r.south AND r.north
         AND s.longitude BETWEEN r.west AND r.east ORDER BY r.priority LIMIT 1)) AS service_zone
       FROM sites s WHERE s.tenant_id=$1 AND s.id=$2 AND ($3::uuid IS NULL OR s.customer_id=$3)`,
     [ctx.tenant_id, uuid(siteId), customer],

@@ -47,7 +47,7 @@ export async function branchesView(ctx) {
   const editBranch = (b) => {
     let m;
     const svcBoxes = services.filter((s) => s.active).map((s) => check(s.name, "svc_" + s.id, b.service_ids.includes(s.id)));
-    const regBoxes = regions.map((r) => check(r.code, "reg_" + r.code, b.region_codes.includes(r.code)));
+    const regBoxes = regions.map((r) => check(r.label || r.code, "reg_" + r.code, b.region_codes.includes(r.code)));
     m = modal(`จัดการสาขา ${b.name}`, form([
       field("ชื่อสาขา", "name", { value: b.name }), field("ที่อยู่", "address", { value: b.address }), field("โทรศัพท์", "phone", { value: b.phone || "", required: false }), check("เปิดใช้งานสาขา", "active", b.active),
       el("h3", {}, "บริการที่สาขานี้ให้บริการ"), el("p", { class: "hint" }, "ไม่เลือกเลย = ให้บริการทุกบริการ"), ...svcBoxes,

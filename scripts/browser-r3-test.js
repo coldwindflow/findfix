@@ -188,7 +188,7 @@ async function run() {
     await screen(b, { label: "หลังการขาย", product: "business", name: "after-sales" });
     await screen(b, { label: "แพ็กเกจและบิล", product: "business", name: "subscription" });
     await screen(b, { label: "เครือข่ายผู้ให้บริการ", product: "network", name: "network" });
-    await screen(b, { label: "ตั้งค่ากิจการ", product: "business", name: "settings", expect: async (p) => { await p.getByRole("tab", { name: /ข้อมูลกิจการ/ }).waitFor(); await tab(p, "การจองและพื้นที่"); await tab(p, "ประวัติการทำรายการ"); await tab(p, "ข้อมูลกิจการ"); } });
+    await screen(b, { label: "ตั้งค่ากิจการ", product: "business", name: "settings", expect: async (p) => { await p.getByRole("tab", { name: /ข้อมูลกิจการ/ }).waitFor(); await tab(p, "การรับจองและจัดคิว"); await tab(p, "ประวัติการเปลี่ยนแปลง"); await tab(p, "ข้อมูลกิจการ"); } });
     await screen(b, { label: "งานอัตโนมัติและแจ้งเตือนงานค้าง", product: "business", name: "automation" });
 
     // ------------------------------------------------------------ Phase G: Partner and customer internal screens

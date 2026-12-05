@@ -1,0 +1,106 @@
+"use strict";
+// SYS-02: builds the national Geographic Area Master (Thailand: provinces, districts, sub-districts with postcodes) from the open
+// dataset kongvut/thai-province-data (MIT), pinned to one commit and verified by sha256. Outputs:
+//   migrations/063_geo_areas.sql       reference table + rows (DOPA codes: province 2 digits, district 4, sub-district 6)
+//   public/geo/provinces.js           province names by Marketplace region code (province slug)
+//   public/geo/th-areas.json           the same rows for the browser pickers (+ sub-district centre points for the optional,
+//                                      on-device "use my location" suggestion; coordinates never leave the device)
+// Usage: node scripts/build-geo.js <folder with province.json district.json sub_district.json LICENSE>
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+
+const SOURCE = {
+  repository: "https://github.com/kongvut/thai-province-data",
+  commit: "d1fc3577c3500c614c1c0c582b9f9a11ae835b07",
+  files: {
+    "province.json": "8696f01825cde1443f4dacb5efd4d16bd460cbc910870434a524496ef71065b0",
+    "district.json": "0682df1dd2d462f98526fde22343902eeeed7fbaff01cdd608090087412a3200",
+    "sub_district.json": "946d4db09db3b7f3026c6d050173332d71c1515f083a1a13c4a97244f140ee31",
+    LICENSE: "dd34a629e3b86890c98c54916b9aae5f1ad6d1c6e4b88f85f36282e2aa2f7c1d",
+  },
+};
+const dir = process.argv[2];
+if (!dir) throw new Error("usage: node scripts/build-geo.js <source folder>");
+const read = (f) => {
+  const buf = fs.readFileSync(path.join(dir, f));
+  const sum = crypto.createHash("sha256").update(buf).digest("hex");
+  if (sum !== SOURCE.files[f]) throw new Error(`${f}: sha256 ${sum} does not match the pinned source`);
+  return buf.toString("utf8");
+};
+const P = JSON.parse(read("province.json")), D = JSON.parse(read("district.json")), S = JSON.parse(read("sub_district.json"));
+read("LICENSE");
+
+const slug = (en) => en.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "");
+const clean = (s) => String(s).normalize("NFC").replace(/\s+/g, " ").trim();
+const live = (x) => !x.deleted_at;
+const subsByDistrict = new Map();
+for (const s of S.filter(live)) (subsByDistrict.get(s.district_id) || subsByDistrict.set(s.district_id, []).get(s.district_id)).push(s);
+// Two dataset rows are municipal administrations without sub-districts, not districts: excluded (928 official districts remain).
+const districts = D.filter(live).filter((d) => subsByDistrict.has(d.id));
+const provinceCode = new Map();
+for (const d of districts) {
+  const pc = String(Math.floor(d.id / 100)).padStart(2, "0");
+  if (provinceCode.has(d.province_id) && provinceCode.get(d.province_id) !== pc) throw new Error(`district ${d.id}: province code mismatch`);
+  provinceCode.set(d.province_id, pc);
+}
+const provinces = P.filter(live).map((p) => ({ code: provinceCode.get(p.id), th: clean(p.name.th), en: clean(p.name.en), slug: slug(p.name.en) }));
+if (provinces.some((p) => !p.code)) throw new Error("province without districts");
+const D2 = districts.map((d) => ({ code: String(d.id), province: String(Math.floor(d.id / 100)).padStart(2, "0"), th: clean(d.name.th), en: clean(d.name.en), prefix: clean(d.prefix?.th || "อำเภอ") }));
+const S2 = districts.flatMap((d) => subsByDistrict.get(d.id)).map((s) => {
+  const code = String(s.id), district = String(s.district_id);
+  if (code.slice(0, 4) !== district) throw new Error(`sub-district ${code} not under ${district}`);
+  const zip = String(s.zip_code).padStart(5, "0");
+  if (!/^[0-9]{5}$/.test(zip)) throw new Error(`sub-district ${code}: postcode ${zip}`);
+  const lat = s.lat == null ? null : Number(s.lat), lng = s.long == null ? null : Number(s.long);
+  return { code, district, th: clean(s.name.th), zip, lat: Number.isFinite(lat) ? Math.round(lat * 1e4) / 1e4 : null, lng: Number.isFinite(lng) ? Math.round(lng * 1e4) / 1e4 : null };
+});
+for (const [name, list] of [["province", provinces], ["district", D2], ["sub-district", S2]]) {
+  const codes = new Set(list.map((x) => x.code));
+  if (codes.size !== list.length) throw new Error(`duplicate ${name} code`);
+}
+if (new Set(provinces.map((p) => p.slug)).size !== provinces.length) throw new Error("duplicate province slug");
+console.log(`provinces ${provinces.length}, districts ${D2.length}, sub-districts ${S2.length}`);
+
+const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+const rows = [
+  ...provinces.map((p) => `(${q(p.code)},'province',NULL,${q(p.th)},${q(p.en)},${q(p.slug)},NULL,NULL)`),
+  ...D2.map((d) => `(${q(d.code)},'district',${q(d.province)},${q(d.th)},${q(d.en)},NULL,NULL,${q(d.prefix)})`),
+  ...S2.map((s) => `(${q(s.code)},'subdistrict',${q(s.district)},${q(s.th)},'',NULL,${q(s.zip)},NULL)`),
+];
+const sql = `-- SYS-02: national Geographic Area Master (read-only reference data, shared by every tenant).
+-- Source: ${SOURCE.repository} @ ${SOURCE.commit} (MIT License, Copyright (c) 2025 Kongvut Sangkla), generated by scripts/build-geo.js.
+-- Codes are the Thai administrative (DOPA) codes: province 2 digits, district 4, sub-district 6; each code starts with its parent's code.
+-- Province slugs equal the Marketplace region codes already in use (bangkok, nonthaburi, pathum-thani, ...).
+-- This is NOT a tenant's operational zone: businesses choose their service areas from it (service_regions.area_code).
+CREATE TABLE geo_areas (
+ code text PRIMARY KEY CHECK(code ~ '^[0-9]{2}([0-9]{2}([0-9]{2})?)?$'),
+ level text NOT NULL CHECK(level IN ('province','district','subdistrict')),
+ parent_code text REFERENCES geo_areas(code),
+ name_th text NOT NULL CHECK(length(name_th) BETWEEN 1 AND 120), name_en text NOT NULL DEFAULT '' CHECK(length(name_en)<=120),
+ slug text UNIQUE CHECK(slug IS NULL OR slug ~ '^[a-z0-9-]{2,40}$'),
+ postcode text CHECK(postcode IS NULL OR postcode ~ '^[0-9]{5}$'),
+ prefix_th text CHECK(prefix_th IS NULL OR prefix_th IN ('เขต','อำเภอ')),
+ CHECK(length(code)=CASE level WHEN 'province' THEN 2 WHEN 'district' THEN 4 ELSE 6 END),
+ CHECK((level='province')=(parent_code IS NULL) AND (parent_code IS NULL OR left(code,length(parent_code))=parent_code)),
+ CHECK((level='province')=(slug IS NOT NULL)), CHECK((level='subdistrict')=(postcode IS NOT NULL)), CHECK((level='district')=(prefix_th IS NOT NULL))
+);
+CREATE INDEX geo_areas_parent ON geo_areas(parent_code);
+INSERT INTO geo_areas(code,level,parent_code,name_th,name_en,slug,postcode,prefix_th) VALUES
+${rows.join(",\n")};
+`;
+fs.writeFileSync(path.resolve(__dirname, "../migrations/063_geo_areas.sql"), sql);
+const out = path.resolve(__dirname, "../public/geo");
+fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(path.join(out, "th-areas.json"), JSON.stringify({
+  source: `${SOURCE.repository}@${SOURCE.commit.slice(0, 7)} (MIT)`,
+  provinces: provinces.map((p) => [p.code, p.slug, p.th, p.en]),
+  districts: D2.map((d) => [d.code, d.th, d.prefix, d.en]),
+  subdistricts: S2.map((s) => [s.code, s.th, s.zip, s.lat, s.lng]),
+}));
+// Province names keyed by the Marketplace region code (province slug): small module for pages that only need labels.
+fs.writeFileSync(path.join(out, "provinces.js"), `// Generated by scripts/build-geo.js from ${SOURCE.repository}@${SOURCE.commit.slice(0, 7)} (MIT). Do not edit.
+export const PROVINCES = ${JSON.stringify(provinces.map((p) => [p.code, p.slug, p.th]))};
+export const PROVINCE_NAME = Object.fromEntries(PROVINCES.map(([, slug, th]) => [slug, th]));
+`);
+console.log("wrote migrations/063_geo_areas.sql, public/geo/th-areas.json and public/geo/provinces.js");

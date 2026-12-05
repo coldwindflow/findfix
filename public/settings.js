@@ -1,0 +1,302 @@
+// SYS-02 Business Settings R1: one page, six sections in the order the owner thinks about the shop:
+// 1 ข้อมูลกิจการ  2 พื้นที่ให้บริการ  3 การรับจองและจัดคิว  4 สาขา  5 ประวัติการเปลี่ยนแปลง  6 จัดการข้อมูล
+// Every control calls a real API; wording explains effects in shop terms (checked against the server code, see comments).
+import { el, button, field, select, check, card, toast, empty, help, roleName, datetime, download } from "./ui.js";
+import { tabs } from "./kit.js";
+import { api, post } from "./api.js";
+import { addressPicker, areaData, districtLabel, locationButton } from "./areas.js";
+import { actionLabel, CHANGE_FIELDS } from "./audit-labels.js";
+
+const SECTIONS = [
+  ["profile", "ข้อมูลกิจการ"], ["areas", "พื้นที่ให้บริการ"], ["booking", "การรับจองและจัดคิว"],
+  ["branches", "สาขา"], ["history", "ประวัติการเปลี่ยนแปลง"], ["data", "จัดการข้อมูล"],
+];
+const labelWithHelp = (text, tip) => el("span", { class: "field-label" }, text, tip ? help(tip, `คำอธิบาย: ${text}`) : null);
+const fieldH = (label, name, opts, tip) => { const f = field(label, name, opts); f.firstChild.replaceWith(labelWithHelp(label, tip)); return f; };
+const errorBox = () => el("p", { class: "error", role: "alert" });
+const busy = async (btn, work) => {
+  if (btn.disabled) return;
+  const label = btn.textContent;
+  btn.disabled = true; btn.setAttribute("aria-busy", "true"); btn.textContent = "กำลังบันทึก…";
+  try { await work(); } finally { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = label; }
+};
+
+export async function settings(ctx) {
+  const page = el("div", { class: "stack settings-page" },
+    el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "ตั้งค่ากิจการ"), el("p", { class: "muted" }, "ข้อมูลร้าน พื้นที่รับงาน การรับจอง และสาขา ในที่เดียว"))));
+  const t = tabs(SECTIONS.map(([id, label]) => ({ id, label, build: () => lazy(() => BUILD[id](ctx)) })), new URLSearchParams(location.search).get("section") || "profile");
+  page.append(t.node);
+  return page;
+}
+// A section loads its own data when opened; failures stay inside the section.
+function lazy(make) {
+  const box = el("div", { class: "stack" }, el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"));
+  Promise.resolve().then(make).then((n) => box.replaceChildren(n)).catch((e) => box.replaceChildren(card("โหลดข้อมูลไม่สำเร็จ", el("p", { role: "alert" }, e.message))));
+  return box;
+}
+
+// ---------- 1. ข้อมูลกิจการ ----------
+const TZ_TH = { "Asia/Bangkok": "กรุงเทพฯ", "Asia/Ho_Chi_Minh": "โฮจิมินห์", "Asia/Vientiane": "เวียงจันทน์", "Asia/Phnom_Penh": "พนมเปญ", "Asia/Yangon": "ย่างกุ้ง", "Asia/Kuala_Lumpur": "กัวลาลัมเปอร์", "Asia/Singapore": "สิงคโปร์", "Asia/Jakarta": "จาการ์ตา", "Asia/Manila": "มะนิลา", "Asia/Hong_Kong": "ฮ่องกง", "Asia/Shanghai": "เซี่ยงไฮ้", "Asia/Taipei": "ไทเป", "Asia/Tokyo": "โตเกียว", "Asia/Seoul": "โซล", "Asia/Kolkata": "อินเดีย", "Asia/Dubai": "ดูไบ", "Europe/London": "ลอนดอน", "Australia/Sydney": "ซิดนีย์", UTC: "เวลาสากล" };
+const offsetOf = (tz) => { try { return new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName").value.replace("GMT", "UTC").replace(/^UTC$/, "UTC+0"); } catch { return ""; } };
+const tzLabel = (tz) => `${TZ_TH[tz] || tz.split("/").pop().replace(/_/g, " ")} (${offsetOf(tz)})${TZ_TH[tz] ? "" : ` · ${tz}`}`;
+// Searchable time-zone picker: type to filter, choose from the list; the stored value is the IANA name.
+function timezonePicker(value) {
+  const all = (Intl.supportedValuesOf?.("timeZone") || Object.keys(TZ_TH)).filter((z) => z !== "UTC");
+  const ordered = ["Asia/Bangkok", ...Object.keys(TZ_TH).filter((z) => z !== "Asia/Bangkok" && all.includes(z)), ...all.filter((z) => !TZ_TH[z])];
+  if (value && !ordered.includes(value)) ordered.unshift(value);
+  const search = el("input", { type: "search", placeholder: "พิมพ์เพื่อค้นหา เช่น กรุงเทพ, Tokyo", "aria-label": "ค้นหาเขตเวลา" });
+  const sel = el("select", { name: "timezone", "aria-label": "เขตเวลา" });
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const list = ordered.filter((z) => !q || tzLabel(z).toLowerCase().includes(q) || z.toLowerCase().includes(q));
+    const keep = sel.value || value;
+    sel.replaceChildren(...list.slice(0, 200).map((z) => el("option", { value: z, ...(z === keep ? { selected: true } : {}) }, tzLabel(z))));
+  };
+  search.addEventListener("input", draw);
+  draw();
+  return { node: el("div", { class: "field tz-picker" }, labelWithHelp("เขตเวลา", "ใช้คำนวณเวลานัดหมาย ตารางงาน และเวลาในเอกสาร ร้านในประเทศไทยใช้ กรุงเทพฯ (UTC+7) เปลี่ยนได้เฉพาะก่อนมีงานในระบบ"), search, sel), get: () => sel.value };
+}
+async function profileSection(ctx) {
+  const p = await api("/business-profile");
+  const err = errorBox();
+  const tz = timezonePicker(p.timezone);
+  const addr = addressPicker(p, { subdistrict: true });
+  const isBranch = p.branch_code !== "00000";
+  const office = el("fieldset", { class: "field radio-row" }, el("legend", {}, labelWithHelp("สถานะสำนักงาน (สำหรับเอกสาร)", "ใช้แสดงบนใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จ ส่วนใหญ่เลือก สำนักงานใหญ่ ถ้าจดทะเบียนเป็นสาขาให้ใส่เลขที่สาขา 5 หลัก")),
+    el("label", { class: "check" }, el("input", { type: "radio", name: "office", value: "hq", ...(isBranch ? {} : { checked: true }) }), "สำนักงานใหญ่"),
+    el("label", { class: "check" }, el("input", { type: "radio", name: "office", value: "branch", ...(isBranch ? { checked: true } : {}) }), "สาขา"),
+    field("เลขที่สาขา", "branch_code", { value: isBranch ? p.branch_code : "", required: false, inputmode: "numeric", maxlength: 5, placeholder: "00001" }));
+  // The branch number is asked only when "สาขา" is chosen.
+  const syncOffice = () => { const b = office.querySelector("[name=branch_code]").closest(".field"); b.hidden = office.querySelector("[name=office]:checked")?.value !== "branch"; };
+  office.addEventListener("change", syncOffice); syncOffice();
+  const logo = el("div", { class: "logo-row" },
+    el("div", { class: "logo-box" }, p.has_logo ? el("img", { src: "/api/branding/logo", alt: "โลโก้กิจการ" }) : el("span", { class: "muted" }, "ยังไม่มีโลโก้")),
+    p.can_upload_logo
+      ? button(p.has_logo ? "เปลี่ยนโลโก้" : "อัปโหลดโลโก้", () => ctx.navigate("storefront"), "small")
+      : el("p", { class: "hint" }, "ใส่โลโก้ได้ในแพ็กเกจ Business ขึ้นไป ", el("a", { href: "#", onclick: (e) => { e.preventDefault(); ctx.navigate("subscription"); } }, "ดูแพ็กเกจ")));
+  const pub = el("fieldset", { class: "field" }, el("legend", {}, labelWithHelp("แสดงบนหน้าร้านออนไลน์ (สาธารณะ)", "เลือกเฉพาะข้อมูลที่ต้องการให้ลูกค้าเห็นบนหน้าร้าน ข้อมูลที่ไม่ได้เลือกใช้ภายในร้านและในเอกสารเท่านั้น")),
+    check("เบอร์โทรศัพท์", "pub_phone", p.public.phone), check("อีเมล", "pub_email", p.public.email), check("ที่อยู่", "pub_address", p.public.address));
+  const save = el("button", { type: "submit", class: "btn primary" }, "บันทึกข้อมูลกิจการ");
+  const form = el("form", { class: "form", novalidate: true },
+    el("p", { class: "hint" }, "ข้อมูลนี้เป็นค่าเริ่มต้นของใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จที่ออกใหม่ เอกสารที่ออกไปแล้วจะไม่เปลี่ยนตาม"),
+    field("ชื่อกิจการ", "name", { value: p.name, maxlength: 200 }),
+    el("div", { class: "field" }, el("span", { class: "field-label" }, "โลโก้กิจการ"), logo),
+    fieldH("ชื่อบุคคลหรือบริษัทสำหรับออกเอกสาร (ถ้ามี)", "legal_name", { value: p.legal_name, required: false, maxlength: 200, placeholder: "เช่น บริษัท ตัวอย่าง จำกัด" }, "ชื่อที่จะพิมพ์บนเอกสาร ถ้าเว้นว่าง ระบบใช้ชื่อกิจการแทน"),
+    office,
+    fieldH("เลขประจำตัวผู้เสียภาษี (ถ้ามี)", "tax_id", { value: p.tax_id, required: false, inputmode: "numeric", maxlength: 17, placeholder: "13 หลัก" }, "ใส่เมื่อต้องการให้เลขนี้ปรากฏบนเอกสาร การกรอกเลขนี้ไม่ได้เปิดการออกใบกำกับภาษีโดยอัตโนมัติ"),
+    field("ที่อยู่ (บ้านเลขที่ อาคาร ซอย ถนน)", "address_line", { value: p.address_line, required: false, maxlength: 300 }),
+    addr.node,
+    el("div", { class: "form-grid" }, field("เบอร์โทรศัพท์", "phone", { value: p.phone, required: false, type: "tel", maxlength: 50 }), field("อีเมล", "email", { value: p.email, required: false, type: "email", maxlength: 200 })),
+    pub, tz.node, err, save);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    err.textContent = "";
+    const v = Object.fromEntries(new FormData(form));
+    if (!v.name.trim()) { err.textContent = "กรุณากรอกชื่อกิจการ"; form.elements.name.focus(); return; }
+    const branch = v.office === "branch" ? String(v.branch_code || "").trim() : "00000";
+    if (v.office === "branch" && (!/^[0-9]{5}$/.test(branch) || branch === "00000")) { err.textContent = "กรุณาใส่เลขที่สาขา 5 หลัก เช่น 00001"; form.elements.branch_code.focus(); return; }
+    busy(save, async () => {
+      try {
+        const saved = await api("/business-profile", { method: "PUT", body: {
+          version: p.version, name: v.name.trim(), timezone: tz.get(), legal_name: v.legal_name, branch_code: branch, tax_id: v.tax_id, address_line: v.address_line,
+          ...addr.value(), phone: v.phone, email: v.email, public: { phone: form.elements.pub_phone.checked, email: form.elements.pub_email.checked, address: form.elements.pub_address.checked },
+        } });
+        Object.assign(p, saved);
+        toast("บันทึกข้อมูลกิจการแล้ว");
+        document.querySelector(".tenant-name") && (document.querySelector(".tenant-name").textContent = saved.name);
+      } catch (e2) { err.textContent = e2.message; }
+    });
+  });
+  return card("ข้อมูลกิจการ", form);
+}
+
+// ---------- 2. พื้นที่ให้บริการ ----------
+const SOURCE_TEXT = { business_address: "จากที่อยู่กิจการ", business_address_text: "จากข้อความที่อยู่กิจการ", branch_address_text: "จากที่อยู่สาขา", location: "ใกล้ตำแหน่งปัจจุบัน (โดยประมาณ)" };
+async function areasSection(ctx) {
+  const [areas, suggestions, provider] = await Promise.all([api("/service-areas"), api("/service-areas/suggestions"), api("/network/provider").catch(() => null)]);
+  await areaData();
+  let rows = areas;
+  const root = el("div", { class: "stack" });
+  const err = errorBox();
+  const saveAll = async (next) => {
+    err.textContent = "";
+    try { rows = await api("/service-areas", { method: "PUT", body: { areas: next.filter((r) => r.area_code).map((r) => ({ area_code: r.area_code, active: r.active })) } }); draw(); toast("บันทึกพื้นที่ให้บริการแล้ว"); }
+    catch (e) { err.textContent = e.message; }
+  };
+  const add = (code) => { if (rows.some((r) => r.area_code === code && r.active)) return toast("มีพื้นที่นี้แล้ว"); saveAll([...rows.filter((r) => r.area_code !== code), { area_code: code, active: true }]); };
+  const suggestBox = el("div", { class: "stack" });
+  const showSuggestions = (list) => {
+    const fresh = list.filter((s) => !rows.some((r) => r.area_code === s.code && r.active));
+    suggestBox.replaceChildren(...(fresh.length ? [el("strong", {}, "พื้นที่แนะนำ (กดยืนยันเพื่อเพิ่ม)"), ...fresh.map((s) => el("div", { class: "suggest-row", "data-suggest": s.code },
+      el("div", {}, el("strong", {}, `${districtLabel({ prefix: s.prefix, th: s.name })} · ${s.province}`),
+        el("div", { class: "hint" }, `${SOURCE_TEXT[s.source] || ""}${s.branch ? ` (${s.branch})` : ""}${s.km !== undefined ? ` · ห่างประมาณ ${s.km} กม.` : ""}`),
+        s.ambiguous ? el("div", { class: "warn-text" }, "ชื่อนี้พบได้หลายพื้นที่ ตรวจสอบจังหวัดให้ถูกต้องก่อนเพิ่ม") : null),
+      button("เพิ่มพื้นที่นี้", () => add(s.code), "small")))] : []));
+  };
+  const manual = addressPicker({}, { subdistrict: false, labels: { district: "เขต / อำเภอที่รับงาน" } });
+  const addBtn = button("เพิ่มพื้นที่", () => { const v = manual.value(); if (!v.district_code) { err.textContent = "กรุณาเลือกจังหวัดและเขต/อำเภอ"; return; } add(v.district_code); }, "primary");
+  const list = el("div", { class: "stack" });
+  const market = el("div");
+  function draw() {
+    const area = rows.filter((r) => r.area_code), coords = rows.filter((r) => r.coordinate_zone);
+    const byProvince = new Map();
+    for (const r of area) (byProvince.get(r.province) || byProvince.set(r.province, []).get(r.province)).push(r);
+    // DOM replaceChildren() prints null as text: pass only nodes.
+    list.replaceChildren(...[area.length ? el("div", { class: "stack" }, ...[...byProvince].map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov),
+      ...items.map((r) => {
+        const sw = el("input", { type: "checkbox", checked: r.active, "aria-label": `เปิดรับงานใน${districtLabel({ prefix: r.prefix, th: r.name })}` });
+        sw.addEventListener("change", () => saveAll(rows.map((x) => (x.id === r.id ? { ...x, active: sw.checked } : x))));
+        return el("label", { class: `area-row${r.active ? "" : " is-off"}`, "data-area": r.area_code }, el("span", {}, districtLabel({ prefix: r.prefix, th: r.name })), el("span", { class: "switch" }, sw, el("span", {}, r.active ? "เปิดรับงาน" : "ปิดอยู่")));
+      })))) : empty("ยังไม่ได้เลือกพื้นที่ให้บริการ", "เพิ่มจากพื้นที่แนะนำ หรือเลือกจังหวัดและเขต/อำเภอด้านบน"),
+      coords.length ? el("details", { class: "advanced" }, el("summary", {}, `พื้นที่แบบพิกัดที่ตั้งไว้เดิม (${coords.length})`),
+        el("p", { class: "hint" }, "ตั้งค่าไว้ก่อนมีการเลือกตามเขต/อำเภอ ยังใช้งานได้ตามเดิม"),
+        ...coords.map((r) => el("div", { class: "area-row" }, el("span", {}, r.name), el("span", { class: "muted" }, r.active ? "เปิดใช้" : "ปิดใช้")))) : null].filter(Boolean));
+    // Marketplace finds providers by PROVINCE (same national master): offer to align the provider profile, never silently.
+    if (provider?.id) {
+      const wanted = [...new Set(area.filter((r) => r.active).map((r) => r.province_slug))].sort();
+      const current = [...(provider.territories || [])].sort();
+      const same = wanted.length && wanted.join() === current.join();
+      market.replaceChildren(el("div", { class: "market-link" }, el("strong", {}, "พื้นที่ใน Marketplace (ระดับจังหวัด)"),
+        el("p", { class: "hint" }, current.length ? `ตอนนี้: ${current.map((c) => provinceName(c)).join(", ")}` : "ยังไม่ได้ตั้งพื้นที่ใน Marketplace"),
+        wanted.length && !same ? button(`ใช้จังหวัดจากพื้นที่ให้บริการ (${wanted.map(provinceName).join(", ")})`, async () => {
+          try { await api("/network/provider/territories", { method: "PUT", body: { regions: wanted } }); provider.territories = wanted; draw(); toast("อัปเดตพื้นที่ใน Marketplace แล้ว"); } catch (e) { err.textContent = e.message; }
+        }, "small") : same ? el("p", { class: "hint ok-text" }, "ตรงกับพื้นที่ให้บริการแล้ว") : null));
+    }
+    showSuggestions(currentSuggestions);
+  }
+  let currentSuggestions = suggestions;
+  const provinces = new Map((await areaData()).provinces.map((p) => [p.slug, p.th]));
+  const provinceName = (slug) => provinces.get(slug) || slug;
+  const locate = locationButton((near) => { currentSuggestions = [...near.map((n) => ({ code: n.district.code, name: n.district.th, prefix: n.district.prefix, province: n.province.th, source: "location", km: n.km, ambiguous: false })), ...suggestions]; showSuggestions(currentSuggestions); });
+  root.append(card("พื้นที่ให้บริการ", el("div", { class: "stack" },
+    el("p", { class: "hint" }, "เลือกเขต/อำเภอที่ร้านรับงาน ", help("ใช้จ่ายงานด่วนให้ช่างที่ดูแลพื้นที่ (เมื่อเปิด \"จำกัดงานด่วนตามพื้นที่\") ใช้กำหนดพื้นที่ของช่างและสาขา และใช้ตั้งพื้นที่ใน Marketplace ระดับจังหวัด ปิดพื้นที่ได้โดยไม่กระทบงานที่ยืนยันแล้ว", "คำอธิบาย: พื้นที่ให้บริการ")),
+    suggestBox, locate,
+    el("div", { class: "area-manual" }, el("strong", {}, "เลือกพื้นที่ด้วยตนเอง"), manual.node, addBtn),
+    err, list, market)));
+  draw();
+  return root;
+}
+
+// ---------- 3. การรับจองและจัดคิว ----------
+// Effects verified in the server: scheduled/urgent switches apply to CUSTOMER bookings only (jobs.js availabilityFor/createBooking);
+// the storefront and Marketplace instant booking use the customer path in scheduled mode; zone_filter applies to urgent work from every
+// channel (scheduling/core.js); published_days_only applies to every channel (scheduling/policy.js). Staff-created work is not closed.
+const CHANNEL = {
+  scheduled_enabled: ["หน้าร้านออนไลน์", "แอปลูกค้า", "Marketplace (จองทันที)"],
+  urgent_enabled: ["แอปลูกค้า (งานด่วน)"],
+  zone_filter: ["งานด่วนทุกช่องทาง รวมงานที่เจ้าหน้าที่สร้าง"],
+  published_days_only: ["ทุกช่องทาง ทั้งงานล่วงหน้าและงานด่วน"],
+};
+const SWITCHES = [
+  ["scheduled_enabled", "เปิดรับจองล่วงหน้า", "ลูกค้าเลือกวันและเวลานัดเองล่วงหน้า ถ้าปิด ลูกค้าจองเองไม่ได้ แต่เจ้าหน้าที่ยังสร้างงานให้ลูกค้าได้"],
+  ["urgent_enabled", "เปิดรับงานด่วน", "ลูกค้าขอช่างให้ไปโดยเร็วที่สุดผ่านแอปลูกค้า หน้าร้านและ Marketplace รับเฉพาะงานล่วงหน้าอยู่แล้ว"],
+  ["zone_filter", "จำกัดงานด่วนตามพื้นที่ให้บริการ", "งานด่วนจะเสนอให้เฉพาะช่างที่ดูแลพื้นที่ของสถานที่ลูกค้า (หรือช่างที่อนุญาตให้รับงานนอกพื้นที่) ถ้าสถานที่ยังไม่ได้ระบุพื้นที่ จะยังไม่มีช่างสำหรับงานด่วน"],
+  ["published_days_only", "รับจองเฉพาะวันที่ช่างลงตารางไว้", "ช่างจะว่างเฉพาะวันที่มีตารางทำงานรายวัน หรือวันที่กำหนดไว้ในเวลาทำการ วันอื่นจะไม่มีเวลาให้จอง"],
+];
+async function bookingSection(ctx) {
+  const s = await api("/settings");
+  const err1 = errorBox(), err2 = errorBox();
+  const save1 = el("button", { type: "submit", class: "btn primary" }, "บันทึกการจัดคิว");
+  const queue = el("form", { class: "form", novalidate: true },
+    el("div", { class: "form-grid" },
+      el("label", { class: "field" }, labelWithHelp("ช่วงเวลาเริ่มงานที่ให้เลือก", `ลูกค้าเลือกเวลาเริ่มงานได้ทุก ๆ ช่วงนี้ เช่น 30 นาที = 09:00, 09:30, 10:00 ไม่ได้หมายความว่างานทุกงานใช้เวลา 30 นาที ระยะเวลางานมาจากบริการที่เลือก`),
+        select("", "step_min", [15, 30, 60].map((v) => ({ value: v, label: `ทุก ${v} นาที` })), s.step_min).querySelector("select")),
+      el("label", { class: "field" }, labelWithHelp("เวลาเดินทางหลังงาน (นาที)", "เวลาที่ระบบเผื่อไว้หลังจบงาน ก่อนให้ช่างคนเดิมรับงานถัดไป เช่น เก็บของและเดินทาง ใช้กับงานที่จองใหม่ งานที่จองไว้แล้วใช้ค่าเดิม"),
+        el("input", { name: "buffer_min", type: "number", min: 0, max: 240, value: s.buffer_min, inputmode: "numeric" }))),
+    err1, save1);
+  queue.addEventListener("submit", (e) => {
+    e.preventDefault(); err1.textContent = "";
+    const buffer = Number(queue.elements.buffer_min.value);
+    if (!Number.isInteger(buffer) || buffer < 0 || buffer > 240) { err1.textContent = "เวลาเดินทางต้องเป็น 0–240 นาที"; return; }
+    busy(save1, async () => {
+      try { const r = await api("/settings", { method: "PATCH", body: { name: s.name, timezone: s.timezone, buffer_min: buffer, step_min: Number(queue.elements.step_min.value), version: s.version } }); s.version = r.version; toast("บันทึกการจัดคิวแล้ว"); }
+      catch (e2) { err1.textContent = e2.message; }
+    });
+  });
+  const save2 = el("button", { type: "submit", class: "btn primary" }, "บันทึกการเปิดรับจอง");
+  const controls = el("form", { class: "form switches", novalidate: true },
+    ...SWITCHES.map(([key, label, tip]) => el("div", { class: "switch-row", "data-setting": key },
+      el("label", { class: "check" }, el("input", { type: "checkbox", name: key, checked: s[key] }), el("span", {}, label), help(tip, `คำอธิบาย: ${label}`)),
+      el("p", { class: "hint" }, `มีผลกับ: ${CHANNEL[key].join(" · ")}`))),
+    el("p", { class: "hint" }, "มีผลทันทีกับคำขอใหม่ งานที่ยืนยันแล้วยังอยู่และให้บริการต่อได้ตามเดิม"), err2, save2);
+  controls.addEventListener("submit", (e) => {
+    e.preventDefault(); err2.textContent = "";
+    busy(save2, async () => {
+      try { await api("/booking-controls", { method: "PATCH", body: Object.fromEntries(SWITCHES.map(([k]) => [k, controls.elements[k].checked])) }); toast("บันทึกการเปิดรับจองแล้ว"); }
+      catch (e2) { err2.textContent = e2.message; }
+    });
+  });
+  return el("div", { class: "stack" },
+    card("การจัดคิว", queue),
+    card("เปิด / ปิดการรับจอง", controls),
+    card("เวลาทำการของร้านและช่าง", el("div", { class: "stack" }, el("p", { class: "hint" }, "กำหนดวันและเวลาทำงาน วันหยุด ล่วงเวลา และตรวจคิวก่อนบันทึก"), button("ไปที่เวลาทำการและการจัดคิว", () => ctx.navigate("hours"), "primary"))));
+}
+
+// ---------- 4. สาขา ----------
+async function branchesSection(ctx) {
+  const [branches, subscription] = await Promise.all([api("/branches"), api("/subscription").catch(() => null)]);
+  const limit = Number.isInteger(subscription?.limits?.max_branches) ? subscription.limits.max_branches : null;
+  const used = subscription?.usage?.branches ?? branches.length;
+  const full = limit !== null && used >= limit;
+  const err = errorBox();
+  const save = el("button", { type: "submit", class: "btn primary", ...(full ? { disabled: true } : {}) }, "เพิ่มสาขา");
+  const form = el("form", { class: "form", novalidate: true },
+    fieldH("ชื่อสาขา (จำเป็น)", "name", { maxlength: 200 }, "ใช้แยกทีมช่าง บริการ และงานของแต่ละสาขา"),
+    fieldH("ที่อยู่สาขา (จำเป็น)", "address", { maxlength: 1000 }, "แสดงในรายการสาขา และช่วยแนะนำพื้นที่ให้บริการ ข้อมูลบนเอกสาร (สำนักงานใหญ่/สาขา) ใช้จากข้อมูลกิจการ"),
+    err, save);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault(); err.textContent = "";
+    const v = Object.fromEntries(new FormData(form));
+    if (!v.name.trim() || !v.address.trim()) { err.textContent = "กรุณากรอกชื่อและที่อยู่สาขา"; return; }
+    busy(save, async () => { try { await post("/branches", { name: v.name.trim(), address: v.address.trim() }); toast("เพิ่มสาขาแล้ว"); ctx.navigate("settings"); } catch (e2) { err.textContent = e2.message; } });
+  });
+  return el("div", { class: "stack" },
+    card("สาขา", el("div", { class: "stack" },
+      limit !== null ? el("p", { class: `hint${full ? " warn-text" : ""}` }, `ใช้แล้ว ${used} จาก ${limit} สาขาตามแพ็กเกจ${full ? " — อัปเกรดแพ็กเกจเพื่อเพิ่มสาขา" : ""}`) : null,
+      branches.length ? el("ul", { class: "plain-list stack" }, branches.map((b) => el("li", {}, el("strong", {}, b.name), el("div", { class: "muted" }, b.address)))) : empty("ยังไม่มีสาขา", "ร้านที่มีที่เดียวไม่ต้องเพิ่มสาขา"),
+      button("จัดการช่าง บริการ และพื้นที่ของแต่ละสาขา", () => ctx.navigate("branches"), "small"))),
+    card("เพิ่มสาขา", form));
+}
+
+// ---------- 5. ประวัติการเปลี่ยนแปลง ----------
+async function historySection(ctx) {
+  const rows = await api("/audit");
+  let shown = 25;
+  const list = el("ol", { class: "audit-list" });
+  const more = button("แสดงเพิ่ม", () => { shown += 25; draw(); }, "small");
+  const value = (v) => (v === true ? "เปิด" : v === false ? "ปิด" : v === "" || v === null || v === undefined ? "(ว่าง)" : String(v));
+  function draw() {
+    list.replaceChildren(...rows.slice(0, shown).map((a) => {
+      const role = a.detail?.actor_role ? roleName[a.detail.actor_role] || a.detail.actor_role : null;
+      const changes = a.detail?.changes && typeof a.detail.changes === "object" ? Object.entries(a.detail.changes).filter(([k]) => CHANGE_FIELDS[k]) : [];
+      const listed = ["added", "enabled", "disabled"].filter((k) => Array.isArray(a.detail?.[k]) && a.detail[k].length && a.action === "service_area.updated");
+      return el("li", { class: "audit-item" },
+        el("div", { class: "audit-top" }, el("strong", {}, actionLabel(a.action)), el("time", { datetime: a.created_at }, datetime(a.created_at, ctx.session.timezone))),
+        el("div", { class: "hint" }, `โดย ${a.actor_name || "ผู้ใช้ระบบ"}${role ? ` (${role})` : ""}${a.entity_label ? ` · ${a.entity_label}` : ""}`),
+        changes.length ? el("ul", { class: "audit-changes" }, changes.map(([k, v]) => el("li", {}, Array.isArray(v) ? `${CHANGE_FIELDS[k]}: ${value(v[0])} → ${value(v[1])}` : `${CHANGE_FIELDS[k]}: มีการเปลี่ยนแปลง`))) : null,
+        listed.length ? el("ul", { class: "audit-changes" }, listed.map((k) => el("li", {}, `${{ added: "เพิ่ม", enabled: "เปิด", disabled: "ปิด" }[k]}: ${a.detail[k].join(", ")}`))) : null);
+    }));
+    more.hidden = rows.length <= shown;
+  }
+  draw();
+  return card("ประวัติการเปลี่ยนแปลง", rows.length ? el("div", { class: "stack" },
+    el("p", { class: "hint" }, "รายการล่าสุด 200 รายการ บทบาทของผู้ทำรายการแสดงเฉพาะรายการที่บันทึกบทบาทไว้"), list, more) : empty("ยังไม่มีประวัติ", ""));
+}
+
+// ---------- 6. จัดการข้อมูล ----------
+async function dataSection(ctx) {
+  const err = errorBox();
+  const btn = button("ดาวน์โหลดสำเนาข้อมูลกิจการ", () => busy(btn, async () => {
+    err.textContent = "";
+    try { const data = await api("/export"); download(`findfix-${ctx.session.slug}-${new Date().toISOString().slice(0, 10)}.json`, data); toast("ดาวน์โหลดสำเนาแล้ว"); } catch (e) { err.textContent = e.message; }
+  }), "primary");
+  return card("จัดการข้อมูล", el("div", { class: "stack" },
+    el("p", {}, "ดาวน์โหลดสำเนาข้อมูลของกิจการนี้ลงอุปกรณ์ของคุณเป็นไฟล์ JSON เพื่อเก็บไว้เป็นสำเนา หรือนำไปใช้ต่อกับโปรแกรมที่อ่านไฟล์ JSON ได้"),
+    el("ul", { class: "plain-list hint" },
+      el("li", {}, "มีข้อมูลกิจการ ลูกค้า สถานที่ บริการ ช่าง งาน เอกสาร การชำระเงิน การรับประกัน และพื้นที่ให้บริการของกิจการนี้เท่านั้น"),
+      el("li", {}, "ไม่มีรหัสผ่าน ข้อมูลการเข้าใช้งาน หรือข้อมูลของกิจการอื่น"),
+      el("li", {}, "ไฟล์นี้เป็นสำเนาสำหรับเก็บรักษา ยังไม่มีขั้นตอนนำไฟล์กลับเข้าระบบเพื่อกู้คืนข้อมูล")),
+    el("p", { class: "hint" }, "ดาวน์โหลดได้เฉพาะเจ้าของกิจการและผู้ดูแล ทุกครั้งที่ดาวน์โหลดจะถูกบันทึกในประวัติการเปลี่ยนแปลง"),
+    err, btn));
+}
+const BUILD = { profile: profileSection, areas: areasSection, booking: bookingSection, branches: branchesSection, history: historySection, data: dataSection };

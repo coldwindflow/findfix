@@ -53,7 +53,7 @@ function canonical(value) {
 async function audit(db, ctx, action, entityId, detail = {}) {
   await db.query(
     "INSERT INTO audit_log(tenant_id,actor_id,action,entity_id,detail) VALUES($1,$2,$3,$4,$5)",
-    [ctx.tenant_id, ctx.user_id, action, entityId, detail],
+    [ctx.tenant_id, ctx.user_id, action, entityId, ctx.role && !(detail && detail.actor_role) ? { ...(detail || {}), actor_role: ctx.role } : detail],
   );
   await db.query(
     "INSERT INTO outbox(tenant_id,event_type,entity_id) VALUES($1,$2,$3)",

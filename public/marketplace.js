@@ -2,6 +2,7 @@
 // Built only on existing APIs: /api/public/providers (approved public projection), /api/consumer/* (network session), the award flow on the provider side.
 // Nothing here is invented: no rating without published reviews, no "verified" without manual review, no price list (prices come from quotations), no live availability
 // (a provider schedules the awarded job in its own calendar). The directory and requests stay closed until the platform opens the network.
+import { PROVINCE_NAME } from "./geo/provinces.js";
 import { el, button, toast, icon, money, empty } from "./ui.js";
 import { visual, visualHero, categoryTile } from "./app-visuals.js";
 import { taxonomyOf, relatedKeys, rankOf, NEAR, PROBLEMS, hazardOf, hazardText } from "./service-taxonomy.js";
@@ -18,7 +19,8 @@ const messages = {
   ATTRIBUTES_CHANGED: "ร้านเปลี่ยนรายละเอียดของบริการนี้แล้ว กรุณาโหลดหน้าใหม่แล้วกรอกอีกครั้ง", INSTANT_NOT_AVAILABLE: "บริการนี้ไม่เปิดให้จองทันที กรุณาขอใบเสนอราคา", QUANTITY_MISMATCH: "จำนวนไม่ตรงกับที่กรอก กรุณาเลือกเวลาอีกครั้ง",
   REVIEW_NOT_ELIGIBLE:"รีวิวได้เมื่อผู้ให้บริการทำงานเสร็จสิ้นแล้วเท่านั้น", INVALID_REQUEST_MODE: "รูปแบบคำขอไม่ถูกต้อง", CATEGORY_REQUIRED: "กรุณาเลือกหมวดบริการ",
 };
-const regionLabel = { bangkok: "กรุงเทพมหานคร", nonthaburi: "นนทบุรี", "pathum-thani": "ปทุมธานี", "samut-prakan": "สมุทรปราการ", "chiang-mai": "เชียงใหม่", phuket: "ภูเก็ต", "khon-kaen": "ขอนแก่น", "chon-buri": "ชลบุรี" };
+// SYS-02: province names from the national area master (the Marketplace region code is the province slug).
+const regionLabel = PROVINCE_NAME;
 const region = (c) => regionLabel[c] || c;
 const engagementStatus = { AWARDED: "รอผู้ให้บริการตอบรับ", ACCEPTED: "ผู้ให้บริการตอบรับแล้ว", SCHEDULED: "ผู้ให้บริการนัดหมายแล้ว", IN_PROGRESS: "กำลังให้บริการ", COMPLETED: "งานเสร็จสิ้น", CANCELLED: "ยกเลิก", REPLACEMENT_PENDING: "กำลังหาผู้ให้บริการทดแทน" };
 const requestStatus = { OPEN: "เปิดรับใบเสนอราคา", AWARDED: "เลือกผู้ให้บริการแล้ว", CANCELLED: "ยกเลิก", EXPIRED: "หมดอายุ" };

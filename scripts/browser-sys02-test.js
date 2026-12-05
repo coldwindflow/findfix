@@ -1,0 +1,173 @@
+"use strict";
+// SYS-02 Business Settings in a real browser, desktop and phone: six sections, profile saved and reloaded, contextual help, service
+// areas chosen manually and from the (on-device) location suggestion with permission granted or denied, booking settings wording,
+// branches with guidance, readable history, data download; a dispatcher has no settings menu. Screenshots: FF_EVIDENCE_DIR.
+// Run: node --env-file=.env scripts/browser-sys02-test.js
+const path = require("node:path");
+const fs = require("node:fs");
+const crypto = require("node:crypto");
+const ROOT = path.resolve(__dirname, "..");
+const { chromium } = require(path.join(ROOT, "node_modules/@playwright/test"));
+const { config } = require(path.join(ROOT, "server/config"));
+const { database } = require(path.join(ROOT, "server/db"));
+const { createApp } = require(path.join(ROOT, "server/app"));
+const { go } = require(path.join(ROOT, "scripts/lib/nav.js"));
+const out = process.env.FF_EVIDENCE_DIR || fs.mkdtempSync(path.join(require("node:os").tmpdir(), "ff-sys02-"));
+fs.mkdirSync(out, { recursive: true });
+const results = [];
+const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${d ? " (" + d + ")" : ""}`); };
+(async () => {
+  const local = config();
+  const db = database(local.databaseUrl);
+  const port = local.port + 44, origin = `http://127.0.0.1:${port}`;
+  const server = createApp(db, { ...local, port, origin }).listen(port, "127.0.0.1");
+  const api = async (method, p, body, cookie, csrf) => {
+    const r = await fetch(origin + "/api" + p, { method, headers: { "Content-Type": "application/json", Origin: origin, "Idempotency-Key": crypto.randomUUID(), ...(cookie ? { Cookie: cookie } : {}), ...(csrf ? { "X-CSRF-Token": csrf } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, data: await r.json().catch(() => ({})), cookie: (r.headers.get("set-cookie") || "").split(";")[0] };
+  };
+  const tag = crypto.randomBytes(3).toString("hex"), PW = "Synthetic-password-123";
+  const browser = await chromium.launch();
+  try {
+    for (const [label, viewport] of [["desktop", { width: 1366, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+      const email = `s2-${label}-${tag}@example.test`;
+      const reg = await api("POST", "/register", { email, password: PW, name: "เจ้าของร้าน", tenant_name: "ร้านแอร์บ้านสุข" });
+      if (reg.status !== 201) throw new Error("register " + JSON.stringify(reg.data));
+      await api("POST", "/branches", { name: "สาขาบางกรวย", address: "5 หมู่ 1 อ.บางกรวย จ.นนทบุรี" }, reg.cookie, reg.data.csrf_token);
+      const disp = await api("POST", "/invitations", { email: `s2d-${label}-${tag}@example.test`, role: "dispatcher" }, reg.cookie, reg.data.csrf_token);
+      const ctx = await browser.newContext({ viewport, deviceScaleFactor: label === "phone" ? 2 : 1, locale: "th-TH", acceptDownloads: true });
+      // HQ location conditions: count every geolocation call and record every request the page makes.
+      await ctx.addInitScript(() => {
+        window.__geo = { get: 0, watch: 0 };
+        const g = navigator.geolocation;
+        if (g) {
+          const get = g.getCurrentPosition.bind(g), watch = g.watchPosition.bind(g);
+          g.getCurrentPosition = (...a) => { window.__geo.get++; return get(...a); };
+          g.watchPosition = (...a) => { window.__geo.watch++; return watch(...a); };
+        }
+      });
+      const pg = await ctx.newPage();
+      const requests = [];
+      pg.on("request", (r) => requests.push({ url: r.url(), body: r.postData() || "" }));
+      const errors = []; pg.on("pageerror", (e) => errors.push(e.message)); pg.on("console", (m) => { if (m.type() === "error" && !/status of 401 /.test(m.text())) errors.push(m.text()); });
+      const overflow = () => pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      const tab = async (name) => { await pg.getByRole("tab", { name }).click(); await pg.waitForTimeout(400); };
+      await pg.goto(origin + "/");
+      await pg.getByLabel("อีเมล").fill(email); await pg.getByLabel("รหัสผ่าน").fill(PW);
+      await pg.locator(".au-form").getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+      await pg.waitForSelector("nav");
+      await go(pg, "ตั้งค่ากิจการ");
+      await pg.waitForSelector(".settings-page form");
+      const tabs = await pg.getByRole("tab").allInnerTexts();
+      check(`${label}: six sections in the agreed order`, tabs.join("|") === "ข้อมูลกิจการ|พื้นที่ให้บริการ|การรับจองและจัดคิว|สาขา|ประวัติการเปลี่ยนแปลง|จัดการข้อมูล", tabs.join("|"));
+      // 1. profile
+      const form = pg.locator(".settings-page form").first();
+      await form.getByLabel("ชื่อกิจการ").fill("ร้านแอร์บ้านสุข ปากเกร็ด");
+      await form.locator("[name=legal_name]").fill("บริษัท บ้านสุข จำกัด");
+      await form.locator("[name=address_line]").fill("99/1 ถนนติวานนท์");
+      await form.locator("select[name=province_code]").selectOption("12");
+      await form.locator("select[name=district_code]").selectOption("1206");
+      await form.locator("select[name=subdistrict_code]").selectOption("120601");
+      check(`${label}: postcode filled from the sub-district`, (await form.locator("[name=postcode]").inputValue()) === "11120");
+      check(`${label}: branch number hidden for head office`, !(await form.locator("[name=branch_code]").isVisible()));
+      await form.locator("[name=phone]").fill("000-000-0001"); await form.locator("[name=email]").fill(`shop-${label}@example.test`);
+      await form.locator("[name=pub_phone]").check();
+      check(`${label}: time zone defaults to Bangkok (UTC+7)`, (await form.locator("select[name=timezone]").inputValue()) === "Asia/Bangkok" && (await form.locator("select[name=timezone] option:checked").innerText()).includes("กรุงเทพฯ (UTC+7)"));
+      await form.locator(".tz-picker input[type=search]").fill("tokyo");
+      check(`${label}: time zone list is searchable`, (await form.locator("select[name=timezone] option").count()) >= 1 && (await form.locator("select[name=timezone] option").first().innerText()).includes("โตเกียว"));
+      await form.locator(".tz-picker input[type=search]").fill("");
+      await form.locator("select[name=timezone]").selectOption("Asia/Bangkok");
+      // contextual help
+      const helpBtn = form.locator(".help-btn").first();
+      await helpBtn.click();
+      const pop = form.locator(".help-pop:not([hidden])");
+      check(`${label}: help opens with an explanation, Esc closes`, (await pop.count()) === 1 && (await pop.innerText()).length > 10 && (await helpBtn.getAttribute("aria-expanded")) === "true");
+      await pg.screenshot({ path: path.join(out, `sys02-help-${label}.png`) });
+      await helpBtn.press("Escape");
+      check(`${label}: help closed`, (await form.locator(".help-pop:not([hidden])").count()) === 0);
+      await form.getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
+      await pg.waitForFunction(() => /บันทึกข้อมูลกิจการแล้ว/.test(document.querySelector("#toast")?.textContent || ""));
+      await pg.screenshot({ path: path.join(out, `sys02-profile-${label}.png`), fullPage: true });
+      await pg.reload(); await pg.waitForSelector("nav"); await go(pg, "ตั้งค่ากิจการ"); await pg.waitForSelector(".settings-page form");
+      const f2 = pg.locator(".settings-page form").first();
+      await pg.waitForFunction(() => document.querySelector(".settings-page select[name=subdistrict_code]")?.value === "120601");
+      check(`${label}: profile saved and reloaded`, (await f2.getByLabel("ชื่อกิจการ").inputValue()) === "ร้านแอร์บ้านสุข ปากเกร็ด" && (await f2.locator("select[name=district_code]").inputValue()) === "1206" && (await f2.locator("[name=pub_phone]").isChecked()));
+      // 2. areas: suggestion from the address, manual add, location (granted and denied)
+      await tab("พื้นที่ให้บริการ");
+      await pg.waitForSelector("[data-suggest]");
+      const sugg = await pg.locator("[data-suggest]").allInnerTexts();
+      check(`${label}: suggestions from business and branch addresses (nothing added yet)`, sugg.some((x) => x.includes("ปากเกร็ด") && x.includes("จากที่อยู่กิจการ")) && sugg.some((x) => x.includes("บางกรวย")) && (await pg.locator("[data-area]").count()) === 0, sugg.join(" | "));
+      await pg.locator('[data-suggest="1206"]').getByRole("button", { name: "เพิ่มพื้นที่นี้" }).click();
+      await pg.waitForSelector('[data-area="1206"]');
+      const manual = pg.locator(".area-manual");
+      await manual.locator("select[name=province_code]").selectOption("10");
+      await manual.locator("select[name=district_code]").selectOption("1035");
+      await manual.getByRole("button", { name: "เพิ่มพื้นที่" }).click();
+      await pg.waitForSelector('[data-area="1035"]');
+      check(`${label}: areas listed by province with names, no internal codes shown`, (await pg.locator("[data-area]").count()) === 2 && (await pg.locator('[data-area="1206"]').innerText()).includes("อำเภอปากเกร็ด") && (await pg.locator('[data-area="1035"]').innerText()).includes("เขตจอมทอง") && !/undefined|null/.test(await pg.locator(".settings-page").innerText()) && !/D1206|D1035|priority|ละติจูด/.test(await pg.locator(".settings-page").innerText()));
+      await pg.locator('[data-area="1035"] input[type=checkbox]').uncheck();
+      await pg.waitForSelector('[data-area="1035"].is-off');
+      check(`${label}: an area can be switched off`, (await pg.locator('[data-area="1035"]').innerText()).includes("ปิดอยู่"));
+      await ctx.grantPermissions(["geolocation"], { origin });
+      await ctx.setGeolocation({ latitude: 13.9121, longitude: 100.4983 }); // synthetic point near Pak Kret
+      check(`${label}: no location request before the button is pressed`, (await pg.evaluate(() => window.__geo)).get === 0);
+      const sentBefore = requests.length;
+      await pg.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
+      await pg.waitForFunction(() => /ใกล้ตำแหน่งของคุณ/.test(document.querySelector(".area-locate [role=status]")?.textContent || ""));
+      const near = await pg.locator("[data-suggest]").allInnerTexts();
+      check(`${label}: location suggests nearby districts for confirmation (nothing auto-added)`, near.some((x) => x.includes("ใกล้ตำแหน่งปัจจุบัน")) && (await pg.locator("[data-area]").count()) === 2, near.slice(0, 3).join(" | "));
+      await pg.locator('[data-suggest]').first().getByRole("button", { name: "เพิ่มพื้นที่นี้" }).click();
+      await pg.waitForFunction(() => /บันทึกพื้นที่ให้บริการแล้ว/.test(document.querySelector("#toast")?.textContent || ""));
+      const geo = await pg.evaluate(() => window.__geo);
+      const after = requests.slice(sentBefore);
+      check(`${label}: one location request on the button press, no background tracking`, geo.get === 1 && geo.watch === 0, JSON.stringify(geo));
+      check(`${label}: coordinates never leave the device (no request carries them, nothing sent elsewhere)`, after.length > 0 && after.every((r) => r.url.startsWith(origin) && !/13.91|100.49|latitude|longitude/.test(r.body)), after.map((r) => r.url.replace(origin, "")).join(" "));
+      const stored = await pg.evaluate(async () => JSON.stringify(await (await fetch("/api/service-areas")).json()));
+      check(`${label}: no coordinates stored with the chosen area`, !/13.91|100.49|south|north|latitude/.test(stored.replace(/"south":null|"north":null/g, "")));
+      await pg.screenshot({ path: path.join(out, `sys02-areas-${label}.png`), fullPage: true });
+      await ctx.clearPermissions();
+      await pg.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok, fail) => fail({ code: 1 }); });
+      await pg.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
+      check(`${label}: permission denied is explained; manual choice stays available`, (await pg.locator(".area-locate [role=status]").innerText()).includes("ไม่ได้รับอนุญาต") && (await manual.locator("select[name=province_code]").isEnabled()));
+      // 3. booking
+      await tab("การรับจองและจัดคิว");
+      const book = await pg.locator(".settings-page").innerText();
+      check(`${label}: booking switches say which channels they affect`, /มีผลกับ: หน้าร้านออนไลน์ · แอปลูกค้า · Marketplace/.test(book) && /งานด่วนทุกช่องทาง รวมงานที่เจ้าหน้าที่สร้าง/.test(book));
+      const stepHelp = pg.locator(".settings-page .help-btn").first();
+      await stepHelp.click();
+      check(`${label}: start-time help text`, (await pg.locator(".settings-page .help-pop:not([hidden])").first().innerText()).includes("09:00, 09:30, 10:00"));
+      await pg.locator("[name=buffer_min]").fill("45");
+      await pg.getByRole("button", { name: "บันทึกการจัดคิว" }).click();
+      await pg.waitForFunction(() => /บันทึกการจัดคิวแล้ว/.test(document.querySelector("#toast")?.textContent || ""));
+      await pg.screenshot({ path: path.join(out, `sys02-booking-${label}.png`), fullPage: true });
+      // 4. branches
+      await tab("สาขา");
+      check(`${label}: branch form says what is required and what it is used for`, (await pg.locator(".settings-page").innerText()).includes("ชื่อสาขา (จำเป็น)") && (await pg.locator(".settings-page .help-btn").count()) >= 2);
+      await pg.screenshot({ path: path.join(out, `sys02-branches-${label}.png`), fullPage: true });
+      // 5. history
+      await tab("ประวัติการเปลี่ยนแปลง");
+      const hist = await pg.locator(".audit-list").innerText();
+      check(`${label}: history in Thai with actor, role and before/after`, hist.includes("บันทึกข้อมูลกิจการ") && hist.includes("โดย เจ้าของร้าน (เจ้าของกิจการ)") && hist.includes("ชื่อกิจการ: ร้านแอร์บ้านสุข → ร้านแอร์บ้านสุข ปากเกร็ด") && hist.includes("เปลี่ยนพื้นที่ให้บริการ"));
+      check(`${label}: no raw action codes or secrets in history`, !/business\.profile_saved|service_area\.updated|password|token/i.test(hist));
+      await pg.screenshot({ path: path.join(out, `sys02-history-${label}.png`), fullPage: true });
+      // 6. data
+      await tab("จัดการข้อมูล");
+      const [download] = await Promise.all([pg.waitForEvent("download"), pg.getByRole("button", { name: "ดาวน์โหลดสำเนาข้อมูลกิจการ" }).click()]);
+      const file = await download.path();
+      const copy = JSON.parse(fs.readFileSync(file, "utf8"));
+      check(`${label}: download is this business's JSON copy`, copy.tenant_id === reg.data.tenant_id && copy.business_profile?.district_code === "1206" && /\.json$/.test(download.suggestedFilename()));
+      check(`${label}: wording does not promise a restore`, (await pg.locator(".settings-page").innerText()).includes("ยังไม่มีขั้นตอนนำไฟล์กลับเข้าระบบ"));
+      await pg.screenshot({ path: path.join(out, `sys02-data-${label}.png`), fullPage: true });
+      check(`${label}: no horizontal overflow`, !(await overflow()));
+      check(`${label}: no page or console errors`, errors.length === 0, errors.join("; "));
+      await ctx.close();
+      // dispatcher: no settings menu, API refused
+      const acc = await api("POST", "/invitations/accept", { token: new URL(disp.data.invitation_url).hash.slice(8), name: "ผู้จัดงาน", password: PW });
+      const denied = await api("GET", "/business-profile", undefined, acc.cookie);
+      check(`${label}: dispatcher cannot open business settings`, denied.status === 403 && (await api("GET", "/export", undefined, acc.cookie)).status === 403);
+    }
+  } finally {
+    await browser.close(); server.close(); await db.pool.end();
+  }
+  console.log(`SUMMARY ${results.filter(Boolean).length}/${results.length} PASS (screenshots: ${out})`);
+  process.exit(results.every(Boolean) ? 0 : 1);
+})().catch((e) => { console.error("SYS-02 BROWSER CHECK ERROR:", e.message); process.exit(2); });

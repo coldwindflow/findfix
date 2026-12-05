@@ -1,0 +1,162 @@
+"use strict";
+// SYS-02 Business Settings R1.
+// Business profile = ONE editor over the records that already exist (no second copy):
+//   tenants.name / timezone                       business name and its time zone
+//   finance_settings (legal name, tax id, branch, address, phone, e-mail, structured address)
+//                                                 the issuer identity; documents snapshot it when issued, so changing the profile
+//                                                 never rewrites an issued document
+//   tenant_branding contact_phone/contact_email/address
+//                                                 the PUBLIC copy shown on the storefront: written only for the items the owner
+//                                                 chooses to publish, cleared otherwise (internal and public data stay separate)
+// Service areas = the tenant's operational zones (service_regions) chosen by district from the national master (geo_areas); the
+// internal zone code is generated here and never shown. Coordinate zones created earlier keep working unchanged.
+const { fail, text, audit } = require("./lib");
+const geo = require("./geo");
+const { validTaxId, taxReady } = require("./finance");
+const { calendarLock } = require("./scheduling/core");
+const sub = require("./subscription");
+
+const admins = ["owner", "admin"];
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const opt = (v, max) => {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string" || v.length > max) fail(400, "INVALID_TEXT");
+  return v.trim();
+};
+const zoneCode = (district) => `D${district}`;
+
+async function profileOf(db, ctx) {
+  const t = (await db.query("SELECT name,slug,timezone,version FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0];
+  const f = (await db.query("SELECT legal_name,tax_id,branch_code,address,phone,email,address_line,province_code,district_code,subdistrict_code,postcode,vat_registered FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0]
+    || { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", email: "", address_line: "", province_code: null, district_code: null, subdistrict_code: null, postcode: null, vat_registered: false };
+  const b = (await db.query("SELECT contact_phone,contact_email,address,logo_asset_id IS NOT NULL AS has_logo FROM tenant_branding WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || {};
+  const e = await sub.entitlements(db, ctx);
+  const structured = Boolean(f.province_code || f.address_line);
+  return {
+    name: t.name, slug: t.slug, timezone: t.timezone, version: t.version,
+    legal_name: f.legal_name, tax_id: f.tax_id, branch_code: f.branch_code, phone: f.phone, email: f.email,
+    // An address typed before SYS-02 (free text only) is offered back as the address line so nothing is lost.
+    address_line: structured ? f.address_line : f.address, province_code: f.province_code, district_code: f.district_code,
+    subdistrict_code: f.subdistrict_code, postcode: f.postcode, printed_address: f.address, vat_registered: f.vat_registered,
+    has_logo: Boolean(b.has_logo), can_upload_logo: sub.featureOnPublic(e, "branding"),
+    public: { phone: Boolean(b.contact_phone), email: Boolean(b.contact_email), address: Boolean(b.address) },
+  };
+}
+
+function installBusinessSettings(route) {
+  route("get", "/api/business-profile", admins, async (db, req, ctx) => profileOf(db, ctx));
+
+  route("put", "/api/business-profile", admins, async (db, req, ctx) => {
+    const b = req.body || {};
+    const before = await profileOf(db, ctx);
+    const name = text(b.name, 200), timezone = text(b.timezone, 80);
+    try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { fail(400, "INVALID_TIMEZONE"); }
+    const next = {
+      legal_name: opt(b.legal_name, 200), phone: opt(b.phone, 50), email: opt(b.email, 200).toLowerCase(),
+      tax_id: String(b.tax_id ?? "").replace(/[\s-]/g, ""), branch_code: String(b.branch_code ?? "00000"), address_line: opt(b.address_line, 300),
+    };
+    if (next.email && !EMAIL.test(next.email)) fail(400, "INVALID_EMAIL");
+    if (next.tax_id && !validTaxId(next.tax_id)) fail(400, "INVALID_TAX_ID");
+    if (!/^[0-9]{5}$/.test(next.branch_code)) fail(400, "INVALID_BRANCH_CODE");
+    const chain = await geo.addressChain(db, b);
+    const printed = geo.printedAddress(next.address_line, chain);
+    if (printed.length > 500) fail(400, "INVALID_TEXT");
+    const pub = b.public || {};
+    for (const k of ["phone", "email", "address"]) if (pub[k] !== undefined && typeof pub[k] !== "boolean") fail(400, "INVALID_PUBLIC_FLAGS");
+    if (before.vat_registered && !taxReady({ vat_registered: true, tax_id: next.tax_id, legal_name: next.legal_name, address: printed })) fail(409, "TAX_PROFILE_INCOMPLETE");
+    if (timezone !== before.timezone) {
+      // Same rule as PATCH /api/settings: the time zone is fixed once the business has jobs.
+      await calendarLock(db, ctx);
+      if ((await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 LIMIT 1", [ctx.tenant_id])).rowCount) fail(409, "TIMEZONE_LOCKED_WITH_JOBS");
+    }
+    const t = await db.query("UPDATE tenants SET name=$2,timezone=$3,version=version+1 WHERE id=$1 AND version=$4 RETURNING version", [ctx.tenant_id, name, timezone, Number.isInteger(b.version) ? b.version : -1]);
+    if (!t.rowCount) fail(409, "VERSION_CONFLICT");
+    await db.query(
+      `INSERT INTO finance_settings(tenant_id,legal_name,tax_id,branch_code,address,phone,email,address_line,province_code,district_code,subdistrict_code,postcode,updated_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       ON CONFLICT(tenant_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,tax_id=EXCLUDED.tax_id,branch_code=EXCLUDED.branch_code,address=EXCLUDED.address,phone=EXCLUDED.phone,
+         email=EXCLUDED.email,address_line=EXCLUDED.address_line,province_code=EXCLUDED.province_code,district_code=EXCLUDED.district_code,subdistrict_code=EXCLUDED.subdistrict_code,
+         postcode=EXCLUDED.postcode,updated_by=EXCLUDED.updated_by,updated_at=now(),version=finance_settings.version+1`,
+      [ctx.tenant_id, next.legal_name, next.tax_id, next.branch_code, printed, next.phone, next.email, next.address_line, chain.province?.code ?? null, chain.district?.code ?? null, chain.sub?.code ?? null, chain.postcode, ctx.user_id],
+    );
+    // Public copy for the storefront: only what the owner chose to publish.
+    const show = { phone: pub.phone === true && next.phone ? next.phone : "", email: pub.email === true && next.email ? next.email : "", address: pub.address === true && printed ? printed : "" };
+    await db.query(
+      `INSERT INTO tenant_branding(tenant_id,contact_phone,contact_email,address,updated_by) VALUES($1,$2,$3,$4,$5)
+       ON CONFLICT(tenant_id) DO UPDATE SET contact_phone=EXCLUDED.contact_phone,contact_email=EXCLUDED.contact_email,address=EXCLUDED.address,updated_by=EXCLUDED.updated_by,updated_at=now(),version=tenant_branding.version+1`,
+      [ctx.tenant_id, show.phone, show.email, show.address, ctx.user_id],
+    );
+    const after = await profileOf(db, ctx);
+    // Audit: before/after for the readable fields only; the tax id is recorded as changed, not repeated.
+    const changes = {};
+    for (const k of ["name", "timezone", "legal_name", "branch_code", "phone", "email", "printed_address"]) if (before[k] !== after[k]) changes[k] = [before[k], after[k]];
+    for (const k of ["phone", "email", "address"]) if (before.public[k] !== after.public[k]) changes[`public_${k}`] = [before.public[k], after.public[k]];
+    if (before.tax_id !== after.tax_id) changes.tax_id = "changed";
+    await audit(db, ctx, "business.profile_saved", ctx.tenant_id, { changes });
+    return after;
+  });
+
+  // --- service areas (districts from the national master) ---
+  const areasOf = async (db, ctx) => {
+    const rows = (await db.query(
+      `SELECT r.code,r.area_code,r.label,r.active,r.version,r.priority,r.area_code IS NULL AS coordinate_zone,d.name_th AS district,d.prefix_th,p.code AS province_code,p.name_th AS province,p.slug AS province_slug
+         FROM service_regions r LEFT JOIN geo_areas d ON d.code=r.area_code LEFT JOIN geo_areas p ON p.code=d.parent_code
+        WHERE r.tenant_id=$1 ORDER BY p.name_th NULLS LAST,d.name_th,r.priority`, [ctx.tenant_id])).rows;
+    return rows.map((r) => ({ id: r.code, area_code: r.area_code, name: r.area_code ? r.district : r.label || r.code, prefix: r.prefix_th, province_code: r.province_code, province: r.province, province_slug: r.province_slug, active: r.active, coordinate_zone: r.coordinate_zone }));
+  };
+  // Read-only list for the technician and location zone pickers (dispatchers assign work); changes stay owner/admin.
+  route("get", "/api/service-areas", [...admins, "dispatcher"], async (db, req, ctx) => areasOf(db, ctx));
+  route("put", "/api/service-areas", admins, async (db, req, ctx) => {
+    const list = req.body?.areas;
+    if (!Array.isArray(list) || list.length > 1000) fail(400, "INVALID_AREAS");
+    const wanted = new Map();
+    for (const a of list) {
+      if (!a || typeof a.active !== "boolean") fail(400, "INVALID_AREAS");
+      const d = await geo.area(db, a.area_code, "district");
+      wanted.set(d.code, { active: a.active, name: d.name_th });
+    }
+    // Zones feed dispatch: serialize with bookings like the coordinate-zone editor does.
+    await calendarLock(db, ctx);
+    const existing = new Map((await db.query("SELECT code,area_code,active FROM service_regions WHERE tenant_id=$1 AND area_code IS NOT NULL", [ctx.tenant_id])).rows.map((r) => [r.area_code, r]));
+    const added = [], enabled = [], disabled = [];
+    let priority = (await db.query("SELECT COALESCE(max(priority),0)::int AS p FROM service_regions WHERE tenant_id=$1", [ctx.tenant_id])).rows[0].p;
+    for (const [code, w] of wanted) {
+      const e = existing.get(code);
+      if (!e) {
+        if (++priority > 9999) fail(409, "TOO_MANY_AREAS");
+        await db.query("INSERT INTO service_regions(tenant_id,code,priority,area_code,label,active) VALUES($1,$2,$3,$4,$5,$6)", [ctx.tenant_id, zoneCode(code), priority, code, w.name, w.active]);
+        added.push(w.name);
+      } else if (e.active !== w.active) {
+        await db.query("UPDATE service_regions SET active=$3,version=version+1 WHERE tenant_id=$1 AND code=$2", [ctx.tenant_id, e.code, w.active]);
+        (w.active ? enabled : disabled).push(w.name);
+      }
+    }
+    // An area left out of the list is switched off, never deleted: technicians, branches and locations may still refer to it.
+    for (const [code, e] of existing) if (!wanted.has(code) && e.active) {
+      await db.query("UPDATE service_regions SET active=false,version=version+1 WHERE tenant_id=$1 AND code=$2", [ctx.tenant_id, e.code]);
+      disabled.push((await geo.area(db, code, "district")).name_th);
+    }
+    if (added.length || enabled.length || disabled.length) await audit(db, ctx, "service_area.updated", ctx.tenant_id, { added, enabled, disabled });
+    return areasOf(db, ctx);
+  });
+  // Suggestions to CONFIRM (never applied automatically): the district of the business address, then districts found in addresses
+  // typed as free text (business, branches). Ambiguous text returns every candidate.
+  route("get", "/api/service-areas/suggestions", admins, async (db, req, ctx) => {
+    const out = [], seen = new Set();
+    const push = (c, source, ambiguous) => { if (!seen.has(c.code + source)) { seen.add(c.code + source); out.push({ ...c, source, ambiguous }); } };
+    const f = (await db.query("SELECT district_code,address FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
+    if (f?.district_code) {
+      const d = await geo.area(db, f.district_code, "district"), p = await geo.area(db, d.parent_code, "province");
+      push({ code: d.code, name: d.name_th, prefix: d.prefix_th, province_code: p.code, province: p.name_th }, "business_address", false);
+    } else if (f?.address) {
+      const m = await geo.matchDistricts(db, f.address);
+      for (const c of m.candidates) push(c, "business_address_text", m.ambiguous);
+    }
+    for (const br of (await db.query("SELECT name,address FROM branches WHERE tenant_id=$1 ORDER BY name", [ctx.tenant_id])).rows) {
+      const m = await geo.matchDistricts(db, br.address || "");
+      for (const c of m.candidates) push({ ...c, branch: br.name }, "branch_address_text", m.ambiguous);
+    }
+    return out;
+  });
+}
+module.exports = { installBusinessSettings, profileOf, zoneCode };

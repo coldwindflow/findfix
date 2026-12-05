@@ -22,7 +22,8 @@ function createApp(db, config, dependencies = {}) {
       "Referrer-Policy": "no-referrer",
       "X-Frame-Options": "DENY",
       "Cache-Control": "no-store",
-      "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+      // SYS-02: geolocation for this origin only (the service-area "use my location" button; the browser still asks the user).
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=(self)",
     });
     if (config.noindex) res.set({ "X-Robots-Tag": "noindex, nofollow", "Strict-Transport-Security": "max-age=31536000" });
     if (config.noindex && req.method === "GET" && req.path === "/robots.txt") return res.type("text/plain").send("User-agent: *\nDisallow: /\n");
@@ -129,6 +130,7 @@ function createApp(db, config, dependencies = {}) {
   require("./warranty").installWarranty(route);
   require("./retention").installRetention(route);
   require("./subscription").installSubscription(route);
+  require("./business-settings").installBusinessSettings(route);
   require("./platform").installSupportGrants(route);
   require("./platform").installPlatform(app, db);
   require("./storefront").installStorefront(app, db, route, config);

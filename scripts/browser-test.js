@@ -96,36 +96,23 @@ async function run() {
     await fill(owner, "ชื่อบริการ", "ล้างแอร์ติดผนัง · ทดสอบ");
     await fill(owner, "ราคาต่อหน่วย (บาท)", "650");
     await saveDialog(owner);
+    // SYS-02: business settings sections (สาขา, การรับจองและจัดคิว, พื้นที่ให้บริการ) replace the old single page.
     await nav(owner, "ตั้งค่ากิจการ");
-    await owner.getByRole("button", { name: "＋ เพิ่มสาขา" }).click();
-    await fill(owner, "ชื่อสาขา", "สาขาทดสอบ");
-    await fill(owner, "ที่อยู่", "สถานที่สังเคราะห์สำหรับทดสอบ");
-    await saveDialog(owner);
-    await owner.getByRole("tab", { name: /การจองและพื้นที่/ }).click();
-    await owner.getByLabel("เปิดรับจองล่วงหน้า", { exact: true }).check();
-    await owner
-      .getByLabel("จำกัดงานด่วนตามเขตบริการของสถานที่", { exact: true })
-      .check();
-    await owner.getByLabel("เปิดรับงานด่วน", { exact: true }).check();
-    await owner
-      .getByRole("button", { name: "บันทึกการเปิดรับจอง", exact: true })
-      .click();
+    await owner.getByRole("tab", { name: "สาขา", exact: true }).click();
+    await owner.locator(".settings-page [name=name]").fill("สาขาทดสอบ");
+    await owner.locator(".settings-page [name=address]").fill("สถานที่สังเคราะห์สำหรับทดสอบ");
+    await owner.locator(".settings-page").getByRole("button", { name: "เพิ่มสาขา", exact: true }).click();
+    await owner.getByText("เพิ่มสาขาแล้ว", { exact: true }).waitFor();
+    await owner.getByRole("tab", { name: "การรับจองและจัดคิว", exact: true }).click();
+    for (const key of ["scheduled_enabled", "zone_filter", "urgent_enabled"]) await owner.locator(`[data-setting=${key}] input[type=checkbox]`).check();
+    await owner.getByRole("button", { name: "บันทึกการเปิดรับจอง", exact: true }).click();
     await owner.getByText("บันทึกการเปิดรับจองแล้ว", { exact: true }).waitFor();
-    await owner
-      .getByRole("button", { name: "เพิ่มเขตบริการ", exact: true })
-      .click();
-    for (const [label, value] of [
-      ["รหัสเขต", "LOCAL"],
-      ["ละติจูดใต้", "1"],
-      ["ละติจูดเหนือ", "2"],
-      ["ลองจิจูดตะวันตก", "2"],
-      ["ลองจิจูดตะวันออก", "3"],
-    ])
-      await fill(owner, label, value);
-    await saveDialog(owner);
-    await owner
-      .getByRole("button", { name: "1. LOCAL · เปิดใช้", exact: true })
-      .waitFor();
+    // Service area by district (Bangkok, Phra Nakhon), chosen manually.
+    await owner.getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
+    await owner.locator(".area-manual select[name=province_code]").selectOption("10");
+    await owner.locator(".area-manual select[name=district_code]").selectOption("1001");
+    await owner.locator(".area-manual").getByRole("button", { name: "เพิ่มพื้นที่", exact: true }).click();
+    await owner.locator('[data-area="1001"]').waitFor();
     const techUrl = await invite(
       "technician",
       "ช่างเทคนิค",
@@ -143,7 +130,7 @@ async function run() {
     await owner
       .getByRole("button", { name: "แก้ไขการรับงาน", exact: true })
       .click();
-    await fill(owner, "เขตบริการหลักและรอง (คั่นด้วยจุลภาค)", "LOCAL");
+    await owner.getByRole("dialog").getByLabel("พื้นที่หลัก").selectOption("D1001");
     await saveDialog(owner);
     const customerUrl = await invite(
       "customer",
@@ -161,6 +148,8 @@ async function run() {
     await customer.getByRole("button", { name: "＋ เพิ่มสถานที่" }).click();
     await fill(customer, "ชื่อสถานที่", "บ้านทดสอบ");
     await fill(customer, "ที่อยู่", "ที่อยู่สังเคราะห์ ไม่มีลูกค้าจริง");
+    await customer.getByRole("dialog").locator("select[name=province_code]").selectOption("10");
+    await customer.getByRole("dialog").locator("select[name=district_code]").selectOption("1001");
     await fill(customer, "ละติจูด (ถ้ามี)", "1.5");
     await fill(customer, "ลองจิจูด (ถ้ามี)", "2.5");
     await saveDialog(customer);
