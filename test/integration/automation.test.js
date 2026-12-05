@@ -99,6 +99,10 @@ test("automation: alerts, SLA monitoring, subscription lifecycle, dead-letter re
       await assert.rejects(h.tenantTx(owner, (c) => c.query("SELECT public.worker_tenant_alerts($1)", [owner.tenant_id])), /WORKER_ONLY/);
       await assert.rejects(h.tenantTx(owner, (c) => c.query("SELECT public.worker_subscription_lifecycle()")), /WORKER_ONLY/);
       await assert.rejects(admin.query("DELETE FROM worker_runs"), /HISTORY_IMMUTABLE/);
+      // The status shows the LATEST run per task. After the concurrent passes above, the latest tenant_alerts row may legitimately be a SKIPPED/LOCKED
+      // row: the lock holder writes OK before it commits and keeps the lock until COMMIT, so a contender can log SKIPPED after it. One uncontended
+      // pass here makes the latest run deterministic; the assertion itself is unchanged.
+      await runOnce(h.db);
       const st = await ok("GET", "/api/automation/status", undefined, owner, 200);
       assert.ok(st.runs.some((r) => r.task === "tenant_alerts" && r.status === "OK"));
       assert.equal((await req("GET", "/api/automation/status", undefined, dispatcher)).status, 403);
