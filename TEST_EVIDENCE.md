@@ -320,3 +320,12 @@ Candidates (all HQ accepted, branch `fix/deploy-reliability-001`): `95682df` rel
 | Resources (systemd slice findfix-core-uat.slice, max 6 GiB) | after cutover: slice 212 MB (peak 224), app 108 MB / 3 GiB, PG 84 MB / 2 GiB, tunnel 16 MB / 128 MiB; 0 OOM since install |
 | CWF / AEON before vs after | identical health, StartedAt and restart counts; CWF 8781/8782 HTTP 200; host RAM used 4,037 -> 4,368 MB |
 NOT RUN: physical-device UAT (Founder), screen reader, off-server restore, authenticated platform console through Access (Founder login).
+
+## FINDFIX-FULL-BETA-001 (2026-12-05) | Founder-led UAT handover on app.findfix.net
+Deployed `6d797705fabfda8308572cf42d0ca3e0eff22b73` (HQ accepted; earlier accepted UI fix `c517675`). CI run 47539968483: all 23 steps PASS (unit 40, integration 382, isolated 38, commercial 13, browser E2E/scheduling/M02-M05, public-beta 40/40, backup/restore, load 12/12, npm audit 0).
+- Beta database `findfix_staging_beta` provisioned: network, public directory, synthetic provider verification, public review text, founding program, CDP projection (synthetic data) and channels MARKETPLACE/FINDFIX_MANAGED/JOB_EXCHANGE opened; real billing, real KYC, reward payouts and the N0 waitlist kept closed. Synthetic marketplace fixture: 6 providers (4 verified, 5 public), 4 categories; MARKETPLACE channel active for 4 businesses.
+- Accounts for every role (platform admin, approver, moderator, business owner/admin/dispatcher/accountant/technician/customer, network consumer and independent providers); no account on the public fixture password; root-only `/etc/findfix-core-uat/beta-credentials.txt`.
+- External (Internet -> Cloudflare): all 19 business/network accounts sign in over HTTPS; directory lists 5 providers; /marketplace.html opens without Cloudflare login; /platform.html behind Access.
+- Self-service test sign-up: closed by default; opened only in a controlled, auto-closing window (`/opt/findfix-core-uat/bin/signup.sh open <hours>`), because the beta guard cannot classify names, addresses or image content.
+- CWF/AEON unchanged (health, StartedAt, restart counts, CWF HTTP 200); FindFix slice 196 MB; 0 OOM.
+Acceptance of every screen is the Founder's (Founder-led UAT); no agent acceptance is claimed.

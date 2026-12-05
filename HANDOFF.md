@@ -133,3 +133,5 @@ SERVER-DEPLOYMENT-001 (2026-12-05): FindFix runs on the Founder's server (Hyper-
 - Credentials: `/etc/findfix-core-uat/beta-credentials.txt` (platform admin, approver, two trial businesses) and `uat-credentials.txt` (UAT accounts), root 600.
 - Run remote scripts as files (scp, then `sudo bash file </dev/null`); `bash -s` lets apt/pg tools swallow the script. Never run two local test suites at once (same port).
 - Next: real-data approval package (see RELEASE_GATES.md "Public Beta"), then open sign-up.
+
+FULL-BETA-001 (2026-12-05): release 6d79770 live; Founder-led UAT has started. Do not develop further unless the Founder reports a defect; fix one system at a time, each as an HQ-accepted candidate. Test sign-up window: `sudo /opt/findfix-core-uat/bin/signup.sh open 2|close|status` (auto-closes). Credentials: `/etc/findfix-core-uat/beta-credentials.txt` (root 600).
