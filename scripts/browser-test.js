@@ -76,12 +76,12 @@ async function run() {
   try {
     await owner.goto(ORIGIN);
     await owner
-      .locator(".auth-tabs")
+      .locator(".au-tabs")
       .getByRole("button", { name: "สร้างกิจการ", exact: true })
       .click();
     await fill(owner, "ชื่อผู้ใช้งาน", "เจ้าของกิจการทดสอบ");
     await fill(owner, "ชื่อกิจการ", "FindFix Demo • ทีมบริการทดสอบ");
-    await fill(owner, "รหัสกิจการ (a–z, 0–9, -)", slug);
+    // SYS-01 FF-002: no business-code field; the server generates it.
     await fill(owner, "อีเมล", `${slug}@example.test`);
     await fill(owner, "รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", password);
     await owner

@@ -1,5 +1,6 @@
 import { el, button, field, form, toast, card, empty, roleName, modal, icon } from "./ui.js";
 import { api, post, session, setSession } from "./api.js";
+import { renderAuth } from "./auth-screen.js";
 import {
   dashboard,
   catalog,
@@ -240,6 +241,8 @@ function accountSheet() {
     el("div", { class: "row" }, el("div", { class: "avatar", "aria-hidden": true }, session.name.slice(0, 1)),
       el("div", {}, el("strong", {}, session.name), el("div", { class: "role" }, roleName[session.role]))),
     el("p", { class: "hint" }, session.tenant_name),
+    // FF-008: switching business ends this session and asks for the password again, so the new tenant context is established from scratch.
+    localStorage.getItem("ff_multi_business") === "1" ? button("สลับกิจการ", () => { dialog.close(); signOut(); }, "") : null,
     button("ออกจากระบบ", () => { dialog.close(); signOut(); }, "danger")));
 }
 function shell() {
@@ -286,6 +289,8 @@ function shell() {
               el("div", { class: "role" }, roleName[session.role]),
             ),
             session.role === "customer" ? el("button", { type: "button", class: "bell-btn", "aria-label": "การแจ้งเตือน", onclick: () => navigate("notifications") }, icon("bell"), el("span", { class: "bell-count", hidden: true })) : null,
+            // FF-008 (desktop): switching ends this session; sign-in and the business choice follow.
+            localStorage.getItem("ff_multi_business") === "1" ? button("สลับกิจการ", signOut, "ghost small logout-btn switch-btn") : null,
             button("ออกจากระบบ", signOut, "ghost small logout-btn"),
             el("button", { class: "account-btn", "aria-label": "บัญชีของฉัน", "aria-haspopup": "dialog", onclick: accountSheet }, session.name.slice(0, 1)),
           ),
@@ -321,172 +326,19 @@ async function applyTheme() {
   } catch { /* the default platform look stays */ }
 }
 // One account can belong to several businesses: after the password is verified the person picks which one to open.
-function chooseBusiness(credentials, tenants) {
-  const dialog = modal("เลือกกิจการ", el("div", { class: "stack" },
-    el("p", { class: "hint" }, "บัญชีนี้เข้าถึงได้หลายกิจการ เลือกกิจการที่ต้องการเปิด"),
-    tenants.map((t) => button(`${t.name} (${t.slug})`, async () => {
-      try {
-        await post("/login", { ...credentials, slug: t.slug });
-        dialog.close();
-        setSession(await api("/session"));
-        shell();
-      } catch (e) { toast(e.message); }
-    }, "ghost"))));
-}
 // Deployment channel (server /api/public/release). Unknown = sign-up treated as closed (fail closed).
 let release = { channel: "unknown", signup_open: false };
-const FOOTERS = {
-  "public-beta": "FindFix Public Beta • เปิดให้ชมระบบ ยังไม่เปิดรับสมัครและยังไม่เก็บข้อมูลจริง",
-  "restricted-uat": "Restricted UAT • ใช้ข้อมูลสังเคราะห์เท่านั้น",
-  development: "Local Development • ใช้ข้อมูลสังเคราะห์เท่านั้น",
-};
+// SYS-01: sign-in, registration, invitation and business choice live in auth-screen.js.
 function auth(mode = "login", inviteToken = null) {
-  if (mode === "register" && !release.signup_open) mode = "login";
-  const signupClosed = mode !== "invite" && !release.signup_open;
-  // FINDFIX-FULL-BETA-001: test sign-up open in Public Beta -> state clearly that only made-up test data may be used.
-  const testOnly = release.channel === "public-beta" && release.signup_open;
-  const testNotice = testOnly
-    ? el("div", { class: "mp-closed", role: "status", "data-beta": "test-data-only" }, el("strong", {}, "FindFix Beta สำหรับทดสอบ: ใช้ข้อมูลสมมติเท่านั้น"),
-        el("p", {}, "สมัครและทดลองได้ทุกระบบ แต่ห้ามใช้ข้อมูลจริง ใช้อีเมลที่ลงท้าย @example.test (เช่น shop1@example.test) และเบอร์โทร/เลขประจำตัวที่ขึ้นต้นด้วย 00000 ไม่มีการเรียกเก็บเงินจริง"))
-    : null;
-  const heading =
-    mode === "register"
-      ? "เริ่มต้นกิจการของคุณ"
-      : mode === "invite"
-        ? "เข้าร่วมทีมใน FindFix"
-        : "ยินดีต้อนรับกลับ";
-  const fields = [field("ชื่อผู้ใช้งาน", "name", { autocomplete: "name" })];
-  let items;
-  if (mode === "register")
-    items = [
-      ...fields,
-      field("ชื่อกิจการ", "tenant_name"),
-      field("รหัสกิจการ (a–z, 0–9, -)", "slug", {
-        pattern: "[a-z0-9][a-z0-9\\-]{2,49}",
-        autocomplete: "organization",
-      }),
-      field("อีเมล", "email", { type: "email", autocomplete: "email" }),
-      field("รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", "password", {
-        type: "password",
-        minlength: 12,
-        maxlength: 128,
-        autocomplete: "new-password",
-      }),
-    ];
-  else if (mode === "invite")
-    items = [
-      ...fields,
-      field("รหัสผ่าน (บัญชีเดิมใช้รหัสผ่านเดิม)", "password", {
-        type: "password",
-        minlength: 12,
-        maxlength: 128,
-        autocomplete: "current-password",
-      }),
-    ];
-  else
-    items = [
-      field("อีเมล", "email", { type: "email", autocomplete: "username" }),
-      field("รหัสผ่าน", "password", {
-        type: "password",
-        autocomplete: "current-password",
-      }),
-    ];
-  const f = form(
-    items,
-    async (data) => {
-      const store = mode === "login" ? new URLSearchParams(location.search).get("store") : null;
-      const result = await post(
-        mode === "register"
-          ? "/register"
-          : mode === "invite"
-            ? "/invitations/accept"
-            : "/login",
-        { ...data, ...(store ? { slug: store } : {}), ...(inviteToken ? { token: inviteToken } : {}) },
-      );
-      if (result?.tenant_selection_required) return chooseBusiness(data, result.tenants);
+  renderAuth(root, {
+    mode, inviteToken, release,
+    async onSignedIn(result, credentials, tenants) {
+      // FF-008: remember only whether this account has several businesses (offers "สลับกิจการ"); no identifiers are stored.
+      if (mode === "login") localStorage.setItem("ff_multi_business", tenants && tenants.length > 1 ? "1" : "0");
       setSession(await api("/session"));
       shell();
     },
-    mode === "register"
-      ? "สร้างกิจการ"
-      : mode === "invite"
-        ? "ยอมรับคำเชิญ"
-        : "เข้าสู่ระบบ",
-  );
-  root.replaceChildren(
-    el(
-      "main",
-      { id: "main", class: "auth-layout" },
-      el(
-        "section",
-        { class: "auth-story" },
-        el("h1", {}, "ทุกงานบริการ", el("br"), "จัดการได้ในที่เดียว"),
-        el(
-          "p",
-          {},
-          "ดูแลลูกค้า จัดคิวทีมช่าง และติดตามงานตั้งแต่จองจนส่งมอบ ให้ทีมของคุณทำงานต่อกันได้อย่างเป็นระบบ",
-        ),
-        el(
-          "div",
-          { class: "auth-points" },
-          el("div", { class: "auth-point" }, "ปฏิทินเดียวสำหรับทุกงาน"),
-          el("div", { class: "auth-point" }, "ข้อมูลแยกเป็นส่วนตัวตามกิจการ"),
-          el("div", { class: "auth-point" }, "หลักฐานงานและการยืนยันจากลูกค้า"),
-        ),
-      ),
-      el(
-        "section",
-        { class: "auth-form" },
-        el("img", {
-          class: "brand",
-          src: "/assets/findfix-logo.jpeg",
-          alt: "FindFix",
-        }),
-        el("h2", {}, heading),
-        el(
-          "p",
-          { class: "muted" },
-          mode === "invite"
-            ? "คำเชิญนี้ใช้ได้ครั้งเดียว ภายใน 24 ชั่วโมง"
-            : "เชื่อมทีม ลูกค้า และงานบริการของกิจการคุณ",
-        ),
-        testNotice,
-        signupClosed
-          ? el(
-              "div",
-              { class: "mp-closed", role: "status", "data-signup": "closed" },
-              el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"),
-              el(
-                "p",
-                {},
-                "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป การเข้าสู่ระบบใช้ได้เฉพาะบัญชีทดลองที่ได้รับจากทีม FindFix",
-              ),
-            )
-          : mode !== "invite"
-            ? el(
-                "div",
-                { class: "auth-tabs" },
-                button(
-                  "เข้าสู่ระบบ",
-                  () => auth("login"),
-                  mode === "login" ? "primary" : "",
-                ),
-                button(
-                  "สร้างกิจการ",
-                  () => auth("register"),
-                  mode === "register" ? "primary" : "",
-                ),
-              )
-            : null,
-        f,
-        el(
-          "p",
-          { class: "auth-foot" },
-          (testOnly ? "FindFix Beta • ข้อมูลทดสอบเท่านั้น ห้ามใช้ข้อมูลจริง ไม่มีการเรียกเก็บเงินจริง" : FOOTERS[release.channel]) || "ใช้ข้อมูลสังเคราะห์เท่านั้น",
-        ),
-      ),
-    ),
-  );
+  });
 }
 async function start() {
   const hash = location.hash;

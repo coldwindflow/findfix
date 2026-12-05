@@ -15,6 +15,7 @@ export async function subscriptionView(ctx) {
   const owner = ctx.session.role === "owner", billing = ["owner", "admin", "accountant"].includes(ctx.session.role);
   const refresh = () => ctx.navigate("subscription");
   const root = el("div", { class: "stack" }, el("h1", {}, "แพ็กเกจและการเรียกเก็บเงิน"));
+  if (s.self_service_plans.length) root.append(planCompare(s, owner, refresh));
   root.append(card("สถานะแพ็กเกจ", el("dl", { class: "details", "data-subscription-state": s.state },
     ...[["สถานะ", stateText[s.state] || s.state], ["แพ็กเกจ", s.plan?.name || "-"], ["รอบบิลถึง", s.managed ? (String(s.period_end) === "infinity" ? "ไม่มีวันหมดอายุ (แพ็กเกจฟรี)" : day(s.period_end)) : "-"], ["สิ้นสุดช่วงผ่อนผัน", s.graceEnds ? day(s.graceEnds) : "-"], ["ทดลองใช้ถึง", s.trial_ends_at ? day(s.trial_ends_at) : "-"]]
       .map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))));
@@ -28,7 +29,7 @@ export async function subscriptionView(ctx) {
   if (owner && s.managed) {
     root.append(card("เปลี่ยนแพ็กเกจ", el("div", { class: "stack" },
       el("p", { class: "hint" }, "คุณเลือกแพ็กเกจที่ต้องการได้ แต่สิทธิ์ใช้งานจะเปลี่ยนเมื่อผู้ดูแลแพลตฟอร์มยืนยันการชำระเงิน อนุมัติทดลองใช้ หรืออนุมัติเป็นกรณีพิเศษเท่านั้น ไม่มีการตัดเงินอัตโนมัติ"),
-      s.self_service_plans.length ? el("div", { class: "row" }, s.self_service_plans.filter((p) => p.code !== s.plan.code).map((p) => button(`ขอเปลี่ยนเป็น ${p.name}`, async () => { try { await requestPlanChange(p, refresh); } catch (e) { toast(e.message); } }, "small"))) : el("p", { class: "hint" }, "ยังไม่มีแพ็กเกจที่เปิดให้เปลี่ยนด้วยตนเอง"),
+      el("p", { class: "hint" }, s.self_service_plans.length ? "เลือกแพ็กเกจจากการ์ดเปรียบเทียบด้านบน หรือส่งคำขอพิเศษถึงผู้ดูแลแพลตฟอร์มด้านล่าง" : "ยังไม่มีแพ็กเกจที่เปิดให้เปลี่ยนด้วยตนเอง"),
       button("ส่งคำขอเปลี่ยนแพ็กเกจถึงผู้ดูแลแพลตฟอร์ม", () => {
         let m;
         m = modal("ขอเปลี่ยนแพ็กเกจ", form([field("รหัสแพ็กเกจที่ต้องการ", "plan_code"), field("หมายเหตุ", "note", { required: false })], async (data) => { await command("/subscription/requests", data); m.close(); toast("ส่งคำขอแล้ว"); await refresh(); }));
@@ -52,4 +53,34 @@ export async function subscriptionView(ctx) {
   }
   regroup(root, [{"id":"plan","label":"แพ็กเกจและการใช้งาน","titles":["สถานะแพ็กเกจ","การใช้งานเทียบกับขีดจำกัด","ฟีเจอร์ในแพ็กเกจ"]},{"id":"change","label":"เปลี่ยนแพ็กเกจ","titles":["เปลี่ยนแพ็กเกจ"]},{"id":"billing","label":"ใบแจ้งหนี้และประวัติ","titles":["ใบแจ้งหนี้ค่าบริการ","ประวัติแพ็กเกจ"]},{"id":"support","label":"สิทธิ์ทีมสนับสนุน","titles":["การเข้าถึงของทีมสนับสนุน"]}]);
   return root;
+}
+
+// SYS-01 FF-007: plans side by side, from the governed catalogue returned by the server (price, limits, features, commission).
+// Nothing here grants anything: a request goes to the platform, which activates it; there is no real charge during the Beta.
+// Thai names for every catalogue feature key the comparison can show (keys come from the server; unknown keys fall back to the key).
+const PLAN_FEATURE_TEXT = { profitability: "กำไรขาดทุนต่องาน", multi_branch: "หลายสาขา", workforce_skills: "ทักษะและการจัดทีมช่าง", growth: "เครื่องมือเติบโตและ CRM",
+  provider_network: "เครือข่ายผู้ให้บริการ", claims: "การแจ้งปัญหาและเคลม", booking_link: "ลิงก์จองออนไลน์", public_profile: "โปรไฟล์สาธารณะ", custom_domain: "โดเมนของร้านเอง", b2b_contracts: "สัญญาลูกค้าองค์กร" };
+const LIMIT_ROWS = [["max_branches", "สาขา"], ["max_technicians", "ช่าง"], ["max_jobs_per_month", "งานต่อเดือน"], ["max_customers", "ลูกค้า"]];
+const shown = (v) => (v === "UNLIMITED" ? "ไม่จำกัด" : Number.isInteger(v) ? v.toLocaleString("th-TH") : null);
+function planCompare(s, owner, refresh) {
+  const plans = [...s.self_service_plans].sort((a, b) => a.price_satang - b.price_satang);
+  const base = plans[0];
+  const current = s.plan?.code;
+  const cards = plans.map((p) => {
+    const limits = { ...(p.limits || {}), ...(p.terms_limits || {}) };
+    const isCurrent = p.code === current;
+    const extra = (s.known_features || []).filter((f) => p.features?.[f] && !(base.features?.[f]));
+    const rate = Number.isInteger(p.marketplace_rate_bp) ? `${(p.marketplace_rate_bp / 100).toLocaleString("th-TH")}%` : "—";
+    return el("article", { class: `plan-card${isCurrent ? " is-current" : ""}`, "data-plan": p.code },
+      isCurrent ? el("span", { class: "plan-current" }, "แพ็กเกจปัจจุบัน") : null,
+      el("h3", {}, p.name),
+      el("p", { class: "plan-price" }, p.price_satang === 0 ? el("strong", {}, "ฟรี") : [el("strong", {}, money(p.price_satang).replace(/.00$/, "")), el("span", {}, " / เดือน")]),
+      el("ul", { class: "plan-limits" }, LIMIT_ROWS.map(([k, label]) => shown(limits[k]) === null ? null : el("li", {}, el("span", {}, label), el("strong", {}, shown(limits[k]))))),
+      el("div", { class: "plan-fee" }, el("div", {}, el("span", {}, "งานของร้านเอง (OWN)"), el("strong", {}, "0%")), el("div", {}, el("span", {}, "งานจาก Marketplace"), el("strong", {}, rate))),
+      el("ul", { class: "plan-features" }, (s.known_features || []).filter((f) => p.features?.[f]).map((f) => el("li", { class: extra.includes(f) ? "is-extra" : "" }, featureText[f] || PLAN_FEATURE_TEXT[f] || f))),
+      owner && s.managed && !isCurrent ? button(`ขอเปลี่ยนเป็น ${p.name}`, async () => { try { await requestPlanChange(p, refresh); } catch (e) { toast(e.message); } }, p.price_satang > (s.plan?.price_satang ?? 0) ? "primary" : "") : null);
+  });
+  return el("section", { class: "plan-compare", "aria-label": "เปรียบเทียบแพ็กเกจ" },
+    el("div", { class: "plan-grid" }, cards),
+    el("p", { class: "hint" }, "ค่าคอมมิชชันคิดเฉพาะงานที่ได้จาก Marketplace งานของร้านเองไม่มีค่าคอมมิชชันทุกแพ็กเกจ · ช่วง Beta ยังไม่มีการเรียกเก็บเงินจริง"));
 }

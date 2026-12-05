@@ -134,7 +134,16 @@ function installSubscription(route) {
     const invoices = ["owner", "admin", "accountant"].includes(ctx.role) ? (await db.query("SELECT id,number,amount_satang,status,due_date::text AS due_date,issued_at,paid_at,period_start,period_end FROM billing_invoices WHERE tenant_id=$1 ORDER BY issued_at DESC LIMIT 24", [ctx.tenant_id])).rows : [];
     const options = (await db.query("SELECT code,name,features,limits,billing_period,price_satang FROM plans WHERE active AND self_service ORDER BY name")).rows;
     const plan_requests = ["owner", "admin", "accountant"].includes(ctx.role) ? (await db.query("SELECT r.id,r.status,r.note,r.requested_at,r.decided_at,r.fulfilled_basis,p.code AS to_plan FROM plan_change_requests r JOIN plans p ON p.id=r.to_plan_id WHERE r.tenant_id=$1 ORDER BY r.requested_at DESC LIMIT 20", [ctx.tenant_id])).rows : [];
-    return { ...e, usage: await usage(db, ctx.tenant_id), events, invoices, plan_requests, self_service_plans: options, known_features: FEATURES, known_limits: LIMITS };
+    // SYS-01 FF-007: each plan's MARKETPLACE commission comes from the fee policies in force (never hard-coded); OWN jobs are exempt by construction.
+    const policies = (await db.query("SELECT * FROM public.fee_policies_in_force()")).rows;
+    const rateFor = (code) => { try { return require("./monetization").selectFeePolicy(policies, "MARKETPLACE", code)?.body.rate_bp ?? null; } catch { return null; } };
+    for (const o of options) {
+      o.marketplace_rate_bp = rateFor(o.code);
+      // The governed terms in force for this plan (what a tenant would actually get), e.g. max_customers "UNLIMITED".
+      o.terms_limits = (await db.query("SELECT body FROM public.policy_versions_for_plan($1)", [o.code])).rows[0]?.body?.limits ?? null;
+    }
+    return { ...e, usage: await usage(db, ctx.tenant_id), events, invoices, plan_requests, self_service_plans: options, known_features: FEATURES, known_limits: LIMITS,
+      marketplace_rate_bp: e.plan ? rateFor(e.plan.code) : null, own_commission_bp: 0 };
   });
   // M04: a tenant only SELECTS (requests) a plan. Entitlements change when the platform activates it: verified manual payment, approved trial
   // or an explicit authorized grant. Nothing in the tenant API changes plan_id, status or period.

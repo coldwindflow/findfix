@@ -55,6 +55,7 @@ jobs:
       - run: node scripts/browser-m04-test.js
       - run: node scripts/browser-m05-test.js
       - run: node scripts/browser-public-beta-test.js
+      - run: node scripts/browser-sys01-test.js
       - name: Backup and restore verification
         run: node scripts/backup.js --keep=2
       - name: Local load and concurrency invariants

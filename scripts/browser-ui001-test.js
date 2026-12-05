@@ -213,7 +213,7 @@ async function run() {
     // ------------------------------------------------------------ authentication page
     step = "auth";
     const a = await open(null, { width: 1440, height: 900 }, "auth");
-    await a.locator(".auth-form").waitFor(); await a11y(a, "auth-login"); await shot(a, "auth", "login-desktop.png"); await widths(a, "auth");
+    await a.locator(".au-card").waitFor(); await a11y(a, "auth-login"); await shot(a, "auth", "login-desktop.png"); await widths(a, "auth");
     await a.setViewportSize({ width: 390, height: 844 }); await shot(a, "auth", "login-mobile.png");
 
     // ------------------------------------------------------------ nothing outside the intended scope changed

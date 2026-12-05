@@ -50,7 +50,8 @@ test("login needs only e-mail and password; several businesses require an explic
       assert.equal(r.cookie, undefined);
       assert.equal(r.data.tenant_selection_required, true);
       assert.deepEqual(r.data.tenants.map((x) => x.slug).sort(), [a.slug, b.slug].sort());
-      assert.deepEqual(Object.keys(r.data.tenants[0]).sort(), ["name", "slug"]);
+      assert.deepEqual(Object.keys(r.data.tenants[0]).sort(), ["has_logo", "name", "role", "slug"]); // SYS-01 FF-008: the chooser shows the user's role
+      for (const x of r.data.tenants) assert.match(x.role, /^(owner|admin|dispatcher|technician|accountant|customer|representative)$/);
       const bad = await h.request("POST", "/api/login", { email: a.email, password: "Wrong-password-123" });
       assert.deepEqual([bad.status, bad.data], [401, { error: "INVALID_CREDENTIALS" }]);
     });
