@@ -111,6 +111,15 @@ async function fileBase64(file) {
     reader.readAsDataURL(file);
   });
 }
+// The customer's answers to the service's configured questions, as snapshotted at booking (labels and units of that time; later form changes never rewrite them).
+const answerText = (a) => (a.value === true ? "ใช่" : a.value === false ? "ไม่ใช่" : Array.isArray(a.value) ? a.value.join(", ") : String(a.value)) + (a.unit ? " " + a.unit : "");
+function requirementsBlock(job) {
+  const lines = (job.booking_requirements?.lines || []).filter((l) => l.attributes?.length);
+  if (!lines.length) return null;
+  return el("section", { class: "stack", "data-booking-requirements": "" }, el("h3", { class: "sub-h" }, "รายละเอียดจากลูกค้าตอนจอง"),
+    ...lines.map((l) => el("div", { class: "stack" }, lines.length > 1 ? el("strong", {}, l.name) : null,
+      el("dl", { class: "facts" }, l.attributes.flatMap((a) => [el("dt", {}, a.label), el("dd", {}, answerText(a))])))));
+}
 export async function showJob(id, ctx, { fromBooking = false } = {}) {
   let dialog;
   try {
@@ -145,7 +154,7 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
       : role === "technician" && job.state === "ACCEPTED" ? "state-job-completed" : null;
     body.append(
       // Element.append(null) would print the text "null", so absent blocks are filtered out
-      ...[ticketBlock(job, ctx), rebookButton(job, ctx), financeActions(job, ctx)].filter(Boolean),
+      ...[ticketBlock(job, ctx), requirementsBlock(job), rebookButton(job, ctx), financeActions(job, ctx)].filter(Boolean),
       el(
         "div",
         { class: "row spread" },

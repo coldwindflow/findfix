@@ -10,6 +10,9 @@ const messages = {
   INVALID_CREDENTIALS: "อีเมลหรือรหัสผ่านไม่ถูกต้อง หรือไม่ใช่ผู้ดูแลแพลตฟอร์ม", AUTH_REQUIRED: "กรุณาเข้าสู่ระบบ", ROLE_FORBIDDEN: "บัญชีนี้มีสิทธิ์อ่านอย่างเดียว",
   TRIAL_NOT_CONFIGURED: "แพ็กเกจนี้ยังไม่ได้กำหนดจำนวนวันทดลองใช้", AMOUNT_REQUIRED: "แพ็กเกจไม่มีราคา ต้องระบุจำนวนเงินเอง", USAGE_EXCEEDS_PLAN: "การใช้งานปัจจุบันเกินขีดจำกัดของแพ็กเกจนี้",
   CHANNEL_NOT_AUTHORIZED: "ช่องทางนี้ยังไม่ได้รับอนุญาตให้เปิดใช้", SUPPORT_GRANT_REQUIRED: "ต้องมีสิทธิ์ที่เจ้าของกิจการให้ไว้ก่อน", TENANT_CLOSED_FINAL: "กิจการที่ปิดแล้วเปิดใหม่ไม่ได้", BILLING_INVOICE_FINAL: "ใบแจ้งหนี้นี้ปิดแล้ว",
+  FUNDS_NOT_VERIFIED: "ต้องตรวจสอบว่าเงินเข้าบัญชีจริงก่อนยืนยัน", PAYMENT_REFERENCE_USED: "เลขอ้างอิงนี้ใช้ยืนยันใบแจ้งหนี้อื่นไปแล้ว", AMOUNT_NOT_AUTHORIZED: "จำนวนเงินต้องตรงกับราคาตามเงื่อนไขที่อนุมัติ (ไม่มีส่วนลดที่ไม่ได้อนุมัติ)",
+  NOTHING_TO_BILL: "แพ็กเกจฟรีไม่ต้องออกใบแจ้งหนี้", PLAN_TERMS_CHANGED: "เงื่อนไขแพ็กเกจเปลี่ยนหลังออกใบแจ้งหนี้ กรุณายกเลิกและออกใบใหม่", PLAN_TERMS_REQUIRED: "ยังไม่มีเงื่อนไขแพ็กเกจที่อนุมัติสำหรับการเรียกเก็บ",
+  SECOND_ADMIN_REQUIRED: "ต้องให้ผู้ดูแลอีกคนที่ไม่ใช่ผู้ออกใบแจ้งหนี้เป็นผู้ยืนยัน", OPEN_ENDED_NO_RENEWAL: "แพ็กเกจฟรีไม่มีรอบที่ต้องต่ออายุ", UPGRADE_CONSENT_REQUIRED: "เจ้าของกิจการต้องยอมรับเงื่อนไขแพ็กเกจที่มีค่าบริการก่อน",
   APPROVAL_REFERENCE_REQUIRED: "ต้องระบุเลขอ้างอิงการอนุมัติ", INVALID_LIFECYCLE_CHANGE: "ต้องระบุเหตุผลอย่างน้อย 3 ตัวอักษร", VERSION_CONFLICT: "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว โหลดใหม่",
 };
 async function api(path, { method = "GET", body } = {}) {
@@ -93,7 +96,8 @@ const views = {
     const { plans, known_features, known_limits } = await api("/plans");
     const editor = (plan) => {
       let m;
-      const features = known_features.map((f) => check(f, "f_" + f, !!plan?.features?.[f]));
+      // A plan saved before "profitability" existed inherits it from "finance" (same rule as the server), so editing such a plan never silently removes it.
+      const features = known_features.map((f) => check(f, "f_" + f, f === "profitability" && plan && plan.features?.profitability === undefined ? !!plan.features?.finance : !!plan?.features?.[f]));
       const limits = known_limits.map((l) => field(l + " (ว่าง = ไม่จำกัด)", "l_" + l, { required: false, type: "number", min: 0, value: plan?.limits?.[l] ?? "" }));
       m = modal(plan ? `แก้ไขแพ็กเกจ ${plan.code}` : "สร้างแพ็กเกจ", form([
         plan ? el("p", {}, plan.code) : field("รหัส (a-z 0-9 _ -)", "code"), field("ชื่อ", "name", { value: plan?.name ?? "" }), field("คำอธิบาย", "description", { value: plan?.description ?? "", required: false }),
@@ -117,7 +121,7 @@ const views = {
     const rows = await api("/billing-invoices");
     return card("ใบแจ้งหนี้ค่าบริการ", rows.length ? table(["เลขที่", "กิจการ", "ยอด", "สถานะ", "ครบกำหนด", ""], rows.map((r) => [r.number, r.tenant_name, money(r.amount_satang), r.status, r.due_text, writable() && r.status === "OPEN" ? el("div", { class: "row" }, button("ยืนยันการรับเงิน", () => {
       let m;
-      m = modal("ยืนยันการรับเงิน (บันทึกการรับเงินที่เกิดขึ้นนอกระบบ)", form([field("เลขอ้างอิงการโอน/ใบเสร็จ", "reference")], run(async (data) => { await api(`/billing-invoices/${r.id}/confirm-payment`, { method: "POST", body: data }); m.close(); toast("ยืนยันแล้ว ต่ออายุแพ็กเกจแล้ว"); await refresh(); })));
+      m = modal("ยืนยันการรับเงิน (บันทึกการรับเงินที่เกิดขึ้นนอกระบบ)", form([field("เลขอ้างอิงการโอน/ใบเสร็จ", "reference"), check("ฉันตรวจสอบแล้วว่าเงินจำนวนนี้เข้าบัญชีของแพลตฟอร์มจริง (เลขอ้างอิงอย่างเดียวไม่ถือว่ายืนยันการรับเงิน)", "funds_verified", false)], run(async (data, node) => { await api(`/billing-invoices/${r.id}/confirm-payment`, { method: "POST", body: { reference: data.reference, funds_verified: node.elements.funds_verified.checked } }); m.close(); toast("ยืนยันแล้ว ต่ออายุแพ็กเกจแล้ว"); await refresh(); })));
     }, "small primary"), button("ยกเลิก", () => {
       let m;
       m = modal("ยกเลิกใบแจ้งหนี้", form([field("เหตุผล", "reason")], run(async (data) => { await api(`/billing-invoices/${r.id}/void`, { method: "POST", body: data }); m.close(); await refresh(); })));

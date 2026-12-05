@@ -78,13 +78,14 @@ test("selecting a plan never activates it; activation needs verified payment, ap
       assert.equal(inv.amount_satang, 99000, "the price comes from the plan, not from the tenant");
       assert.equal((await plan()).code, small.code, "an unpaid invoice activates nothing");
       assert.equal((await h.request("GET", "/api/documents", undefined, A)).data.error, "PLAN_FEATURE_REQUIRED");
-      await pok("POST", `/api/platform/billing-invoices/${inv.id}/confirm-payment`, { reference: "BANK-SYN-1" });
+      assert.equal((await h.request("POST", `/api/platform/billing-invoices/${inv.id}/confirm-payment`, { reference: "BANK-SYN-1" }, P)).data.error, "FUNDS_NOT_VERIFIED", "a submitted reference alone is not verified funds");
+      await pok("POST", `/api/platform/billing-invoices/${inv.id}/confirm-payment`, { reference: "BANK-SYN-1", funds_verified: true });
       const after = await plan();
       assert.deepEqual([after.code, after.activation_basis], [big.code, "PAYMENT"]);
       assert.equal((await h.request("GET", "/api/documents", undefined, A)).status, 200, "entitlements apply after verified payment");
       const reqs = (await h.request("GET", "/api/subscription", undefined, A)).data.plan_requests;
       assert.deepEqual([reqs[0].status, reqs[0].fulfilled_basis], ["FULFILLED", "PAYMENT"]);
-      assert.equal((await h.request("POST", `/api/platform/billing-invoices/${inv.id}/confirm-payment`, { reference: "BANK-SYN-1" }, P)).data.error, "BILLING_INVOICE_FINAL");
+      assert.equal((await h.request("POST", `/api/platform/billing-invoices/${inv.id}/confirm-payment`, { reference: "BANK-SYN-1", funds_verified: true }, P)).data.error, "BILLING_INVOICE_FINAL");
     });
 
     await t.test("grant, reject and trial decisions are recorded and audited; usage limits are respected", async () => {

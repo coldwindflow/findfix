@@ -1,4 +1,5 @@
-import { el } from "./ui.js";
+import { el, icon } from "./ui.js";
+import { taxonomyOf } from "./service-taxonomy.js";
 
 // Approved FindFix artwork (FF-APP-VISUAL-001), served as WebP derivatives built by scripts/build-app-visuals.js from the untouched masters.
 const asset = (name, width) => "/assets/visual-" + name + "-" + width + ".webp";
@@ -49,18 +50,21 @@ export function categoryCard(categoryKey, label, { class: extra = "", ...attrs }
 // Brand background surfaces (B07) are applied in CSS as the container's own background (.ff-surface--navy|light|green); content stays live.
 export const surface = (tone) => `ff-surface ff-surface--${tone}`;
 
-// The tenant service catalog has no category key. Match explicit service terms
-// for artwork only and keep unclassified services eligible for booking.
-export function serviceArtwork(name = "") {
-  return "category-" + serviceCategory(name);
-}
+// The tenant service catalog has no category key. The service name is matched against the multi-service taxonomy for presentation only;
+// unclassified services stay eligible for booking. A trade without a genuinely matching approved artwork gets its line icon, never another trade's photo.
 export function serviceCategory(name = "") {
-  const rules = [
-    ["aircon", /เครื่องปรับอากาศ|ล้างแอร์|ซ่อมแอร์|ติดตั้งแอร์|แอร์บ้าน|\b(?:air[ -]?con(?:ditioning)?|hvac)\b/i],
-    ["plumbing", /ประปา|ก๊อกน้ำ|ท่อน้ำ|ท่อตัน|\bplumb(?:ing|er)\b/i],
-    ["electrical", /ไฟฟ้า|ปลั๊กไฟ|วงจรไฟ|\belectri(?:c|cal|cian)\b/i],
-    ["cleaning", /ทำความสะอาด|\bcleaning\b/i],
-    ["repair", /ซ่อมแซม|ซ่อมบ้าน|\brepair\b/i],
-  ];
-  return rules.find(([, pattern]) => pattern.test(name))?.[0] || "tools";
+  return taxonomyOf(name).key;
+}
+export function serviceMedia(name = "") {
+  const t = taxonomyOf(name);
+  return t.art ? visual("category-" + t.art, { size: "category" }) : el("span", { class: `ff-icon-media ff-icon-media--${t.key || "generic"}`, "aria-hidden": true }, icon(t.icon));
+}
+// Category navigation: the approved artwork card when one depicts the trade, otherwise a compact icon tile with the same behaviour.
+export function categoryTile(category, label, attrs = {}, tag = "button") {
+  const t = taxonomyOf(category);
+  if (t.art) return categoryCard(t.art, label, attrs, tag);
+  const { class: extra = "", ...rest } = attrs;
+  return el(tag, { ...(tag === "button" ? { type: "button" } : {}), ...rest, class: `ff-cat-tile ${extra}`.trim() },
+    el("span", { class: "ff-cat-tile__icon", "aria-hidden": true }, icon(t.icon)),
+    el("span", { class: "ff-cat-tile__label" }, label));
 }

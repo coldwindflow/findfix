@@ -1,5 +1,5 @@
 "use strict";
-const { fail, text, integer, uuid, audit } = require("./lib");
+const { fail, text, integer, uuid, audit, attributeList, saveRequirements } = require("./lib");
 const staff = ["owner", "admin", "dispatcher"];
 async function ownCustomer(db, ctx) {
   const r = await db.query(
@@ -368,11 +368,25 @@ function installBusiness(route) {
     async (db, req, ctx) =>
       (
         await db.query(
-          "SELECT * FROM services WHERE tenant_id=$1 AND ($2 OR active) ORDER BY name",
+          // Each service carries its booking requirements (the business's questions) and their hash, which a booking must present unchanged.
+          "SELECT s.*,r.l AS requirements,md5(r.l::text) AS requirements_hash FROM services s CROSS JOIN LATERAL (SELECT public.service_requirement_list(s.tenant_id,s.id) AS l) r WHERE s.tenant_id=$1 AND ($2 OR s.active) ORDER BY s.name",
           [ctx.tenant_id, ctx.role !== "customer"],
         )
       ).rows,
   );
+  // FINDFIX-SHARED-SERVICE-REQUIREMENTS-001: requirement questions belong to the service, independent of Marketplace publication or participation.
+  // FOR UPDATE on the service row serializes this change with bookings (quote() holds it FOR SHARE); expected_hash guards against overwriting a newer edit.
+  route("put", "/api/services/:id/requirements", ["owner", "admin"], async (db, req, ctx) => {
+    const id = uuid(req.params.id);
+    if (!(await db.query("SELECT 1 FROM services WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, id])).rowCount) fail(404, "SERVICE_NOT_FOUND");
+    const attrs = attributeList(req.body?.attributes);
+    const current = (await db.query("SELECT md5(public.service_requirement_list($1,$2)::text) AS h", [ctx.tenant_id, id])).rows[0].h;
+    if (req.body?.expected_hash !== undefined && req.body.expected_hash !== current) fail(409, "ATTRIBUTES_CHANGED");
+    await saveRequirements(db, ctx.tenant_id, id, attrs);
+    const saved = (await db.query("SELECT l AS requirements, md5(l::text) AS requirements_hash FROM (SELECT public.service_requirement_list($1,$2) AS l) x", [ctx.tenant_id, id])).rows[0];
+    await audit(db, ctx, "service.requirements_saved", id, { count: attrs.length, quantity: attrs.some((a) => a.affects === "QUANTITY"), price_affecting: attrs.some((a) => a.affects === "PRICE") });
+    return saved;
+  });
   function serviceValues(b) {
     return [
       text(b.name),

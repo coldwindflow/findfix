@@ -97,7 +97,7 @@ const gaps = [];
     const g1 = (await admin.query("INSERT INTO service_comparison_groups(code,name,description,category_id) VALUES('wall-clean-1','ล้างแอร์ผนัง 1 เครื่อง','ล้างแอร์ติดผนังทั่วไป คิดราคาต่อเครื่อง',$1) ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name RETURNING id", [cat])).rows[0].id;
     const attrs = [
       { key: "unit_size", label: "ขนาดเครื่อง", kind: "SELECT", required: true, options: ["ไม่เกิน 12,000 BTU", "12,001–24,000 BTU", "มากกว่า 24,000 BTU"] },
-      { key: "units", label: "จำนวนเครื่อง", kind: "NUMBER", required: true, unit: "เครื่อง", min: 1, max: 10 },
+      { key: "units", label: "จำนวนเครื่อง", kind: "NUMBER", required: true, unit: "เครื่อง", min: 1, max: 10, affects: "QUANTITY" },
       { key: "high_place", label: "ติดตั้งในที่สูง ต้องใช้บันไดพิเศษ", kind: "BOOLEAN" },
       { key: "note", label: "อาการหรือหมายเหตุหน้างาน", kind: "TEXT" },
     ];
@@ -108,7 +108,60 @@ const gaps = [];
     await put(P.p6, P.p6.tenant.service, { mode: "BOTH", published: true, category_id: cat, headline: "ล้างแอร์ผนัง ราคาประหยัด", price_kind: "STARTING", comparison_group: g1, attributes: [attrs[0], attrs[1]] });
     await admin.query("UPDATE services SET first_min=90 WHERE tenant_id=$1", [P.p6.tenant.id]);
   });
-  await soft("storefront", () => ok("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, headline: "ล้าง ซ่อม ติดตั้งแอร์ โดยทีมช่างมืออาชีพ", description: "ร้านสังเคราะห์สำหรับการตรวจรับ (ไม่ใช่กิจการจริง)" }, o));
+  // ------------------------------------------------------------------ FINDFIX-MULTISERVICE-VISUAL-TRANSFORMATION-001: multi-service taxonomy (platform categories, configurable by
+  // the platform admin in production) and one SYNTHETIC multi-trade business, so non-aircon booking and quotation flows exist in acceptance data.
+  const cats = { ...fx.categories };
+  await step("multi-service categories", async () => {
+    for (const [code, name] of [["appliance", "ซ่อมเครื่องใช้ไฟฟ้า"], ["cleaning", "ทำความสะอาดบ้าน"], ["deep-cleaning", "ทำความสะอาดใหญ่"], ["painting", "ทาสีและตกแต่ง"],
+      ["carpentry", "เฟอร์นิเจอร์และงานไม้"], ["doors-locks", "ประตู หน้าต่าง และกุญแจ"], ["renovation", "ปรับปรุงและต่อเติมบ้าน"], ["roofing", "หลังคาและกันซึม"],
+      ["pest", "กำจัดปลวกและแมลง"], ["garden", "สวนและภูมิทัศน์"], ["security", "กล้องวงจรปิดและระบบความปลอดภัย"], ["smart-home", "อินเทอร์เน็ตและสมาร์ทโฮม"],
+      ["moving", "ขนย้ายและประกอบติดตั้ง"], ["handyman", "ช่างทั่วไป"], ["inspection", "ตรวจเช็กและวิเคราะห์ปัญหา"], ["other", "บริการบ้านอื่น ๆ"]])
+      cats[code] = (await admin.query("INSERT INTO service_categories(code,name) VALUES($1,$2) ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name RETURNING id", [`uat-${code}`, name])).rows[0].id;
+  });
+  await step("multi-trade business (synthetic)", async () => {
+    const MSLUG = "uat-baandee", MNAME = "บ้านดีมัลติเซอร์วิส";
+    const reg = await raw("POST", "/api/register", { email: "uat-baandee@example.test", password: PASSWORD, name: "เจ้าของบ้านดี (สังเคราะห์)", tenant_name: MNAME, slug: MSLUG });
+    if (reg.status !== 201) throw new Error(`register multi-trade: ${JSON.stringify(reg.data)}`);
+    const mo = sess(reg);
+    acct("Business (บ้านดีมัลติเซอร์วิส หลายประเภทงาน)", "owner", "เจ้าของบ้านดี (สังเคราะห์)", "uat-baandee@example.test", { slug: MSLUG, app: "/" });
+    await ok("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false }, mo);
+    // [name, price, first_min, category, marketplace mode, price kind, attributes] — each trade asks only its own questions and units.
+    // affects: QUANTITY = the answer is the booking quantity (per-unit price and duration of this service); PRICE = quotation only; default = information for the technician.
+    const defs = [
+      ["ตรวจเช็กและวิเคราะห์ปัญหาในบ้าน", 50000, 60, "inspection", "INSTANT_BOOKING", "FIXED", [{ key: "symptom", label: "อาการที่พบ", kind: "TEXT", required: true }, { key: "areas", label: "บริเวณที่พบปัญหา", kind: "MULTISELECT", options: ["ห้องน้ำ", "ห้องครัว", "ผนัง/ฝ้า", "หลังคา", "ระบบไฟ"] }]],
+      ["ซ่อมไฟฟ้าและเปลี่ยนเบรกเกอร์", 80000, 90, "electrical", "BOTH", "STARTING", [{ key: "points", label: "จำนวนจุดที่ต้องแก้ไข", kind: "NUMBER", required: true, unit: "จุด", min: 1, max: 10, affects: "QUANTITY" }, { key: "equipment", label: "อุปกรณ์ที่เกี่ยวข้อง", kind: "MULTISELECT", required: true, options: ["เบรกเกอร์", "ปลั๊กไฟ", "สวิตช์", "โคมไฟ"] }, { key: "note", label: "อาการ เช่น ไฟตัด ปลั๊กไม่มีไฟ", kind: "TEXT" }]],
+      ["ตรวจหาจุดรั่วและซ่อมประปา", 60000, 90, "plumbing", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "location", label: "ตำแหน่งที่พบน้ำรั่ว", kind: "SELECT", required: true, options: ["ห้องน้ำ", "ห้องครัว", "ท่อภายนอก", "ไม่ทราบตำแหน่ง"] }, { key: "note", label: "อาการเพิ่มเติม", kind: "TEXT" }]],
+      ["ซ่อมเครื่องซักผ้าและตู้เย็น", 70000, 90, "appliance", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "appliance", label: "เครื่องใช้ไฟฟ้า", kind: "SELECT", required: true, options: ["เครื่องซักผ้า", "ตู้เย็น", "อื่น ๆ"] }, { key: "symptoms", label: "อาการ", kind: "MULTISELECT", options: ["เปิดไม่ติด", "มีเสียงดัง", "น้ำรั่ว", "ไม่เย็น/ไม่ร้อน"] }, { key: "brand", label: "ยี่ห้อและรุ่น (ถ้าทราบ)", kind: "TEXT" }]],
+      ["ทำความสะอาดบ้านทั่วไป", 60000, 90, "cleaning", "BOTH", "FIXED", [{ key: "rooms", label: "จำนวนห้อง", kind: "NUMBER", required: true, unit: "ห้อง", min: 1, max: 8, affects: "QUANTITY" }, { key: "size", label: "ขนาดพื้นที่โดยประมาณ", kind: "SELECT", required: true, options: ["ไม่เกิน 40 ตร.ม.", "41–80 ตร.ม.", "81–150 ตร.ม."] }, { key: "pets", label: "มีสัตว์เลี้ยงในบ้าน", kind: "BOOLEAN" }]],
+      ["ประกอบและติดตั้งเฟอร์นิเจอร์", 50000, 60, "carpentry", "BOTH", "STARTING", [{ key: "pieces", label: "จำนวนชิ้น", kind: "NUMBER", required: true, unit: "ชิ้น", min: 1, max: 10, affects: "QUANTITY" }, { key: "types", label: "ประเภทเฟอร์นิเจอร์", kind: "MULTISELECT", required: true, options: ["ตู้", "เตียง", "โต๊ะ", "ชั้นวาง"] }, { key: "wall_mount", label: "ต้องยึดติดผนัง", kind: "BOOLEAN" }]],
+      ["ทาสีผนังภายใน", 300000, 240, "painting", "REQUEST_QUOTATION", "QUOTE_ONLY", [{ key: "area", label: "พื้นที่ผนังโดยประมาณ", kind: "NUMBER", required: true, unit: "ตร.ม.", min: 1, max: 500, affects: "PRICE" }, { key: "rooms", label: "จำนวนห้อง", kind: "NUMBER", unit: "ห้อง", min: 1, max: 20 }]],
+      ["ล้างแอร์ผนัง", 55000, 60, "aircon", "BOTH", "FIXED", [{ key: "unit_size", label: "ขนาดเครื่อง", kind: "SELECT", required: true, options: ["ไม่เกิน 12,000 BTU", "12,001–24,000 BTU", "มากกว่า 24,000 BTU"] }, { key: "units", label: "จำนวนเครื่อง", kind: "NUMBER", required: true, unit: "เครื่อง", min: 1, max: 10, affects: "QUANTITY" }]],
+    ];
+    const svcs = [];
+    for (const [name, price_satang, first_min] of defs) svcs.push(await ok("POST", "/api/services", { name, price_satang, first_min, additional_min: 30 }, mo));
+    const br = (await ok("GET", "/api/branches", undefined, mo))[0] || await ok("POST", "/api/branches", { name: "สาขาหลัก", address: "Synthetic" }, mo);
+    const tech = await invite(mo, "technician", "uat-baandee-tech@example.test", "ช่างบ้านดี (สังเคราะห์)");
+    await ok("POST", "/api/technicians", { user_id: tech.user_id, branch_id: br.id, visible: true, work_start: 480, work_end: 1200, work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: svcs.map((s) => s.id) }, mo);
+    acct("Partner (ช่าง)", "technician", "ช่างบ้านดี (สังเคราะห์)", "uat-baandee-tech@example.test", { slug: MSLUG, app: "/" });
+    const cu = await invite(mo, "customer", "uat-home-customer@example.test", "คุณอรุณี (สังเคราะห์)");
+    const c = await ok("POST", "/api/customers", { user_id: cu.user_id, name: "คุณอรุณี (สังเคราะห์)", phone: "0811110009", email: "uat-home-customer@example.test" }, mo);
+    await ok("POST", "/api/sites", { name: "ทาวน์เฮาส์ บางกะปิ", address: "12 ถนนสมมติ บางกะปิ กรุงเทพฯ", customer_id: c.id }, mo);
+    acct("Customer App (ลูกค้าของร้าน)", "customer", "คุณอรุณี (สังเคราะห์)", "uat-home-customer@example.test", { slug: MSLUG, app: "/" });
+    // Marketplace participation: same path as the fixture providers (profile, capabilities, territories, moderation, manual-review verification).
+    const prof = await ok("POST", "/api/network/provider", { display_name: MNAME, description: "รับงานไฟฟ้า ประปา เครื่องใช้ไฟฟ้า ทำความสะอาด เฟอร์นิเจอร์ ทาสี และตรวจเช็กปัญหาในบ้าน (กิจการสังเคราะห์)", contact_phone: "0800000000" }, mo);
+    for (const k of ["inspection", "electrical", "plumbing", "appliance", "cleaning", "carpentry", "painting", "aircon"]) await admin.query("INSERT INTO provider_capabilities(provider_id,category_id) VALUES($1,$2)", [prof.id, cats[k]]);
+    for (const r of ["bangkok", "nonthaburi"]) await admin.query("INSERT INTO provider_territories(provider_id,region_code) VALUES($1,$2)", [prof.id, r]);
+    const setProvider = async (sql) => { await admin.query("ALTER TABLE provider_profiles DISABLE TRIGGER provider_profiles_guard"); try { await admin.query(`UPDATE provider_profiles SET ${sql} WHERE id=$1`, [prof.id]); } finally { await admin.query("ALTER TABLE provider_profiles ENABLE TRIGGER provider_profiles_guard"); } };
+    await setProvider("participation='ACTIVE'");
+    await ok("PUT", "/api/network/public-profile", { slug: MSLUG, headline: "งานบ้านหลายประเภทในทีมเดียว", about: "ทีมช่างหลายสาขางาน นัดหมายผ่านปฏิทินของร้าน (กิจการสังเคราะห์สำหรับการตรวจรับ)" }, mo);
+    await ok("POST", "/api/network/public-profile/submit", {}, mo);
+    await ok("POST", `/api/platform/moderation/profiles/${prof.id}/decide`, { decision: "APPROVE", note: "ข้อมูลครบ (synthetic)" }, fx.moderator);
+    await setProvider("verification='VERIFIED',verification_method='MANUAL_REVIEW',verified_by=gen_random_uuid(),verified_at=now()");
+    await admin.query("INSERT INTO tenant_channels(tenant_id,channel,active,reason) VALUES($1,'MARKETPLACE',true,'synthetic acceptance data') ON CONFLICT DO NOTHING", [reg.data.tenant_id]);
+    for (const [i, [, , , catKey, mode, price_kind, attributes]] of defs.entries())
+      await ok("PUT", `/api/marketplace/services/${svcs[i].id}`, { mode, published: true, category_id: cats[catKey], headline: defs[i][0], price_kind, attributes }, mo);
+  });
+  await soft("storefront", () => ok("PUT", "/api/storefront/settings",{ enabled: true, signup_enabled: true, show_prices: true, headline: "ล้าง ซ่อม ติดตั้งแอร์ โดยทีมช่างมืออาชีพ", description: "ร้านสังเคราะห์สำหรับการตรวจรับ (ไม่ใช่กิจการจริง)" }, o));
 
   // warranty policies must exist before jobs are accepted (the warranty is issued at acceptance)
   await soft("warranty policies", async () => {
@@ -117,8 +170,16 @@ const gaps = [];
   });
 
   // ------------------------------------------------------------------ jobs: completed history with the real lifecycle, using the domain clock
+  // Services with business-defined questions are booked with synthetic answers (the same validation as a real customer booking).
+  const synth = (a) => (a.kind === "SELECT" ? a.options[0] : a.kind === "MULTISELECT" ? [a.options[0]] : a.kind === "NUMBER" ? (a.min ?? 1) : a.kind === "BOOLEAN" ? false : "ข้อมูลสังเคราะห์");
+  const answered = async (items, session) => {
+    const list = await ok("GET", "/api/services", undefined, session);
+    return items.map((i) => { const s = list.find((x) => x.id === i.service_id); if (!s?.requirements?.length) return i;
+      const answers = Object.fromEntries(s.requirements.filter((a) => a.required || a.affects === "QUANTITY").map((a) => [a.key, a.affects === "QUANTITY" ? i.quantity : synth(a)]));
+      return { ...i, answers, config_hash: s.requirements_hash }; });
+  };
   const book = async (d, minute, svc, t, c, s) => {
-    const items = [{ service_id: svc.id, quantity: 1, asset_id: c.assets[0].id }];
+    const items = await answered([{ service_id: svc.id, quantity: 1, asset_id: c.assets[0].id }], o);
     const q = await ok("POST", "/api/availability", { date: d, items }, o);
     return ok("POST", "/api/jobs", { date: d, minute, site_id: c.site.id, customer_id: c.id, items, quote_fingerprint: q.quote_fingerprint, ...(t ? { technician_id: t.user_id } : {}) }, o);
   };
@@ -189,7 +250,7 @@ const gaps = [];
     const plan = [[1, 600, svcWash, 0, 0], [1, 780, svcCheck, 1, 1], [1, 900, svcRepair, null, 2], [2, 600, svcInstall, 2, 3], [2, 840, svcWash, 0, 2], [3, 660, svcRepair, 1, 3], [4, 600, svcWash, null, 0]];
     for (const [off, minute, svc, ti, ci] of plan) upcoming.push(await book(day(off), minute, svc, ti === null ? null : techs[ti], cust[ci]));
     for (const t of techs) await ok("POST", "/api/technicians/ready", { ready: true }, t);
-    const items = [{ service_id: svcRepair.id, quantity: 1, asset_id: cust[0].assets[1].id }];
+    const items = await answered([{ service_id: svcRepair.id, quantity: 1, asset_id: cust[0].assets[1].id }], cust[0].session);
     const q = await ok("POST", "/api/availability", { date: day(1), items }, cust[0].session);
     await soft("urgent (Flash) job", () => ok("POST", "/api/jobs", { date: day(1), minute: 1020, site_id: cust[0].site.id, items, quote_fingerprint: q.quote_fingerprint, mode: "urgent" }, cust[0].session));
   });
@@ -314,6 +375,20 @@ const gaps = [];
     for (const scope of ["WAITLIST_ADMIN", "FOUNDING_ADMIN", "VERIFICATION_ADMIN", "MODERATION_ADMIN", "MONETIZATION_EDIT", "MONETIZATION_APPROVE", "MONETIZATION_ACTIVATE", "ADMIN_SCOPES"]) await admin.query("INSERT INTO platform_admin_scopes(user_id,scope) VALUES($1,$2)", [r.data.user_id, scope]);
     acct("Platform Admin", "platform admin (ทุกสิทธิ์)", "ผู้ดูแลแพลตฟอร์ม (สังเคราะห์)", "uat-platform-admin@example.test", { app: "/platform.html" });
     acct("Platform Admin", "moderator (ตรวจสอบโปรไฟล์)", "Synthetic moderator", "uat-mod@example.test", { app: "/platform.html" });
+  });
+  // ------------------------------------------------------------------ commercial catalogue (Fair Share) through the governed flow: one admin drafts, a second approves.
+  // Existing synthetic businesses stay unmanaged (legacy); a business registered from now on starts on Free. Restricted UAT only (loopback): no storage value is
+  // approved yet, so Free onboarding runs under free_onboarding_restricted_uat. Real billing stays disabled.
+  await soft("commercial catalogue", async () => {
+    const r = await raw("POST", "/api/register", { email: "uat-platform-approver@example.test", password: PASSWORD, name: "ผู้อนุมัตินโยบาย (สังเคราะห์)", tenant_name: "UAT platform approvals", slug: "uat-platform-approvals" });
+    if (r.status !== 201) throw new Error(JSON.stringify(r.data));
+    await admin.query("INSERT INTO platform_admins(user_id,role) VALUES($1,'admin')", [r.data.user_id]);
+    for (const scope of ["MONETIZATION_APPROVE", "MONETIZATION_ACTIVATE"]) await admin.query("INSERT INTO platform_admin_scopes(user_id,scope) VALUES($1,$2)", [r.data.user_id, scope]);
+    const login = async (email) => { const l = await raw("POST", "/api/platform/login", { email, password: PASSWORD }); if (l.status !== 201) throw new Error(JSON.stringify(l.data)); return { cookie: l.cookie, csrf: l.data.csrf_token }; };
+    await admin.query("UPDATE platform_settings SET value='true' WHERE key='policy_governance_active'");
+    await require("./lib/commercial-catalogue").provision((m, p, b, s) => ok(m, p, b, s), await login("uat-platform-admin@example.test"), await login("uat-platform-approver@example.test"));
+    for (const [k, v] of [["free_onboarding_plan_code", "free"], ["free_onboarding_restricted_uat", true]]) await admin.query("INSERT INTO platform_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value", [k, JSON.stringify(v)]);
+    acct("Platform Admin", "second approver (อนุมัติ/เปิดใช้นโยบายและยืนยันการรับเงิน)", "ผู้อนุมัตินโยบาย (สังเคราะห์)", "uat-platform-approver@example.test", { app: "/platform.html" });
   });
   await soft("tracking link", async () => { const t = await ok("POST", `/api/jobs/${upcoming[0].id}/tracking-link`, { action: "issue" }, o); links.tracking = t.tracking_url; });
   await soft("fresh invitation for onboarding", async () => { const iv = await ok("POST", "/api/invitations", { email: "uat-new-technician@example.test", role: "technician" }, o); links.invitation = iv.invitation_url; });

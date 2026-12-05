@@ -297,7 +297,9 @@ function installNetwork(app, db, route) {
         const svc = (await client.query("SELECT public.marketplace_public_services($1) AS s", [slug])).rows[0].s.find((s) => s.id === b.service);
         if (!svc) fail(404, "NOT_FOUND");
         const defs = svc.attributes.map((d) => ({ ...d, min: d.min ?? null, max: d.max ?? null }));
-        requirements = { service: { id: b.service, name: tg.service_name, price_kind: tg.price_kind, price_satang: tg.price_satang }, quantity: integer(b.quantity ?? 1, 1, 99), attributes: require("./marketplace").answers(defs, b.attributes) };
+        const given = require("./marketplace").answers(defs, b.attributes), qDef = defs.find((d) => d.affects === "QUANTITY");
+        // When the business defined a quantity question, its answer is the quantity (no second, conflicting quantity field).
+        requirements = { service: { id: b.service, name: tg.service_name, price_kind: tg.price_kind, price_satang: tg.price_satang }, quantity: qDef ? given.find((a) => a.key === qDef.key).value : integer(b.quantity ?? 1, 1, 99), attributes: given, config_hash: svc.config_hash };
       }
       if (targeted) {
         if (!(await client.query("SELECT 1 FROM public.network_provider_directory($1,$2) WHERE provider_id=$3", [category, region, tg.provider_id])).rowCount) fail(409, "PROVIDER_NOT_MATCHED");
@@ -343,7 +345,7 @@ function installNetwork(app, db, route) {
       await client.query("UPDATE engagements SET current_award_id=$2 WHERE id=$1", [e.id, a.id]);
       await client.query("UPDATE provider_quotations SET status=CASE WHEN id=$2 THEN 'SELECTED' ELSE 'NOT_SELECTED' END WHERE request_id=$1 AND status='SUBMITTED'", [request.id, q.id]);
       await client.query("UPDATE service_requests SET status='AWARDED',version=version+1 WHERE id=$1", [request.id]);
-      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: q.provider_id, payee_kind: "PROVIDER", payee_provider_id: q.provider_id, warranty_party: "PROVIDER", price_satang: q.price_satang, terms: { quotation_id: q.id, duration_min: q.duration_min }, reason: "consumer selected quotation", created_by: ctx.user_id });
+      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: q.provider_id, payee_kind: "PROVIDER", payee_provider_id: q.provider_id, warranty_party: "PROVIDER", price_satang: q.price_satang, terms: { quotation_id: q.id, duration_min: q.duration_min, fee: await require("./monetization").feeTermsAt(client, "MARKETPLACE", q.price_satang, (await client.query("SELECT public.provider_plan_code($1) AS c", [q.provider_id])).rows[0].c) }, reason: "consumer selected quotation", created_by: ctx.user_id });
       return { engagement_id: e.id, award_id: a.id, provider_id: q.provider_id, status: "AWARDED" };
     });
   });
@@ -413,6 +415,7 @@ function installNetwork(app, db, route) {
       const site = (await db2.query("INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,$3,$4) RETURNING id", [ctx.tenant_id, cust.id, "Network job", text(contact.address, 500)])).rows[0];
       const body = { date: dateOnly(req.body.date), minute: integer(req.body.minute, 0, 1439), site_id: site.id, customer_id: cust.id, items: [{ service_id: service.id, quantity: 1 }], source: a.receiving_channel, technician_id: req.body.technician_id };
       const job = await createBooking(db2, ctx, body, {
+        requirements: "exempt", // the customer's answers were captured with the request; the price is the accepted quotation
         prices: new Map([[service.id, a.price_satang]]),
         async afterInsert(j) {
           await db2.query("UPDATE jobs SET engagement_id=$3 WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, j.id, a.engagement_id]);

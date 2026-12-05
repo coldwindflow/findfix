@@ -2081,3 +2081,125 @@ button.ff-cat-card:focus-visible { outline: 3px solid var(--gold, #ffc107); outl
   .ff-hero--marketplace-discovery { --safe: 44%; }
   .ff-hero--hero-customer-home { --safe: 52%; }
 }
+
+/* ==========================================================================================================
+   FINDFIX-MULTISERVICE-VISUAL-TRANSFORMATION-001 — multi-service, problem-first customer surfaces.
+   Trades without a genuinely matching approved artwork use a line-icon tile (never another trade's photograph).
+   ========================================================================================================== */
+.ff-hero--marketplace-discovery .ff-visual-hero__content .btn, .ff-hero--hero-customer-home .ff-visual-hero__content .btn { text-decoration: none; }
+/* MKT-001 with the problem-first copy and a real action on phones: show the artwork's LEFT blue wave (focus 0%) so the copy
+   (two-line heading, brand line, action) sits entirely in that negative space, left of the first technician; faces stay clear. */
+@media (max-width: 480px) {
+  .ff-hero--marketplace-discovery { align-items: center; min-height: 236px; --focus: 0% 20%; --safe: 47%;
+    --scrim: linear-gradient(90deg, #06234dd9 0%, #06234d99 36%, #06234d14 52%, transparent 60%); }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content { padding: 16px 0 16px 16px; gap: 4px; }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content h1 { font-size: 21px; line-height: 1.25; }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content p { display: block; font-size: 13px; }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content small { font-size: 12px; }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content .btn { min-height: 44px; padding-inline: 12px; font-size: 14px; white-space: nowrap; }
+}
+@media (max-width: 359px) {
+  .ff-hero--marketplace-discovery { --safe: 50%; }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content { --safe: 50%; padding-left: 14px; }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content h1 { font-size: 19px; }
+  .ff-hero--marketplace-discovery .ff-visual-hero__content p { display: none; }
+}
+
+/* Category icon tile: same role and states as the artwork card, compact and data-light. */
+.ff-cat-tile {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; align-items: center;
+  min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px;
+  background: #fff; color: var(--navy); font: inherit; text-align: left; cursor: pointer;
+}
+div.ff-cat-tile { cursor: default; }
+.ff-cat-tile__icon { grid-row: 1 / span 2; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--blue-soft); color: var(--blue); }
+.ff-cat-tile__icon svg { width: 22px; height: 22px; }
+.ff-cat-tile__label { font-weight: 700; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.ff-cat-tile__meta { color: var(--muted); font-size: 12px; font-weight: 600; }
+button.ff-cat-tile:hover { border-color: #9db8dd; }
+button.ff-cat-tile:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.ff-cat-tile[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: #fff; }
+.ff-cat-tile[aria-pressed="true"] .ff-cat-tile__icon { background: #ffffff1f; color: #fff; }
+.ff-cat-tile[aria-pressed="true"] .ff-cat-tile__meta { color: #d6e5fb; }
+.mp-cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
+.mp-cat-grid .mp-cat.ff-cat-tile, .mp-svc-grid .ff-cat-tile { width: auto; justify-items: stretch; gap: 0 10px; }
+.mp-svc-grid .ff-cat-tile { grid-template-rows: auto; }
+
+/* Trade icon as product media when no approved artwork depicts the trade. */
+.ff-icon-media { display: grid; place-items: center; width: 100%; height: 100%; background: linear-gradient(135deg, #0a3368 0%, var(--navy) 70%); color: #fff; }
+.ff-icon-media svg { width: 40px; height: 40px; stroke-width: 1.5; opacity: .95; }
+
+/* Marketplace: unified search suggestion, two entry paths, problem section. */
+.mp-intro { display: grid; gap: 4px; padding: 20px; border-radius: 20px; background: var(--navy); color: #fff; }
+.mp-intro h1 { margin: 0; color: #fff; }
+.mp-intro small, .mp-intro p { margin: 0; color: #d6e5fb; }
+.mp-suggest { display: grid; gap: 10px; }
+.mp-suggest[hidden] { display: none; }
+.mp-suggest-main { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--blue-soft); color: var(--navy); text-decoration: none; border: 1px solid #cfe0fb; }
+.mp-suggest-main > span:last-child { display: grid; gap: 2px; min-width: 0; }
+.mp-suggest-main small { color: var(--muted); }
+.mp-suggest-main strong { overflow-wrap: anywhere; }
+.mp-suggest-ic, .mp-path-ic, .mp-problem-ic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: #fff; color: var(--blue); }
+.mp-suggest-cats { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mp-suggest-cats > small { width: 100%; color: var(--muted); font-weight: 600; }
+.mp-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mp-path { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; color: var(--navy); text-decoration: none; box-shadow: 0 2px 10px #06234d0d; }
+.mp-path > span:last-child { display: grid; gap: 2px; min-width: 0; }
+.mp-path small { color: var(--muted); }
+.mp-path .mp-path-ic { background: var(--blue-soft); }
+.mp-path.alt { background: var(--navy); border-color: var(--navy); color: #fff; }
+.mp-path.alt small { color: #d6e5fb; }
+.mp-path.alt .mp-path-ic { background: var(--gold); color: var(--navy); }
+.mp-path:focus-visible, .mp-suggest-main:focus-visible, .mp-problem-item:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.mp-problem { display: grid; gap: 14px; padding: clamp(16px, 3vw, 24px); border-radius: 20px; background: #f4f8ff; border: 1px solid #dbe7f8; }
+.mp-problem-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mp-problem-head h2 { margin: 0; }
+.mp-problem-head p { margin: 4px 0 0; color: var(--muted); max-width: 52ch; }
+.mp-problem-head .visual-state { width: 84px; height: 84px; }
+.mp-problem-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.mp-problem-item { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px 6px 6px; border-radius: 12px; background: #fff; border: 1px solid var(--line); color: var(--navy); font-weight: 600; text-decoration: none; }
+.mp-problem-item > span:nth-child(2) { flex: 1; min-width: 0; }
+.mp-problem-item .mp-problem-ic { width: 38px; height: 38px; background: var(--blue-soft); }
+.mp-problem-item:hover { border-color: #9db8dd; }
+.mp-problem > .btn { justify-self: start; }
+.mp-safety { display: flex; gap: 12px; padding: 12px 14px; border-radius: 14px; background: #fff4e5; border: 1px solid #f5c98a; color: #5b3200; }
+.mp-safety[hidden] { display: none; }
+.mp-safety > span { color: #b45309; flex: none; }
+.mp-safety p { margin: 2px 0; }
+.mp-safety small { color: #6b4a1f; }
+.visual-request-heading > div { min-width: 0; }
+.visual-request-heading .hint { margin: 4px 0 0; }
+
+/* Customer app: problem chips under the unified search. */
+.cx-problem-entry { gap: 8px; }
+.cx-problem-entry .sub-h { margin: 0; font-size: 15px; }
+.cx-problems { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; }
+.cx-problems::-webkit-scrollbar { display: none; }
+.cx-problems .chip-btn svg { width: 18px; height: 18px; color: var(--blue); }
+.cx-problems .chip-btn[aria-pressed="true"] svg { color: #fff; }
+
+@media (min-width: 768px) {
+  .mp-home .mp-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
+  .mp-home .mp-cats .ff-cat-card { width: auto; }
+}
+@media (min-width: 1100px) {
+  .mp-home .mp-cats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+}
+.visual-request-heading { flex-wrap: nowrap; align-items: flex-start; }
+.visual-request-heading > div { flex: 1; }
+@media (max-width: 560px) {
+  .mp-paths { grid-template-columns: 1fr; }
+  .mp-path { min-height: 64px; }
+  .mp-problem-head .visual-state { width: 64px; height: 64px; }
+  .mp-cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 359px) {
+  .mp-cat-grid { grid-template-columns: 1fr; }
+}
+
+/* Business dashboard "กรองงานวันนี้" filter: 44px touch targets (was 36px) without changing the shared segmented control elsewhere. */
+.segmented.dash-filter button { min-height: 44px; padding-inline: 16px; }
+/* Service requirement form: multiple-choice question as one labelled group. */
+.mp-multi { display: grid; gap: 6px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.mp-multi legend { padding: 0 4px; font-weight: 600; color: var(--navy); }
+.mp-multi .check { min-height: 40px; }

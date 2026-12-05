@@ -101,7 +101,7 @@ export async function dashboard(ctx) {
   // Today's jobs with a state filter (every row is a real job from the same shared calendar).
   const filters = [["all", "ทั้งหมด", () => true], ["wait", "รอจัดช่าง", (j) => waitingStates.includes(j.state)], ["run", "กำลังดำเนินการ", (j) => runningStates.includes(j.state)], ["done", "เสร็จแล้ว", (j) => j.state === "ACCEPTED"]];
   const listBox = el("div", { class: "stack" });
-  const seg = el("div", { class: "segmented", role: "group", "aria-label": "กรองงานวันนี้" });
+  const seg = el("div", { class: "segmented dash-filter", role: "group", "aria-label": "กรองงานวันนี้" });
   const paintList = (key) => {
     const f = filters.find((x) => x[0] === key);
     [...seg.children].forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.key === key)));
@@ -205,6 +205,37 @@ export const jobTable = (rows, ctx) =>
       ),
     ),
   );
+// FINDFIX-SHARED-SERVICE-REQUIREMENTS-001: the business's questions for a service (one editor, used from the service catalogue and from the Marketplace tab).
+// Generic definitions only (nothing trade-specific in the platform); the same questions apply to OWN, staff, storefront and Marketplace bookings.
+export function requirementEditor(initial = []) {
+  let attrs = (initial || []).map((a) => ({ ...a, options: a.options || [] }));
+  const attrBox = el("div", { class: "stack mk-attrs" });
+  const kindText = { TEXT: "ข้อความ", NUMBER: "ตัวเลข", SELECT: "ตัวเลือกเดียว", MULTISELECT: "เลือกได้หลายข้อ", BOOLEAN: "ใช่/ไม่ใช่" };
+  // What the answer changes: QUANTITY = it is the booking quantity (price per unit and duration from this service); PRICE = the price cannot be computed, quotation only.
+  const affectsText = { NONE: "ข้อมูลสำหรับช่างเท่านั้น", QUANTITY: "เป็นจำนวนที่จอง (คิดราคาและเวลาตามจำนวน)", PRICE: "มีผลต่อราคา (เปิดได้เฉพาะขอใบเสนอราคา)" };
+  const drawAttrs = () => attrBox.replaceChildren(...[
+    el("strong", {}, "คำถามสำหรับลูกค้า (ใช้กับการจองทุกช่องทางและการขอใบเสนอราคา)"),
+    attrs.length ? null : el("p", { class: "hint" }, "ยังไม่มีคำถาม ลูกค้าจองหรือส่งคำขอได้โดยไม่ต้องกรอกรายละเอียดเพิ่ม"),
+    ...attrs.map((a, i) => el("div", { class: "mk-attr", "data-attr": a.key },
+      el("div", { class: "form-grid" },
+        el("label", { class: "field" }, "คำถาม", el("input", { value: a.label, maxlength: 80, "aria-label": `คำถามที่ ${i + 1}`, oninput: (e) => { a.label = e.target.value; } })),
+        el("label", { class: "field" }, "ชนิดคำตอบ", el("select", { "aria-label": `ชนิดคำตอบที่ ${i + 1}`, onchange: (e) => { a.kind = e.target.value; drawAttrs(); } }, Object.entries(kindText).map(([v, l]) => el("option", { value: v, selected: a.kind === v }, l))))),
+      el("label", { class: "field" }, "ผลต่อการจอง", el("select", { "aria-label": `ผลต่อการจอง ข้อ ${i + 1}`, onchange: (e) => { a.affects = e.target.value; if (a.affects === "QUANTITY") { a.kind = "NUMBER"; a.required = true; a.min ??= 1; a.max ??= 10; } drawAttrs(); } },
+        Object.entries(affectsText).filter(([v]) => v !== "QUANTITY" || a.kind === "NUMBER" || a.affects === "QUANTITY").map(([v, l]) => el("option", { value: v, selected: (a.affects || "NONE") === v }, l)))),
+      a.kind === "SELECT" || a.kind === "MULTISELECT" ? el("label", { class: "field" }, "ตัวเลือก (คั่นด้วยจุลภาค)", el("input", { value: a.options.join(", "), "aria-label": `ตัวเลือกที่ ${i + 1}`, oninput: (e) => { a.options = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); } })) : null,
+      a.kind === "NUMBER" ? el("div", { class: "form-grid" },
+        el("label", { class: "field" }, "หน่วย", el("input", { value: a.unit || "", maxlength: 20, "aria-label": `หน่วยที่ ${i + 1}`, oninput: (e) => { a.unit = e.target.value; } })),
+        el("label", { class: "field" }, "ต่ำสุด", el("input", { type: "number", value: a.min ?? "", "aria-label": `ค่าต่ำสุดที่ ${i + 1}`, oninput: (e) => { a.min = e.target.value === "" ? null : Number(e.target.value); } })),
+        el("label", { class: "field" }, "สูงสุด", el("input", { type: "number", value: a.max ?? "", "aria-label": `ค่าสูงสุดที่ ${i + 1}`, oninput: (e) => { a.max = e.target.value === "" ? null : Number(e.target.value); } }))) : null,
+      el("div", { class: "row" },
+        el("label", { class: "check" }, el("input", { type: "checkbox", checked: a.required, onchange: (e) => { a.required = e.target.checked; } }), "ต้องตอบ"),
+        button("ลบคำถาม", () => { attrs = attrs.filter((x) => x !== a); drawAttrs(); }, "ghost small")))),
+    attrs.length < 20 ? button("＋ เพิ่มคำถาม", () => { attrs.push({ key: "q" + Math.random().toString(36).slice(2, 8), label: "", kind: "TEXT", required: false, unit: "", min: null, max: null, options: [], affects: "NONE" }); drawAttrs(); }, "small") : null,
+    el("p", { class: "hint" }, "คำถามที่มีผลต่อราคา: ลูกค้าจองเองไม่ได้ เพราะระบบคิดราคาตามจำนวนเท่านั้น บริการนั้นรับงานแบบขอใบเสนอราคา (ทีมงานยังสร้างงานให้ได้)")].filter(Boolean));
+  drawAttrs();
+  const list = () => attrs.filter((a) => a.label.trim()).map((a) => ({ key: a.key, label: a.label.trim(), kind: a.kind, required: a.required, unit: a.unit || "", min: a.min, max: a.max, options: a.options, affects: a.affects || "NONE" }));
+  return { node: attrBox, list };
+}
 export async function catalog(ctx) {
   const [services, presets] = await Promise.all([
     api("/services"),
@@ -275,12 +306,25 @@ export async function catalog(ctx) {
     });
   }
   const hm = (m) => (m ? `${m} นาที` : "กำหนดตามงาน");
+  // Service requirements are configured on the service itself: they apply to OWN bookings whether or not the business uses the Marketplace.
+  function editRequirements(s) {
+    const editor = requirementEditor(s.requirements);
+    const save = button("บันทึกคำถาม", async () => {
+      try {
+        await api(`/services/${s.id}/requirements`, { method: "PUT", body: { attributes: editor.list(), expected_hash: s.requirements_hash } });
+        d.close(); toast("บันทึกคำถามสำหรับลูกค้าแล้ว"); ctx.navigate("catalog");
+      } catch (e) { toast(e.message); }
+    }, "primary small");
+    const d = modal(`คำถามสำหรับลูกค้า: ${s.name}`, el("div", { class: "stack" }, el("p", { class: "hint" }, "ใช้กับการจองของลูกค้าในแอป การสร้างงานโดยทีมงาน และ Marketplace (ถ้าเผยแพร่) ลูกค้าต้องตอบข้อที่ต้องตอบก่อนยืนยันการจอง"), editor.node, save));
+  }
   const serviceCards = () => services.length
     ? el("div", { class: "svc-grid" }, services.map((s) => el("article", { class: `svc-card${s.active ? "" : " off"}` },
         el("div", { class: "row spread" }, el("h2", {}, s.name), el("span", { class: `badge ${s.active ? "green" : "gray"}` }, s.active ? "เปิดให้จอง" : "ปิดรับจอง")),
         el("div", { class: "svc-price" }, money(s.price_satang), el("small", {}, " / หน่วย")),
         facts([["หน่วยแรก", hm(s.first_min)], ["หน่วยถัดไป", hm(s.additional_min)]]),
-        el("div", { class: "row" }, button("แก้ไข", () => edit(s), "small")))))
+        s.requirements?.length ? el("small", { class: "hint" }, `คำถามสำหรับลูกค้า ${s.requirements.length} ข้อ`) : null,
+        el("div", { class: "row" }, button("แก้ไข", () => edit(s), "small"),
+          ["owner", "admin"].includes(ctx.session.role) ? button("คำถามสำหรับลูกค้า", () => editRequirements(s), "small") : null))))
     : empty("เริ่มจากบริการแรกของคุณ", "ระบุราคาและระยะเวลาเพื่อให้ระบบคำนวณคิวได้ถูกต้อง", button("เพิ่มบริการ", () => edit(), "primary"));
   const link = (title, text, view, label) => el("div", { class: "cfg-row" }, el("div", {}, el("strong", {}, title), el("div", { class: "hint" }, text)), button(label, () => ctx.navigate(view), "small"));
   const t = tabs([
@@ -299,34 +343,14 @@ export async function catalog(ctx) {
           const kindLabel = { FIXED: "ราคาคงที่ (ยืนยันตอนจอง)", STARTING: "ราคาเริ่มต้น", QUOTE_ONLY: "ขอใบเสนอราคาเท่านั้น (ไม่แสดงราคา)" };
           const kind = select("ความหมายของราคาที่แสดง", "price_kind", Object.entries(kindLabel).map(([value, label]) => ({ value, label })), s.price_kind);
           const groupSel = select("กลุ่มเปรียบเทียบ (เทียบราคาเฉพาะบริการรูปแบบเดียวกัน)", "comparison_group", [{ value: "", label: "ไม่เข้าร่วมการเปรียบเทียบราคา" }, ...cfg.groups.map((g) => ({ value: g.id, label: g.name }))], s.comparison_group || "", false);
-          // Service attributes: the questions a customer answers in a structured request (generic; defined by the business, nothing trade-specific in the platform)
-          let attrs = (s.attributes || []).map((a) => ({ ...a, options: a.options || [] }));
-          const attrBox = el("div", { class: "stack mk-attrs" });
-          const kindText = { TEXT: "ข้อความ", NUMBER: "ตัวเลข", SELECT: "ตัวเลือก", BOOLEAN: "ใช่/ไม่ใช่" };
-          const drawAttrs = () => attrBox.replaceChildren(...[
-            el("strong", {}, "คำถามสำหรับคำขอใบเสนอราคา"),
-            attrs.length ? null : el("p", { class: "hint" }, "ยังไม่มีคำถาม ลูกค้าจะส่งคำขอพร้อมรายละเอียดทั่วไปเท่านั้น"),
-            ...attrs.map((a, i) => el("div", { class: "mk-attr", "data-attr": a.key },
-              el("div", { class: "form-grid" },
-                el("label", { class: "field" }, "คำถาม", el("input", { value: a.label, maxlength: 80, "aria-label": `คำถามที่ ${i + 1}`, oninput: (e) => { a.label = e.target.value; } })),
-                el("label", { class: "field" }, "ชนิดคำตอบ", el("select", { "aria-label": `ชนิดคำตอบที่ ${i + 1}`, onchange: (e) => { a.kind = e.target.value; drawAttrs(); } }, Object.entries(kindText).map(([v, l]) => el("option", { value: v, selected: a.kind === v }, l))))),
-              a.kind === "SELECT" ? el("label", { class: "field" }, "ตัวเลือก (คั่นด้วยจุลภาค)", el("input", { value: a.options.join(", "), "aria-label": `ตัวเลือกที่ ${i + 1}`, oninput: (e) => { a.options = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); } })) : null,
-              a.kind === "NUMBER" ? el("div", { class: "form-grid" },
-                el("label", { class: "field" }, "หน่วย", el("input", { value: a.unit || "", maxlength: 20, "aria-label": `หน่วยที่ ${i + 1}`, oninput: (e) => { a.unit = e.target.value; } })),
-                el("label", { class: "field" }, "ต่ำสุด", el("input", { type: "number", value: a.min ?? "", "aria-label": `ค่าต่ำสุดที่ ${i + 1}`, oninput: (e) => { a.min = e.target.value === "" ? null : Number(e.target.value); } })),
-                el("label", { class: "field" }, "สูงสุด", el("input", { type: "number", value: a.max ?? "", "aria-label": `ค่าสูงสุดที่ ${i + 1}`, oninput: (e) => { a.max = e.target.value === "" ? null : Number(e.target.value); } }))) : null,
-              el("div", { class: "row" },
-                el("label", { class: "check" }, el("input", { type: "checkbox", checked: a.required, onchange: (e) => { a.required = e.target.checked; } }), "ต้องตอบ"),
-                button("ลบคำถาม", () => { attrs = attrs.filter((x) => x !== a); drawAttrs(); }, "ghost small")))),
-            attrs.length < 20 ? button("＋ เพิ่มคำถาม", () => { attrs.push({ key: "q" + Math.random().toString(36).slice(2, 8), label: "", kind: "TEXT", required: false, unit: "", min: null, max: null, options: [] }); drawAttrs(); }, "small") : null].filter(Boolean));
-          drawAttrs();
-          return card(s.name, el("div", { class: "stack" }, el("p", { class: "hint" }, `ราคาต่อหน่วย ${money(s.price_satang)} · ราคาและระยะเวลาจริงคำนวณจากบริการเดิมของกิจการ`), mode, cat, head, kind, groupSel, attrBox, pub,
+          const editor = requirementEditor(s.attributes);
+          return card(s.name, el("div", { class: "stack" }, el("p", { class: "hint" }, `ราคาต่อหน่วย ${money(s.price_satang)} · ราคาและระยะเวลาจริงคำนวณจากบริการเดิมของกิจการ`), mode, cat, head, kind, groupSel, editor.node, pub,
             button("บันทึก", async () => {
               try {
                 const m = mode.querySelector("select").value;
                 await api(`/marketplace/services/${s.service_id}`, { method: "PUT", body: { mode: m, category_id: cat.querySelector("select").value, headline: head.querySelector("input").value, published: pub.querySelector("input").checked,
                   price_kind: m === "INSTANT_BOOKING" ? "FIXED" : kind.querySelector("select").value, comparison_group: groupSel.querySelector("select").value || null,
-                  attributes: attrs.filter((a) => a.label.trim()).map((a) => ({ key: a.key, label: a.label.trim(), kind: a.kind, required: a.required, unit: a.unit || "", min: a.min, max: a.max, options: a.options })) } });
+                  attributes: editor.list() } });
                 toast("บันทึกการตั้งค่า Marketplace แล้ว");
               } catch (e) { toast(e.message); }
             }, "primary small")));

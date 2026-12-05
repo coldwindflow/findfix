@@ -4,10 +4,13 @@
 // Nothing here invents a price, trial length or grace period: they come from plans and platform settings.
 const { fail, integer, text, uuid } = require("./lib");
 
-const FEATURES = ["multi_branch", "finance", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics", "custom_domain", "b2b_contracts", "workforce_skills", "provider_network", "claims", "growth", "booking_link", "public_profile"];
+// profitability (FINDFIX-FINAL-COMMERCIAL-LAUNCH-001): job-cost / profitability analysis separated from basic financial documents, so Free keeps
+// quotations, invoices, payments and documents while cost analysis can be a paid capability. A plan that does not state it inherits "finance" (unchanged behaviour).
+const FEATURES = ["multi_branch", "finance", "profitability", "warranty", "retention", "notification_settings", "inventory", "storefront", "branding", "analytics", "custom_domain", "b2b_contracts", "workforce_skills", "provider_network", "claims", "growth", "booking_link", "public_profile"];
 const LIMITS = ["max_technicians", "max_branches", "max_jobs_per_month", "max_storage_mb", "max_customers"];
 const FEATURE_ROUTES = [
-  [/^\/api\/(quotations|invoices|credit-notes|payments|documents|finance|finance-settings|job-costs|compensation-records)(\/|$)/, "finance"],
+  [/^\/api\/(job-costs(\/|$)|finance\/jobs\/[^/]+\/profit$)/, "profitability"],
+  [/^\/api\/(quotations|invoices|credit-notes|payments|documents|finance|finance-settings|compensation-records)(\/|$)/, "finance"],
   [/^\/api\/(warranties|warranty-policies|warranty-requests)(\/|$)/, "warranty"],
   [/^\/api\/(recurrence-rules|service-schedules|retention)(\/|$)/, "retention"],
   [/^\/api\/(notification-channels|notification-templates)(\/|$)/, "notification_settings"],
@@ -34,6 +37,8 @@ async function platformSetting(db, key, fallback) {
 function effectiveState(sub, plan, defaultGrace, now = new Date()) {
   if (sub.status === "SUSPENDED") return { state: "SUSPENDED", graceEnds: null };
   if (sub.status === "CANCELLED") return { state: "CANCELLED", graceEnds: null };
+  // Free plan (activation basis FREE_PLAN): open-ended by design, no scheduled expiry.
+  if (sub.period_end === Infinity || String(sub.period_end) === "infinity") return { state: sub.status, graceEnds: null };
   const end = new Date(sub.period_end);
   if (now <= end) return { state: sub.status, graceEnds: null };
   if (sub.cancel_at_period_end) return { state: "CANCELLED", graceEnds: null };
@@ -47,7 +52,8 @@ async function usage(db, tenantId) {
     technicians: await q("SELECT count(*)::int n FROM technicians WHERE tenant_id=$1"),
     branches: await q("SELECT count(*)::int n FROM branches WHERE tenant_id=$1"),
     jobs_this_month: await q("SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)"),
-    storage_mb: await q("SELECT COALESCE(ceil(sum(octet_length(photo))/1048576.0),0)::int n FROM work_evidence WHERE tenant_id=$1"),
+    // Same measure the storage enforcement trigger uses (work evidence photos + tenant assets), for the signed-in tenant only.
+    storage_mb: await q("SELECT ceil(public.my_storage_bytes()/1048576.0)::int n", []),
   };
 }
 const limitFor = (plan, key) => (plan?.limits && Number.isInteger(plan.limits[key]) ? plan.limits[key] : null);
@@ -66,10 +72,23 @@ async function entitlements(db, ctx, now = new Date()) {
   return {
     managed: true, required, state, graceEnds, writes, reads: writes || mode !== "BLOCKED", mode,
     plan: { code: row.plan_code, name: row.plan_name, billing_period: row.billing_period, price_satang: base.price },
-    features: merged.features, limits: merged.limits, terms_version: terms.pinned?.version ?? null, period_start: row.period_start, period_end: row.period_end, trial_ends_at: row.trial_ends_at, cancel_at_period_end: row.cancel_at_period_end, version: row.version,
+    features: merged.features, limits: merged.limits, terms_version: terms.pinned?.version ?? null, period_start: row.period_start, period_end: row.period_end === Infinity || String(row.period_end) === "infinity" ? "infinity" : row.period_end, trial_ends_at: row.trial_ends_at, cancel_at_period_end: row.cancel_at_period_end, version: row.version,
   };
 }
-const featureOn = (e, feature) => !e.managed || e.features?.[feature] === true;
+const featureOn = (e, feature) => !e.managed || (feature === "profitability" && e.features?.profitability === undefined ? e.features?.finance === true : e.features?.[feature] === true);
+// Monthly job quota, enforced by the single booking engine for EVERY channel (customer app, staff, storefront customers, Marketplace, contracts,
+// Network awards), not only on POST /api/jobs. Same rules as enforce(): a governed version must state the key; the advisory lock serializes counting.
+// Existing jobs are never touched: reaching the quota only blocks NEW jobs (accepted work, history, warranty and export stay available).
+async function jobQuota(db, ctx) {
+  const e = await entitlements(db, ctx);
+  if (!e.managed) return;
+  if (e.terms_version !== null && e.limits?.max_jobs_per_month === undefined) fail(402, "QUOTA_NOT_CONFIGURED");
+  const limit = limitFor({ limits: e.limits }, "max_jobs_per_month");
+  if (limit === null) return;
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`quota:${ctx.tenant_id}:max_jobs_per_month`]);
+  const n = (await db.query("SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)", [ctx.tenant_id])).rows[0].n;
+  if (n >= limit) fail(402, "PLAN_LIMIT_REACHED");
+}
 const featureOnPublic = featureOn;
 // Called by the route wrapper for every authenticated tenant request.
 async function enforce(db, ctx, req) {
@@ -86,7 +105,9 @@ async function enforce(db, ctx, req) {
     [new RegExp("^/api/customers$"), "max_customers", "SELECT count(*)::int n FROM customers WHERE tenant_id=$1"],
     [/^\/api\/technicians$/, "max_technicians", "SELECT count(*)::int n FROM technicians WHERE tenant_id=$1"],
     [/^\/api\/branches$/, "max_branches", "SELECT count(*)::int n FROM branches WHERE tenant_id=$1"],
-    [/^\/api\/jobs$/, "max_jobs_per_month", "SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)"],
+    // max_jobs_per_month is NOT checked here: jobQuota() runs inside createBooking() for every channel, after the calendar and idempotency locks.
+    // Checking it here too took the quota lock BEFORE the calendar lock (opposite order to other channels: deadlock risk) and made an idempotent
+    // replay of an already accepted booking fail once the quota filled.
   ]) {
     if (!pattern.test(req.path)) continue;
     // A pinned (governed) plan version must state each quota explicitly: an integer, or "UNLIMITED". A missing key is NOT unlimited.
@@ -144,4 +165,4 @@ function installSubscription(route) {
     return { cancelled: true };
   });
 }
-module.exports = { featureOnPublic, featureOn, FEATURES, LIMITS, entitlements, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };
+module.exports = { jobQuota, featureOnPublic, featureOn, FEATURES, LIMITS, entitlements, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };

@@ -16,7 +16,7 @@ export async function subscriptionView(ctx) {
   const refresh = () => ctx.navigate("subscription");
   const root = el("div", { class: "stack" }, el("h1", {}, "แพ็กเกจและการเรียกเก็บเงิน"));
   root.append(card("สถานะแพ็กเกจ", el("dl", { class: "details", "data-subscription-state": s.state },
-    ...[["สถานะ", stateText[s.state] || s.state], ["แพ็กเกจ", s.plan?.name || "-"], ["รอบบิลถึง", s.managed ? day(s.period_end) : "-"], ["สิ้นสุดช่วงผ่อนผัน", s.graceEnds ? day(s.graceEnds) : "-"], ["ทดลองใช้ถึง", s.trial_ends_at ? day(s.trial_ends_at) : "-"]]
+    ...[["สถานะ", stateText[s.state] || s.state], ["แพ็กเกจ", s.plan?.name || "-"], ["รอบบิลถึง", s.managed ? (String(s.period_end) === "infinity" ? "ไม่มีวันหมดอายุ (แพ็กเกจฟรี)" : day(s.period_end)) : "-"], ["สิ้นสุดช่วงผ่อนผัน", s.graceEnds ? day(s.graceEnds) : "-"], ["ทดลองใช้ถึง", s.trial_ends_at ? day(s.trial_ends_at) : "-"]]
       .map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))))));
   if (s.managed) {
     root.append(card("การใช้งานเทียบกับขีดจำกัด", el("ul", { class: "stack plain-list" }, Object.keys(limitText).map((key) => {

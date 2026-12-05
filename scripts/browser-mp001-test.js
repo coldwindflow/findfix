@@ -72,12 +72,12 @@ async function run() {
     // FF-APP-UI-CORRECTION-002: the live heading is inside the artwork card, not stacked above a separate image.
     assert.equal(await m.locator(".ff-hero--marketplace-discovery > .ff-visual-hero__content h1").count(), 1);
     await a11y(m, "marketplace home"); await widths(m, "marketplace home"); await shot(m, "home-mobile.png");
-    await m.getByLabel("ค้นหาผู้ให้บริการ").fill("ไม่พบผู้ให้บริการสังเคราะห์");
+    await m.getByLabel("ค้นหาบริการหรือบอกปัญหา").fill("ไม่พบผู้ให้บริการสังเคราะห์");
     await m.getByText("ไม่พบผู้ให้บริการ", { exact: true }).waitFor();
-    await m.locator(".mp-main .visual-state").evaluate(img => img.decode());
+    await m.locator(".mp-list .visual-state").evaluate(img => img.decode());
     await shot(m, "no-results-mobile.png");
-    await m.getByLabel("ค้นหาผู้ให้บริการ").fill("ประปา"); await m.waitForFunction(() => document.querySelectorAll(".mp-card").length === 1);
-    await m.getByLabel("ค้นหาผู้ให้บริการ").fill("");
+    await m.getByLabel("ค้นหาบริการหรือบอกปัญหา").fill("ประปา"); await m.waitForFunction(() => document.querySelectorAll(".mp-card").length === 1);
+    await m.getByLabel("ค้นหาบริการหรือบอกปัญหา").fill("");
     await m.waitForFunction(() => document.querySelectorAll(".mp-card").length === 4);
     await m.getByLabel("พื้นที่ให้บริการ").selectOption("samut-prakan"); await m.waitForFunction(() => document.querySelectorAll(".mp-card").length === 1);
     await m.getByLabel("พื้นที่ให้บริการ").selectOption(""); await m.waitForFunction(() => document.querySelectorAll(".mp-card").length === 4);

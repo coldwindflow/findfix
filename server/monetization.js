@@ -35,7 +35,9 @@ function validateBody(kind, b) {
     if (!Array.isArray(b.applies_to) || !b.applies_to.length || b.applies_to.some((c) => !FEE_CHANNELS.includes(c))) fail(400, "FEE_POLICY_INVALID_SCOPE"); // OWN and internal assignment are never fee-bearing
     const rate = optInt(b.rate_bp, 0, 10000), fixed = optInt(b.fixed_satang, 0, 2147483647);
     if (rate === null && fixed === null) fail(400, "INVALID_POLICY");
-    return { applies_to: [...new Set(b.applies_to)], rate_bp: rate, fixed_satang: fixed, basis: "AWARDED_PRICE" };
+    // Optional plan scope (Fair Share schedule, e.g. free 12%, business 10%, team 8%, enterprise by contract). Empty = the generic policy for plans without their own.
+    if (b.plan_codes !== undefined && (!Array.isArray(b.plan_codes) || b.plan_codes.length > 20 || b.plan_codes.some((c) => !/^[a-z0-9_-]{2,40}$/.test(String(c))))) fail(400, "INVALID_POLICY");
+    return { applies_to: [...new Set(b.applies_to)], rate_bp: rate, fixed_satang: fixed, basis: "AWARDED_PRICE", plan_codes: [...new Set(b.plan_codes || [])] };
   }
   if (kind === "PROMOTION") {
     const bp = optInt(b.discount_bp, 1, 10000), amt = optInt(b.discount_satang, 1, 2147483647);
@@ -315,10 +317,11 @@ function installTenantMonetization(route) {
     return { id: r.id, snapshot, note: "Recorded for the next manual invoice; nothing was charged." };
   });
   // Quote-preview foundation: shows what the policy in force WOULD compute. It never charges, invoices or records a fee.
-  route("post", "/api/fee-preview", ["owner", "admin", "dispatcher", "accountant"], async (db, req) => {
+  route("post", "/api/fee-preview", ["owner", "admin", "dispatcher", "accountant"], async (db, req, ctx) => {
     const price = integer(req.body.price_satang, 0, 2147483647);
     const policies = (await db.query("SELECT * FROM public.fee_policies_in_force()")).rows;
-    return previewFee(policies, String(req.body.channel), price);
+    const e = await sub.entitlements(db, ctx); // the provider's own plan selects its commission schedule
+    return previewFee(policies, String(req.body.channel), price, e.plan?.code ?? null);
   });
   route("get", "/api/usage", viewers, async (db, req, ctx) => ({
     counters: (await db.query("SELECT meter,period_start::text,qty::int FROM usage_counters WHERE tenant_id=$1 ORDER BY period_start DESC,meter LIMIT 120", [ctx.tenant_id])).rows,
@@ -332,13 +335,30 @@ function calcFee(body, priceSatang) {
   const rate = body.rate_bp === null || body.rate_bp === undefined ? 0 : Math.floor((priceSatang * body.rate_bp + 5000) / 10000);
   return rate + (body.fixed_satang || 0);
 }
-function previewFee(policies, channel, priceSatang) {
+// The provider's plan selects a plan-specific policy when one is in force; otherwise the generic one (no plan_codes). Two candidates at the same level is a
+// configuration error, never a guess. Managed Service and Job Exchange only match policies that name those channels (Marketplace rates never spill over).
+function selectFeePolicy(policies, channel, planCode) {
+  const match = policies.filter((p) => p.body.applies_to.includes(channel));
+  const specific = planCode ? match.filter((p) => (p.body.plan_codes || []).includes(planCode)) : [];
+  const pool = specific.length ? specific : match.filter((p) => !(p.body.plan_codes || []).length);
+  if (pool.length > 1) fail(409, "FEE_POLICY_AMBIGUOUS");
+  return pool[0] || null;
+}
+function previewFee(policies, channel, priceSatang, planCode = null) {
   if (EXEMPT.includes(channel)) return { channel, price_satang: priceSatang, fee_satang: 0, exempt: true, reason: channel === "OWN" ? "OWN_JOBS_ARE_COMMISSION_FREE" : "INTERNAL_ASSIGNMENT_HAS_NO_FEE", policy_version_id: null };
   if (!FEE_CHANNELS.includes(channel)) fail(400, "INVALID_CHANNEL");
-  const match = policies.filter((p) => p.body.applies_to.includes(channel));
-  if (!match.length) return { channel, price_satang: priceSatang, fee_satang: null, exempt: false, reason: "NO_FEE_POLICY_ACTIVE", policy_version_id: null };
-  if (match.length > 1) fail(409, "FEE_POLICY_AMBIGUOUS");
-  const p = match[0];
-  return { channel, price_satang: priceSatang, fee_satang: calcFee(p.body, priceSatang), exempt: false, reason: "POLICY_APPLIED", policy_key: p.policy_key, policy_version: p.version, policy_version_id: p.id, rate_bp: p.body.rate_bp, fixed_satang: p.body.fixed_satang, preview_only: true, charged: false };
+  const p = selectFeePolicy(policies, channel, planCode);
+  if (!p) return { channel, price_satang: priceSatang, fee_satang: null, exempt: false, reason: "NO_FEE_POLICY_ACTIVE", policy_version_id: null, plan_code: planCode };
+  const fee = calcFee(p.body, priceSatang);
+  return { channel, price_satang: priceSatang, fee_satang: fee, provider_proceeds_satang: priceSatang - fee, exempt: false, reason: "POLICY_APPLIED", policy_key: p.policy_key, policy_version: p.version, policy_version_id: p.id,
+    rate_bp: p.body.rate_bp, fixed_satang: p.body.fixed_satang, plan_code: planCode, plan_scoped: (p.body.plan_codes || []).length > 0, preview_only: true, charged: false };
 }
-module.exports = { calcFee, previewFee, recordTerms, captureUpgradeConsent, installPlatformMonetization, installTenantMonetization, validateBody, termsFor, applyOverlay, governance, priceAfterPromotion };
+// Commercial terms fixed at the agreement point (award / instant confirmation) and stored with the engagement snapshot, so a later plan upgrade or
+// policy change never alters an accepted job. Proceeds are before the provider's own labour, material and travel costs (not profit). Nothing is charged here.
+async function feeTermsAt(db, channel, priceSatang, planCode) {
+  const policies = (await db.query("SELECT * FROM public.fee_policies_in_force()")).rows;
+  const f = previewFee(policies, channel, priceSatang, planCode);
+  return { fee_policy_version_id: f.policy_version_id, fee_policy_version: f.policy_version ?? null, plan_code: planCode, rate_bp: f.rate_bp ?? null, fixed_satang: f.fixed_satang ?? null,
+    fee_satang: f.fee_satang, provider_proceeds_satang: f.provider_proceeds_satang ?? null, reason: f.reason, basis: "AWARDED_PRICE", charged: false };
+}
+module.exports = { calcFee, previewFee, selectFeePolicy, feeTermsAt, recordTerms, captureUpgradeConsent, installPlatformMonetization, installTenantMonetization, validateBody, termsFor, applyOverlay, governance, priceAfterPromotion };

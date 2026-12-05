@@ -156,7 +156,7 @@ test("subscriptions are enforced server-side and the platform stays separate fro
       assert.match(inv.number, /^FFB\d{4}-\d{6}$/);
       assert.equal((await h.request("POST", `/api/platform/tenants/${A.tenant_id}/billing-invoices`, { amount_satang: 1 }, P)).status >= 400, true, "one live invoice per period");
       const before = (await sql("SELECT period_end FROM subscriptions WHERE tenant_id=$1", [A.tenant_id]))[0].period_end;
-      const results = await Promise.all([1, 2, 3].map((n) => h.request("POST", `/api/platform/billing-invoices/${inv.id}/confirm-payment`, { reference: "BANK-" + n }, P)));
+      const results = await Promise.all([1, 2, 3].map((n) => h.request("POST", `/api/platform/billing-invoices/${inv.id}/confirm-payment`, { reference: "BANK-" + n, funds_verified: true }, P)));
       assert.deepEqual(results.map((r) => r.status).sort(), [201, 409, 409], "concurrent confirmations: exactly one wins");
       const after = (await sql("SELECT period_end FROM subscriptions WHERE tenant_id=$1", [A.tenant_id]))[0].period_end;
       assert.ok(after >= new Date(inv.period_end) && after >= before, "the subscription period follows the paid invoice");
@@ -169,6 +169,11 @@ test("subscriptions are enforced server-side and the platform stays separate fro
       const second = await pok("POST", `/api/platform/tenants/${A.tenant_id}/billing-invoices`, { amount_satang: 100 });
       assert.equal((await pok("POST", `/api/platform/billing-invoices/${second.id}/void`, { reason: "ออกผิด" }, P, 201)).status, "VOID");
       assert.equal((await h.request("POST", `/api/platform/billing-invoices/${second.id}/confirm-payment`, { reference: "x" }, P)).data.error, "BILLING_INVOICE_FINAL");
+      const third = await pok("POST", `/api/platform/tenants/${A.tenant_id}/billing-invoices`, { amount_satang: 100 });
+      const used = (await sql("SELECT payment_reference FROM billing_invoices WHERE id=$1", [inv.id]))[0].payment_reference;
+      assert.equal((await h.request("POST", `/api/platform/billing-invoices/${third.id}/confirm-payment`, { reference: ` ${used.toLowerCase()} `, funds_verified: true }, P)).data.error, "PAYMENT_REFERENCE_USED", "one receipt confirms one invoice");
+      assert.equal((await sql("SELECT status FROM billing_invoices WHERE id=$1", [third.id]))[0].status, "OPEN");
+      await pok("POST", `/api/platform/billing-invoices/${third.id}/void`, { reason: "ทดสอบเลขซ้ำ" }, P, 201);
       for (const sql2 of ["UPDATE subscription_events SET action='x'", "DELETE FROM subscription_events", "DELETE FROM billing_invoices"])
         await assert.rejects(h.tenantTx(A, (c) => c.query(sql2)), { code: "42501" }, sql2);
     });
