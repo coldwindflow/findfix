@@ -280,3 +280,9 @@
 .pcard-icon svg { width: 46%; height: 46%; }
 /* Story fallback visual keeps the 4:3 frame */
 .story-media > .canvas { aspect-ratio: 4 / 3; }
+
+/* Launch commercial model (pricing page) */
+.launch-note { margin-bottom: 1.5rem; padding: .9rem 1.1rem; border-radius: 12px; background: var(--tint-gold); color: var(--gold-ink); font-size: var(--t-sm); }
+.plan-facts { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; color: var(--ink-2); font-size: var(--t-sm); }
+.plan-facts li { padding-left: 1.1rem; position: relative; } .plan-facts li::before { content: ''; position: absolute; left: 0; top: .6em; width: 6px; height: 6px; border-radius: 1px; background: var(--ff-green); }
+.launch-foot { margin-top: 1.25rem; font-size: var(--t-sm); }

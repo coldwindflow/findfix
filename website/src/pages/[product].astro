@@ -19,7 +19,8 @@ export function getStaticPaths() {
 }
 const { p } = Astro.props;
 const status = productStatus[p.id].status;
-const STATUS_LABEL = { building: 'สถานะ: กำลังพัฒนา · ยังไม่เปิดให้บริการ', beta: 'สถานะ: ทดลองใช้งานแบบจำกัด', planned: 'สถานะ: อยู่ในแผนพัฒนา' };
+// Four public states (FINDFIX-WEB-INTEGRATION-001): live → no chip (เปิดใช้งานแล้ว); beta → อยู่ระหว่างทดสอบ; building → เตรียมเปิดให้บริการ.
+const STATUS_LABEL = { building: 'สถานะ: เตรียมเปิดให้บริการ', beta: 'สถานะ: อยู่ระหว่างทดสอบ', planned: 'สถานะ: เตรียมเปิดให้บริการ' };
 const ctaFor = { marketplace: 'register', partner: 'registerTech' };
 const primary = firstReady(ctaFor[p.id] ?? 'registerBiz', 'contact', 'features');
 const secondary = firstReady('founding');

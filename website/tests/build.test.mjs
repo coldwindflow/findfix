@@ -91,11 +91,18 @@ test('production build: indexable, https canonicals/OG, no localhost anywhere, s
   assert.equal(readFileSync(join(prodDir, 'robots.txt'), 'utf8'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /register/manage\n\nSitemap: ${PROD_SITE}/sitemap-index.xml\n`);
 });
 
-test('no invented claims: no prices, reviews, customer stats, or live signup/login controls', () => {
+test('no invented claims: no prices, reviews, customer stats, or live signup/login controls', async () => {
+  // The only prices allowed anywhere are the Founder-approved launch model, only on /pricing (FINDFIX-WEB-INTEGRATION-001).
+  const { launchModel } = await import('../src/config/pricing.mjs');
+  const approved = new Set(launchModel.plans.map((p) => p.monthlyTHB).filter((x) => x > 0).map((x) => new Intl.NumberFormat('th-TH').format(x)));
   for (const f of Object.values(pages)) {
     if (FORM_PAGES.has(f)) continue;
     const text = html(f).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ');
-    assert.ok(!/(฿|บาท\s*\/|\d+\s*บาท|THB)/.test(text), `${f} contains a price`);
+    if (f === 'pricing.html') {
+      assert.ok(!/(฿|THB)/.test(text), 'pricing shows a currency symbol outside the approved wording');
+      for (const m of text.matchAll(/([\d,]+)\s*บาท/g)) assert.ok(approved.has(m[1]), `pricing.html shows an unapproved price ${m[1]} บาท`);
+      assert.match(text, /ยังไม่เปิดชำระเงินผ่านระบบ/, 'launch terms must say payment is not open');
+    } else assert.ok(!/(฿|บาท\s*\/|\d+\s*บาท|THB)/.test(text), `${f} contains a price`);
     assert.ok(!/(รีวิว|ลูกค้ากว่า|กว่า\s*\d+\s*(ร้าน|กิจการ)|\d+\+?\s*กิจการ|5\s*ดาว)/.test(text), `${f} contains review/customer stat`);
     assert.ok(!/<form[\s>]/.test(html(f)), `${f} contains a form outside the pre-registration pages`);
     assert.ok(!/>\s*(สมัครใช้งาน|เข้าสู่ระบบ|เริ่มใช้ฟรี|ทดลองใช้ฟรี)\s*</.test(html(f)), `${f} has a CTA for an unavailable action`);
@@ -270,4 +277,11 @@ test('blocked assets (unsafe work, unsupported claims, AI-drawn logos) render in
       for (const file of [v.desktop?.file, v.mobile?.file].filter(Boolean)) assert.ok(!h.includes(`/visuals/${file}`), `${f} references blocked file ${file}`);
     }
   }
+});
+
+test('launch commercial model stays off the production site until the Founder approves publication', async () => {
+  const { launchModel } = await import('../src/config/pricing.mjs');
+  const h = readFileSync(join(prodDir, 'pricing.html'), 'utf8');
+  if (!launchModel.publicApproved) { assert.ok(!/FINDFIX FREE|FINDFIX BUSINESS|FINDFIX TEAM|\d\s*บาท/.test(h), 'unapproved launch prices leak into production'); }
+  for (const f of Object.values(pages)) assert.ok(!/href="[^"]*app\.findfix\.net/.test(readFileSync(join(prodDir, f), 'utf8')), `${f} links the application before its URL is verified`);
 });

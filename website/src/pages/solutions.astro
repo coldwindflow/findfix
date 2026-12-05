@@ -5,7 +5,7 @@ import Cta from '../components/Cta.astro';
 import Visual from '../components/Visual.astro';
 import { solutions } from '../content/site.mjs';
 import { visual } from '../config/visuals.mjs';
-const SOL = { aircon: 'FF-NET-002', 'plumb-elec': 'FF-WEB-002', multi: 'FF-SVC-003' } // FF-SVC-001/002 blocked (unsafe work shown); safe library photos reused;
+const SOL = { repair: 'FF-WEB-002', maintenance: 'FF-NET-002', multi: 'FF-SVC-003' } // FF-SVC-001/002 blocked (unsafe work shown); safe library photos reused;
 const withImg = (s) => SOL[s.id] && visual(SOL[s.id]);
 ---
 <Base title="โซลูชัน" description="FindFix สำหรับธุรกิจล้างและซ่อมแอร์ ไฟฟ้า ประปา ซ่อมบำรุง ธุรกิจหลายทีมหลายสาขา และธุรกิจที่สร้างแบรนด์ของตัวเอง" path="/solutions">

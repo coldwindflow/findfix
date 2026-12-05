@@ -4,7 +4,9 @@ import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
 import PreviewSlot from '../components/PreviewSlot.astro';
 import Cta from '../components/Cta.astro';
-import { pricing, formatTHB } from '../config/pricing.mjs';
+import { pricing, formatTHB, launchModel } from '../config/pricing.mjs';
+const showLaunch = launchModel.publicApproved || import.meta.env.PUBLIC_FINDFIX_RELEASE !== 'production';
+const n = (x) => new Intl.NumberFormat('th-TH').format(x);
 import { isVisible } from '../config/features.mjs';
 import { byId } from '../content/modules.mjs';
 import { firstReady } from '../config/cta.mjs';
@@ -30,7 +32,28 @@ const period = { month: 'ต่อเดือน', year: 'ต่อปี' };
       {pricing.mode === 'contact' && contactCta && (
         <div class="head"><h2 class="h2">ราคาตามขนาดธุรกิจของคุณ</h2><p class="lead">พูดคุยกับทีมของเราเพื่อรับข้อเสนอที่เหมาะกับธุรกิจ</p><div class="actions" style="margin-top:2rem"><a class="btn btn--primary" href={contactCta.href}>{contactCta.label}<Icon name="arrow" /></a></div></div>
       )}
-      {!(pricing.mode === 'plans' && pricing.plans.length) && pricing.mode !== 'contact' && (
+      {showLaunch && (
+        <div class="launch-model">
+          <p class="launch-note"><b>เงื่อนไขเปิดตัว</b> สำหรับการนำไปใช้งานและทดลองตลาด ยังไม่เปิดชำระเงินผ่านระบบ และยังไม่ใช่การประกาศว่าทุกแพ็กเกจเปิดซื้อแล้ว</p>
+          <div class="plans">
+            {launchModel.plans.map((p) => (
+              <article class:list={['plan', { 'plan--highlight': p.highlight }]}>
+                <h2 class="h3">{p.name}</h2>
+                <p class="price">{p.monthlyTHB === 0 ? 'ฟรี' : `${n(p.monthlyTHB)} บาท`} <small>ต่อเดือน</small></p>
+                <ul class="plan-facts">
+                  <li>{n(p.branches)} สาขา · {n(p.technicians)} ช่าง</li>
+                  <li>{n(p.jobsPerMonth)} งานต่อเดือน</li>
+                  <li>ลูกค้าไม่จำกัด</li>
+                  <li>งานที่ร้านหามาเอง ไม่มีค่าคอมมิชชัน ({launchModel.ownJobCommissionPct}%)</li>
+                  <li>งานจาก FindFix Marketplace ค่าธรรมเนียม {p.marketplaceCommissionPct}%</li>
+                </ul>
+              </article>
+            ))}
+          </div>
+          <p class="muted launch-foot">องค์กรขนาดใหญ่: {launchModel.enterprise} · การเข้าร่วมเครือข่ายไม่จำเป็นต้องซื้อแพ็กเกจ · ไม่มีการรับประกันจำนวนงานหรือรายได้</p>
+        </div>
+      )}
+      {!showLaunch && !(pricing.mode === 'plans' && pricing.plans.length) && pricing.mode !== 'contact' && (
         <div class="plans">
           {[1, 2, 3].map((n) => <PreviewSlot label={`แพ็กเกจที่ ${n}`} hint=" ชื่อแพ็กเกจ ราคา และรายละเอียด กำหนดใน src/config/pricing.mjs (Founder อนุมัติ) — ไม่แสดงในเว็บไซต์จริงจนกว่าจะตั้งค่า" />)}
         </div>

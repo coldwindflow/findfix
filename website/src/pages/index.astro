@@ -43,7 +43,7 @@ const foundingPhoto = visual('FF-NET-001');
 const stories = experience.filter((s) => visual(s.visual));
 // A story whose photo is not released (FF-HUM-003, Founder decision) keeps its text and uses the existing abstract visual.
 const STORY_FALLBACK = { 'FF-HUM-001': 'customers', 'FF-HUM-002': 'experience', 'FF-HUM-003': 'experience', 'FF-HUM-004': 'customers' };
-const SOL = { aircon: 'FF-NET-002', 'plumb-elec': 'FF-WEB-002', multi: 'FF-SVC-003' } // FF-SVC-001/002 blocked (unsafe work shown); safe library photos reused;
+const SOL = { repair: 'FF-WEB-002', maintenance: 'FF-NET-002', multi: 'FF-SVC-003' } // FF-SVC-001/002 blocked (unsafe work shown); safe library photos reused;
 const solCards = solutions.filter((s) => SOL[s.id] && visual(SOL[s.id]));
 // phrases stay whole from 700px up; narrow phones may break inside a phrase rather than overflow
 const nbd = (t) => t.split(" ").map((w) => `<span class="nbd">${w}</span>`).join(" ");
