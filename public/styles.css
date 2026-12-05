@@ -2432,3 +2432,6 @@ button.ff-cat-tile:focus-visible { outline: 3px solid var(--blue); outline-offse
 @media (max-width: 720px) { .help-pop { left: auto; right: -40px; } }
 .settings-page fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .settings-page fieldset.field legend { padding: 0; margin-bottom: 6px; }
+.pub-item { display: grid; gap: 2px; }
+.pub-differs { margin: 0 0 6px 28px; padding: 8px 10px; border-radius: 10px; background: #fff8e6; border: 1px solid #f3dfae; }
+.pub-differs .hint { margin: 0 0 4px; color: #6b4e00; }

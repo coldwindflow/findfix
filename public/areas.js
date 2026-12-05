@@ -59,10 +59,25 @@ export function addressPicker(initial = {}, { subdistrict = true, required = fal
   d.s.addEventListener("change", () => fillSubs());
   s?.s.addEventListener("change", () => { zip.value = s.s.value ? data.byCode.get(s.s.value).zip : ""; });
   if (required) p.s.required = d.s.required = true;
-  const ready = areaData().then((x) => { data = x; set(initial); status.hidden = true; }).catch((e) => { status.textContent = e.message; });
+  // HQ R1 address preservation: until the list is loaded and the saved codes are set, value() returns the ORIGINAL codes (never empty
+  // ones), state is "loading" or "failed", and callers must not save. A failed load says so and offers a retry.
+  let state = "loading";
+  for (const x of [p.s, d.s, s?.s]) if (x) x.disabled = true;
+  const original = { province_code: initial.province_code || null, district_code: initial.district_code || null, subdistrict_code: initial.subdistrict_code || null, postcode: initial.postcode || null };
+  const retryBtn = el("button", { type: "button", class: "btn small", hidden: true }, "ลองโหลดอีกครั้ง");
+  status.after(retryBtn);
+  const load = () => {
+    state = "loading"; status.hidden = false; retryBtn.hidden = true; status.textContent = "กำลังโหลดรายชื่อพื้นที่…"; status.classList.remove("error");
+    node.dispatchEvent(new CustomEvent("areastate", { detail: state }));
+    return areaData().then((x) => { data = x; p.s.disabled = false; set(original); status.hidden = true; state = "ready"; })
+      .catch((e) => { state = "failed"; status.textContent = `${e.message} ข้อมูลที่อยู่เดิมยังอยู่ครบ`; status.classList.add("error"); retryBtn.hidden = false; })
+      .finally(() => node.dispatchEvent(new CustomEvent("areastate", { detail: state })));
+  };
+  retryBtn.addEventListener("click", () => { load(); });
+  const ready = load();
   return {
-    node, ready, set,
-    value: () => ({ province_code: p.s.value || null, district_code: d.s.value || null, subdistrict_code: s?.s.value || null, postcode: zip?.value || null }),
+    node, ready, set, state: () => state,
+    value: () => (state === "ready" ? { province_code: p.s.value || null, district_code: d.s.value || null, subdistrict_code: s?.s.value || null, postcode: zip?.value || null } : { ...original }),
   };
 }
 

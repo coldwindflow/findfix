@@ -27,11 +27,13 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
   };
   const tag = crypto.randomBytes(3).toString("hex"), PW = "Synthetic-password-123";
   const browser = await chromium.launch();
+  const accounts = {};
   try {
     for (const [label, viewport] of [["desktop", { width: 1366, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
       const email = `s2-${label}-${tag}@example.test`;
       const reg = await api("POST", "/register", { email, password: PW, name: "เจ้าของร้าน", tenant_name: "ร้านแอร์บ้านสุข" });
       if (reg.status !== 201) throw new Error("register " + JSON.stringify(reg.data));
+      accounts[label] = { email, reg };
       await api("POST", "/branches", { name: "สาขาบางกรวย", address: "5 หมู่ 1 อ.บางกรวย จ.นนทบุรี" }, reg.cookie, reg.data.csrf_token);
       const disp = await api("POST", "/invitations", { email: `s2d-${label}-${tag}@example.test`, role: "dispatcher" }, reg.cookie, reg.data.csrf_token);
       const ctx = await browser.newContext({ viewport, deviceScaleFactor: label === "phone" ? 2 : 1, locale: "th-TH", acceptDownloads: true });
@@ -164,6 +166,74 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       const acc = await api("POST", "/invitations/accept", { token: new URL(disp.data.invitation_url).hash.slice(8), name: "ผู้จัดงาน", password: PW });
       const denied = await api("GET", "/business-profile", undefined, acc.cookie);
       check(`${label}: dispatcher cannot open business settings`, denied.status === 403 && (await api("GET", "/export", undefined, acc.cookie)).status === 403);
+    }
+    // HQ R1 fixes (desktop account, whose profile holds ปากเกร็ด 1206 / 120601 from the run above).
+    const { email, reg } = accounts.desktop;
+    const signIn = async (ctx) => {
+      const pg = await ctx.newPage();
+      await pg.goto(origin + "/"); await pg.getByLabel("อีเมล").fill(email); await pg.getByLabel("รหัสผ่าน").fill(PW);
+      await pg.locator(".au-form").getByRole("button", { name: "เข้าสู่ระบบ" }).click(); await pg.waitForSelector("nav");
+      return pg;
+    };
+    const savedProfile = async () => (await api("GET", "/business-profile", undefined, reg.cookie)).data;
+    // 1) Slow area list: saving is blocked until the saved address is set.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: "th-TH" });
+      const pg = await signIn(ctx);
+      await pg.route("**/geo/th-areas.json", async (r) => { await new Promise((x) => setTimeout(x, 3000)); await r.continue(); });
+      const puts = []; pg.on("request", (r) => { if (r.method() === "PUT" && r.url().includes("/api/business-profile")) puts.push(r.url()); });
+      await go(pg, "ตั้งค่ากิจการ"); await pg.waitForSelector(".settings-page form");
+      const save = pg.getByRole("button", { name: "บันทึกข้อมูลกิจการ" });
+      const whileLoading = { disabled: await save.isDisabled(), status: await pg.locator(".area-picker [role=status]").innerText() };
+      await save.click({ force: true }).catch(() => {});
+      await pg.locator(".settings-page form").first().evaluate((f) => f.requestSubmit());
+      check("slow area list: save blocked while loading, nothing sent", whileLoading.disabled && /กำลังโหลด/.test(whileLoading.status) && puts.length === 0, JSON.stringify(whileLoading));
+      await pg.waitForFunction(() => document.querySelector(".settings-page select[name=subdistrict_code]")?.value === "120601", null, { timeout: 15000 });
+      check("slow area list: once loaded the saved address is shown and saving is allowed", (await pg.locator("select[name=district_code]").inputValue()) === "1206" && !(await save.isDisabled()));
+      await ctx.close();
+    }
+    // 2) Area list fails: error shown, save blocked, stored codes untouched; retry recovers.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: "th-TH" });
+      const pg = await signIn(ctx);
+      let fail = true;
+      await pg.route("**/geo/th-areas.json", (r) => (fail ? r.fulfill({ status: 503, body: "{}" }) : r.continue()));
+      await go(pg, "ตั้งค่ากิจการ"); await pg.waitForSelector(".settings-page form");
+      await pg.waitForSelector(".area-picker .error");
+      const save = pg.getByRole("button", { name: "บันทึกข้อมูลกิจการ" });
+      await pg.locator(".settings-page form").first().evaluate((f) => f.requestSubmit());
+      const before = await savedProfile();
+      check("area list failure: error says the saved address is kept; save blocked; retry offered", (await pg.locator(".area-picker .error").innerText()).includes("ข้อมูลที่อยู่เดิมยังอยู่ครบ") && (await save.isDisabled()) && (await pg.getByRole("button", { name: "ลองโหลดอีกครั้ง" }).isVisible()));
+      check("area list failure: stored address codes unchanged", before.district_code === "1206" && before.subdistrict_code === "120601" && before.province_code === "12");
+      await pg.locator(".area-picker").scrollIntoViewIfNeeded();
+      await pg.screenshot({ path: path.join(out, "sys02-address-load-failure-desktop.png") });
+      fail = false;
+      await pg.getByRole("button", { name: "ลองโหลดอีกครั้ง" }).click();
+      await pg.waitForFunction(() => document.querySelector(".settings-page select[name=subdistrict_code]")?.value === "120601", null, { timeout: 15000 });
+      check("area list failure: retry loads the saved address", !(await save.isDisabled()));
+      await ctx.close();
+    }
+    // 3) Public contact different from internal data: shown, kept on save, replaced only when confirmed.
+    {
+      const b0 = (await api("GET", "/branding", undefined, reg.cookie)).data;
+      await api("PUT", "/branding", { ...b0, contact_phone: "000-111-2222" }, reg.cookie, reg.data.csrf_token);
+      const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: "th-TH" });
+      const pg = await signIn(ctx);
+      await go(pg, "ตั้งค่ากิจการ"); await pg.waitForSelector(".settings-page form");
+      await pg.waitForFunction(() => document.querySelector(".settings-page select[name=subdistrict_code]")?.value === "120601");
+      const note = pg.locator('[data-public="phone"] .pub-differs');
+      check("public value differs: the storefront value is shown with a separate replace choice", (await note.innerText()).includes("000-111-2222") && (await note.locator("[name=replace_phone]").isVisible()));
+      await note.scrollIntoViewIfNeeded();
+      await pg.screenshot({ path: path.join(out, "sys02-public-differs-desktop.png") });
+      await pg.getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
+      await pg.waitForFunction(() => /บันทึกข้อมูลกิจการแล้ว/.test(document.querySelector("#toast")?.textContent || ""));
+      check("public value differs: saving without confirming keeps the public value", (await api("GET", "/branding", undefined, reg.cookie)).data.contact_phone === "000-111-2222");
+      await pg.waitForSelector('[data-public="phone"] [name=replace_phone]');
+      await pg.locator('[data-public="phone"] [name=replace_phone]').check();
+      await pg.getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
+      await pg.waitForFunction(() => !document.querySelector('[data-public="phone"] .pub-differs'));
+      check("public value differs: replaced only after the explicit choice", (await api("GET", "/branding", undefined, reg.cookie)).data.contact_phone === "000-000-0001");
+      await ctx.close();
     }
   } finally {
     await browser.close(); server.close(); await db.pool.end();

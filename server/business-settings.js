@@ -40,6 +40,10 @@ async function profileOf(db, ctx) {
     subdistrict_code: f.subdistrict_code, postcode: f.postcode, printed_address: f.address, vat_registered: f.vat_registered,
     has_logo: Boolean(b.has_logo), can_upload_logo: sub.featureOnPublic(e, "branding"),
     public: { phone: Boolean(b.contact_phone), email: Boolean(b.contact_email), address: Boolean(b.address) },
+    // HQ R1 privacy: what the storefront shows today, and whether it differs from the internal value. A different public value
+    // (e.g. a hotline set on the branding page) is kept until the owner explicitly replaces it.
+    public_values: { phone: b.contact_phone || "", email: b.contact_email || "", address: b.address || "" },
+    public_differs: { phone: Boolean(b.contact_phone) && b.contact_phone !== f.phone, email: Boolean(b.contact_email) && b.contact_email !== f.email, address: Boolean(b.address) && b.address !== f.address },
   };
 }
 
@@ -62,7 +66,8 @@ function installBusinessSettings(route) {
     const printed = geo.printedAddress(next.address_line, chain);
     if (printed.length > 500) fail(400, "INVALID_TEXT");
     const pub = b.public || {};
-    for (const k of ["phone", "email", "address"]) if (pub[k] !== undefined && typeof pub[k] !== "boolean") fail(400, "INVALID_PUBLIC_FLAGS");
+    const replace = b.public_replace || {};
+    for (const k of ["phone", "email", "address"]) if ((pub[k] !== undefined && typeof pub[k] !== "boolean") || (replace[k] !== undefined && typeof replace[k] !== "boolean")) fail(400, "INVALID_PUBLIC_FLAGS");
     if (before.vat_registered && !taxReady({ vat_registered: true, tax_id: next.tax_id, legal_name: next.legal_name, address: printed })) fail(409, "TAX_PROFILE_INCOMPLETE");
     if (timezone !== before.timezone) {
       // Same rule as PATCH /api/settings: the time zone is fixed once the business has jobs.
@@ -80,7 +85,16 @@ function installBusinessSettings(route) {
       [ctx.tenant_id, next.legal_name, next.tax_id, next.branch_code, printed, next.phone, next.email, next.address_line, chain.province?.code ?? null, chain.district?.code ?? null, chain.sub?.code ?? null, chain.postcode, ctx.user_id],
     );
     // Public copy for the storefront: only what the owner chose to publish.
-    const show = { phone: pub.phone === true && next.phone ? next.phone : "", email: pub.email === true && next.email ? next.email : "", address: pub.address === true && printed ? printed : "" };
+    // Public copy, per item: unticked = hidden (explicit choice); ticked and empty today = publish the internal value (explicit tick);
+    // ticked and equal to the old internal value = follow the internal value; ticked and DIFFERENT (legacy/custom public value) = keep it
+    // unless public_replace[item] === true. Internal data is never published in place of an existing public value automatically.
+    const internalNew = { phone: next.phone, email: next.email, address: printed };
+    const internalOld = { phone: before.phone, email: before.email, address: before.printed_address };
+    const show = {};
+    for (const k of ["phone", "email", "address"]) {
+      const cur = before.public_values[k];
+      show[k] = pub[k] !== true ? "" : !cur || cur === internalOld[k] || replace[k] === true ? internalNew[k] : cur;
+    }
     await db.query(
       `INSERT INTO tenant_branding(tenant_id,contact_phone,contact_email,address,updated_by) VALUES($1,$2,$3,$4,$5)
        ON CONFLICT(tenant_id) DO UPDATE SET contact_phone=EXCLUDED.contact_phone,contact_email=EXCLUDED.contact_email,address=EXCLUDED.address,updated_by=EXCLUDED.updated_by,updated_at=now(),version=tenant_branding.version+1`,

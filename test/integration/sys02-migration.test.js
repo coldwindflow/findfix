@@ -67,6 +67,10 @@ test("migrations 063/064 keep existing data, policies and zone resolution; rollb
 
     // Rollback 064 then 063: area zones are removed (they cannot exist without 064), old data is intact.
     await db.query("INSERT INTO service_regions(tenant_id,code,priority,area_code,label) VALUES($1,'D1001',3,'1001','พระนคร')", [t]);
+    const down064 = fs.readFileSync(path.join(live, "rollback", "064_business_settings.down.sql"), "utf8");
+    await assert.rejects(db.query(down064), /ROLLBACK_WOULD_DELETE_DATA/, "the down file refuses while SYS-02 data exists");
+    assert.equal((await db.query("SELECT count(*)::int n FROM service_regions WHERE area_code IS NOT NULL")).rows[0].n, 1, "nothing deleted by the refused rollback");
+    await db.query("SET findfix.rollback_confirm_data_loss = 'yes'"); // explicit operator confirmation (test only)
     for (const n of ["064", "063"]) await db.query(fs.readFileSync(path.join(live, "rollback", fs.readdirSync(path.join(live, "rollback")).find((f) => f.startsWith(n))), "utf8"));
     assert.deepEqual(await snapshot(), before, "rollback keeps the pre-SYS-02 data");
     assert.deepEqual(await policies(), policiesBefore);

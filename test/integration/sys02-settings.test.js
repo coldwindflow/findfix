@@ -79,6 +79,35 @@ test("SYS-02 business settings", async (t) => {
       assert.equal(f.phone, p.phone, "the internal phone is kept for documents");
     });
 
+    await t.test("HQ privacy: a legacy business whose PUBLIC contact differs from its INTERNAL data keeps the public data until the owner replaces it", async () => {
+      const legacy = await h.register("s2l");
+      await admin.query("INSERT INTO finance_settings(tenant_id,legal_name,address,phone,email) VALUES($1,'Legacy Co.','Internal office 1','000-000-0001','office@example.test')", [legacy.tenant_id]);
+      await admin.query("INSERT INTO tenant_branding(tenant_id,contact_phone,contact_email,address) VALUES($1,'000-111-2222','hello@example.test','Public showroom 9')", [legacy.tenant_id]);
+      const pub = async () => (await admin.query("SELECT contact_phone,contact_email,address FROM tenant_branding WHERE tenant_id=$1", [legacy.tenant_id])).rows[0];
+      const p0 = await ok("GET", "/api/business-profile", undefined, legacy, 200);
+      assert.deepEqual(p0.public, { phone: true, email: true, address: true });
+      assert.deepEqual(p0.public_differs, { phone: true, email: true, address: true });
+      assert.deepEqual(p0.public_values, { phone: "000-111-2222", email: "hello@example.test", address: "Public showroom 9" });
+      const body = (p, extra = {}) => ({ version: p.version, name: p.name, timezone: p.timezone, legal_name: p.legal_name, branch_code: p.branch_code, address_line: p.address_line, phone: p.phone, email: p.email, public: p.public, ...extra });
+      // Saving the profile as shown (and even changing internal data) never publishes internal data over the public values.
+      const p1 = await save(body(p0, { phone: "000-000-0009", address_line: "Internal office 2" }), legacy);
+      assert.deepEqual(await pub(), { contact_phone: "000-111-2222", contact_email: "hello@example.test", address: "Public showroom 9" }, "public values kept");
+      assert.equal(p1.phone, "000-000-0009", "internal value saved");
+      // Explicit replacement of one item only.
+      const p2 = await save(body(p1, { public_replace: { phone: true } }), legacy);
+      assert.deepEqual(await pub(), { contact_phone: "000-000-0009", contact_email: "hello@example.test", address: "Public showroom 9" });
+      assert.equal(p2.public_differs.phone, false);
+      // Once the public value IS the internal one, it follows later internal changes.
+      await save(body(p2, { phone: "000-000-0010" }), legacy);
+      assert.equal((await pub()).contact_phone, "000-000-0010");
+      // Unticking is an explicit choice to hide.
+      const p3 = await ok("GET", "/api/business-profile", undefined, legacy, 200);
+      await save(body(p3, { public: { ...p3.public, email: false } }), legacy);
+      assert.equal((await pub()).contact_email, "");
+      assert.equal((await pub()).address, "Public showroom 9", "untouched items stay");
+      assert.equal((await req("PUT", "/api/business-profile", body(p3, { version: p3.version + 1, public_replace: { phone: "yes" } }), legacy)).status, 400, "replace must be an explicit boolean");
+    });
+
     await t.test("time zone: Thai default kept; cannot change once the business has jobs (same rule as before)", async () => {
       const p = await profile();
       const changed = await save({ version: p.version, name: p.name, timezone: "Asia/Ho_Chi_Minh", legal_name: p.legal_name, branch_code: p.branch_code, address_line: p.address_line, province_code: p.province_code, district_code: p.district_code, subdistrict_code: p.subdistrict_code, phone: p.phone, email: p.email, public: p.public });

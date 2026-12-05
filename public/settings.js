@@ -75,8 +75,13 @@ async function profileSection(ctx) {
       ? button(p.has_logo ? "เปลี่ยนโลโก้" : "อัปโหลดโลโก้", () => ctx.navigate("storefront"), "small")
       : el("p", { class: "hint" }, "ใส่โลโก้ได้ในแพ็กเกจ Business ขึ้นไป ", el("a", { href: "#", onclick: (e) => { e.preventDefault(); ctx.navigate("subscription"); } }, "ดูแพ็กเกจ")));
   const pub = el("fieldset", { class: "field" }, el("legend", {}, labelWithHelp("แสดงบนหน้าร้านออนไลน์ (สาธารณะ)", "เลือกเฉพาะข้อมูลที่ต้องการให้ลูกค้าเห็นบนหน้าร้าน ข้อมูลที่ไม่ได้เลือกใช้ภายในร้านและในเอกสารเท่านั้น")),
-    check("เบอร์โทรศัพท์", "pub_phone", p.public.phone), check("อีเมล", "pub_email", p.public.email), check("ที่อยู่", "pub_address", p.public.address));
-  const save = el("button", { type: "submit", class: "btn primary" }, "บันทึกข้อมูลกิจการ");
+    ...[["phone", "เบอร์โทรศัพท์"], ["email", "อีเมล"], ["address", "ที่อยู่"]].map(([k, label]) => el("div", { class: "pub-item", "data-public": k }, check(label, `pub_${k}`, p.public[k]),
+      // A public value different from the internal one stays as it is unless the owner explicitly replaces it.
+      p.public_differs?.[k] ? el("div", { class: "pub-differs" }, el("p", { class: "hint" }, `หน้าร้านแสดงอยู่: ${p.public_values[k]} (ต่างจากข้อมูลด้านบน และจะยังแสดงค่าเดิม)`),
+        check("ใช้ข้อมูลด้านบนแทนบนหน้าร้าน", `replace_${k}`, false)) : null)));
+  // Saving waits for the address list: nothing is saved while it loads or after it failed (the saved codes stay as they are).
+  const save = el("button", { type: "submit", class: "btn primary", disabled: true }, "บันทึกข้อมูลกิจการ");
+  addr.node.addEventListener("areastate", (e) => { save.disabled = e.detail !== "ready"; save.title = e.detail === "ready" ? "" : "รอโหลดรายชื่อพื้นที่ก่อนบันทึก"; });
   const form = el("form", { class: "form", novalidate: true },
     el("p", { class: "hint" }, "ข้อมูลนี้เป็นค่าเริ่มต้นของใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จที่ออกใหม่ เอกสารที่ออกไปแล้วจะไม่เปลี่ยนตาม"),
     field("ชื่อกิจการ", "name", { value: p.name, maxlength: 200 }),
@@ -91,6 +96,7 @@ async function profileSection(ctx) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     err.textContent = "";
+    if (addr.state() !== "ready") { err.textContent = "ยังบันทึกไม่ได้ เพราะรายชื่อพื้นที่ยังโหลดไม่เสร็จ (ที่อยู่เดิมยังอยู่ครบ)"; return; }
     const v = Object.fromEntries(new FormData(form));
     if (!v.name.trim()) { err.textContent = "กรุณากรอกชื่อกิจการ"; form.elements.name.focus(); return; }
     const branch = v.office === "branch" ? String(v.branch_code || "").trim() : "00000";
@@ -100,10 +106,12 @@ async function profileSection(ctx) {
         const saved = await api("/business-profile", { method: "PUT", body: {
           version: p.version, name: v.name.trim(), timezone: tz.get(), legal_name: v.legal_name, branch_code: branch, tax_id: v.tax_id, address_line: v.address_line,
           ...addr.value(), phone: v.phone, email: v.email, public: { phone: form.elements.pub_phone.checked, email: form.elements.pub_email.checked, address: form.elements.pub_address.checked },
+          public_replace: Object.fromEntries(["phone", "email", "address"].filter((k) => form.elements[`replace_${k}`]).map((k) => [k, form.elements[`replace_${k}`].checked])),
         } });
-        Object.assign(p, saved);
-        toast("บันทึกข้อมูลกิจการแล้ว");
         document.querySelector(".tenant-name") && (document.querySelector(".tenant-name").textContent = saved.name);
+        // Re-render from the saved record (new version, public values and notes as stored).
+        await ctx.navigate("settings");
+        toast("บันทึกข้อมูลกิจการแล้ว");
       } catch (e2) { err.textContent = e2.message; }
     });
   });
