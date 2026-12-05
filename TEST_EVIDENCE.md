@@ -300,3 +300,23 @@ Not repeated (no change since M08): full integration 366, browser acc001/m06/m08
 - Author results: unit 37/37; full integration 367/367 at 8b9df93; isolated 30/30 at 96b9411; browser M03 and M05 PASS.
 - Reviewer: probes A1–A7, K1–K12 and V2–V4 pass; isolated m08-staging 4/4.
 - NOT RUN: the real Cloudflare Access and tunnel, and the Founder's server.
+
+## FINDFIX-SERVER-DEPLOYMENT-001 (2026-12-05) | Founder's server, restricted UAT then Public Beta (browse-only)
+Candidates (all HQ accepted, branch `fix/deploy-reliability-001`): `95682df` reliability (DB pool error handling, deterministic automation test, CI key), `5c0db53` Public Beta (explicit mode, platform-only Access, public sign-up closed, beta guard). No migration.
+
+| Check | Result |
+|---|---|
+| GitHub Actions run 47531781381 on 5c0db53 (first attempt) | PASS all 22 steps: unit 40/40, integration 382/382, isolated 38/38, commercial 13/13, browser E2E/scheduling/M02-M05, backup+restore, load 12/12, npm audit 0 |
+| GitHub Actions run 47511798170 on 95682df | PASS all 22 steps |
+| On the server (95682df, Node 22.23.5, PG 18.6, disposable DBs) | integration 382/382, isolated 37/37, commercial 13/13 |
+| Real PostgreSQL restart of the FindFix cluster while the app runs | app PID unchanged, 0 restarts, ready again in 3.0 s, `57P01` logged as a warning |
+| Application-level Access (restricted UAT, live service) | 42/42 forged/expired/wrong-aud/wrong-iss/alg-none/HS256/real-kid-attacker-key/missing tokens refused |
+| External (Internet -> Cloudflare -> tunnel), Public Beta | `/` 200 without Cloudflare login; `/api/session` 401; `/api/health` 200 `{"status":"ok"}`; `/api/ready`, `/api/metrics` 404; `/platform.html`, `/api/platform[/...]` incl. case, `//`, trailing `/`, `%70` variants -> Access login; HSTS, CSP, noindex |
+| Rate limit through Cloudflare with spoofed X-Forwarded-For / True-Client-IP / X-Real-Ip / Forwarded | 429 from the 31st login attempt (limit 30/15 min); client-supplied Cf-Connecting-Ip is rejected by Cloudflare (403) |
+| Public channels (tunnel-style, no token) | register x3 routes -> 403 PUBLIC_SIGNUP_NOT_OPEN; waitlist 403 COLLECTION_NOT_ACTIVE; no storefront published; 0 invitations, 0 seed users in findfix_staging_beta |
+| External tenant isolation (two operator-provisioned trial businesses, HTTPS) | 10/10: Secure/HttpOnly/SameSite=Strict cookie, real phone refused, B cannot list or open A's customer (404), tenant session cannot reach platform, anonymous 401 |
+| Backup / restore | verified dump restored into a disposable DB and compared (ok: true) for findfix_staging (final UAT) and findfix_staging_beta; daily timer 03:30, 14 kept |
+| Storage paths | app writes no files (state dir empty; systemd ProtectSystem=strict); data in PostgreSQL only |
+| Resources (systemd slice findfix-core-uat.slice, max 6 GiB) | after cutover: slice 212 MB (peak 224), app 108 MB / 3 GiB, PG 84 MB / 2 GiB, tunnel 16 MB / 128 MiB; 0 OOM since install |
+| CWF / AEON before vs after | identical health, StartedAt and restart counts; CWF 8781/8782 HTTP 200; host RAM used 4,037 -> 4,368 MB |
+NOT RUN: physical-device UAT (Founder), screen reader, off-server restore, authenticated platform console through Access (Founder login).

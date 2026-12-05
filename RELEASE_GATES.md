@@ -48,3 +48,18 @@ This entry updates the checkpoint-era matrices above. The independent M01–M04 
 | Transactional marketplace | CLOSED | Network/security retest, fulfillment, dispute, contract, labor, privacy and PSP approvals. |
 
 Remote CI, off-host restore, PITR, real-device and screen-reader validation remain unverified. The local synthetic evidence does not activate any external channel. Detailed evidence and reviewer handoff are in [SEC001_REMEDIATION.md](docs/SEC001_REMEDIATION.md).
+
+## Public Beta (browse-only) on the Founder's server, 2026-12-05 (FINDFIX-SERVER-DEPLOYMENT-001)
+Deployed SHA `5c0db539f5646cfb0599f4d359c3388cba5ac901` (HQ accepted) at https://app.findfix.net. Founder directive: the public may open FindFix without a Cloudflare login.
+
+| Gate | Status | Still required |
+|---|---|---|
+| Public viewing (pages, FindFix login) | OPEN | - |
+| Public self-service sign-up and data entry | CLOSED (`PUBLIC_SIGNUP_NOT_OPEN`, enforced in the backend) | Founder approval of real personal-data collection: PDPA privacy notice and consent text, retention/deletion, approved storage policy value, e-mail verification at sign-up (provider), off-server backup, independent security review of the public exposure. |
+| Trial businesses (operator-provisioned, example.test) | OPEN, synthetic only | Beta guard is a risk-reduction measure: names, addresses and photo content are not machine-classified. |
+| Real billing, payment collection, marketplace transactions, public network, SMS/LINE | CLOSED | Unchanged from the gates above. |
+| Public production (`NODE_ENV=production`) | CLOSED (refused by `server/config.js`) | All gates above. |
+| N0 pre-registration | CLOSED, not installed | Its own gate (above). |
+| Off-server disaster recovery | NOT MET | Backups are on a second disk of the same physical host (`/backup/findfix-core-uat`). |
+
+Known external issue, not part of this task: the Cloudflare tunnel `n8n-cwf` is reported down (existing CWF infrastructure); recorded only, not modified.
