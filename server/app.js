@@ -156,6 +156,9 @@ function createApp(db, config, dependencies = {}) {
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
   installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });
   require("./ops").install(app, db);
+  // Release channel for the interface (no internal detail): lets the login screen state the deployment's restrictions BEFORE any submit.
+  app.get("/api/public/release", (req, res) =>
+    res.json(config.publicBeta ? { channel: "public-beta", signup_open: false } : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true }));
   app.get("/api/health", async (req, res, next) => {
     try {
       await db.pool.query("SELECT 1");

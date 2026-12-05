@@ -17,10 +17,15 @@ async function call(path, { method = "GET", body } = {}) {
 const io = { tenant: false, role: "network", get: (p) => call(p), send: (p, b, m = "POST") => call(p, { method: m, body: b }) };
 const post = (p, b) => call(p, { method: "POST", body: b });
 
+// Deployment channel (server /api/public/release). Unknown = sign-up treated as closed (fail closed).
+let release = { channel: "unknown", signup_open: false };
 function auth(mode = "login", error = "") {
+  if (mode === "register" && !release.signup_open) mode = "login";
   const reg = mode === "register";
   root.replaceChildren(el("main", { id: "main", class: "stack" }, el("h1", {}, "พอร์ทัลเครือข่าย FindFix"), el("p", { class: "hint" }, "สำหรับช่างอิสระและผู้ใช้บริการ ไม่ต้องมีกิจการหรือสมัครแพ็กเกจ · ข้อมูลทดสอบเท่านั้น"),
-    el("div", { class: "row" }, button("เข้าสู่ระบบ", () => auth("login"), reg ? "" : "primary"), button("สมัครใช้งาน", () => auth("register"), reg ? "primary" : "")),
+    release.signup_open
+      ? el("div", { class: "row" }, button("เข้าสู่ระบบ", () => auth("login"), reg ? "" : "primary"), button("สมัครใช้งาน", () => auth("register"), reg ? "primary" : ""))
+      : el("div", { class: "mp-closed", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"), el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป")),
     form([...(reg ? [field("ชื่อ", "name"), select("สมัครเป็น", "role", [{ value: "consumer", label: "ผู้ใช้บริการ" }, { value: "provider", label: "ช่างอิสระ / ผู้ให้บริการ" }])] : []), field("อีเมล", "email", { type: "email" }), field("รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", "password", { type: "password", minlength: 12 })], async (d) => {
       try { const r = await call(reg ? "/network/register" : "/network/login", { method: "POST", body: d }); csrf = r.csrf_token; await shell(); } catch (e) { auth(mode, e.message); }
     }, reg ? "สมัคร" : "เข้าสู่ระบบ"), error ? el("p", { class: "error", role: "alert" }, error) : null));
@@ -91,5 +96,8 @@ const views = {
     return root;
   },
 };
-(async () => { try { const s = await call("/network/session"); csrf = s.csrf_token; await shell(); } catch { auth(); } })();
+(async () => {
+  try { const r = await fetch("/api/public/release", { credentials: "same-origin" }); if (r.ok) release = await r.json(); } catch { /* unknown channel: sign-up stays closed */ }
+  try { const s = await call("/network/session"); csrf = s.csrf_token; await shell(); } catch { auth(); }
+})();
 void table; void satang;

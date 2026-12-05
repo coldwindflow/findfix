@@ -333,7 +333,16 @@ function chooseBusiness(credentials, tenants) {
       } catch (e) { toast(e.message); }
     }, "ghost"))));
 }
+// Deployment channel (server /api/public/release). Unknown = sign-up treated as closed (fail closed).
+let release = { channel: "unknown", signup_open: false };
+const FOOTERS = {
+  "public-beta": "FindFix Public Beta • เปิดให้ชมระบบ ยังไม่เปิดรับสมัครและยังไม่เก็บข้อมูลจริง",
+  "restricted-uat": "Restricted UAT • ใช้ข้อมูลสังเคราะห์เท่านั้น",
+  development: "Local Development • ใช้ข้อมูลสังเคราะห์เท่านั้น",
+};
 function auth(mode = "login", inviteToken = null) {
+  if (mode === "register" && !release.signup_open) mode = "login";
+  const signupClosed = mode !== "invite" && !release.signup_open;
   const heading =
     mode === "register"
       ? "เริ่มต้นกิจการของคุณ"
@@ -435,33 +444,48 @@ function auth(mode = "login", inviteToken = null) {
             ? "คำเชิญนี้ใช้ได้ครั้งเดียว ภายใน 24 ชั่วโมง"
             : "เชื่อมทีม ลูกค้า และงานบริการของกิจการคุณ",
         ),
-        mode !== "invite"
+        signupClosed
           ? el(
               "div",
-              { class: "auth-tabs" },
-              button(
-                "เข้าสู่ระบบ",
-                () => auth("login"),
-                mode === "login" ? "primary" : "",
-              ),
-              button(
-                "สร้างกิจการ",
-                () => auth("register"),
-                mode === "register" ? "primary" : "",
+              { class: "mp-closed", role: "status", "data-signup": "closed" },
+              el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"),
+              el(
+                "p",
+                {},
+                "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป การเข้าสู่ระบบใช้ได้เฉพาะบัญชีทดลองที่ได้รับจากทีม FindFix",
               ),
             )
-          : null,
+          : mode !== "invite"
+            ? el(
+                "div",
+                { class: "auth-tabs" },
+                button(
+                  "เข้าสู่ระบบ",
+                  () => auth("login"),
+                  mode === "login" ? "primary" : "",
+                ),
+                button(
+                  "สร้างกิจการ",
+                  () => auth("register"),
+                  mode === "register" ? "primary" : "",
+                ),
+              )
+            : null,
         f,
         el(
           "p",
           { class: "auth-foot" },
-          "Local Development • ใช้ข้อมูลสังเคราะห์เท่านั้น",
+          FOOTERS[release.channel] || "ใช้ข้อมูลสังเคราะห์เท่านั้น",
         ),
       ),
     ),
   );
 }
 async function start() {
+  try {
+    const r = await fetch("/api/public/release", { credentials: "same-origin" });
+    if (r.ok) release = await r.json();
+  } catch { /* unknown channel: sign-up stays closed */ }
   const hash = location.hash;
   history.replaceState(null, "", location.pathname + location.search);
   if (hash.startsWith("#invite=")) {

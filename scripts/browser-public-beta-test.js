@@ -1,0 +1,92 @@
+"use strict";
+// FINDFIX Public Beta interface: every public page states the deployment's restrictions BEFORE any submit and offers no sign-up or booking
+// while sign-up is closed; the release API failing hides sign-up (fail closed); development keeps its sign-up workflow. Real Chromium,
+// desktop and phone. Screenshots go to FF_EVIDENCE_DIR (default: a temporary folder). Run: node --env-file=.env scripts/browser-public-beta-test.js
+const path = require("node:path");
+const ROOT = path.resolve(__dirname, "..");
+const { chromium } = require(path.join(ROOT, "node_modules/@playwright/test"));
+const { config } = require(path.join(ROOT, "server/config"));
+const { database } = require(path.join(ROOT, "server/db"));
+const { createApp } = require(path.join(ROOT, "server/app"));
+const out = process.env.FF_EVIDENCE_DIR || require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "ff-public-beta-"));
+require("node:fs").mkdirSync(out, { recursive: true });
+const results = [];
+const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"} ${n}${d ? " (" + d + ")" : ""}`); };
+(async () => {
+  const local = config();
+  const db = database(local.databaseUrl);
+  const betaPort = local.port + 31, devPort = local.port + 32;
+  const beta = createApp(db, { ...local, mode: "staging", port: betaPort, origin: `http://127.0.0.1:${betaPort}`, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta: true, betaMaxDbMb: 2048,
+    access: { team: "https://x.cloudflareaccess.com", aud: "0".repeat(64), scope: "platform" } }, { accessKeys: async () => null }).listen(betaPort, "127.0.0.1");
+  const dev = createApp(db, { ...local, port: devPort, origin: `http://127.0.0.1:${devPort}` }).listen(devPort, "127.0.0.1");
+  const browser = await chromium.launch();
+  try {
+    for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+      const page = await browser.newPage({ viewport });
+      const errors = []; page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`http://127.0.0.1:${betaPort}/`);
+      await page.waitForSelector("[data-signup=closed]", { timeout: 15000 });
+      const text = await page.locator("main").innerText();
+      check(`${label}: Public Beta notice visible before any submit`, await page.locator("[data-signup=closed]").isVisible());
+      check(`${label}: footer says Public Beta`, text.includes("FindFix Public Beta") && !text.includes("Local Development"));
+      check(`${label}: no create-business button`, (await page.getByRole("button", { name: "สร้างกิจการ" }).count()) === 0);
+      check(`${label}: no sign-up fields`, (await page.locator("[name=tenant_name], [name=slug]").count()) === 0);
+      check(`${label}: login form still available`, (await page.locator("[name=email]").count()) === 1 && (await page.getByRole("button", { name: "เข้าสู่ระบบ" }).count()) >= 1);
+      check(`${label}: no page errors`, errors.length === 0, errors.join("; "));
+      await page.screenshot({ path: path.join(out, `public-beta-login-${label}.png`), fullPage: true });
+      await page.close();
+    }
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${devPort}/`);
+    await page.getByRole("button", { name: "สร้างกิจการ" }).waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "สร้างกิจการ" }).click();
+    check("development: create-business form unchanged", (await page.locator("[name=tenant_name]").count()) === 1);
+    check("development: footer says Local Development", (await page.locator("main").innerText()).includes("Local Development"));
+    await page.close();
+    // Fail closed: when the release API cannot be read, the screen never offers sign-up (even on a server where sign-up is open).
+    const fc = await browser.newPage();
+    await fc.route("**/api/public/release", (r) => r.abort());
+    await fc.goto(`http://127.0.0.1:${devPort}/`);
+    await fc.waitForSelector("[data-signup=closed]", { timeout: 15000 });
+    check("release API failure: sign-up hidden (fail closed)", (await fc.getByRole("button", { name: "สร้างกิจการ" }).count()) === 0 && (await fc.locator("[name=tenant_name]").count()) === 0);
+    check("release API failure: no Local Development text", !(await fc.locator("main").innerText()).includes("Local Development"));
+    await fc.close();
+    const fc2 = await browser.newPage();
+    await fc2.route("**/api/public/release", (r) => r.fulfill({ status: 500, body: "{}" }));
+    await fc2.goto(`http://127.0.0.1:${devPort}/`);
+    await fc2.waitForSelector("[data-signup=closed]", { timeout: 15000 });
+    check("release API 500: sign-up hidden (fail closed)", (await fc2.getByRole("button", { name: "สร้างกิจการ" }).count()) === 0);
+    await fc2.close();
+    // Every public page in Public Beta, desktop and phone: no visible button or link that offers sign-up or booking; no sign-up fields.
+    const CTA = /สมัคร|สร้างกิจการ|สร้างบัญชี|จอง/;
+    for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]])
+      for (const p of ["/", "/portal.html", "/marketplace.html", "/marketplace.html#/account", "/join.html", "/track.html"]) {
+        const pg = await browser.newPage({ viewport });
+        const errs = []; pg.on("pageerror", (e) => errs.push(e.message));
+        await pg.goto(`http://127.0.0.1:${betaPort}${p}`);
+        await pg.waitForTimeout(1500);
+        const ctas = (await pg.locator("button:visible, a:visible, input[type=submit]:visible").allInnerTexts()).filter((t) => CTA.test(t));
+        const fields = await pg.locator("[name=tenant_name], [name=slug], #mp-name, [name=role]").count();
+        check(`${label} ${p}: no sign-up/booking call to action`, ctas.length === 0 && fields === 0 && errs.length === 0, JSON.stringify({ ctas, fields, errs }));
+        await pg.screenshot({ path: path.join(out, `public-beta-${label}${p.replace(/[/.#]/g, "-")}.png`), fullPage: true });
+        await pg.close();
+      }
+    // Development workflow unchanged on the other public pages.
+    for (const [p, want] of [["/portal.html", "สมัครใช้งาน"], ["/marketplace.html#/account", "สมัครใช้งาน"]]) {
+      const pg = await browser.newPage();
+      await pg.goto(`http://127.0.0.1:${devPort}${p}`);
+      await pg.waitForTimeout(1500);
+      check(`development ${p}: sign-up still offered`, (await pg.locator("button:visible").allInnerTexts()).some((t) => t.includes(want)));
+      await pg.close();
+    }
+    const mp = await browser.newPage();
+    await mp.goto(`http://127.0.0.1:${betaPort}/marketplace.html`);
+    await mp.waitForSelector("[data-marketplace=closed]", { timeout: 15000 });
+    check("marketplace closed notice no longer suggests booking works", !(await mp.locator("main, body").first().innerText()).includes("จองบริการกับร้านที่คุณเป็นลูกค้าอยู่ได้ตามปกติ"));
+    await mp.close();
+  } finally {
+    await browser.close(); beta.close(); dev.close(); await db.pool.end();
+  }
+  console.log(`SUMMARY ${results.filter(Boolean).length}/${results.length} PASS (screenshots: ${out})`);
+  process.exit(results.every(Boolean) ? 0 : 1);
+})().catch((e) => { console.error("BROWSER CHECK ERROR:", e.message); process.exit(2); });

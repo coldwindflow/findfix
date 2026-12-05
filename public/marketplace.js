@@ -23,6 +23,8 @@ const region = (c) => regionLabel[c] || c;
 const engagementStatus = { AWARDED: "รอผู้ให้บริการตอบรับ", ACCEPTED: "ผู้ให้บริการตอบรับแล้ว", SCHEDULED: "ผู้ให้บริการนัดหมายแล้ว", IN_PROGRESS: "กำลังให้บริการ", COMPLETED: "งานเสร็จสิ้น", CANCELLED: "ยกเลิก", REPLACEMENT_PENDING: "กำลังหาผู้ให้บริการทดแทน" };
 const requestStatus = { OPEN: "เปิดรับใบเสนอราคา", AWARDED: "เลือกผู้ให้บริการแล้ว", CANCELLED: "ยกเลิก", EXPIRED: "หมดอายุ" };
 let csrf = null, me = null, favs = new Set();
+// Deployment channel (server /api/public/release). Unknown = sign-up treated as closed (fail closed).
+let release = { channel: "unknown", signup_open: false };
 
 async function call(path, { method = "GET", body, auth = false } = {}) {
   const headers = { "Content-Type": "application/json" };
@@ -74,7 +76,7 @@ function providerCard(p) {
       el("div", { class: "mp-chips" }, p.categories.map((c) => el("span", { class: "mp-chip" }, c)), p.regions.map((r) => el("span", { class: "mp-chip alt" }, icon("pin"), region(r)))),
       el("div", { class: "row" }, button("ดูโปรไฟล์", () => go(`#/p/${encodeURIComponent(p.slug)}`), "small"), p.verified ? button("ขอใบเสนอราคา", () => go(`#/new?from=${encodeURIComponent(p.slug)}`), "small primary") : el("small", { class: "hint" }, "ยังไม่เปิดรับคำขอผ่าน Marketplace (ยังไม่ผ่านการตรวจสอบ)")))));
 }
-const closedNotice = () => el("div", { class: "mp-closed", role: "status", "data-marketplace": "closed" }, el("strong", {}, "Marketplace ยังไม่เปิดให้บริการ"), el("p", {}, "ผู้ให้บริการและการส่งคำขอจะเปิดเมื่อแพลตฟอร์มอนุญาตเท่านั้น ระหว่างนี้คุณจองบริการกับร้านที่คุณเป็นลูกค้าอยู่ได้ตามปกติ"));
+const closedNotice = () => el("div", { class: "mp-closed", role: "status", "data-marketplace": "closed" }, el("strong", {}, "Marketplace ยังไม่เปิดให้บริการ"), el("p", {}, "ผู้ให้บริการและการส่งคำขอจะเปิดเมื่อแพลตฟอร์มอนุญาตเท่านั้น"));
 
 // ---------- home / discovery (problem first: start from a service or from a problem)
 const problemHref = (text = "", key = "") => `#/new?${new URLSearchParams({ problem: text, ...(key ? { cat: key } : {}) })}`;
@@ -206,6 +208,7 @@ function authBox(then) {
   let mode = "login";
   const box = el("div", { class: "stack mp-auth" });
   const draw = (error = "") => {
+    if (!release.signup_open) mode = "login";
     const email = el("input", { type: "email", name: "email", required: true, autocomplete: "username", id: "mp-email" }), pass = el("input", { type: "password", name: "password", required: true, minlength: mode === "register" ? 12 : 1, autocomplete: mode === "register" ? "new-password" : "current-password", id: "mp-pass" });
     const name = el("input", { name: "name", required: true, id: "mp-name", autocomplete: "name" }), phone = el("input", { name: "phone", type: "tel", id: "mp-phone", autocomplete: "tel" });
     const f = el("form", { class: "form", onsubmit: async (e) => {
@@ -221,7 +224,7 @@ function authBox(then) {
       mode === "register" ? el("label", { class: "field", for: "mp-phone" }, "เบอร์โทร (ไม่บังคับ)", phone) : null,
       error ? el("p", { class: "error", role: "alert" }, error) : null,
       el("button", { type: "submit", class: "btn primary block" }, mode === "register" ? "สร้างบัญชีผู้ใช้บริการ" : "เข้าสู่ระบบ"));
-    box.replaceChildren(el("div", { class: "segmented", role: "group", "aria-label": "โหมดบัญชี" }, el("button", { type: "button", "aria-pressed": String(mode === "login"), onclick: () => { mode = "login"; draw(); } }, "เข้าสู่ระบบ"), el("button", { type: "button", "aria-pressed": String(mode === "register"), onclick: () => { mode = "register"; draw(); } }, "สมัครใช้งาน")), f,
+    box.replaceChildren(el("div", { class: "segmented", role: "group", "aria-label": "โหมดบัญชี" }, el("button", { type: "button", "aria-pressed": String(mode === "login"), onclick: () => { mode = "login"; draw(); } }, "เข้าสู่ระบบ"), release.signup_open ? el("button", { type: "button", "aria-pressed": String(mode === "register"), onclick: () => { mode = "register"; draw(); } }, "สมัครใช้งาน") : null), release.signup_open ? null : el("div", { class: "mp-closed", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"), el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป")), f,
       el("p", { class: "hint" }, "บัญชี Marketplace แยกจากบัญชีร้านค้า ใช้เพื่อส่งคำขอและเลือกผู้ให้บริการเท่านั้น"));
   };
   draw();
@@ -440,5 +443,6 @@ async function render() {
 }
 const ext = createExt({ call, shell, go, region, verifiedBadge, ratingText, getMe: () => me, render, authBox, closedNotice });
 window.addEventListener("hashchange", render);
+try { const r = await fetch("/api/public/release", { credentials: "same-origin" }); if (r.ok) release = await r.json(); } catch { /* unknown channel: sign-up stays closed */ }
 await loadSession();
 render();
