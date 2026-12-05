@@ -3,6 +3,7 @@
 //   development / test: loopback listener, http://127.0.0.1 origin, loopback findfix_* database (unchanged since M01).
 //   staging (FINDFIX-M08): the SAME loopback listener behind a TLS-terminating proxy or tunnel on this host, an https origin, a dedicated loopback
 //     findfix_staging* database with synthetic data only, a separate tracking key, Secure cookies, noindex, X-Forwarded-For trusted from loopback only.
+//     FINDFIX_PUBLIC_BETA=true: public pages and tenant API without Cloudflare Access; platform administration still behind Access (see staging()).
 //   Anything else (production included) is refused: production is not authorized.
 const HEX64 = /^[a-f0-9]{64}$/;
 function database(env, pattern) {
@@ -35,7 +36,13 @@ function staging(env, port, host) {
   const databaseUrl = database(env, /^\/findfix_staging[a-z0-9_]*$/);
   if (env.MIGRATION_DATABASE_URL && new URL(env.MIGRATION_DATABASE_URL).pathname !== new URL(databaseUrl).pathname)
     throw new Error("MIGRATION_DATABASE_URL must point at the same staging database");
-  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true, access: { team: env.CF_ACCESS_TEAM_DOMAIN, aud: env.CF_ACCESS_AUD } };
+  // Public Beta (Founder directive 2026-12-05): the same staging deployment, but the application pages and the tenant API are open to the public and use
+  // FindFix authentication only. Cloudflare Access (verified by this application) still guards the platform administration ("platform" scope).
+  // Synthetic-only stays in force: until real personal-data collection is approved, account creation accepts example.test addresses only.
+  if (![undefined, "", "false", "true"].includes(env.FINDFIX_PUBLIC_BETA)) throw new Error("FINDFIX_PUBLIC_BETA must be true or false");
+  const publicBeta = env.FINDFIX_PUBLIC_BETA === "true";
+  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta,
+    access: { team: env.CF_ACCESS_TEAM_DOMAIN, aud: env.CF_ACCESS_AUD, scope: publicBeta ? "platform" : "all" } };
 }
 function config(env = process.env) {
   const mode = env.NODE_ENV || "development";

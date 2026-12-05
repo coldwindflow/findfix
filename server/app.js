@@ -43,14 +43,38 @@ function createApp(db, config, dependencies = {}) {
     const verify = require("./access").verifier({ team: config.access.team, aud: config.access.aud, getKeys: dependencies.accessKeys });
     const direct = require("./ops").directLocal;
     const PROBES = new Set(["/api/ready", "/api/health", "/api/metrics"]);
+    // Public Beta: only the platform administration needs Access. Routing is case-insensitive and tolerates trailing or repeated slashes, so the
+    // check normalizes the path (and its percent-decoded form) before deciding; an undecodable path is treated as protected.
+    const norm = (p) => p.toLowerCase().replace(/\/{2,}/g, "/");
+    const platformPath = (p) => {
+      let decoded;
+      try { decoded = decodeURIComponent(p); } catch { return true; }
+      return [norm(p), norm(decoded)].some((x) => x === "/platform.html" || x === "/api/platform" || x.startsWith("/api/platform/"));
+    };
     app.use(async (req, res, next) => {
       // Review N1: only the operator probes are exempt, and only for a direct same-host GET/HEAD. Everything else, local or not, needs Access.
       if (direct(req) && (req.method === "GET" || req.method === "HEAD") && PROBES.has(req.path)) return next();
+      if (config.access.scope === "platform") {
+        // Readiness details (database, worker) stay on this host; metrics already refuse any forwarded request (server/ops.js).
+        if (norm(req.path).replace(/\/$/, "") === "/api/ready") return res.status(404).json({ error: "NOT_FOUND" });
+        if (!platformPath(req.path)) return next();
+      }
       if (await verify(req.headers["cf-access-jwt-assertion"])) return next();
       res.status(403).json({ error: "ACCESS_REQUIRED" });
     });
   }
   app.use(express.json({ limit: "2mb", strict: true, verify: (req, res, buf) => { if (/^\/api\/webhooks\//.test(req.url)) req.rawBody = Buffer.from(buf); } }));
+  // Synthetic-only deployments (staging, Public Beta included): no account is created for a real person until real personal-data collection is
+  // approved. Every self-service or invited account creation must use a reserved example.test address.
+  if (config.syntheticOnly) {
+    const SIGNUPS = [/^\/api\/register$/i, /^\/api\/invitations$/i, /^\/api\/network\/register$/i, /^\/api\/storefront\/[^/]+\/signup$/i];
+    app.use((req, res, next) => {
+      if (req.method !== "POST" || !SIGNUPS.some((r) => r.test(req.path.replace(/\/{2,}/g, "/").replace(/\/$/, "")))) return next();
+      const mail = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+      if (/^[^\s@]+@example\.test$/i.test(mail)) return next();
+      res.status(403).json({ error: "REAL_DATA_NOT_APPROVED" });
+    });
+  }
   // Resource-heavy scheduling computations: bounded per process so they cannot exhaust the pool.
   const heavyLimit = Number(dependencies.heavyConcurrency || 6);
   let heavyActive = 0;

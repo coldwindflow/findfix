@@ -16,7 +16,14 @@ test("staging configuration fails closed", () => {
   const ok = { NODE_ENV: "staging", FINDFIX_STAGING_SYNTHETIC_ONLY: "true", APP_ORIGIN: "https://staging.example.test", STAGING_TRUSTED_PROXY: "loopback", PORT: "3400", DATABASE_URL: "postgresql://u:p@127.0.0.1:55432/findfix_staging", CONTEXT_SIGNING_KEY: hex(), TRACKING_LINK_KEY: hex(), CF_ACCESS_TEAM_DOMAIN: TEAM, CF_ACCESS_AUD: AUD };
   const s = config(ok);
   assert.deepEqual([s.mode, s.origin, s.secureCookies, s.trustProxy, s.noindex, s.host], ["staging", "https://staging.example.test", true, "loopback", true, "127.0.0.1"]);
-  assert.deepEqual(s.access, { team: TEAM, aud: AUD });
+  assert.deepEqual(s.access, { team: TEAM, aud: AUD, scope: "all" });
+  assert.deepEqual([s.publicBeta, s.syntheticOnly], [false, true]);
+  // Public Beta: explicit flag only; Access settings are still required (they guard the platform administration).
+  const beta = config({ ...ok, FINDFIX_PUBLIC_BETA: "true" });
+  assert.deepEqual([beta.mode, beta.publicBeta, beta.syntheticOnly, beta.secureCookies, beta.noindex, beta.access.scope], ["staging", true, true, true, true, "platform"]);
+  assert.equal(config({ ...ok, FINDFIX_PUBLIC_BETA: "false" }).access.scope, "all");
+  for (const bad of [{ FINDFIX_PUBLIC_BETA: "1" }, { FINDFIX_PUBLIC_BETA: "TRUE" }, { FINDFIX_PUBLIC_BETA: "true", CF_ACCESS_AUD: undefined }, { FINDFIX_PUBLIC_BETA: "true", FINDFIX_STAGING_SYNTHETIC_ONLY: undefined }])
+    assert.throws(() => config({ ...ok, ...bad }), undefined, JSON.stringify(bad));
   for (const bad of [
     { NODE_ENV: "production" }, { FINDFIX_STAGING_SYNTHETIC_ONLY: undefined }, { FINDFIX_STAGING_SYNTHETIC_ONLY: "1" },
     { APP_ORIGIN: "http://staging.example.test" }, { APP_ORIGIN: "https://staging.example.test:8443" }, { APP_ORIGIN: "https://staging.example.test/app" },
@@ -149,4 +156,89 @@ test("Access key store fails closed when the team keys cannot be loaded", async 
   assert.deepEqual(await Promise.all([1, 2, 3, 4, 5].map(() => v3(tok))), [false, false, false, false, false]);
   for (let i = 0; i < 5; i++) assert.equal(await v3(tok), false);
   assert.equal(calls, 1, "one shared fetch, then throttled");
+});
+
+test("public beta app: open pages and tenant API with FindFix authentication, platform administration behind Access, readiness local only, synthetic-only sign-ups", async () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const KID = "beta-kid";
+  const nowS = () => Math.floor(Date.now() / 1000);
+  const jwt = (claims) => {
+    const head = Buffer.from(JSON.stringify({ alg: "RS256", kid: KID, typ: "JWT" })).toString("base64url");
+    const body = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    return `${head}.${body}.${crypto.sign("RSA-SHA256", Buffer.from(`${head}.${body}`), privateKey).toString("base64url")}`;
+  };
+  const good = () => jwt({ aud: [AUD], iss: TEAM, email: "founder@example.test", exp: nowS() + 600, iat: nowS(), nbf: nowS() - 5 });
+  const local = config();
+  const port = local.port + 8;
+  const ORIGIN = "https://beta.example.test";
+  const settings = { ...local, mode: "staging", port, origin: ORIGIN, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta: true, access: { team: TEAM, aud: AUD, scope: "platform" } };
+  const db = database(local.databaseUrl);
+  const server = createApp(db, settings, { accessKeys: async (kid) => (kid === KID ? publicKey : null) }).listen(port, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const raw = (method, path, body, headers = {}) => new Promise((resolve, reject) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const q = http.request({ host: "127.0.0.1", port, method, path, headers: { Host: "beta.example.test", "Content-Type": "application/json", ...(data ? { "Content-Length": Buffer.byteLength(data) } : {}), ...headers } }, (res) => {
+      let t = ""; res.on("data", (d) => (t += d)); res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text: t }));
+    });
+    q.on("error", reject); if (data) q.write(data); q.end();
+  });
+  // A public visitor through the tunnel: forwarded headers, NO Access assertion.
+  const visitor = (method, path, body, headers = {}) => raw(method, path, body, { "X-Forwarded-For": "198.51.100.9", "X-Forwarded-Proto": "https", "Cf-Connecting-Ip": "198.51.100.9", "Cf-Ray": "beta", Origin: ORIGIN, ...headers });
+  const tag = crypto.randomBytes(4).toString("hex");
+  const reg = (email, slug) => visitor("POST", "/api/register", { email, password: "Synthetic-password-123", name: "Beta owner", tenant_name: "Beta synthetic", slug });
+  try {
+    // Open: the application page and the tenant API (FindFix authentication decides from here on).
+    const home = await visitor("GET", "/");
+    assert.equal(home.status, 200);
+    assert.match(home.text, /<html/i);
+    assert.equal(home.headers["x-robots-tag"], "noindex, nofollow");
+    assert.equal((await visitor("GET", "/api/session")).status, 401, "reaches FindFix authentication without Access");
+    assert.equal((await visitor("POST", "/api/login", { email: "nobody@example.test", password: "x".repeat(16) })).status, 401);
+    // No account for a real person: every account-creation route, every path spelling, refuses a non-synthetic address and stores nothing.
+    for (const [p, b] of [
+      ["/api/register", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real-${tag}` }],
+      ["/API/Register", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real2-${tag}` }],
+      ["/api/register/", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real3-${tag}` }],
+      ["/api/register", { email: ` Real-${tag}@Example.Test.evil.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real4-${tag}` }],
+      ["/api/register", { password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real5-${tag}` }],
+      ["/api/network/register", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", role: "provider" }],
+      ["/api/storefront/any-shop/signup", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x" }],
+    ]) {
+      const r = await visitor("POST", p, b);
+      assert.deepEqual([r.status, r.text.includes("REAL_DATA_NOT_APPROVED")], [403, true], `${p} ${JSON.stringify(b.email)}`);
+    }
+    assert.equal((await db.pool.query("SELECT count(*)::int n FROM users WHERE email ILIKE $1", [`%real%${tag}%`])).rows[0].n, 0, "nothing stored");
+    // A synthetic account works end to end with Secure cookies; its owner cannot invite a real person.
+    const ok = await reg(`beta-${tag}@example.test`, `beta-${tag}`);
+    assert.equal(ok.status, 201, ok.text);
+    const cookie = [].concat(ok.headers["set-cookie"])[0];
+    assert.match(cookie, /; HttpOnly; Secure; SameSite=Strict;/);
+    const owner = { Cookie: cookie.split(";")[0], "X-CSRF-Token": JSON.parse(ok.text).csrf_token };
+    const realInvite = await visitor("POST", "/api/invitations", { email: `friend-${tag}@gmail.com`, role: "technician" }, owner);
+    assert.deepEqual([realInvite.status, realInvite.text.includes("REAL_DATA_NOT_APPROVED")], [403, true]);
+    assert.equal((await visitor("POST", "/api/invitations", { email: `tech-${tag}@example.test`, role: "technician" }, owner)).status, 201);
+    assert.equal((await visitor("GET", "/api/session", undefined, owner)).status, 200);
+    // CSRF and origin protections are unchanged.
+    assert.equal((await visitor("POST", "/api/invitations", { email: `t2-${tag}@example.test`, role: "technician" }, { Cookie: owner.Cookie })).status, 403, "no CSRF token");
+    assert.equal((await visitor("POST", "/api/register", { email: `o-${tag}@example.test` }, { Origin: "https://evil.example" })).status, 403, "foreign origin");
+    // Platform administration: Access required for every spelling of its paths, from the tunnel and from this host alike.
+    for (const [m, p] of [["GET", "/platform.html"], ["GET", "/PLATFORM.HTML"], ["GET", "/api/platform"], ["GET", "/api/platform/settings"], ["GET", "/API/Platform/settings"],
+      ["GET", "/api/platform/settings/"], ["GET", "//api/platform/settings"], ["GET", "/api/%70latform/settings"], ["GET", "/api/platform/%E0%A4%A"], ["POST", "/api/platform/login"]]) {
+      const r = await visitor(m, p, m === "POST" ? { email: "a@example.test", password: "x".repeat(16) } : undefined);
+      assert.deepEqual([r.status, r.text.includes("ACCESS_REQUIRED")], [403, true], `visitor ${m} ${p}`);
+      const l = await raw(m, p, m === "POST" ? { email: "a@example.test", password: "x".repeat(16) } : undefined, { Origin: ORIGIN });
+      assert.equal(l.status, 403, `direct-local ${m} ${p}`);
+    }
+    // A tenant session is not a platform session, even when Access admits the visitor.
+    assert.equal((await visitor("GET", "/api/platform/settings", undefined, { ...owner, "Cf-Access-Jwt-Assertion": good() })).status, 401);
+    assert.equal((await visitor("GET", "/platform.html", undefined, { "Cf-Access-Jwt-Assertion": good() })).status, 200);
+    // Internal state stays on this host: readiness and metrics are not served through the tunnel; liveness is public.
+    for (const p of ["/api/ready", "/api/ready/", "/API/READY", "/api/metrics"]) assert.equal((await visitor("GET", p)).status, 404, p);
+    assert.deepEqual(JSON.parse((await visitor("GET", "/api/health")).text), { status: "ok" });
+    assert.equal((await raw("GET", "/api/ready")).status, 200, "operator probe on this host");
+    assert.equal((await raw("GET", "/api/metrics")).status, 200);
+  } finally {
+    await new Promise((r) => server.close(r));
+    await db.pool.end();
+  }
 });
