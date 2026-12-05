@@ -52,7 +52,8 @@ async function usage(db, tenantId) {
     technicians: await q("SELECT count(*)::int n FROM technicians WHERE tenant_id=$1"),
     branches: await q("SELECT count(*)::int n FROM branches WHERE tenant_id=$1"),
     jobs_this_month: await q("SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)"),
-    storage_mb: await q("SELECT COALESCE(ceil(sum(octet_length(photo))/1048576.0),0)::int n FROM work_evidence WHERE tenant_id=$1"),
+    // Same measure the storage enforcement trigger uses (work evidence photos + tenant assets), for the signed-in tenant only.
+    storage_mb: await q("SELECT ceil(public.my_storage_bytes()/1048576.0)::int n", []),
   };
 }
 const limitFor = (plan, key) => (plan?.limits && Number.isInteger(plan.limits[key]) ? plan.limits[key] : null);
@@ -104,7 +105,9 @@ async function enforce(db, ctx, req) {
     [new RegExp("^/api/customers$"), "max_customers", "SELECT count(*)::int n FROM customers WHERE tenant_id=$1"],
     [/^\/api\/technicians$/, "max_technicians", "SELECT count(*)::int n FROM technicians WHERE tenant_id=$1"],
     [/^\/api\/branches$/, "max_branches", "SELECT count(*)::int n FROM branches WHERE tenant_id=$1"],
-    [/^\/api\/jobs$/, "max_jobs_per_month", "SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)"],
+    // max_jobs_per_month is NOT checked here: jobQuota() runs inside createBooking() for every channel, after the calendar and idempotency locks.
+    // Checking it here too took the quota lock BEFORE the calendar lock (opposite order to other channels: deadlock risk) and made an idempotent
+    // replay of an already accepted booking fail once the quota filled.
   ]) {
     if (!pattern.test(req.path)) continue;
     // A pinned (governed) plan version must state each quota explicitly: an integer, or "UNLIMITED". A missing key is NOT unlimited.

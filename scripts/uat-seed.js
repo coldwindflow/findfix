@@ -376,6 +376,20 @@ const gaps = [];
     acct("Platform Admin", "platform admin (ทุกสิทธิ์)", "ผู้ดูแลแพลตฟอร์ม (สังเคราะห์)", "uat-platform-admin@example.test", { app: "/platform.html" });
     acct("Platform Admin", "moderator (ตรวจสอบโปรไฟล์)", "Synthetic moderator", "uat-mod@example.test", { app: "/platform.html" });
   });
+  // ------------------------------------------------------------------ commercial catalogue (Fair Share) through the governed flow: one admin drafts, a second approves.
+  // Existing synthetic businesses stay unmanaged (legacy); a business registered from now on starts on Free. Restricted UAT only (loopback): no storage value is
+  // approved yet, so Free onboarding runs under free_onboarding_restricted_uat. Real billing stays disabled.
+  await soft("commercial catalogue", async () => {
+    const r = await raw("POST", "/api/register", { email: "uat-platform-approver@example.test", password: PASSWORD, name: "ผู้อนุมัตินโยบาย (สังเคราะห์)", tenant_name: "UAT platform approvals", slug: "uat-platform-approvals" });
+    if (r.status !== 201) throw new Error(JSON.stringify(r.data));
+    await admin.query("INSERT INTO platform_admins(user_id,role) VALUES($1,'admin')", [r.data.user_id]);
+    for (const scope of ["MONETIZATION_APPROVE", "MONETIZATION_ACTIVATE"]) await admin.query("INSERT INTO platform_admin_scopes(user_id,scope) VALUES($1,$2)", [r.data.user_id, scope]);
+    const login = async (email) => { const l = await raw("POST", "/api/platform/login", { email, password: PASSWORD }); if (l.status !== 201) throw new Error(JSON.stringify(l.data)); return { cookie: l.cookie, csrf: l.data.csrf_token }; };
+    await admin.query("UPDATE platform_settings SET value='true' WHERE key='policy_governance_active'");
+    await require("./lib/commercial-catalogue").provision((m, p, b, s) => ok(m, p, b, s), await login("uat-platform-admin@example.test"), await login("uat-platform-approver@example.test"));
+    for (const [k, v] of [["free_onboarding_plan_code", "free"], ["free_onboarding_restricted_uat", true]]) await admin.query("INSERT INTO platform_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value", [k, JSON.stringify(v)]);
+    acct("Platform Admin", "second approver (อนุมัติ/เปิดใช้นโยบายและยืนยันการรับเงิน)", "ผู้อนุมัตินโยบาย (สังเคราะห์)", "uat-platform-approver@example.test", { app: "/platform.html" });
+  });
   await soft("tracking link", async () => { const t = await ok("POST", `/api/jobs/${upcoming[0].id}/tracking-link`, { action: "issue" }, o); links.tracking = t.tracking_url; });
   await soft("fresh invitation for onboarding", async () => { const iv = await ok("POST", "/api/invitations", { email: "uat-new-technician@example.test", role: "technician" }, o); links.invitation = iv.invitation_url; });
 
