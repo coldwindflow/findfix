@@ -135,3 +135,7 @@ SERVER-DEPLOYMENT-001 (2026-12-05): FindFix runs on the Founder's server (Hyper-
 - Next: real-data approval package (see RELEASE_GATES.md "Public Beta"), then open sign-up.
 
 FULL-BETA-001 (2026-12-05): release 6d79770 live; Founder-led UAT has started. Do not develop further unless the Founder reports a defect; fix one system at a time, each as an HQ-accepted candidate. Test sign-up window: `sudo /opt/findfix-core-uat/bin/signup.sh open 2|close|status` (auto-closes). Credentials: `/etc/findfix-core-uat/beta-credentials.txt` (root 600).
+
+## SYS-01 closed / SYS-02 next (2026-12-06)
+Live: app.findfix.net = 72da3aa (Public Beta, findfix_staging_beta; UAT DB findfix_staging kept for rollback). SYS-01 CLOSED by Founder acceptance (R3). Deferred backlog in TASKS.md stays deferred (FF-003/004/005, promotion display on plan cards, profile/account settings items). Do not add SYS-01 features or UI changes without a real defect.
+Next: SYS-02 Business Settings. The inventory of existing screens/functions was sent to the Founder; do NOT develop until the Founder reports UAT results.

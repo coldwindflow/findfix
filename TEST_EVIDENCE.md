@@ -341,3 +341,10 @@ Results (local, sequential):
 - test/integration/sys01-auth.test.js 7/7 PASS, incl. R3: own businesses only, switch with password (wrong password / non-member refused, old session revoked, replay refused, CSRF required), add business (password, name required, nothing created on failure, concurrent double submit -> exactly one tenant, separate tenant/membership/subscription/customers, audited), security (no session or forged cookie -> 401 on all three; customer -> ROLE_FORBIDDEN, nothing created; deactivated membership and closed business not listed and not enterable).
 - Browser PASS: browser-test, scheduling, M02, M03, M04, M05, M06 (14 audits incl. contrast, 0 issues; first run found a 2.22:1 "–" in the comparison table, fixed), Public Beta 40/40, SYS-01 52/52 (desktop + phone: login, validation, chooser, profile menu, switch in place, add business once, sign-out).
 Screenshots: docs/evidence/sys01-r3 (login dev/open/closed desktop+phone+Android 360, registration, package cards + comparison, profile menu with plan, business switcher, add business, menu after add).
+
+### SYS-01 R3 deployment and Founder acceptance (2026-12-06)
+- HQ accepted 72da3aa. Backup 20261205T212458Z complete before cutover; release staged from GitHub at the exact SHA (tree clean); current -> 72da3aa; /api/ready 200, 0 restarts, no errors in the last 10 minutes; no migration.
+- Data kept (findfix_staging_beta): users=22 tenants=8 providers=6. Test sign-up opened for 2 hours (auto-close 2026-12-06 06:25 +07).
+- External smoke: / /portal.html /marketplace.html /api/health 200; R3 assets served; the three new endpoints answer AUTH_REQUIRED without a session; platform.html still behind Cloudflare Access (302).
+- CWF / AEON: container states, health, restart counts, host services and CWF :8781/:8782 identical before and after.
+- Founder UAT R3 on iPhone: 5/5 PASS. SYS-01 CLOSED.
