@@ -22,7 +22,9 @@ test("staging configuration fails closed", () => {
   const beta = config({ ...ok, FINDFIX_PUBLIC_BETA: "true" });
   assert.deepEqual([beta.mode, beta.publicBeta, beta.syntheticOnly, beta.secureCookies, beta.noindex, beta.access.scope], ["staging", true, true, true, true, "platform"]);
   assert.equal(config({ ...ok, FINDFIX_PUBLIC_BETA: "false" }).access.scope, "all");
-  for (const bad of [{ FINDFIX_PUBLIC_BETA: "1" }, { FINDFIX_PUBLIC_BETA: "TRUE" }, { FINDFIX_PUBLIC_BETA: "true", CF_ACCESS_AUD: undefined }, { FINDFIX_PUBLIC_BETA: "true", FINDFIX_STAGING_SYNTHETIC_ONLY: undefined }])
+  assert.equal(beta.betaMaxDbMb, 2048);
+  assert.equal(config({ ...ok, FINDFIX_PUBLIC_BETA: "true", BETA_MAX_DB_MB: "4096" }).betaMaxDbMb, 4096);
+  for (const bad of [{ FINDFIX_PUBLIC_BETA: "1" }, { FINDFIX_PUBLIC_BETA: "TRUE" }, { BETA_MAX_DB_MB: "10" }, { BETA_MAX_DB_MB: "abc" }, { BETA_MAX_DB_MB: "1.5" }, { FINDFIX_PUBLIC_BETA: "true", CF_ACCESS_AUD: undefined }, { FINDFIX_PUBLIC_BETA: "true", FINDFIX_STAGING_SYNTHETIC_ONLY: undefined }])
     assert.throws(() => config({ ...ok, ...bad }), undefined, JSON.stringify(bad));
   for (const bad of [
     { NODE_ENV: "production" }, { FINDFIX_STAGING_SYNTHETIC_ONLY: undefined }, { FINDFIX_STAGING_SYNTHETIC_ONLY: "1" },
@@ -171,9 +173,10 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
   const local = config();
   const port = local.port + 8;
   const ORIGIN = "https://beta.example.test";
-  const settings = { ...local, mode: "staging", port, origin: ORIGIN, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta: true, access: { team: TEAM, aud: AUD, scope: "platform" } };
+  const settings = { ...local, mode: "staging", port, origin: ORIGIN, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta: true, betaMaxDbMb: 2048, access: { team: TEAM, aud: AUD, scope: "platform" } };
   const db = database(local.databaseUrl);
   const server = createApp(db, settings, { accessKeys: async (kid) => (kid === KID ? publicKey : null) }).listen(port, "127.0.0.1");
+  const IP = `198.51.${crypto.randomInt(1, 250)}.${crypto.randomInt(1, 250)}`; // per run: the sign-up budget is per visitor address
   await new Promise((r) => server.once("listening", r));
   const raw = (method, path, body, headers = {}) => new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : JSON.stringify(body);
@@ -183,9 +186,8 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
     q.on("error", reject); if (data) q.write(data); q.end();
   });
   // A public visitor through the tunnel: forwarded headers, NO Access assertion.
-  const visitor = (method, path, body, headers = {}) => raw(method, path, body, { "X-Forwarded-For": "198.51.100.9", "X-Forwarded-Proto": "https", "Cf-Connecting-Ip": "198.51.100.9", "Cf-Ray": "beta", Origin: ORIGIN, ...headers });
+  const visitor = (method, path, body, headers = {}) => raw(method, path, body, { "X-Forwarded-For": IP, "X-Forwarded-Proto": "https", "Cf-Connecting-Ip": IP, "Cf-Ray": "beta", Origin: ORIGIN, ...headers });
   const tag = crypto.randomBytes(4).toString("hex");
-  const reg = (email, slug) => visitor("POST", "/api/register", { email, password: "Synthetic-password-123", name: "Beta owner", tenant_name: "Beta synthetic", slug });
   try {
     // Open: the application page and the tenant API (FindFix authentication decides from here on).
     const home = await visitor("GET", "/");
@@ -194,33 +196,48 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
     assert.equal(home.headers["x-robots-tag"], "noindex, nofollow");
     assert.equal((await visitor("GET", "/api/session")).status, 401, "reaches FindFix authentication without Access");
     assert.equal((await visitor("POST", "/api/login", { email: "nobody@example.test", password: "x".repeat(16) })).status, 401);
-    // No account for a real person: every account-creation route, every path spelling, refuses a non-synthetic address and stores nothing.
+    // Before real-data approval the PUBLIC cannot create any account (so it cannot enter free text or files): every self-service route and
+    // path spelling is closed, synthetic address or not, and nothing is stored.
     for (const [p, b] of [
       ["/api/register", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real-${tag}` }],
-      ["/API/Register", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real2-${tag}` }],
-      ["/api/register/", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real3-${tag}` }],
-      ["/api/register", { email: ` Real-${tag}@Example.Test.evil.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real4-${tag}` }],
-      ["/api/register", { password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real5-${tag}` }],
-      ["/api/network/register", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", role: "provider" }],
-      ["/api/storefront/any-shop/signup", { email: `real-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x" }],
+      ["/api/register", { email: `pub-${tag}@example.test`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `pub-${tag}` }],
+      ["/API/Register", { email: `pub2-${tag}@example.test`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `pub2-${tag}` }],
+      ["/api/register/", { email: `pub3-${tag}@example.test`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `pub3-${tag}` }],
+      ["//api/register", { email: `pub4-${tag}@example.test`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `pub4-${tag}` }],
+      ["/api/network/register", { email: `pub5-${tag}@example.test`, password: "Synthetic-password-123", name: "x", role: "provider" }],
+      ["/api/storefront/any-shop/signup", { email: `pub6-${tag}@example.test`, password: "Synthetic-password-123", name: "x" }],
     ]) {
       const r = await visitor("POST", p, b);
-      assert.deepEqual([r.status, r.text.includes("REAL_DATA_NOT_APPROVED")], [403, true], `${p} ${JSON.stringify(b.email)}`);
+      assert.deepEqual([r.status, r.text.includes("PUBLIC_SIGNUP_NOT_OPEN")], [403, true], `${p} ${JSON.stringify(b.email)}`);
     }
-    assert.equal((await db.pool.query("SELECT count(*)::int n FROM users WHERE email ILIKE $1", [`%real%${tag}%`])).rows[0].n, 0, "nothing stored");
-    // A synthetic account works end to end with Secure cookies; its owner cannot invite a real person.
-    const ok = await reg(`beta-${tag}@example.test`, `beta-${tag}`);
-    assert.equal(ok.status, 201, ok.text);
+    assert.equal((await db.pool.query("SELECT count(*)::int n FROM users WHERE email ILIKE $1", [`%${tag}%`])).rows[0].n, 0, "nothing stored");
+    // Trial businesses are provisioned by the operator (here: the same database through a restricted, Access-protected instance).
+    const provPort = port + 2;
+    const prov = createApp(db, { ...settings, port: provPort, publicBeta: false, access: { team: TEAM, aud: AUD, scope: "all" } }, { accessKeys: async (kid) => (kid === KID ? publicKey : null) }).listen(provPort, "127.0.0.1");
+    await new Promise((r) => prov.once("listening", r));
+    const provision = (email, slug) => new Promise((resolve, reject) => {
+      const data = JSON.stringify({ email, password: "Synthetic-password-123", name: "Trial owner", tenant_name: "Trial business", slug });
+      const q = http.request({ host: "127.0.0.1", port: provPort, method: "POST", path: "/api/register", headers: { Host: "beta.example.test", "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data), Origin: ORIGIN, "Cf-Ray": "prov", "Cf-Access-Jwt-Assertion": good() } }, (res) => {
+        let t = ""; res.on("data", (d) => (t += d)); res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text: t }));
+      });
+      q.on("error", reject); q.write(data); q.end();
+    });
+    const ok = await provision(`beta-${tag}@example.test`, `beta-${tag}`);
+    const other = await provision(`beta2-${tag}@example.test`, `beta2-${tag}`);
+    await new Promise((r) => prov.close(r));
+    assert.deepEqual([ok.status, other.status], [201, 201], ok.text + other.text);
     const cookie = [].concat(ok.headers["set-cookie"])[0];
     assert.match(cookie, /; HttpOnly; Secure; SameSite=Strict;/);
     const owner = { Cookie: cookie.split(";")[0], "X-CSRF-Token": JSON.parse(ok.text).csrf_token };
+    const owner2 = { Cookie: [].concat(other.headers["set-cookie"])[0].split(";")[0], "X-CSRF-Token": JSON.parse(other.text).csrf_token };
+    // The trial business works in Public Beta with FindFix authentication; it cannot invite a real person.
     const realInvite = await visitor("POST", "/api/invitations", { email: `friend-${tag}@gmail.com`, role: "technician" }, owner);
     assert.deepEqual([realInvite.status, realInvite.text.includes("REAL_DATA_NOT_APPROVED")], [403, true]);
     assert.equal((await visitor("POST", "/api/invitations", { email: `tech-${tag}@example.test`, role: "technician" }, owner)).status, 201);
     assert.equal((await visitor("GET", "/api/session", undefined, owner)).status, 200);
     // CSRF and origin protections are unchanged.
     assert.equal((await visitor("POST", "/api/invitations", { email: `t2-${tag}@example.test`, role: "technician" }, { Cookie: owner.Cookie })).status, 403, "no CSRF token");
-    assert.equal((await visitor("POST", "/api/register", { email: `o-${tag}@example.test` }, { Origin: "https://evil.example" })).status, 403, "foreign origin");
+    assert.equal((await visitor("POST", "/api/invitations", { email: `o-${tag}@example.test`, role: "technician" }, { ...owner, Origin: "https://evil.example" })).status, 403, "foreign origin");
     // Platform administration: Access required for every spelling of its paths, from the tunnel and from this host alike.
     for (const [m, p] of [["GET", "/platform.html"], ["GET", "/PLATFORM.HTML"], ["GET", "/api/platform"], ["GET", "/api/platform/settings"], ["GET", "/API/Platform/settings"],
       ["GET", "/api/platform/settings/"], ["GET", "//api/platform/settings"], ["GET", "/api/%70latform/settings"], ["GET", "/api/platform/%E0%A4%A"], ["POST", "/api/platform/login"]]) {
@@ -237,6 +254,56 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
     assert.deepEqual(JSON.parse((await visitor("GET", "/api/health")).text), { status: "ok" });
     assert.equal((await raw("GET", "/api/ready")).status, 200, "operator probe on this host");
     assert.equal((await raw("GET", "/api/metrics")).status, 200);
+
+    // HQ review: no real contact data through ANY write, not only account creation (CRM, booking, sites, notes, settings...).
+    const countPhone = async (p) => (await db.pool.query("SELECT count(*)::int n FROM customers WHERE phone=$1", [p])).rows[0].n;
+    for (const body of [
+      { name: "ลูกค้าจริง", phone: "081-234-5678" },
+      { name: "ลูกค้า", phone: "000-001-2345", email: "somchai@gmail.com" },
+      { name: "ลูกค้า", phone: "000-001-2345", notes: "โทร 0899999999" },
+      { name: "บริษัท", phone: "000-001-2345", tax_id: "0105556123456" },
+    ]) {
+      const r = await visitor("POST", "/api/customers", body, owner);
+      assert.deepEqual([r.status, r.text.includes("REAL_DATA_NOT_APPROVED")], [403, true], JSON.stringify(body));
+    }
+    assert.equal(await countPhone("081-234-5678"), 0, "nothing stored");
+    const trial = await visitor("POST", "/api/customers", { name: "ลูกค้าทดลอง", phone: "000-001-2345", email: `cust-${tag}@example.test` }, owner);
+    assert.ok([200, 201].includes(trial.status), trial.text);
+    // Any other write route is covered by the same guard (it runs before every handler).
+    assert.equal((await visitor("PATCH", "/api/finance/settings", { phone: "02-123-4567" }, owner)).status, 403);
+    // Storage budget: an oversized value is refused before any handler.
+    assert.equal((await visitor("POST", "/api/customers", { name: "x".repeat(300001), phone: "000-001-2345" }, owner)).status, 413);
+    // Tenant isolation is unchanged: another trial business does not see this one's customer.
+    const list2 = await visitor("GET", "/api/customers", undefined, owner2);
+    assert.equal(list2.status, 200);
+    assert.ok(!list2.text.includes(`cust-${tag}@example.test`), "no cross-tenant data");
+    assert.ok((await visitor("GET", "/api/customers", undefined, owner)).text.includes(`cust-${tag}@example.test`));
+    // Volume under concurrency, with spoofed forwarding headers: 20 simultaneous account creations (invitations) from ONE real address, each
+    // claiming a different origin in X-Forwarded-For. The tunnel appends the real address last; only that one counts, atomically: exactly 5 pass.
+    const real = `203.0.${crypto.randomInt(1, 250)}.${crypto.randomInt(1, 250)}`;
+    const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => visitor("POST", "/api/invitations", { email: `burst${i}-${tag}@example.test`, role: "technician" },
+      { ...owner, "X-Forwarded-For": `10.${i}.0.1, 192.0.2.${i + 1}, ${real}`, "Cf-Connecting-Ip": `192.0.2.${i + 1}` })));
+    const codes = burst.map((r) => r.status).sort();
+    assert.deepEqual([codes.filter((c) => c === 201).length, codes.filter((c) => c === 429).length], [5, 15], codes.join(","));
+    // Capacity: when the database reaches the configured size, trial writes stop; reads still work; platform administration is not affected.
+    const fullPort = port + 1;
+    const full = createApp(db, { ...settings, port: fullPort, betaMaxDbMb: 1 }, { accessKeys: async (kid) => (kid === KID ? publicKey : null) }).listen(fullPort, "127.0.0.1");
+    await new Promise((r) => full.once("listening", r));
+    try {
+      const at = (method, path, body, headers = {}) => new Promise((resolve, reject) => {
+        const data = body === undefined ? undefined : JSON.stringify(body);
+        const q = http.request({ host: "127.0.0.1", port: fullPort, method, path, headers: { Host: "beta.example.test", "Content-Type": "application/json", "X-Forwarded-For": IP, "Cf-Ray": "beta", Origin: ORIGIN, ...(data ? { "Content-Length": Buffer.byteLength(data) } : {}), ...headers } }, (res) => {
+          let t = ""; res.on("data", (d) => (t += d)); res.on("end", () => resolve({ status: res.statusCode, text: t }));
+        });
+        q.on("error", reject); if (data) q.write(data); q.end();
+      });
+      const w = await at("POST", "/api/customers", { name: "ลูกค้าทดลอง 2", phone: "000-001-2346" }, owner);
+      assert.deepEqual([w.status, w.text.includes("BETA_CAPACITY_REACHED")], [507, true]);
+      assert.equal((await at("GET", "/api/session", undefined, owner)).status, 200, "reads still work");
+      assert.equal((await at("POST", "/api/platform/login", { email: "a@example.test", password: "x".repeat(16) }, { "Cf-Access-Jwt-Assertion": good() })).status, 401, "platform administration is not blocked by the trial budget");
+    } finally {
+      await new Promise((r) => full.close(r));
+    }
   } finally {
     await new Promise((r) => server.close(r));
     await db.pool.end();

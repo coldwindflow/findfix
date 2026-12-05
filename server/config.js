@@ -41,7 +41,10 @@ function staging(env, port, host) {
   // Synthetic-only stays in force: until real personal-data collection is approved, account creation accepts example.test addresses only.
   if (![undefined, "", "false", "true"].includes(env.FINDFIX_PUBLIC_BETA)) throw new Error("FINDFIX_PUBLIC_BETA must be true or false");
   const publicBeta = env.FINDFIX_PUBLIC_BETA === "true";
-  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta,
+  // Public Beta capacity: trial writes stop when the database reaches this size (server/beta-guard.js). Default 2048 MB.
+  const betaMaxDbMb = env.BETA_MAX_DB_MB === undefined || env.BETA_MAX_DB_MB === "" ? 2048 : Number(env.BETA_MAX_DB_MB);
+  if (!Number.isInteger(betaMaxDbMb) || betaMaxDbMb < 64 || betaMaxDbMb > 65536) throw new Error("BETA_MAX_DB_MB must be an integer between 64 and 65536");
+  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta, betaMaxDbMb,
     access: { team: env.CF_ACCESS_TEAM_DOMAIN, aud: env.CF_ACCESS_AUD, scope: publicBeta ? "platform" : "all" } };
 }
 function config(env = process.env) {
