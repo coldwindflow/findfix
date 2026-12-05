@@ -329,3 +329,6 @@ Deployed `6d797705fabfda8308572cf42d0ca3e0eff22b73` (HQ accepted; earlier accept
 - Self-service test sign-up: closed by default; opened only in a controlled, auto-closing window (`/opt/findfix-core-uat/bin/signup.sh open <hours>`), because the beta guard cannot classify names, addresses or image content.
 - CWF/AEON unchanged (health, StartedAt, restart counts, CWF HTTP 200); FindFix slice 196 MB; 0 OOM.
 Acceptance of every screen is the Founder's (Founder-led UAT); no agent acceptance is claimed.
+
+## SYS-01 R1 (2026-12-06) | candidate 46e4ada, deployed for Founder UAT round 2
+CI run 47560264348: all 24 steps PASS (unit 40, integration 387, isolated 38, commercial 14, browser E2E/scheduling/M02-M05, public-beta 40/40, sys01 34/34, backup/restore, load 12/12, npm audit 0). Live check (Internet, desktop + phone): new sign-in screen, original logo, password show/hide, test-data notice, sign-up open (2-hour window), no business-code field, no console errors except the Cloudflare Web Analytics beacon that Cloudflare injects and the application CSP blocks (recorded; Cloudflare unchanged). Data and accounts kept (users 22, tenants 8, providers 6). Acceptance is the Founder's.
