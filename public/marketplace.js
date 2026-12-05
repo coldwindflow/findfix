@@ -443,6 +443,8 @@ async function render() {
 }
 const ext = createExt({ call, shell, go, region, verifiedBadge, ratingText, getMe: () => me, render, authBox, closedNotice });
 window.addEventListener("hashchange", render);
-try { const r = await fetch("/api/public/release", { credentials: "same-origin" }); if (r.ok) release = await r.json(); } catch { /* unknown channel: sign-up stays closed */ }
+// Fetched in parallel with the session; the first render waits for both (the account box needs the channel).
+const channel = fetch("/api/public/release", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((v) => { if (v) release = v; }).catch(() => { /* unknown channel: sign-up stays closed */ });
 await loadSession();
+await channel;
 render();

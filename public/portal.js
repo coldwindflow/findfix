@@ -97,7 +97,8 @@ const views = {
   },
 };
 (async () => {
-  try { const r = await fetch("/api/public/release", { credentials: "same-origin" }); if (r.ok) release = await r.json(); } catch { /* unknown channel: sign-up stays closed */ }
-  try { const s = await call("/network/session"); csrf = s.csrf_token; await shell(); } catch { auth(); }
+  // Fetched in parallel; only the sign-in screen waits for it.
+  const channel = fetch("/api/public/release", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((v) => { if (v) release = v; }).catch(() => { /* unknown channel: sign-up stays closed */ });
+  try { const s = await call("/network/session"); csrf = s.csrf_token; await shell(); } catch { await channel; auth(); }
 })();
 void table; void satang;

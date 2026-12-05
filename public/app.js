@@ -482,13 +482,15 @@ function auth(mode = "login", inviteToken = null) {
   );
 }
 async function start() {
-  try {
-    const r = await fetch("/api/public/release", { credentials: "same-origin" });
-    if (r.ok) release = await r.json();
-  } catch { /* unknown channel: sign-up stays closed */ }
   const hash = location.hash;
   history.replaceState(null, "", location.pathname + location.search);
+  // The release channel matters only for the sign-in screens: fetch it in parallel so a signed-in start is not delayed.
+  const channel = fetch("/api/public/release", { credentials: "same-origin" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((v) => { if (v) release = v; })
+    .catch(() => { /* unknown channel: sign-up stays closed */ });
   if (hash.startsWith("#invite=")) {
+    await channel;
     auth("invite", hash.slice(8));
     return;
   }
@@ -496,6 +498,7 @@ async function start() {
     setSession(await api("/session"));
     shell();
   } catch {
+    await channel;
     auth();
   }
 }
