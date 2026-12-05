@@ -70,7 +70,7 @@ function createApp(db, config, dependencies = {}) {
     const SIGNUPS = [/^\/api\/register$/i, /^\/api\/invitations$/i, /^\/api\/network\/register$/i, /^\/api\/storefront\/[^/]+\/signup$/i];
     // Public Beta, before real-data approval: the public opens and browses FindFix but cannot create an account, so it has no way to enter free
     // text or files. Trial accounts exist only by platform provisioning or by invitation from a trial business (example.test, guarded below).
-    const PUBLIC_SIGNUPS = [/^\/api\/register$/i, /^\/api\/network\/register$/i, /^\/api\/storefront\/[^/]+\/signup$/i];
+    const PUBLIC_SIGNUPS = [/^\/api\/register$/i, /^\/api\/session\/businesses$/i,/^\/api\/network\/register$/i, /^\/api\/storefront\/[^/]+\/signup$/i];
     app.use((req, res, next) => {
       const path = req.path.replace(/\/{2,}/g, "/").replace(/\/$/, "");
       if (req.method === "POST" && config.publicBeta && config.betaSignup !== "synthetic" && PUBLIC_SIGNUPS.some((r) => r.test(path))) return res.status(403).json({ error: "PUBLIC_SIGNUP_NOT_OPEN" });
@@ -104,6 +104,8 @@ function createApp(db, config, dependencies = {}) {
           return handler(client, req, ctx, res);
         });
         if (res.locals.clearCookie) cookie(res, "", 0);
+        // SYS-01 R3: switching or adding a business ends this session and opens one in the target tenant (cookie only after commit).
+        if (res.locals.sessionSecret) cookie(res, res.locals.sessionSecret);
         if (result && result.__raw) {
           // Binary downloads (e.g. PDF): never cached, never sniffed, always an attachment.
           res.set({ "Content-Type": result.__raw.type, "Content-Disposition": `${result.__raw.inline ? "inline" : "attachment"}; filename="${result.__raw.filename}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });

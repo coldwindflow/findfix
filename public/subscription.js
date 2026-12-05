@@ -55,32 +55,110 @@ export async function subscriptionView(ctx) {
   return root;
 }
 
-// SYS-01 FF-007: plans side by side, from the governed catalogue returned by the server (price, limits, features, commission).
-// Nothing here grants anything: a request goes to the platform, which activates it; there is no real charge during the Beta.
-// Thai names for every catalogue feature key the comparison can show (keys come from the server; unknown keys fall back to the key).
-const PLAN_FEATURE_TEXT = { profitability: "กำไรขาดทุนต่องาน", multi_branch: "หลายสาขา", workforce_skills: "ทักษะและการจัดทีมช่าง", growth: "เครื่องมือเติบโตและ CRM",
-  provider_network: "เครือข่ายผู้ให้บริการ", claims: "การแจ้งปัญหาและเคลม", booking_link: "ลิงก์จองออนไลน์", public_profile: "โปรไฟล์สาธารณะ", custom_domain: "โดเมนของร้านเอง", b2b_contracts: "สัญญาลูกค้าองค์กร" };
-const LIMIT_ROWS = [["max_branches", "สาขา"], ["max_technicians", "ช่าง"], ["max_jobs_per_month", "งานต่อเดือน"], ["max_customers", "ลูกค้า"]];
-const shown = (v) => (v === "UNLIMITED" ? "ไม่จำกัด" : Number.isInteger(v) ? v.toLocaleString("th-TH") : null);
+// SYS-01 FF-007 (R3): a sales page that helps a business choose. Every price, limit, feature and commission comes from the server's
+// governed catalogue; the copy only explains what a catalogue entry gives the business. Approved incentives only: the "แนะนำ" label on
+// Business (Founder direction), real per-technician cost, the lower Marketplace fee, the side-by-side comparison. No invented old price,
+// discount, popularity claim or countdown.
+const BENEFIT = {
+  finance: "ออกใบเสนอราคา ใบแจ้งหนี้ และรับชำระได้ในระบบ",
+  warranty: "ติดตามการรับประกันงานให้ลูกค้า",
+  storefront: "หน้าร้านออนไลน์ให้ลูกค้าจองงานเอง",
+  booking_link: "ลิงก์รับจองงานออนไลน์",
+  public_profile: "โปรไฟล์ร้านในไดเรกทอรี FindFix",
+  provider_network: "รับงานเพิ่มจาก FindFix Marketplace",
+  claims: "จัดการเรื่องแจ้งปัญหาและเคลมเป็นระบบ",
+  profitability: "วิเคราะห์ต้นทุนและกำไรของทุกงาน",
+  inventory: "คุมสต็อกอะไหล่และการจัดซื้อ",
+  retention: "เตือนลูกค้าให้กลับมาใช้บริการซ้ำ",
+  growth: "เครื่องมือ CRM ช่วยเพิ่มยอดขาย",
+  analytics: "รายงานยอดขายและผลงานทีม",
+  branding: "ใส่โลโก้และสีของร้านในเอกสาร",
+  multi_branch: "บริหารหลายสาขาในบัญชีเดียว",
+  workforce_skills: "จัดทีมช่างตามทักษะ",
+  custom_domain: "ใช้โดเมนของร้านเอง",
+  b2b_contracts: "สัญญาบริการลูกค้าองค์กร",
+  notification_settings: "ตั้งค่าการแจ้งเตือนลูกค้า",
+};
+// Founder-approved positioning lines by catalogue code; any other plan falls back to its real limits.
+const PITCH = {
+  free: "เริ่มต้นบริหารกิจการได้ฟรี ไม่มีวันหมดอายุ",
+  business: "เหมาะสำหรับกิจการที่ต้องการเติบโต ควบคุมต้นทุน และเพิ่มประสิทธิภาพการทำงาน",
+  team: "เหมาะสำหรับกิจการที่มีหลายทีม หลายช่าง หรือหลายสาขา",
+};
+const RECOMMENDED = "business";
+const count = (v) => (v === "UNLIMITED" ? "ไม่จำกัด" : Number.isInteger(v) ? v.toLocaleString("th-TH") : "–");
+const shortName = (n) => String(n || "").replace(/^FindFix\s+/i, "");
+const baht = (satang) => money(satang).replace(/\.00$/, "");
+const pct = (bp) => (Number.isInteger(bp) ? `${(bp / 100).toLocaleString("th-TH")}%` : "–");
+const limitsOf = (p) => ({ ...(p.limits || {}), ...(p.terms_limits || {}) });
 function planCompare(s, owner, refresh) {
   const plans = [...s.self_service_plans].sort((a, b) => a.price_satang - b.price_satang);
-  const base = plans[0];
   const current = s.plan?.code;
-  const cards = plans.map((p) => {
-    const limits = { ...(p.limits || {}), ...(p.terms_limits || {}) };
-    const isCurrent = p.code === current;
-    const extra = (s.known_features || []).filter((f) => p.features?.[f] && !(base.features?.[f]));
-    const rate = Number.isInteger(p.marketplace_rate_bp) ? `${(p.marketplace_rate_bp / 100).toLocaleString("th-TH")}%` : "—";
-    return el("article", { class: `plan-card${isCurrent ? " is-current" : ""}`, "data-plan": p.code },
-      isCurrent ? el("span", { class: "plan-current" }, "แพ็กเกจปัจจุบัน") : null,
-      el("h3", {}, p.name),
-      el("p", { class: "plan-price" }, p.price_satang === 0 ? el("strong", {}, "ฟรี") : [el("strong", {}, money(p.price_satang).replace(/.00$/, "")), el("span", {}, " / เดือน")]),
-      el("ul", { class: "plan-limits" }, LIMIT_ROWS.map(([k, label]) => shown(limits[k]) === null ? null : el("li", {}, el("span", {}, label), el("strong", {}, shown(limits[k]))))),
-      el("div", { class: "plan-fee" }, el("div", {}, el("span", {}, "งานของร้านเอง (OWN)"), el("strong", {}, "0%")), el("div", {}, el("span", {}, "งานจาก Marketplace"), el("strong", {}, rate))),
-      el("ul", { class: "plan-features" }, (s.known_features || []).filter((f) => p.features?.[f]).map((f) => el("li", { class: extra.includes(f) ? "is-extra" : "" }, featureText[f] || PLAN_FEATURE_TEXT[f] || f))),
-      owner && s.managed && !isCurrent ? button(`ขอเปลี่ยนเป็น ${p.name}`, async () => { try { await requestPlanChange(p, refresh); } catch (e) { toast(e.message); } }, p.price_satang > (s.plan?.price_satang ?? 0) ? "primary" : "") : null);
+  const currentPrice = s.plan?.price_satang ?? 0;
+  const base = plans[0];
+  const cards = plans.map((p, i) => {
+    const limits = limitsOf(p);
+    const isCurrent = p.code === current, featured = p.code === RECOMMENDED;
+    const prev = plans[i - 1];
+    const has = (s.known_features || []).filter((f) => p.features?.[f]);
+    const shown = prev ? has.filter((f) => !prev.features?.[f]) : has;
+    const pitch = PITCH[p.code] || (Number.isInteger(limits.max_technicians) ? `สำหรับทีมช่างไม่เกิน ${count(limits.max_technicians)} คน` : "");
+    // Value from real numbers only: price per technician seat, and the Marketplace fee compared with the entry plan.
+    const perTech = p.price_satang > 0 && Number.isInteger(limits.max_technicians) && limits.max_technicians > 0 ? money(Math.round(p.price_satang / limits.max_technicians)) : null;
+    const lowerFee = p !== base && Number.isInteger(p.marketplace_rate_bp) && Number.isInteger(base.marketplace_rate_bp) && p.marketplace_rate_bp < base.marketplace_rate_bp;
+    const action = isCurrent
+      ? el("span", { class: "plan-cta is-current" }, "แพ็กเกจปัจจุบันของคุณ")
+      : owner && s.managed
+        ? button(p.price_satang > currentPrice ? `อัปเกรดเป็น ${shortName(p.name)}` : `เลือก ${shortName(p.name)}`, async () => { try { await requestPlanChange(p, refresh); } catch (e) { toast(e.message); } }, `${featured ? "primary " : ""}plan-cta`)
+        : null;
+    const [amount, ...rest] = baht(p.price_satang).split(/(?<=^฿)/);
+    return el("article", { class: `plan-card${isCurrent ? " is-current" : ""}${featured ? " is-featured" : ""}`, "data-plan": p.code, "aria-label": `แพ็กเกจ ${shortName(p.name)}${featured ? " (แนะนำ)" : ""}${isCurrent ? " (ใช้อยู่)" : ""}` },
+      el("div", { class: "plan-flags" },
+        featured ? el("span", { class: "plan-flag is-reco", "data-recommended": "true" }, "แนะนำ") : null,
+        isCurrent ? el("span", { class: "plan-flag is-current" }, "ใช้อยู่") : null),
+      el("h3", { class: "plan-name" }, shortName(p.name)),
+      pitch ? el("p", { class: "plan-pitch" }, pitch) : null,
+      el("p", { class: "plan-price" }, el("span", { class: "plan-cur" }, amount), el("strong", {}, rest.join("")), el("span", { class: "plan-per" }, p.price_satang > 0 ? "/ เดือน" : "ตลอดไป")),
+      el("p", { class: "plan-value" }, perTech ? `เฉลี่ย ${perTech} ต่อช่างต่อเดือน` : "ไม่ต้องใช้บัตร ไม่มีค่าใช้จ่าย"),
+      action,
+      el("dl", { class: "plan-stats" },
+        el("div", {}, el("dt", {}, "ช่าง"), el("dd", {}, count(limits.max_technicians))),
+        el("div", {}, el("dt", {}, "สาขา"), el("dd", {}, count(limits.max_branches))),
+        el("div", {}, el("dt", {}, "งาน/เดือน"), el("dd", {}, count(limits.max_jobs_per_month))),
+        el("div", {}, el("dt", {}, "ลูกค้า"), el("dd", {}, count(limits.max_customers)))),
+      el("ul", { class: "plan-fees" },
+        el("li", {}, el("span", {}, "งานลูกค้าของร้านเอง"), el("strong", {}, "ค่าคอมมิชชัน 0%")),
+        el("li", { class: lowerFee ? "is-better" : "" }, el("span", {}, "งานจาก Marketplace"),
+          el("strong", {}, lowerFee ? `${pct(p.marketplace_rate_bp)} (ลดจาก ${pct(base.marketplace_rate_bp)})` : pct(p.marketplace_rate_bp)))),
+      el("div", { class: "plan-benefits" },
+        el("p", { class: "plan-includes" }, prev ? `ทุกอย่างใน ${shortName(prev.name)} และ` : "เครื่องมือบริหารกิจการ"),
+        el("ul", {}, shown.map((f) => el("li", {}, BENEFIT[f] || featureText[f] || f)))));
   });
-  return el("section", { class: "plan-compare", "aria-label": "เปรียบเทียบแพ็กเกจ" },
+  return el("section", { class: "plan-compare", "aria-labelledby": "plan-compare-title" },
+    el("div", { class: "plan-intro" },
+      el("h2", { id: "plan-compare-title" }, "เลือกแพ็กเกจที่เหมาะกับกิจการของคุณ"),
+      el("p", {}, "เริ่มต้นฟรี อัปเกรดเมื่อธุรกิจเติบโต งานลูกค้าของร้านเองไม่มีค่าคอมมิชชันทุกแพ็กเกจ")),
     el("div", { class: "plan-grid" }, cards),
-    el("p", { class: "hint" }, "ค่าคอมมิชชันคิดเฉพาะงานที่ได้จาก Marketplace งานของร้านเองไม่มีค่าคอมมิชชันทุกแพ็กเกจ · ช่วง Beta ยังไม่มีการเรียกเก็บเงินจริง"));
+    compareTable(s, plans, current),
+    el("p", { class: "hint plan-foot" }, "เมื่อเลือกแพ็กเกจ ทีม FindFix จะยืนยันการเปลี่ยนให้ ไม่มีการตัดเงินอัตโนมัติ"));
+}
+// Side-by-side comparison from the same catalogue rows (limits, fees, then every known feature).
+function compareTable(s, plans, current) {
+  const rows = [
+    ["ช่าง", (p) => count(limitsOf(p).max_technicians)],
+    ["สาขา", (p) => count(limitsOf(p).max_branches)],
+    ["งานต่อเดือน", (p) => count(limitsOf(p).max_jobs_per_month)],
+    ["ลูกค้า", (p) => count(limitsOf(p).max_customers)],
+    ["ค่าคอมมิชชันงานร้านเอง", () => "0%"],
+    ["ค่าบริการงาน Marketplace", (p) => pct(p.marketplace_rate_bp)],
+    ...(s.known_features || []).filter((f) => plans.some((p) => p.features?.[f])).map((f) => [BENEFIT[f] || featureText[f] || f, (p) => (p.features?.[f] ? true : false)]),
+  ];
+  const mark = (v) => (v === true ? el("span", { class: "plan-yes", "aria-label": "มี" }) : v === false ? el("span", { class: "plan-no", "aria-label": "ไม่มี" }, "–") : v);
+  return el("details", { class: "plan-table-wrap" },
+    el("summary", {}, "เปรียบเทียบสิทธิประโยชน์ทั้งหมด"),
+    el("div", { class: "plan-table-scroll" },
+      el("table", { class: "plan-table" },
+        el("thead", {}, el("tr", {}, el("th", { scope: "col" }, el("span", { class: "sr-only" }, "สิทธิประโยชน์")),
+          ...plans.map((p) => el("th", { scope: "col", class: `${p.code === RECOMMENDED ? "is-featured" : ""}${p.code === current ? " is-current" : ""}` }, shortName(p.name))))),
+        el("tbody", {}, rows.map(([label, f]) => el("tr", {}, el("th", { scope: "row" }, label), ...plans.map((p) => el("td", { class: p.code === RECOMMENDED ? "is-featured" : "" }, mark(f(p))))))))));
 }

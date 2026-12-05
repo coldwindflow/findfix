@@ -47,6 +47,31 @@ function autoSlug(name) {
   const base = ascii.length >= 3 ? ascii : "shop";
   return `${base}-${crypto.randomBytes(5).toString("hex").slice(0, 7)}`;
 }
+// A new business (tenant) owned by `user` on the platform's Free plan, and a session in it. Shared by registration (new account) and
+// SYS-01 R3 "เพิ่มกิจการใหม่" (existing account, password re-verified): same constraint-checked code, Free-plan guard and audit.
+async function createBusiness(client, res, user, tenantName, wanted = null, detail = undefined) {
+  // Unique by the database constraint; a generated code that collides (concurrent registration) is retried with a new random suffix.
+  let t;
+  for (let attempt = 0; ; attempt++) {
+    await client.query("SAVEPOINT tenant_slug");
+    try {
+      t = (await client.query("INSERT INTO tenants(name,slug) VALUES($1,$2) RETURNING id,slug", [tenantName, wanted || autoSlug(tenantName)])).rows[0];
+      await client.query("RELEASE SAVEPOINT tenant_slug");
+      break;
+    } catch (e) {
+      await client.query("ROLLBACK TO SAVEPOINT tenant_slug");
+      if (wanted || e.code !== "23505" || attempt >= 7) throw e;
+    }
+  }
+  await signedContext(client, { tenant_id: t.id, user_id: user.id, grant_role: "owner" }, { kind: "auth", scope: "member-write" });
+  await client.query("INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,'owner')", [t.id, user.id]);
+  // Fair Share Economy: a new business starts on the platform's configured Free plan (no card, no trial, no expiry). Only a governed
+  // zero-price plan can be granted this way (database guard); nothing in the request body can choose or upgrade the plan.
+  await client.query("SELECT public.start_free_plan($1)", [t.id]);
+  const session = await newSession(client, res, user, t.id);
+  await audit(client, { tenant_id: t.id, user_id: user.id }, "tenant.created", t.id, detail);
+  return session;
+}
 async function newSession(db, res, user, tenantId) {
   const secret = token(),
     csrf = token();
@@ -110,7 +135,7 @@ async function context(client, req) {
   if (!["GET", "HEAD"].includes(req.method)) {
     if (req.headers["x-csrf-token"] !== ctx.csrf_token)
       fail(403, "CSRF_REJECTED");
-    if (!["trial", "active"].includes(ctx.status) && req.path !== "/api/logout")
+    if (!["trial", "active"].includes(ctx.status) && !["/api/logout", "/api/session/switch"].includes(req.path))
       fail(403, "TENANT_READ_ONLY");
   }
   return ctx;
@@ -168,39 +193,7 @@ function installAuth(app, db, route, origin) {
         [mail, pwd, name],
       )
     ).rows[0];
-    // Unique by the database constraint; a generated code that collides (concurrent registration) is retried with a new random suffix.
-    let t;
-    for (let attempt = 0; ; attempt++) {
-      await client.query("SAVEPOINT tenant_slug");
-      try {
-        t = (await client.query("INSERT INTO tenants(name,slug) VALUES($1,$2) RETURNING id,slug", [tenantName, wanted || autoSlug(tenantName)])).rows[0];
-        await client.query("RELEASE SAVEPOINT tenant_slug");
-        break;
-      } catch (e) {
-        await client.query("ROLLBACK TO SAVEPOINT tenant_slug");
-        if (wanted || e.code !== "23505" || attempt >= 7) throw e;
-      }
-    }
-    await signedContext(
-      client,
-      { tenant_id: t.id, user_id: u.id, grant_role: "owner" },
-      { kind: "auth", scope: "member-write" },
-    );
-    await client.query(
-      "INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,'owner')",
-      [t.id, u.id],
-    );
-    // Fair Share Economy: a new business starts on the platform's configured Free plan (no card, no trial, no expiry). Only a governed
-    // zero-price plan can be granted this way (database guard); nothing in the request body can choose or upgrade the plan.
-    await client.query("SELECT public.start_free_plan($1)", [t.id]);
-    const session = await newSession(client, res, u, t.id);
-    await audit(
-      client,
-      { tenant_id: t.id, user_id: u.id },
-      "tenant.created",
-      t.id,
-    );
-    return session;
+    return createBusiness(client, res, u, tenantName, wanted);
   });
   // Sign in with e-mail + password. The business code is optional: it is only needed to choose between businesses when the same
   // person belongs to several. Tenant identity always comes from an active membership, never from the request alone, and the
@@ -297,6 +290,59 @@ function installAuth(app, db, route, origin) {
     );
     res.locals.clearCookie = true;
     return { ok: true };
+  });
+  // SYS-01 R3 (FF-008): profile menu = account and business centre. All three reuse the existing auth scopes: the account's own
+  // memberships are read under "login-read" bound to THIS session's e-mail (never a request value), so nobody can list or enter a
+  // business they are not an active member of. Switching and adding a business re-verify the password, end this session and start a
+  // new one in the target tenant (same newSession as sign-in); a replay or a concurrent duplicate finds the old session gone (401).
+  const MY_BUSINESSES = `SELECT u.id,u.password_hash,m.tenant_id,m.role,t.slug,t.name,EXISTS(SELECT 1 FROM public.storefront_logo(t.slug)) AS has_logo FROM users u
+    JOIN memberships m ON m.user_id=u.id JOIN tenants t ON t.id=m.tenant_id WHERE u.email=$1 AND ($2::text IS NULL OR t.slug=$2) AND m.active AND t.status<>'closed'
+    ORDER BY t.name,t.slug`;
+  const ownEmail = async (client, ctx) => {
+    const r = await client.query("SELECT email FROM users WHERE id=$1", [ctx.user_id]);
+    if (!r.rowCount) fail(401, "AUTH_REQUIRED");
+    return r.rows[0].email;
+  };
+  const endThisSession = async (client, req, ctx) => {
+    const r = await client.query("DELETE FROM sessions WHERE token_hash=$1 AND user_id=$2", [hash(sessionToken(req)), ctx.user_id]);
+    if (r.rowCount !== 1) fail(401, "AUTH_REQUIRED");
+  };
+  const STAFF = ["owner", "admin", "dispatcher", "accountant", "technician"];
+  route("get", "/api/session/businesses", null, async (client, req, ctx) => {
+    const plan = ["owner", "admin", "dispatcher", "accountant"].includes(ctx.role)
+      ? (await client.query("SELECT p.code,p.name FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.tenant_id=$1", [ctx.tenant_id])).rows[0] || null
+      : null;
+    const mail = await ownEmail(client, ctx);
+    await signedContext(client, { subject_email: mail }, { kind: "auth", scope: "login-read" });
+    const rows = (await client.query(MY_BUSINESSES, [mail, null])).rows;
+    return {
+      plan,
+      can_add_business: STAFF.includes(ctx.role),
+      businesses: rows.map((t) => ({ slug: t.slug, name: t.name, role: t.role, has_logo: t.has_logo, current: t.tenant_id === ctx.tenant_id })),
+    };
+  });
+  route("post", "/api/session/switch", null, async (client, req, ctx, res) => {
+    const slug = text(req.body.slug, 50);
+    await rateLimit(db.pool, `switch:${ctx.user_id}`, 20, 900);
+    const mail = await ownEmail(client, ctx);
+    await endThisSession(client, req, ctx);
+    await signedContext(client, { subject_email: mail }, { kind: "auth", scope: "login-read" });
+    const r = await client.query(MY_BUSINESSES, [mail, slug]);
+    if (!(await passwordMatches(req.body.password, r.rows[0]?.password_hash)) || !r.rowCount) fail(401, "INVALID_CREDENTIALS");
+    const session = await newSession(client, res, r.rows[0], r.rows[0].tenant_id);
+    await audit(client, { tenant_id: r.rows[0].tenant_id, user_id: r.rows[0].id }, "session.switched", r.rows[0].id);
+    return session;
+  });
+  route("post", "/api/session/businesses", null, async (client, req, ctx, res) => {
+    if (!STAFF.includes(ctx.role)) fail(403, "ROLE_FORBIDDEN");
+    const tenantName = text(req.body.tenant_name);
+    await rateLimit(db.pool, `add-business:${ctx.user_id}`, 5, 3600, "TOO_MANY_REQUESTS");
+    const mail = await ownEmail(client, ctx);
+    await endThisSession(client, req, ctx);
+    await signedContext(client, { subject_email: mail }, { kind: "auth", scope: "register" });
+    const u = (await client.query("SELECT id,password_hash FROM users WHERE email=$1", [mail])).rows[0];
+    if (!(await passwordMatches(req.body.password, u?.password_hash)) || !u) fail(401, "INVALID_CREDENTIALS");
+    return createBusiness(client, res, u, tenantName, null, { via: "existing_account" });
   });
   route(
     "get",

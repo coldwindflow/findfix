@@ -341,6 +341,15 @@ const ICONS = {
   inspect: "M11 19a8 8 0 100-16 8 8 0 000 16z M21 21l-4.3-4.3 M8 11l2 2 4-4",
   alert: "M12 3l10 18H2z M12 10v5 M12 18h.01",
   chat: "M4 5h16v11H9l-5 4z M8 10h8",
+  // SYS-01 R3: account, password and plan icons (same line style).
+  eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M12 15a3 3 0 100-6 3 3 0 000 6z",
+  "eye-off": "M3 3l18 18 M10.6 5.1A10 10 0 0112 5c6.5 0 10 7 10 7a17 17 0 01-3.2 4.1 M6.6 6.6C3.9 8.3 2 12 2 12s3.5 7 10 7a9.7 9.7 0 005.4-1.6 M9.9 9.9a3 3 0 004.2 4.2",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  swap: "M4 8h14l-4-4 M20 16H6l4 4",
+  plus: "M12 5v14 M5 12h14",
+  logout: "M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3 M10 16l-4-4 4-4 M6 12h10",
+  store: "M3 9l1.5-5h15L21 9 M3 9h18v1.5a3 3 0 01-6 0 3 3 0 01-6 0 3 3 0 01-6 0z M5 13v8h14v-8 M10 21v-5h4v5",
+  tag: "M3 12V4h8l10 10-8 8z M7.5 8.5h.01",
 };
 export const icon = (name) => {
   const ns = "http://www.w3.org/2000/svg";

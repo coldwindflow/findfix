@@ -236,14 +236,101 @@ async function signOut() {
     toast(e.message);
   }
 }
+// SYS-01 R3 (FF-008): the profile menu is the account and business centre: who I am, the business I am in (logo, plan), every other
+// business this account belongs to (logo, role) and "เพิ่มกิจการใหม่". Entering another business or creating one re-verifies the
+// password on the server, ends this session and opens a new one in that tenant (POST /session/switch, /session/businesses).
+// Only actions that really work are shown: no "ข้อมูลส่วนตัว"/"ตั้งค่าบัญชี" until those features exist.
+const bizMark = (b) => {
+  const initial = el("span", { class: "biz-initial", "aria-hidden": "true" }, (b.name || "?").trim().slice(0, 1));
+  const logo = b.has_logo ? el("img", { class: "biz-logo", src: `/s/${encodeURIComponent(b.slug)}/logo`, alt: "", hidden: true }) : null;
+  logo?.addEventListener("load", () => { logo.hidden = false; initial.hidden = true; });
+  logo?.addEventListener("error", () => logo.remove());
+  return el("span", { class: "biz-mark" }, initial, logo);
+};
+async function enterBusiness() {
+  if ("caches" in window) await caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("findfix-shell-")).map(k => caches.delete(k)))).catch(() => {});
+  navigator.serviceWorker?.controller?.postMessage("clear-caches");
+  setSession(await api("/session"));
+  shell();
+}
+// Inline password confirmation shared by "switch" and "add business"; one request at a time, errors under the field.
+function passwordStep({ title, fields = [], submitLabel, run, onCancel }) {
+  const pw = field("ยืนยันรหัสผ่านของคุณ", "password", { type: "password", autocomplete: "current-password" });
+  const error = el("p", { class: "biz-error", role: "alert", hidden: true });
+  const submit = el("button", { type: "submit", class: "btn primary" }, submitLabel);
+  const node = el("form", { class: "biz-step", novalidate: true }, el("strong", { class: "biz-step-title" }, title), ...fields, pw, error,
+    el("div", { class: "biz-step-actions" }, button("ยกเลิก", onCancel, "ghost"), submit));
+  node.addEventListener("input", () => { error.hidden = true; });
+  node.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (submit.disabled) return;
+    const data = Object.fromEntries(new FormData(node));
+    const missing = [...node.querySelectorAll("input")].find((i) => !i.value.trim());
+    if (missing) { error.textContent = missing.name === "password" ? "กรุณากรอกรหัสผ่าน" : "กรุณากรอกชื่อกิจการ"; error.hidden = false; missing.focus(); return; }
+    submit.disabled = true; submit.setAttribute("aria-busy", "true"); submit.textContent = "กำลังดำเนินการ…"; error.hidden = true;
+    try {
+      await run(data);
+    } catch (err) {
+      if (err.code === "AUTH_REQUIRED") { setSession(null); document.querySelector("dialog[open]")?.close(); auth(); return; }
+      error.textContent = err.code === "INVALID_CREDENTIALS" ? "รหัสผ่านไม่ถูกต้อง" : err.message; error.hidden = false;
+      submit.disabled = false; submit.removeAttribute("aria-busy"); submit.textContent = submitLabel;
+      node.querySelector("[name=password]").select();
+    }
+  });
+  setTimeout(() => node.querySelector("input")?.focus(), 0);
+  return node;
+}
 function accountSheet() {
-  const dialog = modal("บัญชีของฉัน", el("div", { class: "account-sheet" },
-    el("div", { class: "row" }, el("div", { class: "avatar", "aria-hidden": true }, session.name.slice(0, 1)),
-      el("div", {}, el("strong", {}, session.name), el("div", { class: "role" }, roleName[session.role]))),
-    el("p", { class: "hint" }, session.tenant_name),
-    // FF-008: switching business ends this session and asks for the password again, so the new tenant context is established from scratch.
-    localStorage.getItem("ff_multi_business") === "1" ? button("สลับกิจการ", () => { dialog.close(); signOut(); }, "") : null,
-    button("ออกจากระบบ", () => { dialog.close(); signOut(); }, "danger")));
+  const body = el("div", { class: "account-sheet" });
+  const dialog = modal("บัญชีของฉัน", body);
+  const head = el("div", { class: "acct-head" }, el("div", { class: "avatar", "aria-hidden": true }, session.name.slice(0, 1)),
+    el("div", {}, el("strong", { class: "acct-name" }, session.name), el("div", { class: "role" }, roleName[session.role] || session.role)));
+  const current = el("section", { class: "biz-current", "data-current-business": session.slug, "aria-label": "กิจการปัจจุบัน" },
+    el("span", { class: "biz-label" }, "กิจการปัจจุบัน"),
+    el("div", { class: "biz-row" }, bizMark({ name: session.tenant_name, slug: session.slug }),
+      el("span", { class: "biz-text" }, el("strong", {}, session.tenant_name), el("small", {}, `รหัส ${session.slug}`)),
+      el("span", { class: "biz-check", title: "กิจการที่ใช้งานอยู่" }, icon("check"), el("span", { class: "sr-only" }, "ใช้งานอยู่"))));
+  const others = el("div", { class: "biz-others" }, el("p", { class: "biz-loading" }, "กำลังโหลดกิจการของคุณ…"));
+  const logout = el("button", { type: "button", class: "acct-item is-danger", onclick: () => { dialog.close(); signOut(); } }, icon("logout"), el("span", {}, "ออกจากระบบ"));
+  body.append(head, current, others, logout);
+  api("/session/businesses").then((info) => {
+    const mine = info.businesses.find((b) => b.current);
+    if (mine?.has_logo) current.querySelector(".biz-mark").replaceWith(bizMark(mine));
+    if (info.plan) {
+      const plan = el("span", { class: "biz-plan", "data-plan": info.plan.code }, icon("tag"), `แพ็กเกจ ${String(info.plan.name).replace(/^FindFix\s+/i, "")}`);
+      const canSee = (menus[session.role] || []).includes("subscription");
+      current.append(canSee ? el("button", { type: "button", class: "biz-plan-link", onclick: () => { dialog.close(); navigate("subscription"); } }, plan, el("span", { "aria-hidden": "true" }, "ดูแพ็กเกจ ›")) : plan);
+    }
+    const rest = info.businesses.filter((b) => !b.current);
+    const list = rest.map((b) => {
+      const item = el("button", { type: "button", class: "acct-item biz-item", "data-business": b.slug }, bizMark(b),
+        el("span", { class: "biz-text" }, el("strong", {}, b.name), el("small", {}, roleName[b.role] || b.role)), el("span", { class: "biz-go", "aria-hidden": "true" }, "›"));
+      item.addEventListener("click", () => {
+        const step = passwordStep({
+          title: `เข้าสู่ ${b.name}`, submitLabel: "สลับไปกิจการนี้",
+          run: async ({ password }) => { await post("/session/switch", { slug: b.slug, password }); dialog.close(); await enterBusiness(); toast(`เข้าสู่ ${b.name} แล้ว`); },
+          onCancel: () => step.replaceWith(item),
+        });
+        item.replaceWith(step);
+      });
+      return item;
+    });
+    const canAdd = info.can_add_business && release.signup_open;
+    const add = canAdd ? el("button", { type: "button", class: "acct-item biz-add" }, el("span", { class: "biz-mark is-add" }, icon("plus")), el("span", { class: "biz-text" }, el("strong", {}, "เพิ่มกิจการใหม่"), el("small", {}, "ใช้บัญชีนี้ ไม่ต้องสมัครใหม่"))) : null;
+    add?.addEventListener("click", () => {
+      const name = field("ชื่อกิจการ", "tenant_name", { autocomplete: "organization", maxlength: 200 });
+      const step = passwordStep({
+        title: "เพิ่มกิจการใหม่", fields: [name, el("p", { class: "hint" }, "เริ่มต้นด้วยแพ็กเกจ Free ระบบสร้างรหัสกิจการให้อัตโนมัติ ข้อมูลแต่ละกิจการแยกจากกัน")], submitLabel: "สร้างกิจการ",
+        run: async ({ tenant_name, password }) => { await post("/session/businesses", { tenant_name: tenant_name.trim(), password }, crypto.randomUUID()); dialog.close(); await enterBusiness(); toast(`สร้าง ${tenant_name.trim()} แล้ว`); },
+        onCancel: () => step.replaceWith(add),
+      });
+      add.replaceWith(step);
+    });
+    // DOM replaceChildren() would print a null as text: pass only real nodes.
+    others.replaceChildren(...[
+      list.length ? el("div", { class: "biz-switch", role: "group", "aria-label": "สลับกิจการ" }, el("span", { class: "biz-label" }, "สลับกิจการ"), ...list) : null,
+      add].filter(Boolean));
+  }).catch(() => others.replaceChildren());
 }
 function shell() {
   const menu = menus[session.role] || [];
@@ -277,20 +364,11 @@ function shell() {
           el(
             "div",
             { class: "row" },
-            el(
-              "div",
-              { class: "avatar", "aria-hidden": true },
-              session.name.slice(0, 1),
-            ),
-            el(
-              "div",
-              {},
-              el("strong", {}, session.name),
-              el("div", { class: "role" }, roleName[session.role]),
-            ),
+            el("button", { type: "button", class: "profile-btn", "aria-haspopup": "dialog", "aria-label": "เมนูโปรไฟล์", onclick: accountSheet },
+              el("span", { class: "avatar", "aria-hidden": "true" }, session.name.slice(0, 1)),
+              el("span", { class: "profile-text" }, el("strong", {}, session.name), el("span", { class: "role" }, roleName[session.role])),
+              el("span", { class: "profile-caret", "aria-hidden": "true" }, "▾")),
             session.role === "customer" ? el("button", { type: "button", class: "bell-btn", "aria-label": "การแจ้งเตือน", onclick: () => navigate("notifications") }, icon("bell"), el("span", { class: "bell-count", hidden: true })) : null,
-            // FF-008 (desktop): switching ends this session; sign-in and the business choice follow.
-            localStorage.getItem("ff_multi_business") === "1" ? button("สลับกิจการ", signOut, "ghost small logout-btn switch-btn") : null,
             button("ออกจากระบบ", signOut, "ghost small logout-btn"),
             el("button", { class: "account-btn", "aria-label": "บัญชีของฉัน", "aria-haspopup": "dialog", onclick: accountSheet }, session.name.slice(0, 1)),
           ),
@@ -333,8 +411,6 @@ function auth(mode = "login", inviteToken = null) {
   renderAuth(root, {
     mode, inviteToken, release,
     async onSignedIn(result, credentials, tenants) {
-      // FF-008: remember only whether this account has several businesses (offers "สลับกิจการ"); no identifiers are stored.
-      if (mode === "login") localStorage.setItem("ff_multi_business", tenants && tenants.length > 1 ? "1" : "0");
       setSession(await api("/session"));
       shell();
     },

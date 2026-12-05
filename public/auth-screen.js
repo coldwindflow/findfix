@@ -1,7 +1,7 @@
 // SYS-01 (FF-001, FF-006, FF-008): sign-in, business registration and invitation screens; business chooser.
 // Mobile first. Original FindFix logo (unaltered) and approved visual assets only. Field-level validation in Thai, mapped from the
 // server's error codes as well; the submit button shows progress and cannot be pressed twice. No fake providers, no fake success.
-import { el, roleName } from "./ui.js";
+import { el, roleName, icon } from "./ui.js";
 import { post } from "./api.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -14,12 +14,16 @@ function inputField(label, name, { type = "text", autocomplete, hint, value = ""
   const error = el("p", { id: errId, class: "au-err", hidden: true });
   const row = el("div", { class: "au-input" }, input);
   if (type === "password") {
-    const toggle = el("button", { type: "button", class: "au-eye", "aria-controls": id, "aria-pressed": "false" }, "แสดง", el("span", { class: "sr-only" }, " รหัสผ่าน"));
+    // R3: eye icon; the accessible name says what pressing it does ("แสดงรหัสผ่าน" / "ซ่อนรหัสผ่าน").
+    const label = el("span", { class: "sr-only" }, "แสดงรหัสผ่าน");
+    const toggle = el("button", { type: "button", class: "au-eye", "aria-controls": id, "aria-pressed": "false", title: "แสดงรหัสผ่าน" }, icon("eye"), label);
     toggle.addEventListener("click", () => {
       const show = input.type === "password";
       input.type = show ? "text" : "password";
       toggle.setAttribute("aria-pressed", String(show));
-      toggle.firstChild.textContent = show ? "ซ่อน" : "แสดง";
+      toggle.firstChild.replaceWith(icon(show ? "eye-off" : "eye"));
+      label.textContent = show ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน";
+      toggle.title = label.textContent;
       input.focus();
     });
     row.append(toggle);
@@ -51,14 +55,11 @@ const RULES = {
   password: (v, mode) => (!v ? "กรุณากรอกรหัสผ่าน" : mode !== "login" && (v.length < 12 || v.length > 128) ? "รหัสผ่านต้องยาว 12–128 ตัวอักษร" : ""),
 };
 
-function hero() {
-  return el("section", { class: "au-hero" },
-    el("div", { class: "au-hero-inner" },
-      el("span", { class: "au-logo" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix", width: 150, height: 90 })),
-      el("h1", {}, "ทุกงานบริการ", el("br"), "จัดการได้ในที่เดียว"),
-      el("p", { class: "au-lead" }, "รับงาน จัดคิวทีมช่าง และติดตามงานตั้งแต่จองจนส่งมอบ ให้ร้าน ช่าง และลูกค้าเห็นข้อมูลเดียวกัน"),
-      el("ul", { class: "au-points" },
-        ["ปฏิทินเดียวสำหรับทุกงาน", "ข้อมูลแยกเป็นส่วนตัวตามกิจการ", "หลักฐานงานและการยืนยันจากลูกค้า"].map((t) => el("li", {}, t)))));
+// SYS-01 R3 (FF-001): the original logo sits on the white card itself (no separate chip, nothing redrawn) above one short line.
+function brand() {
+  return el("header", { class: "au-brand" },
+    el("img", { class: "au-logo", src: "/assets/findfix-logo.jpeg", alt: "FindFix", width: 150, height: 90 }),
+    el("p", { class: "au-tagline" }, "ระบบจัดการงานบริการสำหรับร้านและทีมช่าง"));
 }
 
 /**
@@ -72,8 +73,8 @@ export function renderAuth(root, opts) {
   const testOnly = release.channel === "public-beta" && release.signup_open;
 
   const fields = mode === "register"
-    ? [inputField("ชื่อผู้ใช้งาน", "name", { autocomplete: "name", maxlength: 200 }), inputField("ชื่อกิจการ", "tenant_name", { autocomplete: "organization", maxlength: 200, hint: "ระบบจะสร้างรหัสกิจการให้อัตโนมัติ" }),
-       inputField("อีเมล", "email", { type: "email", autocomplete: "email" }), inputField("รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", "password", { type: "password", autocomplete: "new-password", minlength: 12, maxlength: 128, hint: "ใช้วลีที่จำง่าย เช่น คำ 3–4 คำต่อกัน" })]
+    ? [inputField("ชื่อผู้ใช้งาน", "name", { autocomplete: "name", maxlength: 200 }), inputField("ชื่อกิจการ", "tenant_name", { autocomplete: "organization", maxlength: 200 }),
+       inputField("อีเมล", "email", { type: "email", autocomplete: "email" }), inputField("รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", "password", { type: "password", autocomplete: "new-password", minlength: 12, maxlength: 128 })]
     : mode === "invite"
       ? [inputField("ชื่อผู้ใช้งาน", "name", { autocomplete: "name", maxlength: 200 }), inputField("รหัสผ่าน (บัญชีเดิมใช้รหัสผ่านเดิม)", "password", { type: "password", autocomplete: "current-password", maxlength: 128 })]
       : [inputField("อีเมล", "email", { type: "email", autocomplete: "username" }), inputField("รหัสผ่าน", "password", { type: "password", autocomplete: "current-password", maxlength: 128 })];
@@ -81,7 +82,12 @@ export function renderAuth(root, opts) {
   const general = el("div", { class: "au-alert", role: "alert", hidden: true });
   const submitLabel = mode === "register" ? "สร้างกิจการ" : mode === "invite" ? "ยอมรับคำเชิญ" : "เข้าสู่ระบบ";
   const submit = el("button", { type: "submit", class: "btn primary au-submit" }, submitLabel);
-  const formNode = el("form", { class: "au-form", novalidate: true }, ...fields.map((f) => f.node), general, submit);
+  // R3 Beta presentation: no warning box and no badge. Where the PUBLIC can sign up during the test, one short line next to the
+  // submit button says test data only and no real charges; when sign-up is closed, one quiet line says so (no form offered).
+  const testNote = testOnly && mode === "register"
+    ? el("p", { class: "au-note", "data-beta": "test-data-only" }, icon("shield"), el("span", {}, "ช่วงทดสอบ: ใช้ข้อมูลสมมติ (อีเมล @example.test) · ไม่มีการเรียกเก็บเงินจริง"))
+    : null;
+  const formNode = el("form", { class: "au-form", novalidate: true }, ...fields.map((f) => f.node), general, submit, testNote);
   for (const f of fields) f.input.addEventListener("input", () => f.set(""));
 
   const showErrors = (errors) => {
@@ -121,28 +127,22 @@ export function renderAuth(root, opts) {
     }
   });
 
-  const heading = mode === "register" ? "เริ่มต้นกิจการของคุณ" : mode === "invite" ? "เข้าร่วมทีมใน FindFix" : "ยินดีต้อนรับกลับ";
-  const sub = mode === "invite" ? "คำเชิญนี้ใช้ได้ครั้งเดียว ภายใน 24 ชั่วโมง" : mode === "register" ? "สมัครฟรี ไม่ต้องใช้บัตร เริ่มจากแพ็กเกจ Free" : "เชื่อมทีม ลูกค้า และงานบริการของกิจการคุณ";
+  const heading = mode === "register" ? "สร้างกิจการใหม่" : mode === "invite" ? "เข้าร่วมทีมใน FindFix" : "ยินดีต้อนรับ";
+  const sub = mode === "invite" ? "คำเชิญนี้ใช้ได้ครั้งเดียว ภายใน 24 ชั่วโมง" : mode === "register" ? "เริ่มต้นฟรี ไม่ต้องใช้บัตร" : "เข้าสู่ระบบเพื่อจัดการงานของคุณ";
   const tabs = mode !== "invite" && !signupClosed
     ? el("div", { class: "au-tabs", role: "group", "aria-label": "เลือกการใช้งาน" },
         el("button", { type: "button", class: mode === "login" ? "is-active" : "", "aria-pressed": String(mode === "login"), onclick: () => renderAuth(root, { ...opts, mode: "login" }) }, "เข้าสู่ระบบ"),
         el("button", { type: "button", class: mode === "register" ? "is-active" : "", "aria-pressed": String(mode === "register"), onclick: () => renderAuth(root, { ...opts, mode: "register" }) }, "สร้างกิจการ"))
     : null;
   const notice = signupClosed
-    ? el("div", { class: "mp-closed au-notice", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"),
-        el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป การเข้าสู่ระบบใช้ได้เฉพาะบัญชีทดลองที่ได้รับจากทีม FindFix"))
-    : testOnly
-      ? el("div", { class: "mp-closed au-notice", role: "status", "data-beta": "test-data-only" }, el("strong", {}, "FindFix Beta สำหรับทดสอบ: ใช้ข้อมูลสมมติเท่านั้น"),
-          el("p", {}, "สมัครและทดลองได้ทุกระบบ แต่ห้ามใช้ข้อมูลจริง ใช้อีเมลที่ลงท้าย @example.test (เช่น shop1@example.test) และเบอร์โทร/เลขประจำตัวที่ขึ้นต้นด้วย 00000 ไม่มีการเรียกเก็บเงินจริง"))
-      : null;
-  const FOOTERS = { "public-beta": "FindFix Public Beta • เปิดให้ชมระบบ ยังไม่เปิดรับสมัครและยังไม่เก็บข้อมูลจริง", "restricted-uat": "Restricted UAT • ใช้ข้อมูลสังเคราะห์เท่านั้น", development: "Local Development • ใช้ข้อมูลสังเคราะห์เท่านั้น" };
-  const foot = (testOnly ? "FindFix Beta • ข้อมูลทดสอบเท่านั้น ห้ามใช้ข้อมูลจริง ไม่มีการเรียกเก็บเงินจริง" : FOOTERS[release.channel]) || "ใช้ข้อมูลสังเคราะห์เท่านั้น";
-  root.replaceChildren(el("main", { id: "main", class: "au", "data-auth-mode": mode }, hero(),
-    el("section", { class: "au-panel" },
-      el("div", { class: "au-card" },
-        release.channel === "public-beta" ? el("span", { class: "au-badge" }, "Beta") : null,
-        el("h2", {}, heading), el("p", { class: "au-sub" }, sub), notice, tabs, formNode),
-      el("p", { class: "auth-foot au-foot" }, foot))));
+    ? el("p", { class: "au-quiet", role: "status", "data-signup": "closed" }, "ยังไม่เปิดรับสมัครบัญชีใหม่ในขณะนี้")
+    : null;
+  root.replaceChildren(el("main", { id: "main", class: "au", "data-auth-mode": mode },
+    el("div", { class: "au-wrap" },
+      el("div", { class: "au-card" }, brand(),
+        el("div", { class: "au-head" }, el("h2", {}, heading)),
+        sub ? el("p", { class: "au-sub" }, sub) : null, tabs, formNode, notice),
+      el("p", { class: "auth-foot au-foot" }, `© ${new Date().getFullYear()} FindFix`))));
 }
 
 // FF-008: one business -> straight in; several -> "เลือกกิจการ" with logo (when the business has a public one), name and the user's role.
@@ -172,7 +172,7 @@ function chooser(root, credentials, tenants, opts) {
     });
     return b;
   };
-  card.replaceChildren(el("h2", {}, "เลือกกิจการ"), el("p", { class: "au-sub" }, "บัญชีนี้ใช้งานได้หลายกิจการ เลือกกิจการที่ต้องการทำงานตอนนี้"),
+  card.replaceChildren(brand(), el("h2", {}, "เลือกกิจการ"), el("p", { class: "au-sub" }, "บัญชีนี้ใช้งานได้หลายกิจการ เลือกกิจการที่ต้องการทำงานตอนนี้"),
     el("div", { class: "au-biz-list" }, tenants.map(item)), error,
     el("button", { type: "button", class: "btn ghost au-back", onclick: () => renderAuth(root, { ...opts, mode: "login" }) }, "กลับไปหน้าเข้าสู่ระบบ"));
   card.querySelector(".au-biz")?.focus();

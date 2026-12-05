@@ -375,8 +375,8 @@ async function run() {
     await adopt.getByRole("button", { name: "ยอมรับ", exact: true }).click();
     await toastText(sub, "บันทึกแล้ว");
     assert.equal((await admin.query("SELECT count(*)::int n FROM terms_consents WHERE tenant_id=$1 AND kind='ADOPT_TERMS'", [owner.tenant_id])).rows[0].n, 1);
-    await sub.getByRole("tab", { name: /เปลี่ยนแพ็กเกจ/ }).click();
-    await sub.getByRole("button", { name: new RegExp("ขอเปลี่ยนเป็น") }).first().click();
+    // SYS-01 FF-007: plans are chosen from the comparison cards at the top of the page.
+    await sub.locator(`[data-plan="${paid}"]`).getByRole("button", { name: /^(เลือก|อัปเกรดเป็น) / }).click();
     const up = dlg(sub, new RegExp("ขอเปลี่ยนเป็น"));
     await up.getByText("999.00", { exact: false }).waitFor();
     await up.getByRole("button", { name: "ส่งคำขอ", exact: true }).click();

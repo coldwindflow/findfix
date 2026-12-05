@@ -332,3 +332,12 @@ Acceptance of every screen is the Founder's (Founder-led UAT); no agent acceptan
 
 ## SYS-01 R1 (2026-12-06) | candidate 46e4ada, deployed for Founder UAT round 2
 CI run 47560264348: all 24 steps PASS (unit 40, integration 387, isolated 38, commercial 14, browser E2E/scheduling/M02-M05, public-beta 40/40, sys01 34/34, backup/restore, load 12/12, npm audit 0). Live check (Internet, desktop + phone): new sign-in screen, original logo, password show/hide, test-data notice, sign-up open (2-hour window), no business-code field, no console errors except the Cloudflare Web Analytics beacon that Cloudflare injects and the application CSP blocks (recorded; Cloudflare unchanged). Data and accounts kept (users 22, tenants 8, providers 6). Acceptance is the Founder's.
+
+## SYS-01 R3 / FINDFIX-UAT-01-FIX-R3 (2026-12-06) | candidate on base 46e4ada, NOT deployed (HQ acceptance pending)
+Scope: FF-001 sign-in/registration presentation, FF-007 package sales cards, FF-008 profile menu with business switcher and add business.
+New API (existing auth scopes, no migration): GET /api/session/businesses, POST /api/session/switch, POST /api/session/businesses.
+Results (local, sequential):
+- Unit 40/40 PASS. Integration suite (scripts/test-integration.js) PASS: shared 389/389, isolated 38/38 (incl. add-business closed with public sign-up), commercial 14/14.
+- test/integration/sys01-auth.test.js 7/7 PASS, incl. R3: own businesses only, switch with password (wrong password / non-member refused, old session revoked, replay refused, CSRF required), add business (password, name required, nothing created on failure, concurrent double submit -> exactly one tenant, separate tenant/membership/subscription/customers, audited), security (no session or forged cookie -> 401 on all three; customer -> ROLE_FORBIDDEN, nothing created; deactivated membership and closed business not listed and not enterable).
+- Browser PASS: browser-test, scheduling, M02, M03, M04, M05, M06 (14 audits incl. contrast, 0 issues; first run found a 2.22:1 "–" in the comparison table, fixed), Public Beta 40/40, SYS-01 52/52 (desktop + phone: login, validation, chooser, profile menu, switch in place, add business once, sign-out).
+Screenshots: docs/evidence/sys01-r3 (login dev/open/closed desktop+phone+Android 360, registration, package cards + comparison, profile menu with plan, business switcher, add business, menu after add).

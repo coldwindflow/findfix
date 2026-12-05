@@ -16,7 +16,7 @@ const SKIP_KEYS = new Set(["password", "new_password", "current_password", "csrf
 const MAX_STRING = 300000;
 const MAX_BODY = 512 * 1024;
 const SIGNUPS_PER_HOUR = 30; // enough for a tester creating every role, small enough to stop mass creation
-const SIGNUPS = [/^\/api\/register$/i, /^\/api\/invitations$/i, /^\/api\/network\/register$/i, /^\/api\/storefront\/[^/]+\/signup$/i, /^\/api\/invitations\/accept$/i];
+const SIGNUPS = [/^\/api\/register$/i, /^\/api\/session\/businesses$/i,/^\/api\/invitations$/i, /^\/api\/network\/register$/i, /^\/api\/storefront\/[^/]+\/signup$/i, /^\/api\/invitations\/accept$/i];
 
 function realValue(s) {
   const text = s.replace(UUID, " ");

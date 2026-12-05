@@ -212,6 +212,9 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
       ["//api/register", { email: `pub4-${tag}@example.test`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `pub4-${tag}` }],
       ["/api/network/register", { email: `pub5-${tag}@example.test`, password: "Synthetic-password-123", name: "x", role: "provider" }],
       ["/api/storefront/any-shop/signup", { email: `pub6-${tag}@example.test`, password: "Synthetic-password-123", name: "x" }],
+      // SYS-01 R3: adding a business from an existing account is tenant creation too: closed with sign-up.
+      ["/api/session/businesses", { tenant_name: "x", password: "Synthetic-password-123" }],
+      ["/API/Session/Businesses/", { tenant_name: "x", password: "Synthetic-password-123" }],
     ]) {
       const r = await visitor("POST", p, b);
       assert.deepEqual([r.status, r.text.includes("PUBLIC_SIGNUP_NOT_OPEN")], [403, true], `${p} ${JSON.stringify(b.email)}`);

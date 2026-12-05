@@ -31,8 +31,9 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await page.goto(`http://127.0.0.1:${betaPort}/`);
       await page.waitForSelector("[data-signup=closed]", { timeout: 15000 });
       const text = await page.locator("main").innerText();
-      check(`${label}: Public Beta notice visible before any submit`, await page.locator("[data-signup=closed]").isVisible());
-      check(`${label}: footer says Public Beta`, text.includes("FindFix Public Beta") && !text.includes("Local Development"));
+      // SYS-01 R3: one quiet line instead of a warning box; no Beta badge and no deployment/technical wording on the sign-in screen.
+      check(`${label}: "sign-up not open" line visible before any submit (no warning box, no badge)`, await page.locator("[data-signup=closed]").isVisible() && (await page.locator(".au-notice, .au-badge, .mp-closed").count()) === 0);
+      check(`${label}: no deployment wording on the sign-in screen`, !/Local Development|Restricted UAT|Public Beta/.test(text));
       check(`${label}: no create-business button`, (await page.getByRole("button", { name: "สร้างกิจการ" }).count()) === 0);
       check(`${label}: no sign-up fields`, (await page.locator("[name=tenant_name], [name=slug]").count()) === 0);
       check(`${label}: login form still available`, (await page.locator("[name=email]").count()) === 1 && (await page.getByRole("button", { name: "เข้าสู่ระบบ" }).count()) >= 1);
@@ -45,7 +46,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     await page.getByRole("button", { name: "สร้างกิจการ" }).waitFor({ timeout: 15000 });
     await page.getByRole("button", { name: "สร้างกิจการ" }).click();
     check("development: create-business form unchanged", (await page.locator("[name=tenant_name]").count()) === 1);
-    check("development: footer says Local Development", (await page.locator("main").innerText()).includes("Local Development"));
+    check("development: no Local Development wording (R3)", !(await page.locator("main").innerText()).includes("Local Development"));
     await page.close();
     // Fail closed: when the release API cannot be read, the screen never offers sign-up (even on a server where sign-up is open).
     const fc = await browser.newPage();
@@ -87,11 +88,12 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
       const pg = await browser.newPage({ viewport });
       await pg.goto(`http://127.0.0.1:${synPort}/`);
-      await pg.waitForSelector("[data-beta=test-data-only]", { timeout: 15000 });
-      const t = await pg.locator("main").innerText();
-      check(`test sign-up ${label} /: notice, sign-up offered, Beta footer`, (await pg.getByRole("button", { name: "สร้างกิจการ" }).count()) >= 1 && t.includes("@example.test") && t.includes("FindFix Beta • ข้อมูลทดสอบเท่านั้น") && !t.includes("Local Development"));
+      await pg.getByRole("button", { name: "สร้างกิจการ" }).first().waitFor({ timeout: 15000 });
+      check(`test sign-up ${label} /: sign-in screen clean (no warning box), sign-up offered`, (await pg.locator(".au-notice, .au-badge, .mp-closed").count()) === 0 && !/Local Development|Public Beta/.test(await pg.locator("main").innerText()));
       await pg.getByRole("button", { name: "สร้างกิจการ" }).first().click();
-      check(`test sign-up ${label} /: form opens with the notice still visible`, (await pg.locator("[name=tenant_name]").count()) === 1 && (await pg.locator("[data-beta=test-data-only]").isVisible()));
+      // R3: on the PUBLIC sign-up form, a short line next to the submit button: made-up data only, no real charges.
+      const note = pg.locator("form [data-beta=test-data-only]");
+      check(`test sign-up ${label} /: sign-up form shows the test-data / no-charge line before submit`, (await pg.locator("[name=tenant_name]").count()) === 1 && (await note.isVisible()) && (await note.innerText()).includes("@example.test") && (await note.innerText()).includes("ไม่มีการเรียกเก็บเงินจริง"));
       await pg.screenshot({ path: path.join(out, `beta-test-signup-${label}.png`), fullPage: true });
       await pg.close();
       for (const p of ["/portal.html", "/marketplace.html#/account"]) {

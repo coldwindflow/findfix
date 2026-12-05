@@ -1,5 +1,5 @@
 "use strict";
-// SYS-01 (FF-001, FF-002, FF-006, FF-008) in a real browser, desktop and phone: original logo, password show/hide, field-level Thai errors
+// SYS-01 (FF-001, FF-002, FF-006, FF-008; R3: profile menu with business switcher and add business) in a real browser, desktop and phone: original logo, password show/hide, field-level Thai errors
 // (client and server), focus on the first invalid field, values kept, single submission, registration without a business code, business
 // chooser with roles, switch business, keyboard order, no horizontal overflow. Screenshots: FF_EVIDENCE_DIR (default: a temporary folder).
 // Run: node --env-file=.env scripts/browser-sys01-test.js
@@ -25,26 +25,31 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     return { status: r.status, data: await r.json().catch(() => ({})), cookie: (r.headers.get("set-cookie") || "").split(";")[0] };
   };
   const tag = crypto.randomBytes(3).toString("hex"), PW = "Synthetic-password-123";
-  const multi = `multi-${tag}@example.test`;
+  // One multi-business account per layout (the add-business step changes the account's business list).
+  const account = async (label) => {
+  const multi = `multi-${label}-${tag}@example.test`;
   const setup = [];
   setup.push(await api("POST", "/register", { email: multi, password: PW, name: "สมศรี ทดสอบ", tenant_name: "ร้านแอร์บ้านสุข" }));
-  const b = await api("POST", "/register", { email: `owner2-${tag}@example.test`, password: PW, name: "เจ้าของสอง", tenant_name: "Cool Clean Service" });
+  const b = await api("POST", "/register", { email: `owner2-${label}-${tag}@example.test`, password: PW, name: "เจ้าของสอง", tenant_name: "Cool Clean Service" });
   setup.push(b);
   const inv = await api("POST", "/invitations", { email: multi, role: "admin" }, b.cookie, b.data.csrf_token);
   setup.push(inv);
   if (setup.some((r) => r.status !== 201)) throw new Error("setup failed: " + JSON.stringify(setup.map((r) => [r.status, r.data.error])));
   const acc = await api("POST", "/invitations/accept", { token: new URL(inv.data.invitation_url).hash.slice(8), name: "สมศรี ทดสอบ", password: PW });
   if (acc.status !== 201) throw new Error("invitation not accepted: " + JSON.stringify(acc.data));
+  return multi;
+  };
   const browser = await chromium.launch();
   try {
     for (const [label, viewport] of [["desktop", { width: 1366, height: 860 }], ["phone", { width: 390, height: 844 }]]) {
+      const multi = await account(label);
       const ctx = await browser.newContext({ viewport, deviceScaleFactor: label === "phone" ? 2 : 1, locale: "th-TH" });
       const pg = await ctx.newPage();
       const errors = []; pg.on("pageerror", (e) => errors.push(e.message)); pg.on("console", (m) => { if (m.type() === "error" && !/status of (401|409) /.test(m.text())) errors.push(m.text()); });
       const overflow = () => pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       await pg.goto(origin + "/");
       await pg.waitForSelector(".au-card form");
-      check(`${label}: original logo shown`, await pg.locator(".au-logo img").evaluate((i) => i.getAttribute("src") === "/assets/findfix-logo.jpeg" && i.complete && i.naturalWidth > 0));
+      check(`${label}: original logo shown`, await pg.locator("img.au-logo").evaluate((i) => i.getAttribute("src") === "/assets/findfix-logo.jpeg" && i.complete && i.naturalWidth > 0));
       await pg.screenshot({ path: path.join(out, `sys01-login-${label}.png`) });
       // password show/hide
       const pw = pg.getByLabel("รหัสผ่าน");
@@ -109,18 +114,53 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await pg.waitForSelector("nav, [role=navigation]");
       const me = await pg.evaluate(async () => (await fetch("/api/session")).json());
       check(`${label}: chosen business is the session tenant`, me.tenant_name === "Cool Clean Service" && me.role === "admin", `${me.tenant_name} ${me.role}`);
-      // Phone: account menu -> "สลับกิจการ"; desktop: the "สลับกิจการ" button beside sign-out.
-      if (label === "desktop") { const sw = pg.locator(".switch-btn:visible"); check(`${label}: "สลับกิจการ" offered for a multi-business account`, (await sw.count()) === 1); await sw.click(); await pg.waitForSelector(".au-card form"); check(`${label}: switching returns to sign-in (old session ended)`, (await pg.evaluate(async () => (await fetch("/api/session")).status)) === 401); }
-      const account = label === "desktop" ? pg.locator("#never") : pg.locator(".account-btn:visible").first();
-      if (label === "desktop") { /* covered above */ } else
-      if (await account.count()) {
-        await account.click();
-        const sw = pg.getByRole("button", { name: "สลับกิจการ" });
-        check(`${label}: "สลับกิจการ" offered for a multi-business account`, (await sw.count()) === 1);
-        await sw.click();
-        await pg.waitForSelector(".au-card form");
-        check(`${label}: switching returns to sign-in (old session ended)`, (await pg.evaluate(async () => (await fetch("/api/session")).status)) === 401);
-      } else check(`${label}: account menu found`, false, "no account button selector matched");
+      // R3 FF-008: ONE profile menu on both layouts (desktop: name/role button; phone: account button): current business with a check
+      // mark, the other business with its role, switching with the password, and "เพิ่มกิจการใหม่" with the same account.
+      const openMenu = async () => { await pg.locator(label === "desktop" ? ".profile-btn:visible" : ".account-btn:visible").first().click(); await pg.waitForSelector("dialog[open] .biz-others .acct-item, dialog[open] .biz-others:empty", { timeout: 10000 }); };
+      await openMenu();
+      const current = pg.locator("dialog[open] .biz-current");
+      check(`${label}: profile menu: user, role, current business with check mark`, (await pg.locator("dialog[open] .acct-name").innerText()) === "สมศรี ทดสอบ" && (await current.innerText()).includes("Cool Clean Service") && (await current.locator(".biz-check").count()) === 1);
+      const others = await pg.locator("dialog[open] .biz-item").allInnerTexts();
+      check(`${label}: switcher lists the other business with the user's role`, others.length === 1 && others[0].includes("ร้านแอร์บ้านสุข") && others[0].includes("เจ้าของกิจการ"), others.join(" | "));
+      check(`${label}: no dead account items (only working actions)`, (await pg.getByText("ข้อมูลส่วนตัว").count()) === 0 && (await pg.getByText("ตั้งค่าบัญชี").count()) === 0);
+      check(`${label}: no horizontal overflow (profile menu)`, !(await overflow()));
+      await pg.screenshot({ path: path.join(out, `sys01-profile-menu-${label}.png`) });
+      await pg.locator("dialog[open] .biz-item").click();
+      await pg.locator("dialog[open] .biz-step [name=password]").fill("wrong-password-123");
+      await pg.locator("dialog[open] .biz-step").getByRole("button", { name: "สลับไปกิจการนี้" }).click();
+      await pg.waitForSelector("dialog[open] .biz-error:not([hidden])");
+      check(`${label}: wrong password -> error under the field, still in the current business`, (await pg.locator("dialog[open] .biz-error").innerText()).includes("รหัสผ่านไม่ถูกต้อง") && (await pg.evaluate(async () => (await (await fetch("/api/session")).json()).tenant_name)) === "Cool Clean Service");
+      await pg.screenshot({ path: path.join(out, `sys01-business-switcher-${label}.png`) });
+      await pg.locator("dialog[open] .biz-step [name=password]").fill(PW);
+      await pg.locator("dialog[open] .biz-step").getByRole("button", { name: "สลับไปกิจการนี้" }).click();
+      await pg.waitForFunction(() => !document.querySelector("dialog[open]"));
+      await pg.waitForSelector("nav, [role=navigation]");
+      const sw = await pg.evaluate(async () => (await fetch("/api/session")).json());
+      check(`${label}: switched in place (no sign-in screen) to the other business as owner`, sw.tenant_name === "ร้านแอร์บ้านสุข" && sw.role === "owner" && (await pg.locator(".au-card").count()) === 0, `${sw.tenant_name} ${sw.role}`);
+      // Add a business with the same account
+      await openMenu();
+      await pg.locator("dialog[open] .biz-add").click();
+      await pg.locator("dialog[open] .biz-step").getByRole("button", { name: "สร้างกิจการ" }).click();
+      check(`${label}: add business: empty name flagged`, (await pg.locator("dialog[open] .biz-error").innerText()).includes("ชื่อกิจการ"));
+      await pg.locator("dialog[open] [name=tenant_name]").fill(`ร้านใหม่ R3 ${label}`);
+      await pg.locator("dialog[open] .biz-step [name=password]").fill(PW);
+      await pg.screenshot({ path: path.join(out, `sys01-add-business-${label}.png`) });
+      let creates = 0;
+      await pg.route("**/api/session/businesses", async (route) => { if (route.request().method() === "POST") { creates++; await new Promise((r) => setTimeout(r, 400)); } await route.continue(); });
+      await pg.locator("dialog[open] .biz-step").getByRole("button", { name: "สร้างกิจการ" }).click();
+      await pg.locator("dialog[open] .biz-step button[type=submit]").click({ force: true, timeout: 1000 }).catch(() => {});
+      await pg.waitForFunction(() => !document.querySelector("dialog[open]"));
+      await pg.waitForSelector("nav, [role=navigation]");
+      await pg.unroute("**/api/session/businesses");
+      const nb = await pg.evaluate(async () => (await fetch("/api/session")).json());
+      check(`${label}: new business created once and entered as owner (same account)`, creates === 1 && nb.tenant_name === `ร้านใหม่ R3 ${label}` && nb.role === "owner" && /^r-[a-z]+-[0-9a-f]{7}$/.test(nb.slug), `${creates} ${nb.tenant_name} ${nb.slug}`);
+      await openMenu();
+      check(`${label}: menu has no stray null/undefined text`, !/(null|undefined)/.test(await pg.locator("dialog[open]").innerText()));
+      check(`${label}: the account now lists all three businesses`, (await pg.locator("dialog[open] .biz-item").count()) === 2 && (await pg.locator("dialog[open] .biz-current").innerText()).includes(`ร้านใหม่ R3 ${label}`));
+      await pg.screenshot({ path: path.join(out, `sys01-profile-after-add-${label}.png`) });
+      await pg.locator("dialog[open]").getByRole("button", { name: "ออกจากระบบ" }).click();
+      await pg.waitForSelector(".au-card form");
+      check(`${label}: sign-out from the profile menu ends the session`, (await pg.evaluate(async () => (await fetch("/api/session")).status)) === 401);
       check(`${label}: no page or console errors (incl. CSP)`, errors.length === 0, errors.join("; "));
       await ctx.close();
     }
