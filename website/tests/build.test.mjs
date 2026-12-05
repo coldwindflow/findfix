@@ -283,5 +283,23 @@ test('launch commercial model stays off the production site until the Founder ap
   const { launchModel } = await import('../src/config/pricing.mjs');
   const h = readFileSync(join(prodDir, 'pricing.html'), 'utf8');
   if (!launchModel.publicApproved) { assert.ok(!/FINDFIX FREE|FINDFIX BUSINESS|FINDFIX TEAM|\d\s*บาท/.test(h), 'unapproved launch prices leak into production'); }
-  for (const f of Object.values(pages)) assert.ok(!/href="[^"]*app\.findfix\.net/.test(readFileSync(join(prodDir, f), 'utf8')), `${f} links the application before its URL is verified`);
+});
+
+test('application links: only the verified root, honest Public Beta wording, never the primary button', async () => {
+  const { integration } = await import('../src/config/integration.mjs');
+  const appUrl = integration.app?.url ?? null;
+  for (const f of Object.values(pages)) {
+    const h = readFileSync(join(prodDir, f), 'utf8');
+    const links = [...h.matchAll(/<a\b[^>]*href="(https?:\/\/app\.findfix\.net[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
+    if (!appUrl) { assert.equal(links.length, 0, `${f} links the application before its URL is verified`); continue; }
+    for (const [tag, href, inner] of links) {
+      assert.equal(href, 'https://app.findfix.net/', `${f}: only the application root may be linked (no marketplace, storefront, waitlist or platform): ${href}`);
+      const text = inner.replace(/<[^>]+>/g, '').trim();
+      assert.match(text, /Public Beta|ข้อมูลทดสอบเท่านั้น/, `${f}: application link must state its beta status: "${text}"`);
+      assert.ok(!/สมัครเลย|สมัครฟรี|เปิดใช้งานแล้ว|เริ่มใช้งานเลย|จองเลย/.test(text), `${f}: application link overclaims: "${text}"`);
+      assert.ok(!/btn--primary/.test(tag), `${f}: application link must not be the primary call to action`);
+    }
+  }
+  const home = readFileSync(join(prodDir, pages['/']), 'utf8');
+  assert.ok(appUrl === null || home.includes(`href="${appUrl}"`), 'the verified application link is present on the home page');
 });

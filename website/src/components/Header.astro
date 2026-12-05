@@ -5,6 +5,7 @@ import { firstReady } from '../config/cta.mjs';
 const { path = '/' } = Astro.props;
 const here = (href) => (path === href || path.startsWith(href + '/') ? 'page' : undefined);
 const cta = firstReady('register', 'demo', 'signup', 'contact', 'pricing');
+const app = firstReady('app');
 ---
 <header class="site-header">
   <div class="wrap header-inner">
@@ -14,6 +15,7 @@ const cta = firstReady('register', 'demo', 'signup', 'contact', 'pricing');
     <nav class="nav-desktop" aria-label="เมนูหลัก">
       <ul>{nav.map((n) => <li><a class="nav-link" href={n.href} aria-current={here(n.href)}>{n.label}</a></li>)}</ul>
     </nav>
+    {app && <a class="header-app" href={app.href} rel="noopener">{app.label}</a>}
     {cta && <a class="btn btn--primary btn--sm header-cta" href={cta.href}>{cta.label}</a>}
     <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="เปิดเมนู">
       <Icon name="menu" class="i-open" /><Icon name="close" class="i-close" />
@@ -23,6 +25,7 @@ const cta = firstReady('register', 'demo', 'signup', 'contact', 'pricing');
     {nav.map((n) => <a class="m-link" href={n.href} aria-current={here(n.href)}>{n.label}<Icon name="arrow" /></a>)}
     <a class="m-link" href="/how-it-works" aria-current={here('/how-it-works')}>วิธีการทำงาน<Icon name="arrow" /></a>
     <a class="m-link" href="/faq" aria-current={here('/faq')}>คำถามที่พบบ่อย<Icon name="arrow" /></a>
+    {app && <a class="m-link" href={app.href} rel="noopener">{app.label}<Icon name="arrow" /></a>}
     {cta && <a class="btn btn--primary" href={cta.href}>{cta.label}</a>}
   </nav>
 </header>

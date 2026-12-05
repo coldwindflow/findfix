@@ -5,6 +5,12 @@ export const integration = {
   leadsEndpoint: null, // POST /v1/public/leads (superseded by the waitlist below)
   signupEndpoint: null, // POST /v1/public/signups
   loginUrl: null, // Core sign-in URL
+  // FindFix application (FINDFIX-SERVER-DEPLOYMENT-001). Verified by the Website Agent from the Internet on 2026-12-05 against release
+  // c5176757: "/" open without Access, footer "FindFix Public Beta", "ยังไม่เปิดรับสมัครใช้งาน" shown before any submit, no sign-up or
+  // booking controls, GET /api/public/release → {"channel":"public-beta","signup_open":false}; /platform.html behind Cloudflare Access.
+  // Only the root is linked. Marketplace, storefronts, the waitlist and the platform console are never linked from the website.
+  // The label must stay honest to the live channel: viewing only, no claim that sign-up, real accounts or real bookings are open.
+  app: { url: 'https://app.findfix.net/', label: 'ดูระบบ FindFix (Public Beta)', verifiedRelease: 'c5176757685b969eea1c57fc0eabc579c03369c3' },
   // Pre-registration: the existing M06–M07 waitlist API, read-only inspected at FindFix commit 1e3b82e
   // (server/acquisition.js). Same-origin only: the site must be served with a reverse proxy that forwards
   // exactly these public routes (scripts/serve-integrated.mjs is the reference allowlist). Verified end to end

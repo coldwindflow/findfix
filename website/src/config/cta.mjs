@@ -21,6 +21,8 @@ export const ctas = {
   demo: { label: 'ขอสาธิตการใช้งาน', href: '/contact#demo', ready: () => Boolean(integration.leadsEndpoint) && legal.approved },
   signup: { label: 'เริ่มต้นใช้งาน', href: '/signup', ready: () => Boolean(integration.signupEndpoint) && legal.approved },
   login: { label: 'เข้าสู่ระบบ', href: () => integration.loginUrl, ready: () => Boolean(integration.loginUrl) },
+  // Secondary text link only (never the primary button): the application is Public Beta, viewing only.
+  app: { label: integration.app?.label, href: () => integration.app?.url, ready: () => Boolean(integration.app?.url) },
   contact: { label: 'พูดคุยกับทีม FindFix', href: '/contact', ready: () => hasContact() },
   features: { label: 'สำรวจผลิตภัณฑ์', href: '/features', ready: () => true },
   how: { label: 'ดูวิธีการทำงาน', href: '/how-it-works', ready: () => true },

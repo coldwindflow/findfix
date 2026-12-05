@@ -8,6 +8,7 @@ const year = new Date().getFullYear();
 // Legal pages exist in preview builds (as reviewable drafts) and in production only once approved (src/pages/[legal].astro).
 const legalPages = legal.approved || import.meta.env.PUBLIC_FINDFIX_RELEASE !== 'production';
 const register = firstReady('register');
+const app = firstReady('app');
 ---
 <footer class="site-footer">
   <div class="wrap">
@@ -26,6 +27,7 @@ const register = firstReady('register');
           <li><a href="/founding">โครงการช่างผู้ก่อตั้ง</a></li>
           {register && <li><a href={register.href}>{register.label}</a></li>}
           {register && <li><a href="/register/manage">จัดการข้อมูลการลงทะเบียน</a></li>}
+          {app && <li><a href={app.href} rel="noopener">{app.label}</a></li>}
           <li><a href="/solutions">โซลูชัน</a></li>
           <li><a href="/pricing">ราคา</a></li>
         </ul>
