@@ -23,6 +23,7 @@ function auth(mode = "login", error = "") {
   if (mode === "register" && !release.signup_open) mode = "login";
   const reg = mode === "register";
   root.replaceChildren(el("main", { id: "main", class: "stack" }, el("h1", {}, "พอร์ทัลเครือข่าย FindFix"), el("p", { class: "hint" }, "สำหรับช่างอิสระและผู้ใช้บริการ ไม่ต้องมีกิจการหรือสมัครแพ็กเกจ · ข้อมูลทดสอบเท่านั้น"),
+    release.channel === "public-beta" && release.signup_open ? el("div", { class: "mp-closed", role: "status", "data-beta": "test-data-only" }, el("strong", {}, "FindFix Beta สำหรับทดสอบ: ใช้ข้อมูลสมมติเท่านั้น"), el("p", {}, "ใช้อีเมลที่ลงท้าย @example.test และเบอร์โทร/เลขประจำตัวที่ขึ้นต้นด้วย 00000 ห้ามใช้ข้อมูลจริง ไม่มีการเรียกเก็บเงินจริง")) : null,
     release.signup_open
       ? el("div", { class: "row" }, button("เข้าสู่ระบบ", () => auth("login"), reg ? "" : "primary"), button("สมัครใช้งาน", () => auth("register"), reg ? "primary" : ""))
       : el("div", { class: "mp-closed", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"), el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป")),

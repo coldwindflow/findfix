@@ -19,6 +19,10 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
   const beta = createApp(db, { ...local, mode: "staging", port: betaPort, origin: `http://127.0.0.1:${betaPort}`, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta: true, betaMaxDbMb: 2048,
     access: { team: "https://x.cloudflareaccess.com", aud: "0".repeat(64), scope: "platform" } }, { accessKeys: async () => null }).listen(betaPort, "127.0.0.1");
   const dev = createApp(db, { ...local, port: devPort, origin: `http://127.0.0.1:${devPort}` }).listen(devPort, "127.0.0.1");
+  // FINDFIX-FULL-BETA-001: the same Public Beta with self-service TEST sign-up open.
+  const synPort = local.port + 33;
+  const syn = createApp(db, { ...local, mode: "staging", port: synPort, origin: `http://127.0.0.1:${synPort}`, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta: true, betaSignup: "synthetic", betaMaxDbMb: 2048,
+    access: { team: "https://x.cloudflareaccess.com", aud: "0".repeat(64), scope: "platform" } }, { accessKeys: async () => null }).listen(synPort, "127.0.0.1");
   const browser = await chromium.launch();
   try {
     for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
@@ -79,13 +83,32 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       check(`development ${p}: sign-up still offered`, (await pg.locator("button:visible").allInnerTexts()).some((t) => t.includes(want)));
       await pg.close();
     }
+    // Test sign-up mode: sign-up offered on /, portal and marketplace account, always with the "made-up data only" notice; footer says so.
+    for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+      const pg = await browser.newPage({ viewport });
+      await pg.goto(`http://127.0.0.1:${synPort}/`);
+      await pg.waitForSelector("[data-beta=test-data-only]", { timeout: 15000 });
+      const t = await pg.locator("main").innerText();
+      check(`test sign-up ${label} /: notice, sign-up offered, Beta footer`, (await pg.getByRole("button", { name: "สร้างกิจการ" }).count()) >= 1 && t.includes("@example.test") && t.includes("FindFix Beta • ข้อมูลทดสอบเท่านั้น") && !t.includes("Local Development"));
+      await pg.getByRole("button", { name: "สร้างกิจการ" }).first().click();
+      check(`test sign-up ${label} /: form opens with the notice still visible`, (await pg.locator("[name=tenant_name]").count()) === 1 && (await pg.locator("[data-beta=test-data-only]").isVisible()));
+      await pg.screenshot({ path: path.join(out, `beta-test-signup-${label}.png`), fullPage: true });
+      await pg.close();
+      for (const p of ["/portal.html", "/marketplace.html#/account"]) {
+        const q = await browser.newPage({ viewport });
+        await q.goto(`http://127.0.0.1:${synPort}${p}`);
+        await q.waitForSelector("[data-beta=test-data-only]", { timeout: 15000 });
+        check(`test sign-up ${label} ${p}: notice and sign-up offered`, (await q.locator("button:visible").allInnerTexts()).some((x) => x.includes("สมัครใช้งาน")));
+        await q.close();
+      }
+    }
     const mp = await browser.newPage();
     await mp.goto(`http://127.0.0.1:${betaPort}/marketplace.html`);
     await mp.waitForSelector("[data-marketplace=closed]", { timeout: 15000 });
     check("marketplace closed notice no longer suggests booking works", !(await mp.locator("main, body").first().innerText()).includes("จองบริการกับร้านที่คุณเป็นลูกค้าอยู่ได้ตามปกติ"));
     await mp.close();
   } finally {
-    await browser.close(); beta.close(); dev.close(); await db.pool.end();
+    await browser.close(); beta.close(); dev.close(); syn.close(); await db.pool.end();
   }
   console.log(`SUMMARY ${results.filter(Boolean).length}/${results.length} PASS (screenshots: ${out})`);
   process.exit(results.every(Boolean) ? 0 : 1);

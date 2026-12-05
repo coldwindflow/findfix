@@ -5,7 +5,7 @@
 //      (9 or more digits, separators allowed) must start with 00000 (the reserved trial range). Anything else -> 403 REAL_DATA_NOT_APPROVED.
 //      Names, addresses and photos cannot be machine-classified; they are covered by the trial notice and the limits below.
 //   2. Size: one string at most 300 000 characters (one small photo), one request body at most 512 KB.
-//   3. Volume: per visitor address, 5 account creations per hour and 300 writes per 10 minutes.
+//   3. Volume: per visitor address, 30 account creations per hour and 300 writes per 10 minutes.
 //   4. Capacity: when the database reaches BETA_MAX_DB_MB, trial writes stop with 507 BETA_CAPACITY_REACHED (checked at most once a minute).
 const { rateLimit } = require("./auth");
 
@@ -15,6 +15,7 @@ const NUMBER_RUN = /\+?\d(?:[\s().-]{0,2}\d){8,}/g; // 9+ digits, at most two se
 const SKIP_KEYS = new Set(["password", "new_password", "current_password", "csrf_token", "token", "code", "challenge_id", "photo_base64", "data_base64", "idempotency_key"]);
 const MAX_STRING = 300000;
 const MAX_BODY = 512 * 1024;
+const SIGNUPS_PER_HOUR = 30; // enough for a tester creating every role, small enough to stop mass creation
 const SIGNUPS = [/^\/api\/register$/i, /^\/api\/invitations$/i, /^\/api\/network\/register$/i, /^\/api\/storefront\/[^/]+\/signup$/i, /^\/api\/invitations\/accept$/i];
 
 function realValue(s) {
@@ -58,7 +59,7 @@ function installBetaGuard(app, db, { isPlatform, maxDbMb, now = () => Date.now()
       if (verdict === "PAYLOAD_TOO_LARGE") return res.status(413).json({ error: verdict });
       if (verdict) return res.status(403).json({ error: verdict });
       const path = req.path.replace(/\/{2,}/g, "/").replace(/\/$/, "");
-      if (SIGNUPS.some((r) => r.test(path))) await rateLimit(db.pool, `beta-signup:${req.ip}`, 5, 3600, "TOO_MANY_REQUESTS");
+      if (SIGNUPS.some((r) => r.test(path))) await rateLimit(db.pool, `beta-signup:${req.ip}`, SIGNUPS_PER_HOUR, 3600, "TOO_MANY_REQUESTS");
       await rateLimit(db.pool, `beta-write:${req.ip}`, 300, 600, "TOO_MANY_REQUESTS");
       if ((await databaseMb()) >= maxDbMb) return res.status(507).json({ error: "BETA_CAPACITY_REACHED" });
       next();
@@ -67,4 +68,4 @@ function installBetaGuard(app, db, { isPlatform, maxDbMb, now = () => Date.now()
     }
   });
 }
-module.exports = { installBetaGuard, inspect };
+module.exports = { installBetaGuard, inspect, SIGNUPS_PER_HOUR };

@@ -343,6 +343,12 @@ const FOOTERS = {
 function auth(mode = "login", inviteToken = null) {
   if (mode === "register" && !release.signup_open) mode = "login";
   const signupClosed = mode !== "invite" && !release.signup_open;
+  // FINDFIX-FULL-BETA-001: test sign-up open in Public Beta -> state clearly that only made-up test data may be used.
+  const testOnly = release.channel === "public-beta" && release.signup_open;
+  const testNotice = testOnly
+    ? el("div", { class: "mp-closed", role: "status", "data-beta": "test-data-only" }, el("strong", {}, "FindFix Beta สำหรับทดสอบ: ใช้ข้อมูลสมมติเท่านั้น"),
+        el("p", {}, "สมัครและทดลองได้ทุกระบบ แต่ห้ามใช้ข้อมูลจริง ใช้อีเมลที่ลงท้าย @example.test (เช่น shop1@example.test) และเบอร์โทร/เลขประจำตัวที่ขึ้นต้นด้วย 00000 ไม่มีการเรียกเก็บเงินจริง"))
+    : null;
   const heading =
     mode === "register"
       ? "เริ่มต้นกิจการของคุณ"
@@ -444,6 +450,7 @@ function auth(mode = "login", inviteToken = null) {
             ? "คำเชิญนี้ใช้ได้ครั้งเดียว ภายใน 24 ชั่วโมง"
             : "เชื่อมทีม ลูกค้า และงานบริการของกิจการคุณ",
         ),
+        testNotice,
         signupClosed
           ? el(
               "div",
@@ -475,7 +482,7 @@ function auth(mode = "login", inviteToken = null) {
         el(
           "p",
           { class: "auth-foot" },
-          FOOTERS[release.channel] || "ใช้ข้อมูลสังเคราะห์เท่านั้น",
+          (testOnly ? "FindFix Beta • ข้อมูลทดสอบเท่านั้น ห้ามใช้ข้อมูลจริง ไม่มีการเรียกเก็บเงินจริง" : FOOTERS[release.channel]) || "ใช้ข้อมูลสังเคราะห์เท่านั้น",
         ),
       ),
     ),

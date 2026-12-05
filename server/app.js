@@ -73,7 +73,7 @@ function createApp(db, config, dependencies = {}) {
     const PUBLIC_SIGNUPS = [/^\/api\/register$/i, /^\/api\/network\/register$/i, /^\/api\/storefront\/[^/]+\/signup$/i];
     app.use((req, res, next) => {
       const path = req.path.replace(/\/{2,}/g, "/").replace(/\/$/, "");
-      if (req.method === "POST" && config.publicBeta && PUBLIC_SIGNUPS.some((r) => r.test(path))) return res.status(403).json({ error: "PUBLIC_SIGNUP_NOT_OPEN" });
+      if (req.method === "POST" && config.publicBeta && config.betaSignup !== "synthetic" && PUBLIC_SIGNUPS.some((r) => r.test(path))) return res.status(403).json({ error: "PUBLIC_SIGNUP_NOT_OPEN" });
       if (req.method !== "POST" || !SIGNUPS.some((r) => r.test(path))) return next();
       const mail = typeof req.body?.email === "string" ? req.body.email.trim() : "";
       if (/^[^\s@]+@example\.test$/i.test(mail)) return next();
@@ -158,7 +158,9 @@ function createApp(db, config, dependencies = {}) {
   require("./ops").install(app, db);
   // Release channel for the interface (no internal detail): lets the login screen state the deployment's restrictions BEFORE any submit.
   app.get("/api/public/release", (req, res) =>
-    res.json(config.publicBeta ? { channel: "public-beta", signup_open: false } : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true }));
+    res.json(config.publicBeta
+      ? { channel: "public-beta", signup_open: config.betaSignup === "synthetic", test_data_only: true }
+      : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true }));
   app.get("/api/health", async (req, res, next) => {
     try {
       await db.pool.query("SELECT 1");

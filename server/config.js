@@ -44,7 +44,12 @@ function staging(env, port, host) {
   // Public Beta capacity: trial writes stop when the database reaches this size (server/beta-guard.js). Default 2048 MB.
   const betaMaxDbMb = env.BETA_MAX_DB_MB === undefined || env.BETA_MAX_DB_MB === "" ? 2048 : Number(env.BETA_MAX_DB_MB);
   if (!Number.isInteger(betaMaxDbMb) || betaMaxDbMb < 64 || betaMaxDbMb > 65536) throw new Error("BETA_MAX_DB_MB must be an integer between 64 and 65536");
-  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta, betaMaxDbMb,
+  // FINDFIX-FULL-BETA-001: self-service TEST sign-up in Public Beta ("synthetic"): account creation opens, but only with example.test
+  // addresses and trial values (synthetic-only rules and the beta guard stay in force). "closed" (default): browse-only Public Beta.
+  if (![undefined, "", "closed", "synthetic"].includes(env.FINDFIX_BETA_SIGNUP)) throw new Error("FINDFIX_BETA_SIGNUP must be closed or synthetic");
+  if (env.FINDFIX_BETA_SIGNUP === "synthetic" && !publicBeta) throw new Error("FINDFIX_BETA_SIGNUP=synthetic requires FINDFIX_PUBLIC_BETA=true");
+  const betaSignup = env.FINDFIX_BETA_SIGNUP === "synthetic" ? "synthetic" : "closed";
+  return { mode: "staging", port, host, origin: origin.origin, databaseUrl, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true, publicBeta, betaMaxDbMb, betaSignup,
     access: { team: env.CF_ACCESS_TEAM_DOMAIN, aud: env.CF_ACCESS_AUD, scope: publicBeta ? "platform" : "all" } };
 }
 function config(env = process.env) {

@@ -23,8 +23,10 @@ test("staging configuration fails closed", () => {
   assert.deepEqual([beta.mode, beta.publicBeta, beta.syntheticOnly, beta.secureCookies, beta.noindex, beta.access.scope], ["staging", true, true, true, true, "platform"]);
   assert.equal(config({ ...ok, FINDFIX_PUBLIC_BETA: "false" }).access.scope, "all");
   assert.equal(beta.betaMaxDbMb, 2048);
+  assert.equal(beta.betaSignup, "closed");
+  assert.equal(config({ ...ok, FINDFIX_PUBLIC_BETA: "true", FINDFIX_BETA_SIGNUP: "synthetic" }).betaSignup, "synthetic");
   assert.equal(config({ ...ok, FINDFIX_PUBLIC_BETA: "true", BETA_MAX_DB_MB: "4096" }).betaMaxDbMb, 4096);
-  for (const bad of [{ FINDFIX_PUBLIC_BETA: "1" }, { FINDFIX_PUBLIC_BETA: "TRUE" }, { BETA_MAX_DB_MB: "10" }, { BETA_MAX_DB_MB: "abc" }, { BETA_MAX_DB_MB: "1.5" }, { FINDFIX_PUBLIC_BETA: "true", CF_ACCESS_AUD: undefined }, { FINDFIX_PUBLIC_BETA: "true", FINDFIX_STAGING_SYNTHETIC_ONLY: undefined }])
+  for (const bad of [{ FINDFIX_PUBLIC_BETA: "1" }, { FINDFIX_PUBLIC_BETA: "TRUE" }, { BETA_MAX_DB_MB: "10" }, { FINDFIX_BETA_SIGNUP: "synthetic" }, { FINDFIX_PUBLIC_BETA: "true", FINDFIX_BETA_SIGNUP: "open" }, { BETA_MAX_DB_MB: "abc" }, { BETA_MAX_DB_MB: "1.5" }, { FINDFIX_PUBLIC_BETA: "true", CF_ACCESS_AUD: undefined }, { FINDFIX_PUBLIC_BETA: "true", FINDFIX_STAGING_SYNTHETIC_ONLY: undefined }])
     assert.throws(() => config({ ...ok, ...bad }), undefined, JSON.stringify(bad));
   for (const bad of [
     { NODE_ENV: "production" }, { FINDFIX_STAGING_SYNTHETIC_ONLY: undefined }, { FINDFIX_STAGING_SYNTHETIC_ONLY: "1" },
@@ -198,7 +200,7 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
     assert.equal(home.headers["x-robots-tag"], "noindex, nofollow");
     assert.equal((await visitor("GET", "/api/session")).status, 401, "reaches FindFix authentication without Access");
     // The interface learns the restrictions BEFORE any submit (login screen notice and footer).
-    assert.deepEqual(JSON.parse((await visitor("GET", "/api/public/release")).text), { channel: "public-beta", signup_open: false });
+    assert.deepEqual(JSON.parse((await visitor("GET", "/api/public/release")).text), { channel: "public-beta", signup_open: false, test_data_only: true });
     assert.equal((await visitor("POST", "/api/login", { email: "nobody@example.test", password: "x".repeat(16) })).status, 401);
     // Before real-data approval the PUBLIC cannot create any account (so it cannot enter free text or files): every self-service route and
     // path spelling is closed, synthetic address or not, and nothing is stored.
@@ -282,13 +284,41 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
     assert.equal(list2.status, 200);
     assert.ok(!list2.text.includes(`cust-${tag}@example.test`), "no cross-tenant data");
     assert.ok((await visitor("GET", "/api/customers", undefined, owner)).text.includes(`cust-${tag}@example.test`));
-    // Volume under concurrency, with spoofed forwarding headers: 20 simultaneous account creations (invitations) from ONE real address, each
-    // claiming a different origin in X-Forwarded-For. The tunnel appends the real address last; only that one counts, atomically: exactly 5 pass.
+    // Volume under concurrency, with spoofed forwarding headers: budget+10 simultaneous account creations (invitations) from ONE real address,
+    // each claiming a different origin in X-Forwarded-For. The tunnel appends the real address last; only that one counts, atomically.
     const real = `203.0.${crypto.randomInt(1, 250)}.${crypto.randomInt(1, 250)}`;
-    const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => visitor("POST", "/api/invitations", { email: `burst${i}-${tag}@example.test`, role: "technician" },
+    const { SIGNUPS_PER_HOUR } = require("../../server/beta-guard");
+    const burst = await Promise.all(Array.from({ length: SIGNUPS_PER_HOUR + 10 }, (_, i) => visitor("POST", "/api/invitations", { email: `burst${i}-${tag}@example.test`, role: "technician" },
       { ...owner, "X-Forwarded-For": `10.${i}.0.1, 192.0.2.${i + 1}, ${real}`, "Cf-Connecting-Ip": `192.0.2.${i + 1}` })));
     const codes = burst.map((r) => r.status).sort();
-    assert.deepEqual([codes.filter((c) => c === 201).length, codes.filter((c) => c === 429).length], [5, 15], codes.join(","));
+    assert.deepEqual([codes.filter((c) => c === 201).length, codes.filter((c) => c === 429).length], [SIGNUPS_PER_HOUR, 10], codes.join(","));
+    // FINDFIX-FULL-BETA-001: self-service TEST sign-up mode. Open to the public, synthetic data only.
+    const synPort = port + 3;
+    const syn = createApp(db, { ...settings, port: synPort, betaSignup: "synthetic" }, { accessKeys: async (kid) => (kid === KID ? publicKey : null) }).listen(synPort, "127.0.0.1");
+    await new Promise((r) => syn.once("listening", r));
+    try {
+      const SIP = `198.18.${crypto.randomInt(1, 250)}.${crypto.randomInt(1, 250)}`;
+      const sv = (method, p, body, headers = {}) => new Promise((resolve, reject) => {
+        const data = body === undefined ? undefined : JSON.stringify(body);
+        const q = http.request({ host: "127.0.0.1", port: synPort, method, path: p, headers: { Host: "beta.example.test", "Content-Type": "application/json", "X-Forwarded-For": SIP, "Cf-Ray": "syn", Origin: ORIGIN, ...(data ? { "Content-Length": Buffer.byteLength(data) } : {}), ...headers } }, (res) => {
+          let t = ""; res.on("data", (d) => (t += d)); res.on("end", () => resolve({ status: res.statusCode, text: t, headers: res.headers }));
+        });
+        q.on("error", reject); if (data) q.write(data); q.end();
+      });
+      assert.deepEqual(JSON.parse((await sv("GET", "/api/public/release")).text), { channel: "public-beta", signup_open: true, test_data_only: true });
+      const real = await sv("POST", "/api/register", { email: `real-s-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real-s-${tag}` });
+      assert.deepEqual([real.status, real.text.includes("REAL_DATA_NOT_APPROVED")], [403, true], "real address still refused");
+      const own = await sv("POST", "/api/register", { email: `self-${tag}@example.test`, password: "Synthetic-password-123", name: "ผู้ทดสอบ", tenant_name: "ร้านทดสอบเอง", slug: `self-${tag}` });
+      assert.equal(own.status, 201, own.text);
+      const net = await sv("POST", "/api/network/register", { email: `selfnet-${tag}@example.test`, password: "Synthetic-password-123", name: "ช่างทดสอบ", role: "provider" });
+      assert.equal(net.status, 201, net.text);
+      const ownS = { Cookie: [].concat(own.headers["set-cookie"])[0].split(";")[0], "X-CSRF-Token": JSON.parse(own.text).csrf_token };
+      const bad = await sv("POST", "/api/customers", { name: "ลูกค้า", phone: "0812345678" }, ownS);
+      assert.deepEqual([bad.status, bad.text.includes("REAL_DATA_NOT_APPROVED")], [403, true], "beta guard still applies to self-registered accounts");
+      assert.equal((await sv("GET", "/api/platform/settings", undefined, ownS)).status, 403, "a self-registered account never reaches platform administration");
+    } finally {
+      await new Promise((r) => syn.close(r));
+    }
     // Capacity: when the database reaches the configured size, trial writes stop; reads still work; platform administration is not affected.
     const fullPort = port + 1;
     const full = createApp(db, { ...settings, port: fullPort, betaMaxDbMb: 1 }, { accessKeys: async (kid) => (kid === KID ? publicKey : null) }).listen(fullPort, "127.0.0.1");
