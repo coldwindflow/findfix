@@ -148,3 +148,5 @@ SYS-02 R1 DEFERRED / DEPENDENCIES (Revenue First):
 - Marketplace provider territories are not changed automatically; the settings page offers "ใช้จังหวัดจากพื้นที่ให้บริการ" (existing territories API).
 - Logo upload stays on หน้าร้านและแบรนด์ (branding feature, Business plan and up); the profile shows it and links there.
 - Audit role exists only for entries written after this release (older entries show none; nothing back-filled).
+
+INC-2026-12-06-01 (2026-12-06) | CLOSED — synthetic beta test passwords exposed in an agent session; 16 affected accounts rotated, sessions revoked, credentials file kept root-only; details without secrets in docs/SECURITY_INCIDENTS.md.
