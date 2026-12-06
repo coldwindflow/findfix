@@ -24,7 +24,7 @@ async function run() {
   const previewResult = (page) => page.locator("#main div[aria-live=\"polite\"]");
   async function runPreview(page) {
     await page.getByRole("button", { name: "ตรวจคิวและงานที่ได้รับผลกระทบ" }).click();
-    await page.waitForFunction(() => { const n = document.querySelector("#main div[aria-live=\"polite\"]"); const e = document.querySelector("#main p[role=alert]"); return (n && n.textContent && !n.textContent.includes("กำลังตรวจตาราง")) || (e && e.textContent); });
+    await page.waitForFunction(() => { const n = document.querySelector("#main div[aria-live=\"polite\"]"); const alert = [...document.querySelectorAll("#main p[role=alert]")].find(p => p.textContent.trim()); return (n && n.textContent && !n.textContent.includes("กำลังตรวจตาราง")) || Boolean(alert); });
     return previewResult(page).innerText();
   }
   try {
