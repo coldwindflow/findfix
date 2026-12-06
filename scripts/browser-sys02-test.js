@@ -1,6 +1,6 @@
 "use strict";
 // SYS-02 Business Settings in a real browser, desktop and phone: six sections, profile saved and reloaded, contextual help, service
-// areas chosen manually and from the (on-device) location suggestion with permission granted or denied, booking settings wording,
+// areas chosen manually, on-device location with permission granted or denied, booking settings wording,
 // branches with guidance, readable history, data download; a dispatcher has no settings menu. Screenshots: FF_EVIDENCE_DIR.
 // Run: node --env-file=.env scripts/browser-sys02-test.js
 const path = require("node:path");
@@ -93,7 +93,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       const f2 = pg.locator(".settings-page form").first();
       await pg.waitForFunction(() => document.querySelector(".settings-page select[name=subdistrict_code]")?.value === "120601");
       check(`${label}: profile saved and reloaded`, (await f2.getByLabel("ชื่อกิจการ").inputValue()) === "ร้านแอร์บ้านสุข ปากเกร็ด" && (await f2.locator("select[name=district_code]").inputValue()) === "1206" && (await f2.locator("[name=pub_phone]").isChecked()));
-      // 2. areas: suggestion from the address, manual add, location (granted and denied)
+      // 2. areas: suggestions from saved addresses, manual add, and independent on-device location
       await tab("พื้นที่ให้บริการ");
       await pg.waitForSelector("[data-suggest]");
       const sugg = await pg.locator("[data-suggest]").allInnerTexts();
@@ -109,27 +109,29 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await pg.locator('[data-area="1035"] input[type=checkbox]').uncheck();
       await pg.waitForSelector('[data-area="1035"].is-off');
       check(`${label}: an area can be switched off`, (await pg.locator('[data-area="1035"]').innerText()).includes("ปิดอยู่"));
+      await pg.screenshot({ path: path.join(out, `sys02-areas-${label}.png`), fullPage: true });
+      const readAreas = () => api("GET", "/service-areas", undefined, reg.cookie, reg.data.csrf_token);
+      const beforeAreas = JSON.stringify((await readAreas()).data);
+      await tab("ข้อมูลกิจการ");
       await ctx.grantPermissions(["geolocation"], { origin });
-      await ctx.setGeolocation({ latitude: 13.9121, longitude: 100.4983 }); // synthetic point near Pak Kret
+      await ctx.setGeolocation({ latitude: 13.9121, longitude: 100.4983, accuracy: 24 });
       check(`${label}: no location request before the button is pressed`, (await pg.evaluate(() => window.__geo)).get === 0);
       const sentBefore = requests.length;
-      await pg.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
-      await pg.waitForFunction(() => /ใกล้ตำแหน่งของคุณ/.test(document.querySelector(".area-locate [role=status]")?.textContent || ""));
-      const near = await pg.locator("[data-suggest]").allInnerTexts();
-      check(`${label}: location suggests nearby districts for confirmation (nothing auto-added)`, near.some((x) => x.includes("ใกล้ตำแหน่งปัจจุบัน")) && (await pg.locator("[data-area]").count()) === 2, near.slice(0, 3).join(" | "));
-      await pg.locator('[data-suggest]').first().getByRole("button", { name: "เพิ่มพื้นที่นี้" }).click();
-      await pg.waitForFunction(() => /บันทึกพื้นที่ให้บริการแล้ว/.test(document.querySelector("#toast")?.textContent || ""));
+      const locate = pg.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน", exact: true });
+      const status = pg.locator(".area-locate [role=status]");
+      await locate.click();
+      await pg.waitForFunction(() => /คลาดเคลื่อนประมาณ 24 เมตร/.test(document.querySelector(".area-locate [role=status]")?.textContent || ""));
+      const address = pg.locator(".settings-page select[name=district_code]");
+      check(`${label}: location shows accuracy and requests manual confirmation without changing the selected district`, (await status.innerText()).includes("ยืนยันเขตและจังหวัดด้วยตนเอง") && (await address.inputValue()) === "1206");
       const geo = await pg.evaluate(() => window.__geo);
       const after = requests.slice(sentBefore);
       check(`${label}: one location request on the button press, no background tracking`, geo.get === 1 && geo.watch === 0, JSON.stringify(geo));
-      check(`${label}: coordinates never leave the device (no request carries them, nothing sent elsewhere)`, after.length > 0 && after.every((r) => r.url.startsWith(origin) && !/13.91|100.49|latitude|longitude/.test(r.body)), after.map((r) => r.url.replace(origin, "")).join(" "));
-      const stored = await pg.evaluate(async () => JSON.stringify(await (await fetch("/api/service-areas")).json()));
-      check(`${label}: no coordinates stored with the chosen area`, !/13.91|100.49|south|north|latitude/.test(stored.replace(/"south":null|"north":null/g, "")));
-      await pg.screenshot({ path: path.join(out, `sys02-areas-${label}.png`), fullPage: true });
+      check(`${label}: coordinates never leave the device (no request carries them, nothing sent elsewhere)`, after.every((r) => r.url.startsWith(origin) && !/13\.91|100\.49|latitude|longitude/.test(r.url + r.body)));
+      check(`${label}: GPS leaves stored service areas unchanged`, JSON.stringify((await readAreas()).data) === beforeAreas);
       await ctx.clearPermissions();
       await pg.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok, fail) => fail({ code: 1 }); });
-      await pg.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
-      check(`${label}: permission denied is explained; manual choice stays available`, (await pg.locator(".area-locate [role=status]").innerText()).includes("ไม่ได้รับอนุญาต") && (await manual.locator("select[name=province_code]").isEnabled()));
+      await locate.click();
+      check(`${label}: permission denied is explained; manual choice stays available`, (await status.innerText()).includes("ไม่ได้รับอนุญาต") && (await address.isEnabled()));
       // 3. booking
       await tab("การรับจองและจัดคิว");
       const book = await pg.locator(".settings-page").innerText();

@@ -60,6 +60,8 @@ jobs:
       - run: node scripts/browser-auth-motion-test.js
       - run: node scripts/browser-sys02-r2-test.js
       - run: node scripts/browser-sys02-r3-test.js
+        env:
+          FF_EVIDENCE_DIR: docs/evidence/sys02-r3
       - name: Backup and restore verification
         run: node scripts/backup.js --keep=2
       - name: Local load and concurrency invariants
@@ -73,3 +75,4 @@ jobs:
             docs/evidence/m01/*.png
             docs/evidence/m05/*.png
             docs/evidence/m05/*.json
+            docs/evidence/sys02-r3/*.png

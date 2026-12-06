@@ -401,4 +401,4 @@ Targeted regression: unit 40/40; integration shared 406/406 (sys02-settings 14/1
 
 ## FINDFIX-UAT-02-FIX-R3
 
-Synthetic Chromium captures and command logs use the isolated workspace under `C:/Projects/FindFix-Review-Evidence/UAT-02-R3`. Run `node scripts/browser-sys02-r3-test.js` against the test database harness for the onboarding, preset, batch area, GPS and storefront journey at 390px and 1440px. R2 replay passed 43/43 against the base and the candidate during development. Founder UAT on an actual iPhone and external rollout are pending.
+Synthetic Chromium captures and command logs use the isolated workspace under `C:/Projects/FindFix-Review-Evidence/UAT-02-R3`. Run `node scripts/browser-sys02-r3-test.js` against the test database harness for the onboarding, preset, batch area, GPS and storefront journey at 390px and 1440px. Unit tests passed 40/40, targeted integration tests passed 23/23, and R2 replay passed 43/43 against both the base and candidate. Booking, scheduling, M03 and M05 browser regressions passed locally. CI uploads R3 screenshots as part of the browser evidence artifact. Founder UAT on an actual iPhone and external rollout are pending.
