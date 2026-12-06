@@ -62,6 +62,32 @@ function brand() {
     el("p", { class: "au-tagline" }, "ระบบจัดการงานบริการสำหรับร้านและทีมช่าง"));
 }
 
+// FF-AUTH-003-A: decorative motion layer (V3 ribbons). Built once and reused while the sign-in screens switch (tabs, business chooser) so the
+// animation never restarts. Decorative only: aria-hidden, no pointer events, transform/opacity animation, local SVG files.
+const motionStored = () => { try { return localStorage.getItem("ff_motion") === "off"; } catch { return false; } };
+const motionStore = (off) => { try { off ? localStorage.setItem("ff_motion", "off") : localStorage.removeItem("ff_motion"); } catch { /* private mode: the choice just lasts for this screen */ } };
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+function motionLayer() {
+  const ribbon = (name, w, h) => el("img", { class: `ff-auth-motion__ribbon ff-auth-motion__ribbon--${name}`, src: `/assets/auth/ribbon-${name}.svg`, alt: "", width: w, height: h, draggable: "false", decoding: "async", fetchpriority: "low" });
+  return el("div", { class: "ff-auth-motion", "aria-hidden": "true" }, el("div", { class: "ff-auth-motion__glow" }), ribbon("blue", 820, 460), ribbon("green", 850, 420), ribbon("gold", 640, 300));
+}
+function motionToggle(shell) {
+  const reduced = reducedMotion();
+  const btn = el("button", { type: "button", class: "au-motion-toggle", "aria-pressed": "false" }, "หยุดภาพเคลื่อนไหว");
+  const apply = (off) => { shell.dataset.motion = off ? "off" : "on"; btn.setAttribute("aria-pressed", String(off)); };
+  if (reduced) { apply(true); btn.disabled = true; btn.textContent = "ภาพเคลื่อนไหวปิดตามการตั้งค่าอุปกรณ์"; return btn; }
+  apply(motionStored());
+  btn.addEventListener("click", () => { const off = shell.dataset.motion !== "off"; apply(off); motionStore(off); btn.textContent = off ? "เปิดภาพเคลื่อนไหว" : "หยุดภาพเคลื่อนไหว"; });
+  btn.textContent = shell.dataset.motion === "off" ? "เปิดภาพเคลื่อนไหว" : "หยุดภาพเคลื่อนไหว";
+  return btn;
+}
+function hero() {
+  return el("section", { class: "au-hero ff-auth-enter" },
+    el("p", { class: "au-kicker" }, "ระบบบริหารธุรกิจสำหรับร้านและทีมช่าง"),
+    el("h1", {}, "พื้นที่ทำงาน", el("br"), "สำหรับธุรกิจของคุณ"),
+    el("p", { class: "au-intro" }, "จัดการคิวงาน ลูกค้า และทีมช่างได้ในที่เดียว"));
+}
+
 /**
  * renderAuth(root, { mode: "login"|"register"|"invite", inviteToken, release, onSignedIn(result, credentials, tenants) })
  */
@@ -137,12 +163,22 @@ export function renderAuth(root, opts) {
   const notice = signupClosed
     ? el("p", { class: "au-quiet", role: "status", "data-signup": "closed" }, "ยังไม่เปิดรับสมัครบัญชีใหม่ในขณะนี้")
     : null;
-  root.replaceChildren(el("main", { id: "main", class: "au", "data-auth-mode": mode },
-    el("div", { class: "au-wrap" },
-      el("div", { class: "au-card" }, brand(),
+  // The shell (navy canvas + motion layer + pause button) is created once; only the content inside it is replaced on a tab switch.
+  let shell = root.querySelector(":scope > main.ff-auth-shell");
+  if (!shell) {
+    shell = el("main", { id: "main", class: "au ff-auth-shell" }, motionLayer());
+    root.replaceChildren(shell);
+    shell.append(el("div", { class: "au-wrap" }));
+    shell.toggle = motionToggle(shell);
+  }
+  shell.dataset.authMode = mode;
+  const wrap = el("div", { class: "au-wrap" }, hero(),
+    el("div", { class: "au-side" },
+      el("div", { class: "au-card ff-auth-enter" }, brand(),
         el("div", { class: "au-head" }, el("h2", {}, heading)),
         sub ? el("p", { class: "au-sub" }, sub) : null, tabs, formNode, notice),
-      el("p", { class: "auth-foot au-foot" }, `© ${new Date().getFullYear()} FindFix`))));
+      el("p", { class: "auth-foot au-foot" }, `© ${new Date().getFullYear()} FindFix`), shell.toggle));
+  shell.querySelector(":scope > .au-wrap").replaceWith(wrap);
 }
 
 // FF-008: one business -> straight in; several -> "เลือกกิจการ" with logo (when the business has a public one), name and the user's role.

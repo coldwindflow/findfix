@@ -2205,9 +2205,7 @@ button.ff-cat-tile:focus-visible { outline: 3px solid var(--blue); outline-offse
 .mp-multi .check { min-height: 40px; }
 
 /* ===== SYS-01 FF-001 (R3): sign-in / registration: one white card on a quiet brand-tinted canvas, form first, mobile first ===== */
-.au { min-height: 100vh; min-height: 100dvh; display: flex; justify-content: center; align-items: flex-start; padding: max(20px, env(safe-area-inset-top)) 16px 24px; box-sizing: border-box;
-  background: radial-gradient(900px 420px at 50% -120px, #dfeafb 0%, #dfeafb00 70%), radial-gradient(520px 360px at 100% 100%, #e3f4e9 0%, #e3f4e900 70%), #f4f7fb; }
-.au-wrap { width: 100%; max-width: 420px; display: grid; gap: 16px; }
+.au { min-height: 100vh; min-height: 100dvh; box-sizing: border-box; }
 .au-card { position: relative; overflow: hidden; background: #fff; border-radius: 22px; padding: 22px 20px 22px; border: 1px solid #e3eaf3;
   box-shadow: 0 1px 2px #06234d0d, 0 18px 40px -12px #06234d26; }
 .au-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: linear-gradient(90deg, var(--navy), var(--blue) 55%, #169c46); }
@@ -2261,12 +2259,55 @@ button.ff-cat-tile:focus-visible { outline: 3px solid var(--blue); outline-offse
 .au-biz-text small { color: var(--muted); }
 .au-biz-go { color: var(--blue); font-size: 24px; line-height: 1; }
 .au-back { width: 100%; }
-@media (min-width: 760px) {
-  .au { align-items: center; padding-block: 32px; }
+@media (min-width: 801px) {
   .au-card { padding: 30px 34px 30px; }
   .au-logo { width: 150px; }
 }
 @media (prefers-reduced-motion: reduce) { .au-input input, .au-tabs button, .au-eye, .au-submit { transition: none; } }
+
+/* ===== FF-AUTH-003-A (V3 motion): navy canvas with independent blue/green/gold ribbons, split desktop, compact mobile =====
+   Motion layer = FINDFIX_BUSINESS_AUTH_MOTION_V3 motion.css (decorative, transform/opacity only, no libraries), scoped to the sign-in
+   screen. Pause button + prefers-reduced-motion turn every animation off. The platform logo stays on the white card (shared sign-in). */
+.ff-auth-shell { --ff-auth-navy: #06234d; --ff-auth-blue: #005bc5; --ff-auth-green: #169c46; --ff-auth-gold: #ffc107; position: relative; isolation: isolate; background: #041942; color: #f5f8ff; }
+body:has(.ff-auth-shell) { background: #041942; }
+.ff-auth-motion { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1;
+  background: radial-gradient(ellipse at 9% 67%, #0b3061 0%, transparent 51%), radial-gradient(ellipse at 99% 6%, #0c3e58 0%, transparent 41%), #041942; }
+.ff-auth-motion__ribbon { position: absolute; display: block; max-width: none; user-select: none; pointer-events: none; transform-origin: 50% 50%; will-change: transform; }
+.ff-auth-motion__ribbon--blue { width: min(79vw, 940px); top: -12%; left: -20%; opacity: .85; animation: ff-auth-drift-blue 20s ease-in-out infinite alternate; }
+.ff-auth-motion__ribbon--green { width: min(91vw, 1040px); bottom: -20%; right: -17%; opacity: .90; animation: ff-auth-drift-green 24s ease-in-out infinite alternate; }
+.ff-auth-motion__ribbon--gold { width: min(60vw, 690px); bottom: -13%; right: -11%; opacity: .90; animation: ff-auth-drift-gold 28s ease-in-out infinite alternate; }
+.ff-auth-motion__glow { position: absolute; width: 64%; height: 54%; top: 20%; left: -20%; background: radial-gradient(ellipse, rgba(26, 105, 183, .32), transparent 68%); animation: ff-auth-breathe 14s ease-in-out infinite alternate; }
+.ff-auth-enter { animation: ff-auth-enter .38s ease-out both; }
+@keyframes ff-auth-drift-blue { from { transform: translate3d(0, 0, 0) rotate(-6deg) } to { transform: translate3d(3%, 3%, 0) rotate(-3deg) } }
+@keyframes ff-auth-drift-green { from { transform: translate3d(0, 0, 0) rotate(-8deg) } to { transform: translate3d(-3%, -4%, 0) rotate(-5deg) } }
+@keyframes ff-auth-drift-gold { from { transform: translate3d(0, 0, 0) rotate(-8deg) } to { transform: translate3d(-3%, -3%, 0) rotate(-6deg) } }
+@keyframes ff-auth-breathe { from { opacity: .45; transform: scale(.96) } to { opacity: 1; transform: scale(1.04) } }
+@keyframes ff-auth-enter { from { opacity: .88; transform: translateY(5px) } to { opacity: 1; transform: translateY(0) } }
+.ff-auth-shell[data-motion="off"] .ff-auth-motion__ribbon, .ff-auth-shell[data-motion="off"] .ff-auth-motion__glow, .ff-auth-shell[data-motion="off"] .ff-auth-enter { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .ff-auth-motion__ribbon, .ff-auth-motion__glow, .ff-auth-enter { animation: none !important; } }
+/* layout (preview.css): hero + card on desktop, card only on phones */
+.au-wrap { width: min(1160px, 100%); margin: 0 auto; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); align-items: center; gap: clamp(36px, 7vw, 108px); padding: 48px 42px; min-height: 100vh; min-height: 100dvh; }
+.au-hero { max-width: 490px; }
+.au-kicker { font-size: 14px; line-height: 1.65; color: #c5d5e7; margin: 0 0 15px; }
+.au-hero h1 { font-size: clamp(30px, 3.7vw, 46px); line-height: 1.3; letter-spacing: -.025em; margin: 0 0 12px; font-weight: 700; color: #fff; }
+.au-intro { font-size: 16px; line-height: 1.7; color: #c6d4e7; margin: 0; }
+.au-side { display: grid; gap: 10px; min-width: 0; }
+.au .au-card { box-shadow: 0 24px 65px #020d244f; border-color: #e7edf4; }
+.au .au-foot { color: #c5d5e7; margin-top: 2px; }
+.au-tagline { display: none; }
+.au-motion-toggle { justify-self: center; min-height: 44px; padding: 7px 14px; border-radius: 8px; border: 1px solid #9eb7d180; background: transparent; color: #d5e3f4; font: inherit; font-size: 12.5px; cursor: pointer; }
+.au-motion-toggle:hover:not([disabled]) { background: #ffffff14; }
+.au-motion-toggle:focus-visible { outline: 3px solid var(--ff-auth-gold); outline-offset: 3px; }
+.au-motion-toggle[disabled] { opacity: .85; cursor: default; }
+@media (max-width: 800px) {
+  .au-wrap { grid-template-columns: minmax(0, 1fr); gap: 15px; align-content: center; padding: max(18px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); max-width: 470px; }
+  .au-hero { display: none; }
+  .au-tagline { display: block; }
+  .ff-auth-motion__ribbon--blue { width: 135vw; left: -70%; top: -9%; opacity: .8; }
+  .ff-auth-motion__ribbon--green { width: 150vw; right: -70%; bottom: -9%; opacity: .85; }
+  .ff-auth-motion__ribbon--gold { width: 110vw; right: -60%; bottom: -8%; opacity: .9; }
+}
+@media (max-height: 560px) and (min-width: 801px) { .au-wrap { padding-block: 20px; } }
 
 /* ===== SYS-01 FF-007 (R3): package sales cards ===== */
 .plan-compare { display: grid; gap: 18px; }
