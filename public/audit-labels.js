@@ -42,5 +42,7 @@ export function actionLabel(code) {
 // Before/after values shown only for fields recorded for that purpose (business profile); anything else stays hidden.
 export const CHANGE_FIELDS = {
   name: "ชื่อกิจการ", timezone: "เขตเวลา", legal_name: "ชื่อสำหรับออกเอกสาร", branch_code: "สำนักงาน/สาขา", phone: "เบอร์โทรศัพท์", email: "อีเมล", printed_address: "ที่อยู่",
+  step_min: "ช่วงเวลาเริ่มงานที่ให้เลือก (นาที)", buffer_min: "เวลาเดินทางหลังงาน (นาที)", scheduled_enabled: "เปิดรับจองล่วงหน้า", urgent_enabled: "เปิดรับงานด่วน",
+  zone_filter: "จำกัดงานด่วนตามพื้นที่ให้บริการ", published_days_only: "รับจองเฉพาะวันที่ช่างลงตาราง",
   public_phone: "แสดงเบอร์โทรบนหน้าร้าน", public_email: "แสดงอีเมลบนหน้าร้าน", public_address: "แสดงที่อยู่บนหน้าร้าน", tax_id: "เลขประจำตัวผู้เสียภาษี",
 };

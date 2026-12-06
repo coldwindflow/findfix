@@ -8,6 +8,7 @@ const { signedContext } = require("./security-context");
 const { passwordHash, passwordMatches, rateLimit, newSession } = require("./auth");
 const sub = require("./subscription");
 const { context } = require("./auth");
+const geo = require("./geo");
 
 const DAYS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -103,7 +104,14 @@ function installStorefront(app, db, route, config) {
   const publicInfo = async (slug) => {
     if (!/^[a-z0-9][a-z0-9-]{2,49}$/.test(slug)) return null;
     const info = (await db.pool.query("SELECT public.storefront_public($1) AS v", [slug])).rows[0].v;
-    return info && storefrontAllowed(info) ? info : null;
+    if (!info || !storefrontAllowed(info)) return null;
+    // FF-02-R2-01: internal service-area ids (D1009 ...) become "เขตจอมทอง กรุงเทพมหานคร"; only active areas are in the list already.
+    const master = await geo.master(db.pool);
+    info.regions = (info.regions || []).map((code) => {
+      const d = /^D([0-9]{4})$/.test(code) ? master.byCode.get(code.slice(1)) : null;
+      return d && d.level === "district" ? `${d.prefix_th}${d.name_th} ${master.byCode.get(d.parent_code)?.name_th || ""}`.trim() : code;
+    });
+    return info;
   };
   const notFound = (res) => res.status(404).type("text/html; charset=utf-8").send("<!doctype html><html lang=\"th\"><meta charset=\"utf-8\"><title>ไม่พบหน้านี้</title><body><main><h1>ไม่พบหน้านี้</h1></main></body></html>");
   async function guarded(req, res, next, work) {

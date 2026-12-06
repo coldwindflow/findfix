@@ -2476,3 +2476,27 @@ body:has(.ff-auth-shell) { background: #041942; }
 .pub-item { display: grid; gap: 2px; }
 .pub-differs { margin: 0 0 6px 28px; padding: 8px 10px; border-radius: 10px; background: #fff8e6; border: 1px solid #f3dfae; }
 .pub-differs .hint { margin: 0 0 4px; color: #6b4e00; }
+
+/* ===== FINDFIX-UAT-02-FIX-R2 ===== */
+/* 2) help: the explanation opens INSIDE the form flow (full width, under its label): nothing leaves the screen, nothing is covered */
+.field-label, .switch-row .check, .settings-page legend { flex-wrap: wrap; }
+.help-pop { max-width: calc(100vw - 32px); box-sizing: border-box; }
+.field-label { display: flex; }
+.help { display: contents; }
+.help-pop { position: static; flex: 0 0 100%; width: 100%; margin: 6px 0 2px; }
+/* 4) tabs: a fade and an arrow on the side where more tabs are hidden */
+.tabs { position: relative; }
+.tabs.tabs-more-right::after, .tabs.tabs-more-left::before { position: absolute; top: 0; height: 48px; width: 46px; display: flex; align-items: center; pointer-events: none; z-index: 2; color: var(--blue); font-size: 26px; font-weight: 700; line-height: 1; }
+.tabs.tabs-more-right::after { content: "›"; right: 0; justify-content: flex-end; padding-right: 8px; background: linear-gradient(to left, var(--bg) 40%, transparent); }
+.tabs.tabs-more-left::before { content: "‹"; left: 0; padding-left: 8px; background: linear-gradient(to right, var(--bg) 40%, transparent); }
+/* 5) field errors (same look as the sign-in screen) */
+.field-err { margin: 6px 0 0; color: var(--danger); font-size: 13.5px; display: flex; gap: 6px; align-items: flex-start; font-weight: 500; }
+.field-err::before { content: "!"; flex: 0 0 16px; height: 16px; border-radius: 50%; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; margin-top: 2px; }
+.settings-page [aria-invalid=true] { border-color: var(--danger); background: #fffafa; }
+/* 7) saving */
+.settings-page .btn[aria-busy=true] { opacity: .75; cursor: progress; }
+.save-ok { display: inline-block; margin-left: 12px; color: #0f6b30; font-weight: 600; font-size: 14px; vertical-align: middle; }
+.is-saving { cursor: progress; }
+/* the touch area of "?" anchors to the button itself (the wrapper has no box on phones, see display: contents above) */
+.help-btn { position: relative; }
+.settings-page .form-grid { align-items: start; } /* an open explanation in one column must not stretch its neighbour */

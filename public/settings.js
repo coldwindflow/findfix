@@ -14,6 +14,34 @@ const SECTIONS = [
 const labelWithHelp = (text, tip) => el("span", { class: "field-label" }, text, tip ? help(tip, `คำอธิบาย: ${text}`) : null);
 const fieldH = (label, name, opts, tip) => { const f = field(label, name, opts); f.firstChild.replaceWith(labelWithHelp(label, tip)); return f; };
 const errorBox = () => el("p", { class: "error", role: "alert" });
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// FF-02-R2-05: field-level errors, the pattern of the sign-in screen: the Thai message under the field, aria-invalid, the first invalid
+// field focused, the message disappears when the person edits the field. The backend rules are unchanged; its codes map to a field.
+let errSeq = 0;
+function fieldErrors(root) {
+  const hostOf = (input) => input.closest(".area-picker, .tz-picker, label.field, .field") || input.parentElement;
+  const clearOne = (input) => { hostOf(input).querySelectorAll(":scope > .field-err").forEach((n) => n.remove()); input.removeAttribute("aria-invalid"); };
+  const clear = () => { root.querySelectorAll(".field-err").forEach((n) => n.remove()); root.querySelectorAll("[aria-invalid]").forEach((i) => i.removeAttribute("aria-invalid")); };
+  const show = (name, message) => {
+    const input = root.elements?.[name] || root.querySelector(`[name="${name}"]`);
+    if (!input) return null;
+    const id = `fe-${++errSeq}`;
+    hostOf(input).append(el("p", { class: "field-err", id, role: "alert" }, message));
+    input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", id);
+    return input;
+  };
+  const apply = (list) => { clear(); let first = null; for (const [name, message] of list) { const i = show(name, message); if (i && !first) first = i; } first?.focus(); return Boolean(first); };
+  for (const type of ["input", "change"]) root.addEventListener(type, (e) => { if (e.target.matches?.("[aria-invalid]")) clearOne(e.target); });
+  return { apply, clear };
+}
+const SERVER_FIELD = { INVALID_TAX_ID: "tax_id", INVALID_EMAIL: "email", INVALID_BRANCH_CODE: "branch_code", INVALID_AREA: "province_code", INVALID_POSTCODE: "province_code", INVALID_TIMEZONE: "timezone", TIMEZONE_LOCKED_WITH_JOBS: "timezone" };
+// FF-02-R2-07: next to the button, a short confirmation that stays readable (the toast alone can be missed or sit behind the bottom bar).
+function savedNote(btn, message) {
+  btn.parentElement?.querySelectorAll(".save-ok").forEach((n) => n.remove());
+  const n = el("span", { class: "save-ok", role: "status" }, `✓ ${message}`);
+  btn.after(n);
+  setTimeout(() => n.remove(), 6000);
+}
 const busy = async (btn, work) => {
   if (btn.disabled) return;
   const label = btn.textContent;
@@ -93,14 +121,21 @@ async function profileSection(ctx) {
     addr.node,
     el("div", { class: "form-grid" }, field("เบอร์โทรศัพท์", "phone", { value: p.phone, required: false, type: "tel", maxlength: 50 }), field("อีเมล", "email", { value: p.email, required: false, type: "email", maxlength: 200 })),
     pub, tz.node, err, save);
+  const fe = fieldErrors(form);
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    err.textContent = "";
+    err.textContent = ""; fe.clear();
     if (addr.state() !== "ready") { err.textContent = "ยังบันทึกไม่ได้ เพราะรายชื่อพื้นที่ยังโหลดไม่เสร็จ (ที่อยู่เดิมยังอยู่ครบ)"; return; }
     const v = Object.fromEntries(new FormData(form));
-    if (!v.name.trim()) { err.textContent = "กรุณากรอกชื่อกิจการ"; form.elements.name.focus(); return; }
     const branch = v.office === "branch" ? String(v.branch_code || "").trim() : "00000";
-    if (v.office === "branch" && (!/^[0-9]{5}$/.test(branch) || branch === "00000")) { err.textContent = "กรุณาใส่เลขที่สาขา 5 หลัก เช่น 00001"; form.elements.branch_code.focus(); return; }
+    const problems = [];
+    if (!v.name.trim()) problems.push(["name", "กรุณากรอกชื่อกิจการ"]);
+    if (v.office === "branch" && (!/^[0-9]{5}$/.test(branch) || branch === "00000")) problems.push(["branch_code", "เลขที่สาขาต้องเป็นตัวเลข 5 หลัก เช่น 00001"]);
+    const tax = String(v.tax_id || "").replace(/[\s-]/g, "");
+    if (tax && !/^[0-9]{13}$/.test(tax)) problems.push(["tax_id", "เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก"]);
+    if (String(v.phone || "").trim() && String(v.phone).replace(/\D/g, "").length < 6) problems.push(["phone", "เบอร์โทรศัพท์ต้องมีตัวเลขอย่างน้อย 6 หลัก"]);
+    if (String(v.email || "").trim() && !EMAIL.test(String(v.email).trim())) problems.push(["email", "รูปแบบอีเมลไม่ถูกต้อง เช่น name@example.test"]);
+    if (problems.length) { fe.apply(problems); return; }
     busy(save, async () => {
       try {
         const saved = await api("/business-profile", { method: "PUT", body: {
@@ -112,7 +147,7 @@ async function profileSection(ctx) {
         // Re-render from the saved record (new version, public values and notes as stored).
         await ctx.navigate("settings");
         toast("บันทึกข้อมูลกิจการแล้ว");
-      } catch (e2) { err.textContent = e2.message; }
+      } catch (e2) { if (!(SERVER_FIELD[e2.code] && fe.apply([[SERVER_FIELD[e2.code], e2.message]]))) err.textContent = e2.message; }
     });
   });
   return card("ข้อมูลกิจการ", form);
@@ -126,10 +161,15 @@ async function areasSection(ctx) {
   let rows = areas;
   const root = el("div", { class: "stack" });
   const err = errorBox();
+  let saving = false;
   const saveAll = async (next) => {
+    if (saving) return;
+    saving = true; root.classList.add("is-saving");
+    root.querySelectorAll("button, input[type=checkbox], select").forEach((x) => { x.dataset.wasDisabled = x.disabled ? "1" : ""; x.disabled = true; });
     err.textContent = "";
     try { rows = await api("/service-areas", { method: "PUT", body: { areas: next.filter((r) => r.area_code).map((r) => ({ area_code: r.area_code, active: r.active })) } }); draw(); toast("บันทึกพื้นที่ให้บริการแล้ว"); }
     catch (e) { err.textContent = e.message; }
+    finally { saving = false; root.classList.remove("is-saving"); root.querySelectorAll("[data-was-disabled]").forEach((x) => { x.disabled = x.dataset.wasDisabled === "1"; delete x.dataset.wasDisabled; }); }
   };
   const add = (code) => { if (rows.some((r) => r.area_code === code && r.active)) return toast("มีพื้นที่นี้แล้ว"); saveAll([...rows.filter((r) => r.area_code !== code), { area_code: code, active: true }]); };
   const suggestBox = el("div", { class: "stack" });
@@ -142,7 +182,8 @@ async function areasSection(ctx) {
       button("เพิ่มพื้นที่นี้", () => add(s.code), "small")))] : []));
   };
   const manual = addressPicker({}, { subdistrict: false, labels: { district: "เขต / อำเภอที่รับงาน" } });
-  const addBtn = button("เพิ่มพื้นที่", () => { const v = manual.value(); if (!v.district_code) { err.textContent = "กรุณาเลือกจังหวัดและเขต/อำเภอ"; return; } add(v.district_code); }, "primary");
+  const manualErr = fieldErrors(manual.node);
+  const addBtn = button("เพิ่มพื้นที่", () => { const v = manual.value(); manualErr.clear(); if (!v.province_code) return void manualErr.apply([["province_code", "กรุณาเลือกจังหวัด"]]); if (!v.district_code) return void manualErr.apply([["district_code", "กรุณาเลือกเขต / อำเภอ"]]); add(v.district_code); }, "primary");
   const list = el("div", { class: "stack" });
   const market = el("div");
   function draw() {
@@ -212,12 +253,13 @@ async function bookingSection(ctx) {
       el("label", { class: "field" }, labelWithHelp("เวลาเดินทางหลังงาน (นาที)", "เวลาที่ระบบเผื่อไว้หลังจบงาน ก่อนให้ช่างคนเดิมรับงานถัดไป เช่น เก็บของและเดินทาง ใช้กับงานที่จองใหม่ งานที่จองไว้แล้วใช้ค่าเดิม"),
         el("input", { name: "buffer_min", type: "number", min: 0, max: 240, value: s.buffer_min, inputmode: "numeric" }))),
     err1, save1);
+  const fe1 = fieldErrors(queue);
   queue.addEventListener("submit", (e) => {
-    e.preventDefault(); err1.textContent = "";
-    const buffer = Number(queue.elements.buffer_min.value);
-    if (!Number.isInteger(buffer) || buffer < 0 || buffer > 240) { err1.textContent = "เวลาเดินทางต้องเป็น 0–240 นาที"; return; }
+    e.preventDefault(); err1.textContent = ""; fe1.clear();
+    const raw = String(queue.elements.buffer_min.value).trim(), buffer = Number(raw);
+    if (!raw || !Number.isInteger(buffer) || buffer < 0 || buffer > 240) { fe1.apply([["buffer_min", "เวลาเดินทางต้องเป็นตัวเลขจำนวนเต็ม 0–240 นาที"]]); return; }
     busy(save1, async () => {
-      try { const r = await api("/settings", { method: "PATCH", body: { name: s.name, timezone: s.timezone, buffer_min: buffer, step_min: Number(queue.elements.step_min.value), version: s.version } }); s.version = r.version; toast("บันทึกการจัดคิวแล้ว"); }
+      try { const r = await api("/settings", { method: "PATCH", body: { name: s.name, timezone: s.timezone, buffer_min: buffer, step_min: Number(queue.elements.step_min.value), version: s.version } }); s.version = r.version; toast("บันทึกการจัดคิวแล้ว"); savedNote(save1, "บันทึกการจัดคิวแล้ว"); }
       catch (e2) { err1.textContent = e2.message; }
     });
   });
@@ -230,7 +272,7 @@ async function bookingSection(ctx) {
   controls.addEventListener("submit", (e) => {
     e.preventDefault(); err2.textContent = "";
     busy(save2, async () => {
-      try { await api("/booking-controls", { method: "PATCH", body: Object.fromEntries(SWITCHES.map(([k]) => [k, controls.elements[k].checked])) }); toast("บันทึกการเปิดรับจองแล้ว"); }
+      try { await api("/booking-controls", { method: "PATCH", body: Object.fromEntries(SWITCHES.map(([k]) => [k, controls.elements[k].checked])) }); toast("บันทึกการเปิดรับจองแล้ว"); savedNote(save2, "บันทึกการเปิดรับจองแล้ว"); }
       catch (e2) { err2.textContent = e2.message; }
     });
   });
@@ -252,10 +294,14 @@ async function branchesSection(ctx) {
     fieldH("ชื่อสาขา (จำเป็น)", "name", { maxlength: 200 }, "ใช้แยกทีมช่าง บริการ และงานของแต่ละสาขา"),
     fieldH("ที่อยู่สาขา (จำเป็น)", "address", { maxlength: 1000 }, "แสดงในรายการสาขา และช่วยแนะนำพื้นที่ให้บริการ ข้อมูลบนเอกสาร (สำนักงานใหญ่/สาขา) ใช้จากข้อมูลกิจการ"),
     err, save);
+  const feb = fieldErrors(form);
   form.addEventListener("submit", (e) => {
-    e.preventDefault(); err.textContent = "";
+    e.preventDefault(); err.textContent = ""; feb.clear();
     const v = Object.fromEntries(new FormData(form));
-    if (!v.name.trim() || !v.address.trim()) { err.textContent = "กรุณากรอกชื่อและที่อยู่สาขา"; return; }
+    const missing = [];
+    if (!String(v.name || "").trim()) missing.push(["name", "กรุณากรอกชื่อสาขา"]);
+    if (!String(v.address || "").trim()) missing.push(["address", "กรุณากรอกที่อยู่สาขา"]);
+    if (missing.length) { feb.apply(missing); return; }
     busy(save, async () => { try { await post("/branches", { name: v.name.trim(), address: v.address.trim() }); toast("เพิ่มสาขาแล้ว"); ctx.navigate("settings"); } catch (e2) { err.textContent = e2.message; } });
   });
   return el("div", { class: "stack" },

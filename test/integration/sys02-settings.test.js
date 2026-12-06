@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { Client } = require("pg");
 const { harness } = require("./helpers");
+const { config } = require("../../server/config");
 
 const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 test("SYS-02 business settings", async (t) => {
@@ -77,6 +78,34 @@ test("SYS-02 business settings", async (t) => {
       assert.deepEqual([b.contact_phone, b.contact_email, b.address.length > 0], ["", p.email, true]);
       const f = (await admin.query("SELECT phone FROM finance_settings WHERE tenant_id=$1", [owner.tenant_id])).rows[0];
       assert.equal(f.phone, p.phone, "the internal phone is kept for documents");
+    });
+
+    await t.test("R2-01 storefront shows Thai area names (not internal ids); closed areas hidden; legacy zones keep their own name", async () => {
+      const shop = await h.register("s2sf");
+      await ok("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false }, shop, 200);
+      await ok("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, headline: "ทดสอบ", description: "ทดสอบ" }, shop, 200);
+      await ok("PUT", "/api/service-areas", { areas: [{ area_code: "1009", active: true }, { area_code: "1206", active: true }, { area_code: "5002", active: true }, { area_code: "1103", active: false }] }, shop, 200);
+      await ok("POST", "/api/service-regions", { code: "EAST-LEGACY", priority: 90, south: 13.6, north: 13.9, west: 100.6, east: 100.9, active: true }, shop, 201);
+      const page = await (await fetch(config().origin + "/s/" + shop.slug)).text();
+      const areas = (page.match(/<h2>พื้นที่ให้บริการ<\/h2><p>([^<]*)<\/p>/) || [])[1] || "";
+      assert.ok(areas.includes("เขตพระโขนง กรุงเทพมหานคร") && areas.includes("อำเภอปากเกร็ด นนทบุรี") && areas.includes("อำเภอจอมทอง เชียงใหม่"), areas);
+      assert.ok(areas.includes("EAST-LEGACY"), "a coordinate zone keeps the name its owner gave it");
+      assert.ok(!/D[0-9]{4}/.test(areas) && !areas.includes("บางพลี"), "no internal ids; the closed area is not listed: " + areas);
+    });
+
+    await t.test("R2-06 audit keeps before/after of the queue settings and the booking switches that really changed", async () => {
+      const biz = await h.register("s2au");
+      const st = await ok("GET", "/api/settings", undefined, biz, 200);
+      await ok("PATCH", "/api/settings", { name: st.name, timezone: st.timezone, buffer_min: 45, step_min: 60, version: st.version }, biz, 200);
+      await ok("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false, zone_filter: true }, biz, 200);
+      await ok("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false, zone_filter: true }, biz, 200); // no change at all
+      const rows = await ok("GET", "/api/audit", undefined, biz, 200);
+      const q = rows.find((r) => r.action === "tenant.updated"), c1 = rows.filter((r) => r.action === "booking.controls_updated");
+      assert.deepEqual(q.detail.changes, { step_min: [30, 60], buffer_min: [30, 45] }, "only what changed, old then new");
+      assert.deepEqual(c1[1].detail.changes, { scheduled_enabled: [false, true], zone_filter: [false, true] }, "switches that changed (urgent stayed off, published_days_only untouched)");
+      assert.deepEqual(c1[0].detail.changes, {}, "a save without a change records no values");
+      // entries written before this release have no before/after and none is invented
+      assert.equal((await admin.query("SELECT count(*)::int n FROM audit_log WHERE tenant_id=$1 AND action IN ('tenant.updated','booking.controls_updated') AND detail ? 'changes'", [biz.tenant_id])).rows[0].n, 3);
     });
 
     await t.test("HQ privacy: a legacy business whose PUBLIC contact differs from its INTERNAL data keeps the public data until the owner replaces it", async () => {

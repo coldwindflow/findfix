@@ -62,7 +62,17 @@ export function tabs(items, initial = items[0].id, onChange) {
         show(next.id); bar.querySelector(`[data-id="${next.id}"]`).focus();
       } }, i.label, i.badge !== undefined ? el("span", { class: "chip-count" }, String(i.badge)) : null));
   show(initial);
-  return { node: el("div", { class: "tabs" }, bar, panel), show, invalidate: () => built.clear() };
+  const node = el("div", { class: "tabs" }, bar, panel);
+  // FF-02-R2-04: when the tab bar is wider than the screen, a fade and an arrow show on the side where more tabs are hidden.
+  const sync = () => {
+    const room = bar.scrollWidth - bar.clientWidth;
+    node.classList.toggle("tabs-more-right", room > 2 && bar.scrollLeft < room - 2);
+    node.classList.toggle("tabs-more-left", room > 2 && bar.scrollLeft > 2);
+  };
+  bar.addEventListener("scroll", sync, { passive: true });
+  if (typeof ResizeObserver === "function") new ResizeObserver(sync).observe(bar);
+  requestAnimationFrame(sync);
+  return { node, show, invalidate: () => built.clear() };
 }
 
 // Master-detail: a searchable list on the left, details on the right; on phones the list and the detail replace each other.

@@ -139,6 +139,7 @@ function installBusiness(route) {
       for (const key of ["zone_filter", "published_days_only"])
         if (key in req.body && typeof req.body[key] !== "boolean")
           fail(400, "INVALID_BOOKING_CONTROLS");
+      const prior = (await db.query("SELECT scheduled_enabled,urgent_enabled,zone_filter,published_days_only FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0];
       const r = await db.query(
         "UPDATE tenants SET scheduled_enabled=$2,urgent_enabled=$3,zone_filter=COALESCE($4,zone_filter),published_days_only=COALESCE($5,published_days_only),version=version+1 WHERE id=$1 RETURNING scheduled_enabled,urgent_enabled,zone_filter,published_days_only",
         [
@@ -149,12 +150,15 @@ function installBusiness(route) {
           req.body.published_days_only,
         ],
       );
+      // FF-02-R2-06: before/after of the switches that really changed (older entries have none; nothing is back-filled).
+      const changes = {};
+      for (const k of ["scheduled_enabled", "urgent_enabled", "zone_filter", "published_days_only"]) if (r.rows[0][k] !== prior[k]) changes[k] = [prior[k], r.rows[0][k]];
       await audit(
         db,
         ctx,
         "booking.controls_updated",
         ctx.tenant_id,
-        r.rows[0],
+        { ...r.rows[0], changes },
       );
       return r.rows[0];
     },
@@ -179,6 +183,7 @@ function installBusiness(route) {
       ).rowCount
     )
       fail(409, "TIMEZONE_LOCKED_WITH_JOBS");
+    const prior = (await db.query("SELECT name,timezone,buffer_min,step_min FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0];
     const r = await db.query(
       "UPDATE tenants SET name=$2,timezone=$3,buffer_min=$4,step_min=$5,version=version+1 WHERE id=$1 AND version=$6 RETURNING id,version",
       [
@@ -191,7 +196,10 @@ function installBusiness(route) {
       ],
     );
     if (!r.rowCount) fail(409, "VERSION_CONFLICT");
-    await audit(db, ctx, "tenant.updated", ctx.tenant_id);
+    // FF-02-R2-06: before/after of the queue settings that really changed (start-time interval, travel time after a job, name, time zone).
+    const next = { name: text(b.name), timezone, buffer_min: integer(b.buffer_min, 0, 240), step_min: b.step_min }, changes = {};
+    for (const k of Object.keys(next)) if (prior[k] !== next[k]) changes[k] = [prior[k], next[k]];
+    await audit(db, ctx, "tenant.updated", ctx.tenant_id, { changes });
     return r.rows[0];
   });
   route(

@@ -367,6 +367,7 @@ export const kpiTile = (iconText, tone, label, value, note, onclick) =>
     note ? el("span", { class: "kpi-note" }, note) : null);
 // SYS-02: contextual help. A small "?" button next to a label opens a short explanation (click or keyboard; Esc or a second press
 // closes it). Text only; one popover open at a time.
+let helpOutsideClose = false;
 export function help(text, label = "คำอธิบาย") {
   const id = `help-${Math.random().toString(36).slice(2, 9)}`;
   const tip = el("span", { id, class: "help-pop", role: "note", hidden: true }, text);
@@ -379,5 +380,10 @@ export function help(text, label = "คำอธิบาย") {
     tip.hidden = !open; btn.setAttribute("aria-expanded", String(open));
   });
   btn.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  if (!helpOutsideClose) {
+    // One listener for the whole app: a tap anywhere else closes the open explanation (on phones it opens inside the form flow, see .help-pop).
+    helpOutsideClose = true;
+    document.addEventListener("click", (e) => { if (e.target.closest?.(".help")) return; document.querySelectorAll(".help-pop:not([hidden])").forEach((p) => { p.hidden = true; p.previousElementSibling?.setAttribute("aria-expanded", "false"); }); });
+  }
   return el("span", { class: "help" }, btn, tip);
 }

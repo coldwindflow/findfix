@@ -58,6 +58,7 @@ jobs:
       - run: node scripts/browser-sys01-test.js
       - run: node scripts/browser-sys02-test.js
       - run: node scripts/browser-auth-motion-test.js
+      - run: node scripts/browser-sys02-r2-test.js
       - name: Backup and restore verification
         run: node scripts/backup.js --keep=2
       - name: Local load and concurrency invariants
