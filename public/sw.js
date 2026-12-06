@@ -3,7 +3,8 @@ const PREFIX = "findfix-shell-";
 const BUILD = "__FINDFIX_ASSET_PREFIX__";
 const CACHE = PREFIX + BUILD.split("/").pop();
 const SHELL = ["/index.html", "/styles.css", "/assets/findfix-logo.jpeg"].map(url => BUILD + url);
-const STATIC = /^\/(?:[\w.-]+\.(?:js|css|webmanifest)|assets\/[\w.-]+\.(?:jpeg|jpg|png|webp|svg)|geo\/[\w.-]+\.(?:js|json))$/;
+// Address pickers handle a failed geographical master explicitly; keep those reads on the normal request path.
+const STATIC = /^\/(?:[\w.-]+\.(?:js|css|webmanifest)|assets\/[\w.-]+\.(?:jpeg|jpg|png|webp|svg))$/;
 let generation = 0;
 let pending = Promise.resolve();
 function mutate(work) {

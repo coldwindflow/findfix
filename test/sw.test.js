@@ -34,7 +34,7 @@ test("install caches only the shell; update removes older cache versions", async
 test("private and dynamic requests are never intercepted or cached", async () => {
   const sw = load();
   let handled = 0;
-  for (const r of [req("https://app.test/build/fixture/styles.css?reference=fixture"), { ...req("https://app.test/build/fixture/app.js"), headers: new Headers({ Authorization: "fixture" }) }, req("https://app.test/build/previous/app.js"), req("https://app.test/build/fixture/platform.html"), req("https://app.test/api/jobs"), req("https://app.test/api/customers/123"), req("https://app.test/api/public/tracking"), req("https://other.test/app.js"), req("https://app.test/build/fixture/app.js", "POST"), req("https://app.test/some/deep/path"), req("https://app.test/track.html#t=SECRETTOKEN".replace("#t=SECRETTOKEN", "") + "/x")]) {
+  for (const r of [req("https://app.test/build/fixture/styles.css?reference=fixture"), { ...req("https://app.test/build/fixture/app.js"), headers: new Headers({ Authorization: "fixture" }) }, req("https://app.test/build/previous/app.js"), req("https://app.test/build/fixture/platform.html"), req("https://app.test/build/fixture/geo/th-areas.json"), req("https://app.test/api/jobs"), req("https://app.test/api/customers/123"), req("https://app.test/api/public/tracking"), req("https://other.test/app.js"), req("https://app.test/build/fixture/app.js", "POST"), req("https://app.test/some/deep/path"), req("https://app.test/track.html#t=SECRETTOKEN".replace("#t=SECRETTOKEN", "") + "/x")]) {
     const e = sw.event({ request: r }); delete sw.event.last; sw.listeners.fetch(e);
     if (sw.event.last) handled++;
   }
