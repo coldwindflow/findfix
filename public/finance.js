@@ -201,7 +201,9 @@ export async function financeView(ctx) {
   const role = ctx.session.role, canManage = finance.includes(role);
   const root = el("div", { class: "stack" }), panel = el("div", { class: "stack" });
   const refresh = () => draw();
-  const tabs = [["documents", "เอกสาร"], ["receivables", "ลูกหนี้ค้างชำระ"], ["profit", "ต้นทุนและกำไร"], ["compensation", "ค่าตอบแทนช่าง"], ["settings", "ตั้งค่าเอกสาร"]].filter(([k]) => canManage || k === "documents" || k === "receivables");
+  // WP02: the paid part of this page is marked before a click (plan rights from the backend); the tab itself shows what Free keeps.
+  const profitLocked = ctx.plan?.partial?.finance?.includes("profitability");
+  const tabs = [["documents", "เอกสาร"], ["receivables", "ลูกหนี้ค้างชำระ"], ["profit", profitLocked ? "ต้นทุนและกำไร 🔒" : "ต้นทุนและกำไร"], ["compensation", "ค่าตอบแทนช่าง"], ["settings", "ตั้งค่าเอกสาร"]].filter(([k]) => canManage || k === "documents" || k === "receivables");
   // A link from the Command Center can open a tab directly (e.g. "บันทึกต้นทุน" -> profit).
   let tab = tabs.some(([k]) => k === ctx.section) ? ctx.section : "documents";
   // FindFix Pay overview: real figures only (30-day summary and receivables from the finance API); hidden if the role cannot read them. Nothing here moves money.

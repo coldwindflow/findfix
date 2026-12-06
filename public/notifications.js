@@ -130,9 +130,16 @@ export async function notifications(ctx) {
   root.append(el("h1", {}, "การแจ้งเตือน"), card("กล่องข้อความของฉัน", inbox(mine, refresh)));
   if (role === "customer") root.append(await preferencesCard().catch((e) => { if (e.code !== "CUSTOMER_PROFILE_REQUIRED") throw e; return card("การตั้งค่าการรับข้อความ", el("p", { class: "hint" }, "บันทึกข้อมูลติดต่อก่อน แล้วจึงตั้งค่าช่องทางรับข้อความได้")); }));
   if (staff) {
-    const [channels, queue] = await Promise.all([api("/notification-channels"), api("/notifications?scope=tenant")]);
+    // WP02 mixed page: the inbox and the send queue are always available; channel and message settings are a plan feature
+    // (notification_settings). Without it only that part shows a lock, the rest of the page still works.
+    const planLocked = (e) => { if (e.code === "PLAN_FEATURE_REQUIRED") return null; throw e; };
+    const [channels, queue] = await Promise.all([api("/notification-channels").catch(planLocked), api("/notifications?scope=tenant")]);
     root.append(queueCard(queue));
-    if (admin) root.append(channelsCard(channels, refresh), templatesCard(await api("/notification-templates"), refresh));
+    if (channels === null) root.append(card("ช่องทางและข้อความแจ้งเตือน", el("div", { class: "cc-lock", "data-locked": "notification_settings" },
+      el("span", { class: "lock-icon", "aria-hidden": true }, "🔒"),
+      el("div", {}, el("strong", {}, "ตั้งค่าช่องทางและข้อความแจ้งเตือนของกิจการ"), el("p", { class: "hint" }, "แพ็กเกจปัจจุบันไม่รวมส่วนนี้ การแจ้งเตือนในระบบยังทำงานตามปกติ")),
+      admin ? button("ดูแพ็กเกจ", () => ctx.navigate("subscription"), "small") : null)));
+    else if (admin) root.append(channelsCard(channels, refresh), templatesCard(await api("/notification-templates"), refresh));
   }
   return root;
 }

@@ -109,6 +109,13 @@ async function buildFixtures({ admin, h }) {
   await call("POST", "/api/credit-notes", { invoice_id: i2.id, reason: "ส่วนลดหลังงาน (ทดสอบ)", lines: [{ description: "ส่วนลดหลังงาน", qty: 1, unit_satang: 5000 }] }, accountant);
   // work for today: one unassigned job waiting for a technician
   await job(ops2, o, localDay(0), null, false).catch(() => null);
-  return { tag, password: PW, fresh, partial, freebiz: free.o, ops: { ...o, accountant, dispatcher, technician: ops2.tech } };
+  // one account, two businesses: A stays Free, B gets the Business plan (business-switch checks); the session is in B
+  const sw = await register("switch", "ร้านสลับ A");
+  const b = await h.request("POST", "/api/session/businesses", { tenant_name: "ร้านสลับ B", password: PW }, sw, { "Idempotency-Key": crypto.randomUUID() });
+  if (b.status >= 300) throw new Error("second business " + JSON.stringify(b.data));
+  const bId = (await admin.query("SELECT t.id FROM tenants t JOIN memberships m ON m.tenant_id=t.id JOIN users u ON u.id=m.user_id WHERE u.email=$1 AND t.name='ร้านสลับ B'", [sw.email])).rows[0].id;
+  await call("POST", `/api/platform/tenants/${bId}/subscription`, { action: "change_plan", plan_code: "business", reason: "synthetic authorized grant (FINDFIX-SYS02-PRODUCT-EXPERIENCE-001 fixtures)" }, ops[1]);
+  const switcher = { email: sw.email, password: PW, cookie: b.cookie, csrf: b.data.csrf_token, freeName: "ร้านสลับ A", paidName: "ร้านสลับ B" };
+  return { tag, password: PW, fresh, partial, freebiz: free.o, switcher, platform: ops[1], ops: { ...o, accountant, dispatcher, technician: ops2.tech } };
 }
 module.exports = { buildFixtures, PW };

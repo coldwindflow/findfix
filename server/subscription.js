@@ -27,6 +27,27 @@ const FEATURE_ROUTES = [
   [/^\/api\/(skills|certifications|teams|team-insights|membership-events)(\/|$)/, "workforce_skills"],
   [/^\/api\/(agreements|agreement-templates|agreement-schedules|sla-policies|sla|corporate-customers|representatives|corporate-reports|corporate-requests|rep)(\/|$)/, "b2b_contracts"],
 ];
+// FINDFIX-SYS02-PRODUCT-EXPERIENCE-001 WP02: which business-app page needs which plan feature, stated once here and served to the browser
+// (GET /api/entitlements -> pages) so the menu can show a lock before a click. "api" is the request the page cannot load without the feature;
+// test/sys02-px-pages.test.js checks that FEATURE_ROUTES resolves it to the same feature. "parts" are paid sections of a page that stays open.
+// Pages not listed need no plan feature (their APIs are not feature-gated).
+const PAGE_FEATURES = {
+  finance: { feature: "finance", api: "/api/invoices", parts: { profit: "profitability" } },
+  service: { feature: "warranty", api: "/api/warranties" },
+  storefront: { feature: "storefront", api: "/api/storefront/settings" },
+  claims: { feature: "claims", api: "/api/claims" },
+  network: { feature: "provider_network", api: "/api/network" },
+  inventory: { feature: "inventory", api: "/api/inventory" },
+  analytics: { feature: "analytics", api: "/api/analytics" },
+  insights: { feature: "analytics", api: "/api/analytics" },
+  growth: { feature: "growth", api: "/api/growth" },
+  branches: { feature: "multi_branch", api: "/api/workforce" },
+  workforce: { feature: "workforce_skills", api: "/api/skills" },
+  b2b: { feature: "b2b_contracts", api: "/api/agreements" },
+  corporate: { feature: "b2b_contracts", api: "/api/corporate-requests" },
+  notifications: { feature: null, parts: { channels: "notification_settings" } },
+};
+const featureOfPath = (p) => FEATURE_ROUTES.find(([re]) => re.test(p))?.[1] ?? null;
 // Always reachable so a tenant can see and settle its own subscription, log out and export its data, whatever its state.
 const ALWAYS = [/^\/api\/(logout|session|subscription|entitlements)(\/|$)/, /^\/api\/export(\/|$)/];
 const MS_DAY = 86400000;
@@ -131,7 +152,7 @@ function installSubscription(route) {
   const staff = ["owner", "admin", "accountant", "dispatcher"];
   route("get", "/api/entitlements", [...staff, "technician", "customer"], async (db, req, ctx) => {
     const e = await entitlements(db, ctx);
-    return { managed: e.managed, state: e.state, features: e.features, writes: e.writes };
+    return { managed: e.managed, state: e.state, features: e.features, writes: e.writes, pages: PAGE_FEATURES };
   });
   route("get", "/api/subscription", staff, async (db, req, ctx) => {
     const e = await entitlements(db, ctx);
@@ -182,4 +203,4 @@ function installSubscription(route) {
     return { cancelled: true };
   });
 }
-module.exports = { jobQuota, featureOnPublic, featureOn, FEATURES, LIMITS, entitlements, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };
+module.exports = { PAGE_FEATURES, featureOfPath, FEATURE_ROUTES, jobQuota, featureOnPublic, featureOn, FEATURES, LIMITS, entitlements, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };

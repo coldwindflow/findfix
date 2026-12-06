@@ -15,7 +15,10 @@ const { go } = require("./lib/nav");
 const results = [];
 async function check(name, fn) {
   try { await fn(); results.push([name, true]); }
-  catch (e) { results.push([name, false, e.message.split("\n")[0]]); }
+  catch (e) {
+    const lines = e.message.split("\n");
+    results.push([name, false, [lines[0], ...lines.filter((l) => l.includes("waiting for"))].slice(0, 3).join(" / ")]);
+  }
 }
 const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -133,6 +136,151 @@ withTestDatabase(async () => {
         await shot("wp01-new");
         await ctx.close();
       }
+
+      // ---------------- WP02 plan-aware navigation ----------------
+      const navReady = (page) => page.locator("nav.nav[data-plan-access=ok]").first().waitFor({ timeout: 15000 });
+      const described = (loc) => loc.evaluate((b) => (b.getAttribute("aria-describedby") || "").split(" ").map((id) => document.getElementById(id)?.textContent || "").join(" "));
+      {
+        const { ctx, page, shot } = await open(f.freebiz);
+        await navReady(page);
+        if (width >= 1024) {
+          await check(`${width} WP02 Free owner: paid pages are locked before a click, with the plan name from the catalogue`, async () => {
+            const nav = page.locator(".sidebar nav.nav");
+            const inv = nav.locator("[data-nav=inventory]");
+            ok(await inv.getAttribute("data-locked") === "inventory", "inventory locked");
+            ok((await inv.locator(".nav-lock").innerText()).includes("Business"), "inventory needs Business");
+            ok((await nav.locator("[data-nav=branches] .nav-lock").innerText()).includes("Team"), "branches needs Team");
+            ok((await nav.locator("[data-nav=b2b] .nav-lock").innerText()).includes("ไม่มีในแพ็กเกจ"), "b2b is not in a self-service plan");
+            ok(await nav.getByRole("button", { name: "คลังและจัดซื้อ", exact: true }).count() === 1, "accessible name stays the page name");
+            ok((await described(inv)).includes("ต้องใช้แพ็กเกจ Business"), "lock is the description");
+            const upgrade = nav.locator(".nav-group", { has: page.locator(".nav-caption", { hasText: "เครื่องมือเพิ่มเติมและการอัปเกรด" }) });
+            ok(await upgrade.locator("[data-nav=inventory], [data-nav=analytics], [data-nav=growth]").count() === 3, "locked pages are grouped under F");
+            for (const k of ["storefront", "claims", "network", "finance", "service"]) ok(await nav.locator(`[data-nav=${k}]`).getAttribute("data-locked") === null, `${k} is in Free`);
+            for (const [cap, keys] of [["งานประจำวัน", ["dashboard"]], ["ลูกค้าและการขาย", ["catalog", "storefront"]], ["การเงิน", ["finance"]], ["ตั้งค่า", ["settings", "hours"]]])
+              for (const k of keys) ok(await nav.locator(".nav-group", { has: page.locator(".nav-caption", { hasText: cap }) }).locator(`[data-nav=${k}]`).count() === 1, `${k} in ${cap}`);
+          });
+          await page.locator(".sidebar").screenshot({ path: path.join(out, `wp02-menu-free-top-${width}.png`) });
+          await page.locator(".sidebar nav.nav").evaluate((n) => { n.scrollTop = n.scrollHeight; n.closest(".sidebar").scrollTop = 1e6; });
+          await page.locator(".sidebar").screenshot({ path: path.join(out, `wp02-menu-free-upgrade-${width}.png`) });
+        } else {
+          await check(`${width} WP02 Free owner (phone): locked pages sit behind one collapsed row with the plan name`, async () => {
+            await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "เพิ่มเติม", exact: true }).click();
+            const sheet = page.getByRole("dialog");
+            const locked = sheet.locator("details.more-locked");
+            ok(await locked.count() === 1, "one collapsed upgrade row");
+            ok(!(await locked.evaluate((d) => d.open)), "collapsed by default");
+            ok(await sheet.locator("[data-more=inventory]").isVisible() === false, "locked items hidden until opened");
+            await locked.locator("summary").click();
+            ok((await sheet.locator("[data-more=inventory] .lock-plan").innerText()).includes("ต้องใช้แพ็กเกจ Business"), "plan shown");
+            await page.screenshot({ path: path.join(out, `wp02-menu-free-${width}.png`) });
+            await sheet.locator("[data-more=inventory]").click();
+          });
+        }
+        await check(`${width} WP02 a locked page explains the plan (enforced by the API, not only hidden)`, async () => {
+          if (width >= 1024) await page.locator(".sidebar [data-nav=inventory]").click();
+          await page.locator("[data-access-state=plan]").waitFor();
+          ok((await text(page, "[data-access-state=plan]")).includes("FindFix Business"), "names the plan");
+        });
+        await check(`${width} WP02 mixed page Finance: the profit tab is marked and shows income only`, async () => {
+          await go(page, "การเงินและเอกสาร");
+          const tab = page.getByRole("tab", { name: "ต้นทุนและกำไร 🔒" });
+          await tab.click();
+          await page.locator("[data-profit-locked]").waitFor();
+          ok(await page.locator("[data-gross]").count() === 0, "no gross profit block");
+        });
+        await check(`${width} WP02 mixed page Notifications: inbox works, only channel settings are locked`, async () => {
+          await go(page, "การแจ้งเตือน");
+          await page.locator("[data-locked=notification_settings]").waitFor();
+          ok(await page.getByText("กล่องข้อความของฉัน").count() === 1, "inbox still shown");
+        });
+        await shot("wp02-notifications-free");
+        await ctx.close();
+      }
+      {
+        const { ctx, page } = await open(f.ops);
+        await navReady(page);
+        await check(`${width} WP02 Business owner: Business features open, Team features locked`, async () => {
+          const nav = page.locator(width >= 1024 ? ".sidebar nav.nav" : "nav.nav");
+          if (width >= 1024) {
+            for (const k of ["inventory", "analytics", "growth", "insights"]) ok(await nav.locator(`[data-nav=${k}]`).getAttribute("data-locked") === null, `${k} open`);
+            ok((await nav.locator("[data-nav=branches] .nav-lock").innerText()).includes("Team"), "branches needs Team");
+          } else {
+            await nav.getByRole("button", { name: "เพิ่มเติม", exact: true }).click();
+            const sheet = page.getByRole("dialog");
+            ok(await sheet.locator("[data-more=inventory]:not(.locked)").count() === 1, "inventory open");
+            await sheet.locator("details.more-locked summary").click();
+            ok((await sheet.locator("[data-more=workforce] .lock-plan").innerText()).includes("Team"), "workforce needs Team");
+          }
+        });
+        await ctx.close();
+      }
+      for (const [who, role] of [[f.ops.dispatcher, "dispatcher"], [f.ops.accountant, "accountant"]]) {
+        const { ctx, page } = await open(who);
+        await navReady(page);
+        await check(`${width} WP02 ${role}: no upsell (locked pages are not offered to a role that cannot buy)`, async () => {
+          ok(await page.locator("nav.nav [data-locked]").count() === 0, "no locked items in the menu");
+          if (role === "dispatcher") ok(await page.locator("nav.nav [data-nav=branches], nav.nav [data-nav=workforce]").count() === 0, "Team pages not listed");
+          if (role === "accountant") ok(await page.locator("nav.nav [data-nav=inventory]").count() === 1, "paid page included in the plan stays");
+        });
+        await ctx.close();
+      }
+      {
+        // A UI switch ends the session it came from, so each width signs in again (API) and lands in business B (Business plan).
+        await admin.query("DELETE FROM auth_limits");
+        const pick = await h.request("POST", "/api/login", { email: f.switcher.email, password: f.switcher.password });
+        const slugB = pick.data.tenants.find((t) => t.name === f.switcher.paidName).slug;
+        const inB = await h.request("POST", "/api/login", { email: f.switcher.email, password: f.switcher.password, slug: slugB });
+        const { ctx, page } = await open({ cookie: inB.cookie });
+        await navReady(page);
+        await check(`${width} WP02 business switch re-reads plan rights (Business -> Free)`, async () => {
+          const sidebar = width >= 1024;
+          if (sidebar) ok(await page.locator(".sidebar [data-nav=inventory]").getAttribute("data-locked") === null, "B (Business) has inventory");
+          await page.locator(sidebar ? ".profile-btn:visible" : ".account-btn:visible").first().click();
+          await page.locator("dialog[open] .biz-item", { hasText: f.switcher.freeName }).click();
+          await page.locator("dialog[open] .biz-step [name=password]").fill(f.switcher.password);
+          await page.locator("dialog[open] .biz-step").getByRole("button", { name: "สลับไปกิจการนี้" }).click();
+          await page.waitForFunction((name) => !document.querySelector("dialog[open]") && document.querySelector(".tenant-name")?.textContent === name, f.switcher.freeName); // the shell of business A, not the closing B
+          await navReady(page);
+          if (sidebar) ok(await page.locator(".sidebar [data-nav=inventory]").getAttribute("data-locked") === "inventory", "A (Free) locks inventory");
+          else {
+            await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "เพิ่มเติม", exact: true }).click();
+            await page.getByRole("dialog").locator("details.more-locked summary").click();
+            ok(await page.getByRole("dialog").locator("[data-more=inventory][data-locked=inventory]").count() === 1, "A (Free) locks inventory");
+          }
+        });
+        await ctx.close();
+      }
+      {
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "th-TH" });
+        await ctx.addCookies([{ name: "ff_session", value: f.freebiz.cookie.split("=")[1], url: origin }]);
+        const page = await ctx.newPage();
+        await page.route("**/api/entitlements", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"INTERNAL_ERROR"}' }));
+        await page.goto(origin);
+        await check(`${width} WP02 entitlements unavailable: no guessed locks, the API still refuses the paid page`, async () => {
+          await page.locator("nav.nav[data-plan-access=failed]").first().waitFor({ timeout: 15000 });
+          ok(await page.locator("nav.nav [data-locked]").count() === 0, "no locks guessed");
+          await page.evaluate(async () => (await import(document.querySelector("script[type=module]").src)).navigate("inventory"));
+          await page.locator("[data-access-state=plan]").waitFor();
+        });
+        await ctx.close();
+      }
+    }
+    // WP02 subscription inactive is told apart from "not in plan": a suspended Free business reads, sees a banner, and the owner can open plans.
+    {
+      const r = await h.register("px-suspended");
+      await admin.query("UPDATE subscriptions SET status='SUSPENDED' WHERE tenant_id=$1", [r.tenant_id]);
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "th-TH" });
+      await ctx.addCookies([{ name: "ff_session", value: r.cookie.split("=")[1], url: origin }]);
+      const page = await ctx.newPage();
+      await page.goto(origin);
+      await check("1440 WP02 suspended subscription: banner states it (not a plan lock), owner can open plans", async () => {
+        const banner = page.locator(".plan-banner[data-plan-state=SUSPENDED]");
+        await banner.waitFor({ timeout: 15000 });
+        ok((await banner.innerText()).includes("ถูกระงับ"), "says suspended");
+        ok(await banner.getByRole("button", { name: "ดูแพ็กเกจ" }).count() === 1, "owner can act");
+      });
+      await page.screenshot({ path: path.join(out, "wp02-suspended-1440.png") });
+      await ctx.close();
     }
   } finally {
     await browser.close();

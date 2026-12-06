@@ -9,7 +9,12 @@ async function go(page, label) {
   const more = nav.getByRole("button", { name: "เพิ่มเติม", exact: true });
   if (await more.isVisible()) {
     await more.click();
-    const item = page.getByRole("dialog").getByRole("button", { name: label, exact: true }).first();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator(".more-sheet").waitFor();
+    const item = dialog.getByRole("button", { name: label, exact: true }).first();
+    // Pages that need a higher plan sit behind one collapsed row in the sheet; a person opens it to reach them.
+    const locked = dialog.locator("details.more-locked:not([open]) > summary").first();
+    if (!(await item.isVisible()) && (await locked.count())) await locked.click();
     await item.waitFor();
     return item.click();
   }

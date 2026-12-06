@@ -277,7 +277,11 @@ async function run() {
       fullPage: true,
     });
     await nav(owner, "ภาพรวม");
-    await owner.getByText("฿650.00", { exact: true }).waitFor();
+    // SYS02-PX WP01: the accepted job's value (฿650) is no longer shown as money. Money comes from invoices and payments; with none yet the
+    // dashboard says so instead of showing the job value or unexplained zeros.
+    await owner.locator("[data-dashboard=operating]").waitFor();
+    await owner.locator("[data-money-empty]").waitFor();
+    assert.equal(await owner.getByText("฿650.00", { exact: true }).count(), 0, "job value is not presented as revenue or cash");
     await overflow(owner);
     await owner.screenshot({
       path: path.join(dir, "dashboard-desktop.png"),

@@ -1,6 +1,7 @@
 import { el, button, field, form, toast, card, empty, roleName, modal, icon } from "./ui.js";
 import { api, post, session, setSession } from "./api.js";
 import { accessState } from "./access-state.js";
+import { loadPlanAccess, PURCHASERS } from "./plan-access.js";
 import { renderAuth } from "./auth-screen.js";
 import {
   dashboard,
@@ -164,7 +165,7 @@ export async function navigate(view = current, options = {}) {
     el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"),
   );
   try {
-    const content = await views[view]({ navigate, session, section: options.section, from: view, isCurrent: () => version === renderVersion });
+    const content = await views[view]({ navigate, session, section: options.section, from: view, plan: planAccess, isCurrent: () => version === renderVersion });
     if (version === renderVersion) main.replaceChildren(content);
   } catch (error) {
     if (version !== renderVersion) return;
@@ -175,20 +176,39 @@ export async function navigate(view = current, options = {}) {
     }
     const state = await accessState(error, {
       label: labels[view]?.[1],
-      openPlans: (menus[session.role] || []).includes("subscription") ? () => navigate("subscription") : null,
+      // Only roles that can change the plan are pointed at plans (an accountant can read billing but cannot buy).
+      openPlans: PURCHASERS.includes(session.role) ? () => navigate("subscription") : null,
       retry: () => navigate(view, options),
     });
     if (version === renderVersion) main.replaceChildren(state);
   }
 }
+// WP02 commercial navigation: A–E hold what this business can use now; F holds extra tools, the plan page and (for roles that can buy)
+// every page the current plan does not include, each with a lock and the plan that includes it. Roles that cannot change the plan
+// do not see locked pages at all (no upsell). Locks come from the backend (plan-access.js); the API enforces them regardless.
+const UPGRADE_GROUP = "เครื่องมือเพิ่มเติมและการอัปเกรด";
 const navigationGroups = [
   ["งานประจำวัน", ["dashboard", "calendar", "jobs"]],
-  ["บริหารกิจการ", ["business", "team", "branches", "service", "claims", "b2b", "corporate", "workforce"]],
-  ["การขาย", ["catalog", "storefront", "growth"]],
-  ["การเงิน", ["finance", "inventory"]],
-  ["ตั้งค่า", ["settings", "hours", "subscription"]],
-  ["เครื่องมือเพิ่มเติม", ["analytics", "automation", "network", "insights", "integrations", "notifications"]],
+  ["บริหารกิจการ", ["team", "branches", "workforce", "service", "claims"]],
+  ["ลูกค้าและการขาย", ["business", "catalog", "storefront", "growth", "network", "b2b", "corporate"]],
+  ["การเงิน", ["finance", "inventory", "analytics", "insights"]],
+  ["ตั้งค่า", ["settings", "hours", "notifications"]],
+  [UPGRADE_GROUP, ["automation", "integrations", "subscription"]],
 ];
+let planAccess = { status: "pending", locked: {}, partial: {} };
+let planAccessToken = 0;
+const lockedKey = (key) => Boolean(planAccess.locked[key]);
+// Groups for this role and plan: locked pages leave their group and, for buyers, join F after the extra tools.
+function menuGroups(menu) {
+  const buyer = PURCHASERS.includes(session.role);
+  const usable = (key) => menu.includes(key) && !lockedKey(key);
+  const locked = navigationGroups.flatMap(([, keys]) => keys).filter((key) => menu.includes(key) && lockedKey(key));
+  return navigationGroups.map(([title, keys]) => [title, keys.filter(usable).concat(title === UPGRADE_GROUP && buyer ? locked : [])]);
+}
+const lockNote = (key) => {
+  const l = planAccess.locked[key];
+  return l ? (l.plan ? `ต้องใช้แพ็กเกจ ${l.plan}` : "ไม่มีในแพ็กเกจที่เลือกได้ตอนนี้") : "";
+};
 const personalNavigation = {
   technician: { primary: ["techhome", "jobs", "techcalendar", "techprofile"], label: "Partner" },
   customer: { primary: ["custhome", "booking", "jobs", "locations"], label: "ลูกค้า" },
@@ -198,31 +218,45 @@ function pinnedKeys(menu) {
   const preferred = ["dashboard", "calendar", "jobs"].filter(key => menu.includes(key));
   return preferred.length === 3 ? preferred : menu.slice(0, 3);
 }
+// Phone sheet, progressive: the groups this business uses are open; pages that need a higher plan sit behind one collapsed row.
 function moreSheet(menu) {
   const grouped = ["owner", "admin", "dispatcher"].includes(session.role);
-  const groups = grouped ? navigationGroups.map(([title, keys]) => [title, keys.filter(key => menu.includes(key))]) : [[null, menu]];
-  const dialog = modal("เมนูทั้งหมด", el("div", { class: "more-sheet" }, groups.filter(([, keys]) => keys.length).map(([title, keys]) =>
-    el("section", {}, title ? el("h3", {}, title) : null, el("div", { class: "more-grid" }, keys.map(key =>
-      el("button", { class: "more-item", "data-more": key, onclick: () => { dialog.close(); navigate(key); } },
-        el("span", { class: "nav-icon", "aria-hidden": true }, labels[key][0]), labels[key][1])))))));
+  const visible = (key) => !lockedKey(key) || PURCHASERS.includes(session.role);
+  const groups = grouped ? menuGroups(menu) : [[null, menu.filter(visible)]];
+  const item = (key) => el("button", { class: `more-item${lockedKey(key) ? " locked" : ""}`, "data-more": key, "data-locked": lockedKey(key) ? planAccess.locked[key].feature : undefined,
+    "aria-describedby": lockedKey(key) ? `more-lock-${key}` : undefined, onclick: () => { dialog.close(); navigate(key); } },
+    el("span", { class: "nav-icon", "aria-hidden": true }, lockedKey(key) ? "🔒" : labels[key][0]), labels[key][1],
+    lockedKey(key) ? el("small", { class: "lock-plan", id: `more-lock-${key}`, "aria-hidden": "true" }, lockNote(key)) : null);
+  const section = ([title, keys]) => {
+    const open = keys.filter((k) => !lockedKey(k)), locked = keys.filter(lockedKey);
+    return el("section", {}, title ? el("h3", {}, title) : null,
+      open.length ? el("div", { class: "more-grid" }, open.map(item)) : null,
+      locked.length ? el("details", { class: "more-locked" }, el("summary", {}, `ฟีเจอร์ในแพ็กเกจที่สูงขึ้น (${locked.length})`), el("div", { class: "more-grid" }, locked.map(item))) : null);
+  };
+  const dialog = modal("เมนูทั้งหมด", el("div", { class: "more-sheet" }, groups.filter(([, keys]) => keys.length).map(section)));
   return dialog;
 }
 // Phone-app tab icons for the Partner and customer apps (line icons that look the same on every device).
 const navIcons = { custhome: "home", booking: "plus-circle", jobs: "list", locations: "user", techhome: "home", techcalendar: "calendar", techprofile: "user" };
 function appNavigation(menu, personal) {
   const pinned = personal ? [] : pinnedKeys(menu);
-  const pick = key => el("button", { "data-nav": key, class: pinned.includes(key) ? "nav-pin" : "", onclick: () => navigate(key) },
-    el("span", { class: "nav-icon", "aria-hidden": true }, personal && navIcons[key] ? icon(navIcons[key]) : labels[key][0]), labels[key][1]);
+  const pick = key => el("button", { "data-nav": key, class: [pinned.includes(key) ? "nav-pin" : "", lockedKey(key) ? "nav-locked" : ""].join(" ").trim(),
+    "aria-current": key === current ? "page" : "false", "data-locked": lockedKey(key) ? planAccess.locked[key].feature : undefined,
+    "aria-describedby": lockedKey(key) ? `nav-lock-${key}` : undefined, onclick: () => navigate(key) },
+    el("span", { class: "nav-icon", "aria-hidden": true }, personal && navIcons[key] ? icon(navIcons[key]) : labels[key][0]), labels[key][1],
+    // The badge is described, not named: the button keeps its page name ("คลังและจัดซื้อ"), the lock is read as its description.
+    lockedKey(key) ? [el("span", { class: "nav-lock", "aria-hidden": "true" }, "🔒 ", planAccess.locked[key].plan || "ไม่มีในแพ็กเกจ"), el("span", { id: `nav-lock-${key}`, hidden: true }, lockNote(key))] : null);
   const group = (links, title, className = "nav-group") => links.length
     ? el("div", { class: className }, title ? el("p", { class: "nav-caption" }, title) : null, links.map(pick))
     : null;
   const grouped = ["owner", "admin", "dispatcher"].includes(session.role);
   const sections = personal
     ? [group(personal.primary, null, "nav-primary"), group(menu.filter(key => !personal.primary.includes(key)), null, "nav-secondary")]
-    : grouped ? navigationGroups.map(([title, keys]) => group(keys.filter(key => menu.includes(key)), title)) : [group(menu)];
+    : grouped ? menuGroups(menu).map(([title, keys]) => group(keys, title))
+    : [group(menu.filter(key => !lockedKey(key) || PURCHASERS.includes(session.role)))];
   const more = personal ? null : el("button", { class: "nav-more", "aria-haspopup": "dialog", onclick: () => moreSheet(menu) },
     el("span", { class: "nav-icon", "aria-hidden": true }, "☰"), "เพิ่มเติม");
-  return el("nav", { class: "nav", "aria-label": "เมนูหลัก" }, sections, more);
+  return el("nav", { class: "nav", "aria-label": "เมนูหลัก", "data-plan-access": personal ? undefined : planAccess.status }, sections, more);
 }
 async function signOut() {
   try {
@@ -333,9 +367,32 @@ function accountSheet() {
       add].filter(Boolean));
   }).catch(() => others.replaceChildren());
 }
+// WP02: plan rights are read again every time the shell is built (sign-in, reload, business switch); an answer that arrives after the
+// user moved to another business is dropped. Until it arrives (or if it fails) no lock is shown: the API still enforces the plan.
+const inactiveText = {
+  NONE: "กิจการนี้ยังไม่มีแพ็กเกจ",
+  PAST_DUE: "แพ็กเกจเลยกำหนดชำระ อยู่ในช่วงผ่อนผัน ใช้งานได้ตามปกติจนสิ้นช่วงผ่อนผัน",
+  EXPIRED: "แพ็กเกจหมดอายุ ดูข้อมูลได้ แต่บันทึกหรือแก้ไขไม่ได้",
+  SUSPENDED: "แพ็กเกจถูกระงับ",
+  CANCELLED: "แพ็กเกจถูกยกเลิกแล้ว",
+};
+async function refreshPlanAccess(menu, personal) {
+  if (personal || !["owner", "admin", "dispatcher", "accountant"].includes(session.role)) return;
+  const token = ++planAccessToken, slug = session.slug;
+  const access = await loadPlanAccess(session.role);
+  if (token !== planAccessToken || session?.slug !== slug) return;
+  planAccess = access;
+  document.querySelector(".sidebar nav.nav")?.replaceWith(appNavigation(menu, personal));
+  document.querySelector(".plan-banner")?.remove();
+  const text = inactiveText[access.state];
+  if (text) document.querySelector("#main")?.before(el("div", { class: "plan-banner", role: "status", "data-plan-state": access.state },
+    el("span", {}, text), PURCHASERS.includes(session.role) ? button("ดูแพ็กเกจ", () => navigate("subscription"), "small") : el("span", { class: "hint" }, "ติดต่อเจ้าของกิจการ")));
+}
 function shell() {
   const menu = menus[session.role] || [];
   const personal = personalNavigation[session.role];
+  planAccess = { status: "pending", locked: {}, partial: {} };
+  planAccessToken++;
   root.replaceChildren(
     el(
       "div",
@@ -382,6 +439,7 @@ function shell() {
   // A customer arriving from a storefront (?store=slug) lands directly in the booking flow.
   if (session.role === "customer" && new URLSearchParams(location.search).get("store") && menu.includes("booking")) current = "booking";
   navigate(current);
+  refreshPlanAccess(menu, personal);
   applyTheme();
   if (session.role === "customer" && menu.includes("notifications")) api("/notifications").then((rows) => {
     const n = (Array.isArray(rows) ? rows : []).filter((r) => !r.read_at).length, c = document.querySelector(".bell-count");
