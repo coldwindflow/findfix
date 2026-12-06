@@ -2,8 +2,8 @@ const { database } = require("../../server/db");
 const { createApp } = require("../../server/app");
 const { config } = require("../../server/config");
 const crypto = require("node:crypto");
-async function harness() {
-  const settings = config();
+async function harness(overrides = {}) {
+  const settings = { ...config(), ...overrides };
   const db = database(settings.databaseUrl);
   // Dedicated loopback listener; origin/Host checks still enforced.
   let domainTime = null;

@@ -9,9 +9,11 @@ export async function hours(ctx){
  const p=state.policy, root=el("div",{class:"stack"}), editor=el("div",{class:"stack"}), result=el("div",{"aria-live":"polite"}),error=el("p",{role:"alert",class:"error"});
  let scope="tenant",key="w1",receipt=null,version=state.version, revision=0;
  const impacted=el("div",{},conflicts(state.conflicts));
+ const saveError=el("p",{role:"alert",class:"error"});
  const save=button("บันทึกนโยบายที่ตรวจแล้ว",()=>run(async()=>{
   if(!receipt)return;
   save.disabled=true;preview.disabled=true;root.inert=true;
+  saveError.textContent="";
   result.textContent="กำลังบันทึกเวลาทำการ…";
   try{
    const saved=await post("/scheduling-policy/save",{version,policy:p,receipt});
@@ -20,11 +22,18 @@ export async function hours(ctx){
    result.textContent="บันทึกเวลาทำการแล้ว";
    toast("บันทึกนโยบายแล้ว");
   }catch(e){
-   receipt=null;result.textContent="ตรวจคิวอีกครั้งก่อนบันทึก";
-   throw e;
+   receipt=null;result.textContent="";
+   const next=e.code==="VERSION_CONFLICT"
+    ?"โหลดหน้าใหม่เพื่อดูเวลาที่บันทึกล่าสุด แล้วตรวจคิวก่อนลองอีกครั้ง"
+    :e.code==="REAL_DATA_NOT_APPROVED"
+     ?"ตรวจว่าใช้เฉพาะข้อมูลสมมติ แล้วตรวจคิวอีกครั้ง หากยังบันทึกไม่ได้ให้ติดต่อผู้ดูแล FindFix"
+     :"ตรวจคิวอีกครั้งก่อนลองบันทึก";
+   saveError.textContent=!e.code || e.code==="INTERNAL_ERROR"
+    ?"ยังยืนยันผลบันทึกเวลาทำการไม่ได้ โหลดหน้าใหม่เพื่อตรวจเวลาที่บันทึกก่อนลองอีกครั้ง"
+    :"บันทึกเวลาทำการไม่สำเร็จ คำขอนี้ไม่ได้เปลี่ยนข้อมูล "+next;
   }finally{root.inert=false;preview.disabled=false;preview.focus()}
  }),"primary");
- function changed(){revision++;receipt=null;save.disabled=true;result.replaceChildren();error.textContent=""}
+ function changed(){revision++;receipt=null;save.disabled=true;result.replaceChildren();error.textContent="";saveError.textContent=""}
  async function run(fn){try{error.textContent="";await fn()}catch(e){error.textContent=e.message}}
  function ctrl(label,name,opts,val,change){const w=select(label,name,opts,val);w.onchange=e=>change(e.target.value);return w}
  function scopeOptions(){return [option("tenant","ทั้งกิจการ"),...branches.map(x=>option("branch:"+x.id,"สาขา · "+x.name)),...Object.entries(p.teams).map(([id,x])=>option("team:"+id,"ทีม · "+x.name)),...techs.map(x=>option("tech:"+x.id,"ช่าง · "+x.name)),...services.map(x=>option("service:"+x.id,"บริการ · "+x.name))]}
@@ -96,6 +105,6 @@ export async function hours(ctx){
  scopeSelector();draw();teams();save.disabled=true;
  root.append(el("h1",{},"เวลาทำการและการจัดคิว"),el("p",{},"ลูกค้าส่งคำขอจองได้ตลอดวัน เวลาปฏิบัติงานต้องตรงกันทุกตารางที่เกี่ยวข้อง เวลาสิ้นสุดที่น้อยกว่าหรือเท่ากับเวลาเริ่มหมายถึงวันถัดไป"),
  card("ตารางทำงาน",el("div",{class:"stack"},scopeBox,editor)),card("ทีมช่าง",el("div",{class:"stack"},teamBox,name,button("เพิ่มทีม",()=>{const v=name.querySelector("input").value.trim();if(v){p.teams[crypto.randomUUID()]={name:v,members:[]};name.querySelector("input").value="";teams();scopeSelector();changed()}}))),
- card("นโยบายล่วงเวลาและฉุกเฉิน",el("div",{class:"stack"},...controls)),card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่"),svc,day,preview,result,save)),card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),card("อนุมัติล่วงเวลา",approval),error);
+ card("นโยบายล่วงเวลาและฉุกเฉิน",el("div",{class:"stack"},...controls)),card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่"),svc,day,preview,result,save,saveError)),card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),card("อนุมัติล่วงเวลา",approval),error);
  return root;
 }

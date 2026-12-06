@@ -31,15 +31,16 @@ export function chips(label, options, value, onChange) {
 // Tabs with lazily built panels. items: [{id,label,build:()=>Node|Promise<Node>, badge?}]
 // The selected tab is remembered per page and tab set, so a save that re-renders the page keeps you where you were.
 const tabMemory = new Map();
-export function tabs(items, initial = items[0].id, onChange) {
+export function tabs(items, initial = items[0].id, onChange, { section } = {}) {
   const memKey = (document.querySelector("#main")?.dataset.view || "") + ":" + items.map((i) => i.id).join(",");
-  if (tabMemory.has(memKey) && items.some((i) => i.id === tabMemory.get(memKey))) initial = tabMemory.get(memKey);
+  const first = [section, tabMemory.get(memKey), initial, items[0].id].find(id => items.some(item => item.id === id));
   const bar = el("div", { class: "tabbar", role: "tablist" });
   const panel = el("div", { class: "tab-panel", role: "tabpanel", tabindex: 0 });
   const built = new Map();
   let token = 0;
   async function show(id) {
     const mine = ++token;
+    tabMemory.set(memKey, id);
     [...bar.children].forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     const item = items.find((i) => i.id === id);
     panel.setAttribute("aria-labelledby", "tab-" + id);
@@ -50,8 +51,7 @@ export function tabs(items, initial = items[0].id, onChange) {
     } catch (e) {
       if (mine === token) panel.replaceChildren(el("div", { class: "notice error", role: "alert" }, e.message, " ", button("ลองอีกครั้ง", () => { built.delete(id); show(id); }, "small")));
     }
-    tabMemory.set(memKey, id);
-    onChange?.(id);
+    if (mine === token) onChange?.(id);
   }
   for (const i of items)
     bar.append(el("button", { type: "button", role: "tab", id: "tab-" + i.id, "data-id": i.id, onclick: () => show(i.id),
@@ -61,7 +61,7 @@ export function tabs(items, initial = items[0].id, onChange) {
         const next = items[(items.findIndex((x) => x.id === i.id) + k + items.length) % items.length];
         show(next.id); bar.querySelector(`[data-id="${next.id}"]`).focus();
       } }, i.label, i.badge !== undefined ? el("span", { class: "chip-count" }, String(i.badge)) : null));
-  show(initial);
+  show(first);
   const node = el("div", { class: "tabs" }, bar, panel);
   // FF-02-R2-04: when the tab bar is wider than the screen, a fade and an arrow show on the side where more tabs are hidden.
   const sync = () => {

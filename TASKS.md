@@ -161,3 +161,9 @@ FINDFIX-UAT-02-FIX-R2 (2026-12-06) | CANDIDATE — HQ ACCEPTANCE PENDING, NOT DE
 ## FINDFIX-UAT-02-FIX-R3
 
 Local candidate from `0bbb6d8`. Reorganized Owner/Admin navigation, simplified the dashboard, added six evidence-based setup steps and scheduling presets, added an atomic multi-area picker, replaced GPS district guesses with browser-only accuracy and manual address confirmation, and clarified storefront availability. Existing business rules and release gates apply. Founder iPhone acceptance remains pending.
+
+## FINDFIX-SYS02-FINAL-PATCH
+
+Candidate from `5dd3b22` for HQ acceptance. FF-02-01 restricts the Beta Guard receipt format exception to scheduling save. FF-02-02 gives valid requested tabs precedence over remembered tabs. FF-02-03 requires a reviewed, version-checked merge for bulk areas. Engineering owns isolated API/browser evidence. Public verification awaits separately authorized deployment.
+
+Deferred: Help Popover styling, touch targets, select styling, working-hours layout, GPS persistence, administrative boundaries, private storefront preview, storefront profile and cover image, added assets/motion and tutorial video. FAST TRACK 01 and SYS-03 are outside this patch.

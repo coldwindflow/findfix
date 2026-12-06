@@ -92,6 +92,6 @@ export async function storefrontView(ctx) {
     { id: "brand", label: "แบรนด์และโลโก้", build: part(brandingCard, "แบรนด์และโลโก้") },
     { id: "store", label: "หน้าร้านออนไลน์", build: part(storefrontCard, "หน้าร้านออนไลน์") },
     { id: "domain", label: "โดเมน", build: part(domainCard, "โดเมนของกิจการ") },
-  ], "store");
+  ], "store", undefined, { section: ctx.section });
   return el("div", { class: "stack" }, el("h1", {}, "หน้าร้านของฉัน"), t.node);
 }

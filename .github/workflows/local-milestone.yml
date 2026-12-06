@@ -72,6 +72,9 @@ jobs:
       - run: node scripts/browser-sys02-closure-test.js
         env:
           FF_EVIDENCE_DIR: docs/evidence/sys02-closure
+      - run: node scripts/browser-sys02-final-test.js
+        env:
+          FF_EVIDENCE_DIR: docs/evidence/sys02-final
       - name: Backup and restore verification
         run: node scripts/backup.js --keep=2
       - name: Local load and concurrency invariants
@@ -87,3 +90,4 @@ jobs:
             docs/evidence/m05/*.json
             docs/evidence/sys02-r3/*.png
             docs/evidence/sys02-closure/*.png
+            docs/evidence/sys02-final/*.png

@@ -143,3 +143,7 @@ Next: SYS-02 Business Settings. The inventory of existing screens/functions was 
 ## FINDFIX-UAT-02-FIX-R3
 
 Candidate branch `fix/founder-uat-02-r3` from `0bbb6d8`. Runtime logic remains on the existing booking and scheduling paths. Area saves add merge semantics while preserving the previous replacement contract and zone references. GPS stays on-device because the area master has centroids and no approved boundary dataset or storage authorization. The closed storefront uses the existing settings interface and explains how to open it. A private renderer and expanded storefront profile (cover, profile image, services, portfolio, reviews and customer-facing preview) remain in the backlog. No schema migration.
+
+## FINDFIX-SYS02-FINAL-PATCH
+
+Base `5dd3b22`. Standard CI and isolated Public Synthetic Beta tests cover the three fixes and onboarding steps 4–6. The Beta Guard exception is exact route, POST, top-level string and lowercase SHA-256 format. Scheduling still rejects mismatched receipt, policy/version and unauthorized roles. The area review sends expected row versions, or null for absent rows, to the existing merge API. Its calendar lock rejects any stale selected row before writes. No migration. Do not deploy without separate authorization. After deployment, Browser AI needs only the A/B/C public smoke checks. Founder acceptance stays focused on the real iPhone experience.

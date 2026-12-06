@@ -116,7 +116,7 @@ function installBusinessSettings(route) {
       `SELECT r.code,r.area_code,r.label,r.active,r.version,r.priority,r.area_code IS NULL AS coordinate_zone,d.name_th AS district,d.prefix_th,p.code AS province_code,p.name_th AS province,p.slug AS province_slug
          FROM service_regions r LEFT JOIN geo_areas d ON d.code=r.area_code LEFT JOIN geo_areas p ON p.code=d.parent_code
         WHERE r.tenant_id=$1 ORDER BY p.name_th NULLS LAST,d.name_th,r.priority`, [ctx.tenant_id])).rows;
-    return rows.map((r) => ({ id: r.code, area_code: r.area_code, name: r.area_code ? r.district : r.label || r.code, prefix: r.prefix_th, province_code: r.province_code, province: r.province, province_slug: r.province_slug, active: r.active, coordinate_zone: r.coordinate_zone }));
+    return rows.map((r) => ({ id: r.code, area_code: r.area_code, name: r.area_code ? r.district : r.label || r.code, prefix: r.prefix_th, province_code: r.province_code, province: r.province, province_slug: r.province_slug, active: r.active, version: r.version, coordinate_zone: r.coordinate_zone }));
   };
   // Read-only list for the technician and location zone pickers (dispatchers assign work); changes stay owner/admin.
   route("get", "/api/service-areas", [...admins, "dispatcher"], async (db, req, ctx) => areasOf(db, ctx));
@@ -129,13 +129,21 @@ function installBusinessSettings(route) {
     for (const a of list) {
       if (!a || typeof a.active !== "boolean") fail(400, "INVALID_AREAS");
       if (!/^[0-9]{4}$/.test(String(a.area_code))) fail(400, "INVALID_AREA");
-      wanted.set(String(a.area_code), { active: a.active });
+      if (Object.hasOwn(a, "expected_version") && (mode !== "merge" ||
+        (a.expected_version !== null && (!Number.isSafeInteger(a.expected_version) || a.expected_version < 1))))
+        fail(400, "INVALID_AREAS");
+      wanted.set(String(a.area_code), { active: a.active, expectedVersion: a.expected_version });
     }
     const districts = new Map((await db.query("SELECT code,name_th FROM geo_areas WHERE level='district' AND code=ANY($1::text[])", [[...wanted.keys()]])).rows.map(d => [d.code, d.name_th]));
     if (districts.size !== wanted.size) fail(400, "INVALID_AREA");
     // Zones feed dispatch: serialize with bookings like the coordinate-zone editor does.
     await calendarLock(db, ctx);
-    const existing = new Map((await db.query("SELECT code,area_code,active FROM service_regions WHERE tenant_id=$1 AND area_code IS NOT NULL", [ctx.tenant_id])).rows.map((r) => [r.area_code, r]));
+    const existing = new Map((await db.query("SELECT code,area_code,active,version FROM service_regions WHERE tenant_id=$1 AND area_code IS NOT NULL", [ctx.tenant_id])).rows.map((r) => [r.area_code, r]));
+    // Compare all reviewed rows before writing anything, under the same lock as other area updates.
+    for (const [code, { expectedVersion }] of wanted) {
+      if (expectedVersion !== undefined && (existing.get(code)?.version ?? null) !== expectedVersion)
+        fail(409, "AREA_REVIEW_CHANGED");
+    }
     const added = [], enabled = [], disabled = [];
     let priority = (await db.query("SELECT COALESCE(max(priority),0)::int AS p FROM service_regions WHERE tenant_id=$1", [ctx.tenant_id])).rows[0].p;
     for (const [code, intent] of wanted) {

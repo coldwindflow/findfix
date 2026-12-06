@@ -11,6 +11,7 @@ const { rateLimit } = require("./auth");
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const EMAIL = /[^\s@<>"'(),;:]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
+const SCHEDULE_RECEIPT = /^[0-9a-f]{64}$/;
 const NUMBER_RUN = /\+?\d(?:[\s().-]{0,2}\d){8,}/g; // 9+ digits, at most two separator characters between them, e.g. "(02) 123-4567"
 const SKIP_KEYS = new Set(["password", "new_password", "current_password", "csrf_token", "token", "code", "challenge_id", "photo_base64", "data_base64", "idempotency_key"]);
 const MAX_STRING = 300000;
@@ -25,7 +26,7 @@ function realValue(s) {
   return false;
 }
 // Returns "REAL_DATA_NOT_APPROVED", "PAYLOAD_TOO_LARGE" or null.
-function inspect(value, key = "") {
+function inspect(value, key = "", scheduleSave = false) {
   if (typeof value === "string") {
     if (value.length > MAX_STRING) return "PAYLOAD_TOO_LARGE";
     if (SKIP_KEYS.has(key)) return null; // record ids are UUIDs, removed before scanning; tax_id, national_id and the like ARE scanned
@@ -38,6 +39,9 @@ function inspect(value, key = "") {
   if (value && typeof value === "object") {
     for (const [k, v] of Object.entries(value)) {
       if (realValue(k)) return "REAL_DATA_NOT_APPROVED";
+      // Only the top-level receipt for the canonical save route has this SHA-256 contract.
+      // The scheduling handler still recomputes and verifies it before updating anything.
+      if (scheduleSave && k === "receipt" && typeof v === "string" && v.length === 64 && SCHEDULE_RECEIPT.test(v)) continue;
       const r = inspect(v, k);
       if (r) return r;
     }
@@ -55,7 +59,8 @@ function installBetaGuard(app, db, { isPlatform, maxDbMb, now = () => Date.now()
     try {
       if (["GET", "HEAD", "OPTIONS"].includes(req.method) || isPlatform(req.path) || /^\/api\/webhooks\//i.test(req.path)) return next();
       if (Number(req.headers["content-length"] || 0) > MAX_BODY) return res.status(413).json({ error: "PAYLOAD_TOO_LARGE" });
-      const verdict = inspect(req.body);
+      const scheduleSave = req.method === "POST" && req.path === "/api/scheduling-policy/save";
+      const verdict = inspect(req.body, "", scheduleSave);
       if (verdict === "PAYLOAD_TOO_LARGE") return res.status(413).json({ error: verdict });
       if (verdict) return res.status(403).json({ error: verdict });
       const path = req.path.replace(/\/{2,}/g, "/").replace(/\/$/, "");
