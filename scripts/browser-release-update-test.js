@@ -88,8 +88,14 @@ withTestDatabase(async () => {
     const versionedWorker = await context.request.get(cfg.origin + prefix + "/sw.js");
     assert.equal(versionedWorker.headers()["service-worker-allowed"], "/");
     assert.equal(await sw.text(), (await versionedWorker.text()) + "\n// Legacy update URL\n");
-    await page.waitForFunction(expected =>
-      navigator.serviceWorker.controller?.scriptURL === location.origin + expected, prefix + "/sw.js");
+    const workerURL = cfg.origin + prefix + "/sw.js";
+    let controller;
+    for (let attempt = 0; attempt < 80; attempt++) {
+      controller = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL);
+      if (controller === workerURL) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(controller, workerURL, "the browser is controlled by the worker for the loaded asset graph");
     if (process.env.FF_EVIDENCE_DIR) {
       fs.mkdirSync(process.env.FF_EVIDENCE_DIR, { recursive: true });
       await page.screenshot({ path: path.join(process.env.FF_EVIDENCE_DIR, "browser-updated.png") });
