@@ -154,7 +154,7 @@ async function run() {
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
         const navTop = await page.locator(".sidebar").evaluate((n) => n.getBoundingClientRect().top);
         assert.ok(Math.abs(navTop) < 1, "sidebar pinned at viewport top after scrolling: " + navTop);
-        assert.equal(await page.locator("#main p.error").isVisible(), false, "no empty error box");
+        assert.equal(await page.locator("#main p.error:visible").count(), 0, "no empty error box");
         await page.screenshot({ path: path.join(dir, "hours-desktop-scrolled.png") });
         await page.evaluate(() => window.scrollTo(0, 0));
         async function previewAndSave() {
