@@ -1,7 +1,7 @@
 // SYS-02 Business Settings R1: one page, six sections in the order the owner thinks about the shop:
 // 1 ข้อมูลกิจการ  2 พื้นที่ให้บริการ  3 การรับจองและจัดคิว  4 สาขา  5 ประวัติการเปลี่ยนแปลง  6 จัดการข้อมูล
 // Every control calls a real API; wording explains effects in shop terms (checked against the server code, see comments).
-import { el, button, field, select, check, card, toast, empty, help, roleName, datetime, download } from "./ui.js";
+import { el, button, field, select, check, card, toast, empty, help, roleName, datetime, download, modal } from "./ui.js";
 import { tabs } from "./kit.js";
 import { api, post } from "./api.js";
 import { addressPicker, areaData, districtLabel, locationButton } from "./areas.js";
@@ -52,7 +52,7 @@ const busy = async (btn, work) => {
 export async function settings(ctx) {
   const page = el("div", { class: "stack settings-page" },
     el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "ตั้งค่ากิจการ"), el("p", { class: "muted" }, "ข้อมูลร้าน พื้นที่รับงาน การรับจอง และสาขา ในที่เดียว"))));
-  const t = tabs(SECTIONS.map(([id, label]) => ({ id, label, build: () => lazy(() => BUILD[id](ctx)) })), new URLSearchParams(location.search).get("section") || "profile");
+  const t = tabs(SECTIONS.map(([id, label]) => ({ id, label, build: () => lazy(() => BUILD[id](ctx)) })), ctx.section || new URLSearchParams(location.search).get("section") || "profile");
   page.append(t.node);
   return page;
 }
@@ -150,28 +150,29 @@ async function profileSection(ctx) {
       } catch (e2) { if (!(SERVER_FIELD[e2.code] && fe.apply([[SERVER_FIELD[e2.code], e2.message]]))) err.textContent = e2.message; }
     });
   });
-  return card("ข้อมูลกิจการ", form);
+  return card("ข้อมูลกิจการ", el("div", { class: "stack" }, form,
+    el("section", { class: "stack" }, el("h3", {}, "ตำแหน่งที่ตั้งกิจการ"), locationButton())));
 }
 
 // ---------- 2. พื้นที่ให้บริการ ----------
 const SOURCE_TEXT = { business_address: "จากที่อยู่กิจการ", business_address_text: "จากข้อความที่อยู่กิจการ", branch_address_text: "จากที่อยู่สาขา", location: "ใกล้ตำแหน่งปัจจุบัน (โดยประมาณ)" };
 async function areasSection(ctx) {
   const [areas, suggestions, provider] = await Promise.all([api("/service-areas"), api("/service-areas/suggestions"), api("/network/provider").catch(() => null)]);
-  await areaData();
+  const geo = await areaData();
   let rows = areas;
   const root = el("div", { class: "stack" });
   const err = errorBox();
   let saving = false;
-  const saveAll = async (next) => {
+  const saveAll = async (next, mode) => {
     if (saving) return;
     saving = true; root.classList.add("is-saving");
     root.querySelectorAll("button, input[type=checkbox], select").forEach((x) => { x.dataset.wasDisabled = x.disabled ? "1" : ""; x.disabled = true; });
     err.textContent = "";
-    try { rows = await api("/service-areas", { method: "PUT", body: { areas: next.filter((r) => r.area_code).map((r) => ({ area_code: r.area_code, active: r.active })) } }); draw(); toast("บันทึกพื้นที่ให้บริการแล้ว"); }
+    try { rows = await api("/service-areas", { method: "PUT", body: { mode, areas: next.filter((r) => r.area_code).map((r) => ({ area_code: r.area_code, active: r.active })) } }); draw(); toast("บันทึกพื้นที่ให้บริการแล้ว"); return true; }
     catch (e) { err.textContent = e.message; }
     finally { saving = false; root.classList.remove("is-saving"); root.querySelectorAll("[data-was-disabled]").forEach((x) => { x.disabled = x.dataset.wasDisabled === "1"; delete x.dataset.wasDisabled; }); }
   };
-  const add = (code) => { if (rows.some((r) => r.area_code === code && r.active)) return toast("มีพื้นที่นี้แล้ว"); saveAll([...rows.filter((r) => r.area_code !== code), { area_code: code, active: true }]); };
+  const add = (code) => { if (rows.some((r) => r.area_code === code && r.active)) return toast("มีพื้นที่นี้แล้ว"); saveAll([{ area_code: code, active: true }], "merge"); };
   const suggestBox = el("div", { class: "stack" });
   const showSuggestions = (list) => {
     const fresh = list.filter((s) => !rows.some((r) => r.area_code === s.code && r.active));
@@ -194,7 +195,7 @@ async function areasSection(ctx) {
     list.replaceChildren(...[area.length ? el("div", { class: "stack" }, ...[...byProvince].map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov),
       ...items.map((r) => {
         const sw = el("input", { type: "checkbox", checked: r.active, "aria-label": `เปิดรับงานใน${districtLabel({ prefix: r.prefix, th: r.name })}` });
-        sw.addEventListener("change", () => saveAll(rows.map((x) => (x.id === r.id ? { ...x, active: sw.checked } : x))));
+        sw.addEventListener("change", () => saveAll([{ area_code: r.area_code, active: sw.checked }], "merge").then(saved => { if (!saved) sw.checked = r.active; }));
         return el("label", { class: `area-row${r.active ? "" : " is-off"}`, "data-area": r.area_code }, el("span", {}, districtLabel({ prefix: r.prefix, th: r.name })), el("span", { class: "switch" }, sw, el("span", {}, r.active ? "เปิดรับงาน" : "ปิดอยู่")));
       })))) : empty("ยังไม่ได้เลือกพื้นที่ให้บริการ", "เพิ่มจากพื้นที่แนะนำ หรือเลือกจังหวัดและเขต/อำเภอด้านบน"),
       coords.length ? el("details", { class: "advanced" }, el("summary", {}, `พื้นที่แบบพิกัดที่ตั้งไว้เดิม (${coords.length})`),
@@ -211,19 +212,71 @@ async function areasSection(ctx) {
           try { await api("/network/provider/territories", { method: "PUT", body: { regions: wanted } }); provider.territories = wanted; draw(); toast("อัปเดตพื้นที่ใน Marketplace แล้ว"); } catch (e) { err.textContent = e.message; }
         }, "small") : same ? el("p", { class: "hint ok-text" }, "ตรงกับพื้นที่ให้บริการแล้ว") : null));
     }
-    showSuggestions(currentSuggestions);
+    showSuggestions(suggestions);
   }
-  let currentSuggestions = suggestions;
   const provinces = new Map((await areaData()).provinces.map((p) => [p.slug, p.th]));
   const provinceName = (slug) => provinces.get(slug) || slug;
-  const locate = locationButton((near) => { currentSuggestions = [...near.map((n) => ({ code: n.district.code, name: n.district.th, prefix: n.district.prefix, province: n.province.th, source: "location", km: n.km, ambiguous: false })), ...suggestions]; showSuggestions(currentSuggestions); });
+  const bulk = bulkAreas(geo, async selection => saveAll(selection.map(area_code => ({ area_code, active: true })), "merge"));
   root.append(card("พื้นที่ให้บริการ", el("div", { class: "stack" },
     el("p", { class: "hint" }, "เลือกเขต/อำเภอที่ร้านรับงาน ", help("ใช้จ่ายงานด่วนให้ช่างที่ดูแลพื้นที่ (เมื่อเปิด \"จำกัดงานด่วนตามพื้นที่\") ใช้กำหนดพื้นที่ของช่างและสาขา และใช้ตั้งพื้นที่ใน Marketplace ระดับจังหวัด ปิดพื้นที่ได้โดยไม่กระทบงานที่ยืนยันแล้ว", "คำอธิบาย: พื้นที่ให้บริการ")),
-    suggestBox, locate,
+    suggestBox, bulk,
     el("div", { class: "area-manual" }, el("strong", {}, "เลือกพื้นที่ด้วยตนเอง"), manual.node, addBtn),
     err, list, market)));
   draw();
   return root;
+}
+
+function bulkAreas(geo, save) {
+  const selected = new Set();
+  const provinces = ["10", "11", "12", "13", "73", "74"];
+  const metro = provinces.slice(1);
+  const province = select("กลุ่มพื้นที่", "bulk-province", [
+    ...geo.provinces.map(p => ({ value: p.code, label: p.th })),
+    { value: "metro", label: "กลุ่มจังหวัดปริมณฑล" },
+  ], "10").querySelector("select");
+  province.setAttribute("aria-label", "กลุ่มพื้นที่");
+  const search = el("input", { type: "search", "aria-label": "ค้นหาเขตหรืออำเภอ", placeholder: "ค้นหาเขตหรืออำเภอ" });
+  const list = el("div", { class: "area-bulk-list" });
+  const count = el("p", { role: "status" });
+  const groupName = el("p", { class: "hint" });
+  const review = button("ตรวจรายการพื้นที่ที่เลือก", () => {
+    const codes = [...selected];
+    const confirm = button("ยืนยันเพิ่มพื้นที่", async () => {
+      confirm.disabled = true;
+      if (await save(codes)) { selected.clear(); paint(); dialog.close(); }
+      else { confirm.disabled = false; message.textContent = "บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง"; }
+    }, "primary");
+    const message = el("p", { role: "alert" });
+    const dialog = modal("ตรวจรายการก่อนเปิดรับงาน", el("div", { class: "stack" },
+      el("p", {}, `เปิดรับงานใน ${codes.length} เขตหรืออำเภอ พื้นที่อื่นยังใช้ค่าที่ตั้งไว้`),
+      el("ul", { class: "area-bulk-list" }, codes.map(code => el("li", {}, title(geo.byCode.get(code))))),
+      message, confirm));
+  }, "primary");
+  const title = d => districtLabel(d) + " · " + geo.byCode.get(d.province).th;
+  const group = () => (province.value === "metro" ? metro : [province.value]).flatMap(code => geo.districtsOf(code));
+  const update = () => { count.textContent = `เลือก ${selected.size} เขตหรืออำเภอ`; review.disabled = !selected.size; };
+  function paint() {
+    const term = search.value.trim().toLowerCase();
+    const rows = group().filter(d => title(d).toLowerCase().includes(term) || (d.en || "").toLowerCase().includes(term));
+    groupName.textContent = province.value === "metro" ? metro.map(code => geo.byCode.get(code).th).join(" · ") : "";
+    list.replaceChildren(...rows.map(d => {
+      const box = el("input", { type: "checkbox", checked: selected.has(d.code), onchange: event => {
+        if (event.target.checked) selected.add(d.code); else selected.delete(d.code);
+        update();
+      } });
+      return el("label", { class: "check" }, box, title(d));
+    }));
+    if (!rows.length) list.append(el("p", {}, "ไม่พบพื้นที่ตรงกับคำค้น"));
+    update();
+  }
+  province.addEventListener("change", paint);
+  search.addEventListener("input", paint);
+  function toggle(on) { for (const d of group()) { if (on) selected.add(d.code); else selected.delete(d.code); } paint(); }
+  paint();
+  return el("details", { class: "advanced" }, el("summary", {}, "เพิ่มหลายพื้นที่พร้อมกัน"),
+    el("div", { class: "stack" }, province, groupName, search, el("div", { class: "row" },
+      button("เลือกทั้งกลุ่ม", () => toggle(true), "small"), button("ยกเลิกการเลือกในกลุ่ม", () => toggle(false), "small")),
+    list, count, review));
 }
 
 // ---------- 3. การรับจองและจัดคิว ----------
@@ -253,6 +306,18 @@ async function bookingSection(ctx) {
       el("label", { class: "field" }, labelWithHelp("เวลาเดินทางหลังงาน (นาที)", "เวลาที่ระบบเผื่อไว้หลังจบงาน ก่อนให้ช่างคนเดิมรับงานถัดไป เช่น เก็บของและเดินทาง ใช้กับงานที่จองใหม่ งานที่จองไว้แล้วใช้ค่าเดิม"),
         el("input", { name: "buffer_min", type: "number", min: 0, max: 240, value: s.buffer_min, inputmode: "numeric" }))),
     err1, save1);
+  const presets = select("รูปแบบการจัดคิวแนะนำ", "queue-preset", [
+    { value: "", label: "กำหนดเอง" }, { value: "15", label: "งานระยะสั้น (15 + 15 นาที)" },
+    { value: "30", label: "งานตามนัดหมาย (30 + 30 นาที)" }, { value: "60", label: "งานติดตั้งและโครงการ (60 + 60 นาที)" },
+  ]);
+  presets.addEventListener("change", event => {
+    const value = event.target.value;
+    if (value) queue.elements.step_min.value = queue.elements.buffer_min.value = value;
+  });
+  queue.prepend(presets, el("p", { class: "hint" }, "เลือกค่าแนะนำแล้วปรับตัวเลขได้ ระบบจะใช้ค่าที่แสดงเมื่อกดบันทึก"),
+    button("กำหนดระยะเวลาต่อบริการ", () => ctx.navigate("catalog"), "small"),
+    button("กำหนดวันทำงานและเวลาของช่าง", () => ctx.navigate("hours"), "small"));
+  for (const name of ["step_min", "buffer_min"]) queue.elements[name].addEventListener("input", () => { presets.querySelector("select").value = ""; });
   const fe1 = fieldErrors(queue);
   queue.addEventListener("submit", (e) => {
     e.preventDefault(); err1.textContent = ""; fe1.clear();

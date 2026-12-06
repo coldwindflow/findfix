@@ -26,7 +26,8 @@ import {
 } from "./ui.js";
 import { zoneChooser } from "./areas.js";
 import { api, post, command } from "./api.js";
-import { visual, surface } from "./app-visuals.js";
+import { businessSetupGuide } from "./business-setup.js";
+import { visual } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { dispatchBoard } from "./scheduler.js";
 import { tabs, facts, regroup } from "./kit.js";
@@ -78,6 +79,8 @@ export async function dashboard(ctx) {
       ),
     );
   const [data, techs] = await Promise.all([api("/jobs"), api("/technicians").catch(() => [])]);
+  const identity = el("span", { class: "business-identity" }, ctx.session.tenant_name);
+  api("/portal-theme").then(theme => { if (theme.has_logo) identity.prepend(el("img", { src: "/api/branding/logo", alt: "", width: 40, height: 40 })); }).catch(() => {});
   const tz = ctx.session.timezone || "Asia/Bangkok";
   const dayKey = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: tz });
   const minuteOf = (d) => {
@@ -149,17 +152,20 @@ export async function dashboard(ctx) {
   return el(
     "div",
     { class: "stack" },
-    el("div", { class: `ff-brand-header ${surface("navy")}` }, head("ภาพรวมกิจการ", ctx.session.tenant_name, button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"))),
+    head("ภาพรวมกิจการ", identity, el("div", { class: "row" },
+      ["owner", "admin"].includes(ctx.session.role) ? button("ตั้งค่ากิจการ", () => ctx.navigate("settings"), "small") : null,
+      button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"))),
     el("div", { class: "kpi-row" },
       kpi("▤", "", "งานวันนี้", todays.length, `เสร็จแล้ว ${todays.filter((j) => j.state === "ACCEPTED").length} · กำลังดำเนินการ ${todays.filter((j) => runningStates.includes(j.state)).length}`, () => ctx.navigate("jobs")),
       kpi("◷", "gold", "รอจัดช่าง", live.filter((j) => waitingStates.includes(j.state)).length, "งานที่ยังไม่มีช่างรับ", () => ctx.navigate("calendar")),
       kpi("▥", "", "งานที่ยังไม่ปิด", active.length, "ตั้งแต่ยืนยันคิวจนรอลูกค้ายืนยัน", () => ctx.navigate("jobs")),
       kpi("✓", "green", "มูลค่างานที่ลูกค้ายืนยัน", money(done.reduce((n, j) => n + j.price_satang, 0)), "มูลค่าบริการ ไม่ใช่ยอดเงินรับ")),
+    ["owner", "admin"].includes(ctx.session.role) ? businessSetupGuide(ctx) : null,
     el("div", { class: "grid two-col" },
       card(`งานวันนี้ (${todays.length})`, el("div", { class: "stack" }, seg, listBox), button("ดูงานทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
       card("ความพร้อมทีมช่าง", teamRows.length ? el("ul", { class: "next-list" }, teamRows) : empty("ยังไม่มีทีมช่าง", "เชิญสมาชิกและจัดทีมช่างเพื่อเริ่มรับงาน", null, visual("business-team")), button("จัดการทีมช่าง", () => ctx.navigate("team"), "ghost small"))),
     card("ปฏิทินมอบหมายงาน (Dispatch)", boardBox, button("เปิดปฏิทินงานเต็มรูปแบบ", () => ctx.navigate("calendar"), "ghost small")),
-    el("div", { class: "row" }, ...(["owner", "admin"].includes(ctx.session.role) ? [button("ตั้งค่ากิจการ", () => ctx.navigate("settings"), "small"), button("ตั้งค่าบริการและราคา", () => ctx.navigate("catalog"), "small")] : []),
+    el("div", { class: "row" }, ...(["owner", "admin"].includes(ctx.session.role) ? [button("ตั้งค่าบริการและราคา", () => ctx.navigate("catalog"), "small")] : []),
       button("เชิญสมาชิก", () => ctx.navigate("team"), "small"), button("เพิ่มลูกค้าและสถานที่", () => ctx.navigate("business"), "small")),
     el("p", { class: "hint" }, "งานของร้านใช้ปฏิทินเดียวกัน และไม่มีค่าธรรมเนียม marketplace"),
   );

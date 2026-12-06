@@ -81,39 +81,23 @@ export function addressPicker(initial = {}, { subdistrict = true, required = fal
   };
 }
 
-// Nearest sub-district centre points to a position (on the device). Returns up to `n` distinct districts with distance in km.
-export async function nearestDistricts(lat, lng, n = 3) {
-  const data = await areaData();
-  const rad = (x) => (x * Math.PI) / 180;
-  const km = (a, b, c, d) => 6371 * 2 * Math.asin(Math.sqrt(Math.sin(rad(c - a) / 2) ** 2 + Math.cos(rad(a)) * Math.cos(rad(c)) * Math.sin(rad(d - b) / 2) ** 2));
-  const ranked = data.subdistricts.filter((s) => s.lat !== null).map((s) => ({ s, km: km(lat, lng, s.lat, s.lng) })).sort((a, b) => a.km - b.km);
-  const out = [];
-  for (const r of ranked) {
-    if (out.some((o) => o.district.code === r.s.district)) continue;
-    const district = data.byCode.get(r.s.district);
-    out.push({ district, province: data.byCode.get(district.province), km: Math.round(r.km * 10) / 10 });
-    if (out.length >= n) break;
-  }
-  return out;
-}
-// "ใช้ตำแหน่งปัจจุบัน": permission first; every failure explains itself and leaves manual selection available.
-export function locationButton(onSuggest) {
-  const msg = el("p", { class: "hint", role: "status", hidden: true });
-  const b = button("ใช้ตำแหน่งปัจจุบัน", () => {
-    msg.hidden = false;
-    if (!("geolocation" in navigator)) { msg.textContent = "อุปกรณ์นี้ระบุตำแหน่งไม่ได้ กรุณาเลือกพื้นที่ด้วยตนเอง"; return; }
-    msg.textContent = "กำลังขออนุญาตใช้ตำแหน่ง…";
-    navigator.geolocation.getCurrentPosition(async (pos) => {
-      try {
-        const near = await nearestDistricts(pos.coords.latitude, pos.coords.longitude);
-        msg.textContent = near.length ? "พื้นที่ใกล้ตำแหน่งของคุณ (โดยประมาณ) กรุณาตรวจสอบก่อนเพิ่ม" : "ไม่พบพื้นที่ใกล้ตำแหน่งนี้ กรุณาเลือกด้วยตนเอง";
-        onSuggest(near);
-      } catch (e) { msg.textContent = e.message; }
-    }, (err) => {
-      msg.textContent = err.code === 1 ? "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง เลือกพื้นที่ด้วยตนเองได้เลย" : "ระบุตำแหน่งไม่ได้ในขณะนี้ กรุณาเลือกพื้นที่ด้วยตนเอง";
-    }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+// Position is displayed on this device only. The area master has no boundary polygons.
+export function locationButton() {
+  const msg = el("p", { class: "hint", role: "status" }, "ใช้ตำแหน่งช่วยตรวจที่อยู่ แล้วเลือกเขตและจังหวัดจากที่อยู่ของกิจการ");
+  const locate = button("ใช้ตำแหน่งปัจจุบัน", () => {
+    if (!navigator.geolocation) { msg.textContent = "อุปกรณ์นี้ระบุตำแหน่งไม่ได้ เลือกที่อยู่ด้วยตนเองได้"; return; }
+    locate.disabled = true;
+    msg.textContent = "กำลังขอสิทธิ์และระบุตำแหน่ง…";
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      locate.disabled = false;
+      const accuracy = Number.isFinite(coords.accuracy) ? ` · คลาดเคลื่อนประมาณ ${Math.round(coords.accuracy)} เมตร` : "";
+      msg.textContent = `พิกัดบนอุปกรณ์ ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}${accuracy} กรุณายืนยันเขตและจังหวัดด้วยตนเอง พิกัดนี้ยังไม่ถูกบันทึก`;
+    }, error => {
+      locate.disabled = false;
+      msg.textContent = error.code === 1 ? "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง เลือกที่อยู่ด้วยตนเองได้" : "ระบุตำแหน่งไม่ได้ในขณะนี้ เลือกที่อยู่ด้วยตนเองได้";
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }, "small");
-  return el("div", { class: "area-locate" }, b, msg);
+  return el("div", { class: "area-locate stack" }, locate, msg);
 }
 
 // Zones a technician covers, chosen by NAME (the internal zone ids stay hidden). Order matters to dispatch: primary, secondary, then

@@ -54,6 +54,7 @@ const labels = {
   catalog: ["◇", "บริการและราคา"],
   team: ["♧", "ทีมช่าง"],
   settings: ["⚙", "ตั้งค่ากิจการ"],
+  hours: ["◷", "เวลาทำงาน"],
   booking: ["＋", "จองบริการ"],
   locations: ["☺", "ข้อมูลและสถานที่"],
   offers: ["◷", "งานด่วนที่เสนอ"],
@@ -62,7 +63,7 @@ const labels = {
   documents: ["▣", "เอกสารของฉัน"],
   service: ["✓", "หลังการขาย"],
   subscription: ["★", "แพ็กเกจและบิล"],
-  storefront: ["⌂", "หน้าร้านและแบรนด์"],
+  storefront: ["⌂", "หน้าร้านของฉัน"],
   branches: ["⌘", "สาขาและกำลังคน"],
   leave: ["☾", "การลา"],
   inventory: ["▤", "คลังและจัดซื้อ"],
@@ -95,6 +96,7 @@ const menus = {
     "catalog",
     "team",
     "settings",
+    "hours",
     "finance",
     "service",
     "subscription",
@@ -121,6 +123,7 @@ const menus = {
     "catalog",
     "team",
     "settings",
+    "hours",
     "finance",
     "service",
     "subscription",
@@ -145,7 +148,7 @@ const menus = {
   accountant: ["dashboard", "finance", "inventory", "analytics", "subscription", "automation", "notifications"],
   representative: ["rep", "repjobs", "repassets", "repbilling", "documents", "claims", "repactivity"],
 };
-export async function navigate(view = current) {
+export async function navigate(view = current, options = {}) {
   if (view !== current) document.querySelector("#toast").textContent = "";
   current = view;
   const version = ++renderVersion;
@@ -160,7 +163,7 @@ export async function navigate(view = current) {
     el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"),
   );
   try {
-    const content = await views[view]({ navigate, session, from: view, isCurrent: () => version === renderVersion });
+    const content = await views[view]({ navigate, session, section: options.section, from: view, isCurrent: () => version === renderVersion });
     if (version === renderVersion) main.replaceChildren(content);
   } catch (error) {
     if (version !== renderVersion) return;
@@ -183,12 +186,12 @@ export async function navigate(view = current) {
   }
 }
 const navigationGroups = [
-  ["งานบริการ", ["dashboard", "calendar", "jobs", "automation", "insights"]],
-  ["ลูกค้าและองค์กร", ["business", "service", "claims", "b2b", "corporate"]],
-  ["ทีมช่าง", ["team", "branches", "workforce"]],
-  ["การเงินและคลัง", ["finance", "inventory", "analytics"]],
-  ["การเติบโต", ["growth", "storefront", "network"]],
-  ["ตั้งค่ากิจการ", ["catalog", "settings", "subscription", "integrations", "notifications"]],
+  ["งานประจำวัน", ["dashboard", "calendar", "jobs"]],
+  ["บริหารกิจการ", ["business", "team", "branches", "service", "claims", "b2b", "corporate", "workforce"]],
+  ["การขาย", ["catalog", "storefront", "growth"]],
+  ["การเงิน", ["finance", "inventory"]],
+  ["ตั้งค่า", ["settings", "hours", "subscription"]],
+  ["เครื่องมือเพิ่มเติม", ["analytics", "automation", "network", "insights", "integrations", "notifications"]],
 ];
 const personalNavigation = {
   technician: { primary: ["techhome", "jobs", "techcalendar", "techprofile"], label: "Partner" },

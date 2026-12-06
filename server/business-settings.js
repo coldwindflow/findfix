@@ -122,19 +122,24 @@ function installBusinessSettings(route) {
   route("get", "/api/service-areas", [...admins, "dispatcher"], async (db, req, ctx) => areasOf(db, ctx));
   route("put", "/api/service-areas", admins, async (db, req, ctx) => {
     const list = req.body?.areas;
+    const mode = req.body?.mode ?? "replace";
+    if (!["replace", "merge"].includes(mode)) fail(400, "INVALID_AREAS");
     if (!Array.isArray(list) || list.length > 1000) fail(400, "INVALID_AREAS");
     const wanted = new Map();
     for (const a of list) {
       if (!a || typeof a.active !== "boolean") fail(400, "INVALID_AREAS");
-      const d = await geo.area(db, a.area_code, "district");
-      wanted.set(d.code, { active: a.active, name: d.name_th });
+      if (!/^[0-9]{4}$/.test(String(a.area_code))) fail(400, "INVALID_AREA");
+      wanted.set(String(a.area_code), { active: a.active });
     }
+    const districts = new Map((await db.query("SELECT code,name_th FROM geo_areas WHERE level='district' AND code=ANY($1::text[])", [[...wanted.keys()]])).rows.map(d => [d.code, d.name_th]));
+    if (districts.size !== wanted.size) fail(400, "INVALID_AREA");
     // Zones feed dispatch: serialize with bookings like the coordinate-zone editor does.
     await calendarLock(db, ctx);
     const existing = new Map((await db.query("SELECT code,area_code,active FROM service_regions WHERE tenant_id=$1 AND area_code IS NOT NULL", [ctx.tenant_id])).rows.map((r) => [r.area_code, r]));
     const added = [], enabled = [], disabled = [];
     let priority = (await db.query("SELECT COALESCE(max(priority),0)::int AS p FROM service_regions WHERE tenant_id=$1", [ctx.tenant_id])).rows[0].p;
-    for (const [code, w] of wanted) {
+    for (const [code, intent] of wanted) {
+      const w = { ...intent, name: districts.get(code) };
       const e = existing.get(code);
       if (!e) {
         if (++priority > 9999) fail(409, "TOO_MANY_AREAS");
@@ -146,7 +151,7 @@ function installBusinessSettings(route) {
       }
     }
     // An area left out of the list is switched off, never deleted: technicians, branches and locations may still refer to it.
-    for (const [code, e] of existing) if (!wanted.has(code) && e.active) {
+    for (const [code, e] of existing) if (mode === "replace" && !wanted.has(code) && e.active) {
       await db.query("UPDATE service_regions SET active=false,version=version+1 WHERE tenant_id=$1 AND code=$2", [ctx.tenant_id, e.code]);
       disabled.push((await geo.area(db, code, "district")).name_th);
     }

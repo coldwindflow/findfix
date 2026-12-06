@@ -209,7 +209,7 @@ async function run() {
     await screen(c, { label: "เอกสารของฉัน", product: "marketplace", name: "documents" });
     // ------------------------------------------------------------ Phase H (UI-FINAL): screens that had no journey coverage
     step = "remaining screens";
-    for (const [label, product, name] of [["การเชื่อมต่อภายนอก", "business", "integrations"], ["หน้าร้านและแบรนด์", "business", "storefront"], ["เคลมและข้อร้องเรียน", "business", "claims"], ["การแจ้งเตือน", "business", "notifications"], ["คำขอจากองค์กร", "pro", "corporate"]])
+    for (const [label, product, name] of [["การเชื่อมต่อภายนอก", "business", "integrations"], ["หน้าร้านของฉัน", "business", "storefront"], ["เคลมและข้อร้องเรียน", "business", "claims"], ["การแจ้งเตือน", "business", "notifications"], ["คำขอจากองค์กร", "pro", "corporate"]])
       await screen(b, { label, product, name });
     await screen(t, { label: "ทักษะและทีมช่าง", product: "partner", name: "workforce-own" });
     await screen(t, { label: "คลังและจัดซื้อ", product: "partner", name: "inventory" });

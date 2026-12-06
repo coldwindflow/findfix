@@ -291,7 +291,14 @@ function installStorefront(app, db, route, config) {
   // --- storefront management ---
   const settingsOf = async (db2, ctx) => (await db2.query("SELECT enabled,signup_enabled,headline,description,show_prices,meta_title,meta_description,version FROM storefront_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0]
     || { enabled: false, signup_enabled: true, headline: "", description: "", show_prices: true, meta_title: "", meta_description: "", version: 0 };
-  route("get", "/api/storefront/settings", owner, async (db2, req, ctx) => ({ ...(await settingsOf(db2, ctx)), url: `${config.origin}/s/${(await db2.query("SELECT slug FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].slug}` }));
+  route("get", "/api/storefront/settings", owner, async (db2, req, ctx) => {
+    const settings = await settingsOf(db2, ctx);
+    const { slug } = (await db2.query("SELECT slug FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0];
+    const projection = settings.enabled
+      ? (await db2.query("SELECT public.storefront_public($1) AS v", [slug])).rows[0].v
+      : null;
+    return { ...settings, public_available: Boolean(projection && storefrontAllowed(projection)), url: config.origin + "/s/" + slug };
+  });
   route("put", "/api/storefront/settings", owner, async (db2, req, ctx) => {
     const b = req.body;
     for (const k of ["enabled", "signup_enabled", "show_prices"]) if (typeof b[k] !== "boolean") fail(400, "INVALID_STOREFRONT_SETTINGS");

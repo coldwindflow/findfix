@@ -144,7 +144,8 @@ async function run() {
     // ---------------------------------------------------------------- 4. Branding and storefront (owner UI)
     step = "branding and storefront";
     const ownerPage = await sessionPage(owner, { width: 1280, height: 900 }, "owner");
-    await nav(ownerPage, "หน้าร้านและแบรนด์");
+    await nav(ownerPage, "หน้าร้านของฉัน");
+    await ownerPage.getByRole("tab", { name: "แบรนด์และโลโก้", exact: true }).click();
     await ownerPage.getByLabel("ชื่อที่แสดง").fill("แอร์ดี บางนา");
     await ownerPage.getByLabel("โทรศัพท์").first().fill("021234567");
     await ownerPage.getByRole("button", { name: "บันทึกแบรนด์" }).click();
@@ -411,7 +412,7 @@ async function run() {
     // ---------------------------------------------------------------- 13. Responsive pass on the staff pages (mobile)
     step = "responsive staff pages";
     const ownerMobile = await sessionPage(owner, { width: 390, height: 844 }, "owner-mobile");
-    for (const label of ["แพ็กเกจและบิล", "หน้าร้านและแบรนด์", "สาขาและกำลังคน", "คลังและจัดซื้อ", "รายงานและวิเคราะห์", "การแจ้งเตือน"]) {
+    for (const label of ["แพ็กเกจและบิล", "หน้าร้านของฉัน", "สาขาและกำลังคน", "คลังและจัดซื้อ", "รายงานและวิเคราะห์", "การแจ้งเตือน"]) {
       await nav(ownerMobile, label);
       await noOverflow(ownerMobile, "owner mobile " + label);
     }

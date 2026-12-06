@@ -176,6 +176,18 @@ test("SYS-02 business settings", async (t) => {
       assert.deepEqual(await ok("GET", "/api/service-areas", undefined, owner, 200), before, "suggestions change nothing");
     });
 
+    await t.test("bulk enable merges with existing districts and refuses invalid batches atomically", async () => {
+      const before = await ok("GET", "/api/service-areas", undefined, owner, 200);
+      const expected = before.find(row => row.area_code && row.active);
+      assert.ok(expected);
+      const batch = { mode: "merge", areas: [{ area_code: "1009", active: true }, { area_code: "1047", active: true }] };
+      const updated = await ok("PUT", "/api/service-areas", batch, owner, 200);
+      assert.ok(updated.some(row => row.area_code === expected.area_code && row.active));
+      assert.ok(batch.areas.every(item => updated.some(row => row.area_code === item.area_code && row.active)));
+      assert.equal((await req("PUT", "/api/service-areas", { ...batch, areas: [...batch.areas, { area_code: "0000", active: true }] }, owner)).status, 400);
+      assert.deepEqual(await ok("GET", "/api/service-areas", undefined, owner, 200), updated);
+    });
+
     await t.test("booking link: a location's district selects the zone; the urgent zone filter dispatches only technicians covering it", async () => {
       await ok("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: true, zone_filter: true, published_days_only: false }, owner, 200);
       s1 = await ok("POST", "/api/services", { name: "ล้างแอร์ด่วน", price_satang: 50000, first_min: 60, additional_min: 30 }, owner);

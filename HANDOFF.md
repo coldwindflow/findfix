@@ -139,3 +139,7 @@ FULL-BETA-001 (2026-12-05): release 6d79770 live; Founder-led UAT has started. D
 ## SYS-01 closed / SYS-02 next (2026-12-06)
 Live: app.findfix.net = 72da3aa (Public Beta, findfix_staging_beta; UAT DB findfix_staging kept for rollback). SYS-01 CLOSED by Founder acceptance (R3). Deferred backlog in TASKS.md stays deferred (FF-003/004/005, promotion display on plan cards, profile/account settings items). Do not add SYS-01 features or UI changes without a real defect.
 Next: SYS-02 Business Settings. The inventory of existing screens/functions was sent to the Founder; do NOT develop until the Founder reports UAT results.
+
+## FINDFIX-UAT-02-FIX-R3
+
+Candidate branch `fix/founder-uat-02-r3` from `0bbb6d8`. Runtime logic remains on the existing booking and scheduling paths. Area saves add merge semantics while preserving the previous replacement contract and zone references. GPS stays on-device because the area master has centroids and no approved boundary dataset or storage authorization. The closed storefront uses the existing settings interface and explains how to open it. A private renderer and expanded storefront profile (cover, profile image, services, portfolio, reviews and customer-facing preview) remain in the backlog. No schema migration.

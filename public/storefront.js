@@ -59,12 +59,14 @@ async function storefrontCard(refresh) {
     const vis = check(`แสดง ${v.name}`, "visible", v.visible), desc = field("คำอธิบายบริการ", "svc_desc", { value: v.description, required: false, maxlength: 1000 });
     return el("div", { class: "card stack", "data-store-service": v.id }, vis, desc, button("บันทึกบริการ", async () => { try { await send(`/storefront/services/${v.id}`, "PUT", { visible: vis.querySelector("input").checked, description: desc.querySelector("input").value, sort_order: 0 }); toast("บันทึกบริการแล้ว"); } catch (e) { err.textContent = e.message; } }, "small"));
   });
-  return card("หน้าร้านออนไลน์", el("div", { class: "stack" },
+  return card("จัดการหน้าร้าน", el("div", { class: "stack" },
+    el("p", { role: "status" }, s.public_available ? "หน้าร้านเปิดอยู่" : s.enabled ? "หน้าร้านยังเปิดให้ลูกค้าดูไม่ได้ ตรวจสอบสิทธิ์แพ็กเกจและสถานะกิจการ" : "หน้าร้านปิดอยู่ ลูกค้าจะยังเปิดลิงก์นี้ไม่ได้"),
+    s.public_available ? el("a", { class: "btn small", href: s.url, target: "_blank", rel: "noopener noreferrer" }, "ดูมุมมองลูกค้า") : el("p", { class: "hint" }, "ตรวจรายละเอียดและบริการด้านล่าง เมื่อต้องการเผยแพร่ ให้เปิดหน้าร้านแล้วกดบันทึก"),
     el("p", { class: "hint" }, "ลูกค้าเห็นเฉพาะชื่อ รายละเอียด ราคา เวลาทำการ พื้นที่ให้บริการ และข้อมูลติดต่อที่คุณเปิดเผย การจองทั้งหมดผ่านตารางงานจริงและเป็นการจองกับร้านโดยตรง"),
     on, signup, prices, headline, description, title, meta, err,
     button("บันทึกหน้าร้าน", async () => { err.textContent = ""; try { await send("/storefront/settings", "PUT", { enabled: on.querySelector("input").checked, signup_enabled: signup.querySelector("input").checked, show_prices: prices.querySelector("input").checked, headline: headline.querySelector("input").value, description: description.querySelector("textarea").value, meta_title: title.querySelector("input").value, meta_description: meta.querySelector("input").value }); toast("บันทึกหน้าร้านแล้ว"); await refresh(); } catch (e) { err.textContent = e.message; } }, "primary"),
     el("label", { class: "field" }, "ลิงก์หน้าร้านของคุณ", link),
-    button("คัดลอกลิงก์", async () => { try { await navigator.clipboard.writeText(s.url); toast("คัดลอกลิงก์แล้ว"); } catch { link.select(); toast("เลือกลิงก์แล้ว กด Ctrl+C"); } }, "small"),
+    s.public_available ? button("คัดลอกลิงก์หน้าร้าน", async () => { try { await navigator.clipboard.writeText(s.url); toast("คัดลอกลิงก์แล้ว"); } catch { link.select(); toast("เลือกลิงก์แล้ว กด Ctrl+C"); } }, "small") : null,
     el("h3", {}, "บริการที่แสดงบนหน้าร้าน"), services.length ? el("div", { class: "stack" }, rows) : empty("ยังไม่มีบริการ", "เพิ่มบริการในหน้า บริการและราคา")));
 }
 async function domainCard(refresh) {
@@ -85,6 +87,6 @@ export async function storefrontView(ctx) {
     { id: "brand", label: "แบรนด์และโลโก้", build: part(brandingCard) },
     { id: "store", label: "หน้าร้านออนไลน์", build: part(storefrontCard) },
     { id: "domain", label: "โดเมน", build: part(domainCard) },
-  ], "brand");
-  return el("div", { class: "stack" }, el("h1", {}, "หน้าร้านและแบรนด์"), t.node);
+  ], "store");
+  return el("div", { class: "stack" }, el("h1", {}, "หน้าร้านของฉัน"), t.node);
 }

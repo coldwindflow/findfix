@@ -2500,3 +2500,20 @@ body:has(.ff-auth-shell) { background: #041942; }
 /* the touch area of "?" anchors to the button itself (the wrapper has no box on phones, see display: contents above) */
 .help-btn { position: relative; }
 .settings-page .form-grid { align-items: start; } /* an open explanation in one column must not stretch its neighbour */
+
+.business-identity { display: inline-flex; min-width: 0; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.business-identity img { object-fit: contain; border-radius: 8px; }
+.setup-guide { padding: 16px; }
+.setup-guide summary { cursor: pointer; font-weight: 700; color: var(--navy); }
+.setup-guide[open] summary { margin-bottom: 12px; }
+.setup-items { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.setup-items li { display: grid; align-items: center; gap: 8px 12px; grid-template-columns: minmax(0, 1fr) auto auto; padding-block: 12px; border-top: 1px solid var(--border); }
+.setup-status { color: var(--muted); }
+[data-setup-status="done"] .setup-status { color: #116232; font-weight: 700; }
+.area-bulk-list { max-block-size: 260px; overflow-y: auto; overscroll-behavior: contain; padding: 8px; }
+.area-bulk-list label.check { min-height: 44px; }
+@media (max-width: 560px) {
+  .setup-items li { grid-template-columns: 1fr auto; }
+  .setup-items li > div { grid-column: 1 / -1; }
+  .setup-items li .btn { justify-self: end; }
+}
