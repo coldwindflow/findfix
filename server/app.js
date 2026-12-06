@@ -156,6 +156,7 @@ function createApp(db, config, dependencies = {}) {
   require("./integrations").installIntegrations(route, app, db);
   require("./representative").installRepresentative(route, config.origin);
   require("./analytics").installAnalytics(route);
+  require("./dashboard").installDashboard(route);
   require("./partner-analytics").installPartnerAnalytics(route);
   require("./maplinks").installMapLinks(route, { pool: db.pool });
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });

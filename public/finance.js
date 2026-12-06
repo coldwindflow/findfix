@@ -200,9 +200,10 @@ export function financeActions(job, ctx) {
 export async function financeView(ctx) {
   const role = ctx.session.role, canManage = finance.includes(role);
   const root = el("div", { class: "stack" }), panel = el("div", { class: "stack" });
-  let tab = "documents";
   const refresh = () => draw();
   const tabs = [["documents", "เอกสาร"], ["receivables", "ลูกหนี้ค้างชำระ"], ["profit", "ต้นทุนและกำไร"], ["compensation", "ค่าตอบแทนช่าง"], ["settings", "ตั้งค่าเอกสาร"]].filter(([k]) => canManage || k === "documents" || k === "receivables");
+  // A link from the Command Center can open a tab directly (e.g. "บันทึกต้นทุน" -> profit).
+  let tab = tabs.some(([k]) => k === ctx.section) ? ctx.section : "documents";
   // FindFix Pay overview: real figures only (30-day summary and receivables from the finance API); hidden if the role cannot read them. Nothing here moves money.
   const overview = el("div", { class: "kpi-row", "aria-label": "ภาพรวมการเงิน 30 วัน", role: "group" });
   (async () => {
@@ -213,8 +214,10 @@ export async function financeView(ctx) {
       overview.replaceChildren(
         kpiTile("฿", "", "รายได้สุทธิ 30 วัน", money(x.net_revenue_satang), "ตามใบแจ้งหนี้ ไม่รวม VAT"),
         kpiTile("◷", "gold", "ลูกหนี้ค้างชำระ", money(rec.total_outstanding_satang), `${rec.invoices.length} ใบแจ้งหนี้`, () => { tab = "receivables"; draw(); }),
-        kpiTile("▥", "", "ต้นทุนตรง 30 วัน", money(x.direct_costs_satang), "จากต้นทุนงานที่บันทึก", () => { tab = "profit"; draw(); }),
-        kpiTile("✓", "green", "กำไรขั้นต้น 30 วัน", money(x.gross_profit_satang), "รายได้สุทธิหักต้นทุนที่บันทึก", () => { tab = "profit"; draw(); }));
+        ...(sum.profit_locked
+          ? [kpiTile("✓", "green", "เงินรับเข้า 30 วัน", money(x.cash_received_net_satang), "รับชำระหักคืนเงิน")]
+          : [kpiTile("▥", "", "ต้นทุนตรง 30 วัน", money(x.direct_costs_satang), "จากต้นทุนงานที่บันทึก", () => { tab = "profit"; draw(); }),
+            kpiTile("✓", "green", "กำไรขั้นต้น 30 วัน", money(x.gross_profit_satang), "รายได้สุทธิหักต้นทุนที่บันทึก", () => { tab = "profit"; draw(); })]));
     } catch { overview.hidden = true; }
   })();
   const bar = el("div", { class: "tabbar", role: "tablist" }, tabs.map(([key, label]) => el("button", { role: "tab", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label)));
@@ -256,6 +259,12 @@ export async function financeView(ctx) {
       async function load() {
         const range = `from=${f.querySelector("input").value}&to=${t.querySelector("input").value}`;
         const s = await api(`/finance/summary?${range}`), x = s.totals;
+        // Plan without profit analysis: the API sends income only; show it and say where cost/profit analysis lives.
+        if (s.profit_locked) return box.replaceChildren(el("dl", { class: "details", "data-profit-locked": "" },
+          ...[["รายได้สุทธิ", money(x.net_revenue_satang)], ["ภาษีขาย (VAT)", money(x.vat_satang)], ["ค้างชำระจากลูกค้า", money(x.receivable_satang)], ["รับเงินสุทธิในช่วงนี้", money(x.cash_received_net_satang)]].map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v)))),
+          el("div", { class: "cc-lock", "data-locked": "profitability" }, el("span", { class: "lock-icon", "aria-hidden": true }, "🔒"),
+            el("div", {}, el("strong", {}, "การบันทึกต้นทุนและวิเคราะห์กำไรรายงาน"), el("p", { class: "hint" }, "แพ็กเกจปัจจุบันแสดงรายได้ เงินรับเข้า และลูกหนี้ การวิเคราะห์ต้นทุนและกำไรขั้นต้นอยู่ในแพ็กเกจที่สูงขึ้น")),
+            ["owner", "admin"].includes(role) ? button("ดูแพ็กเกจ", () => ctx.navigate("subscription"), "small") : null));
         box.replaceChildren(el("dl", { class: "details", "data-gross": x.gross_profit_satang },
           ...[["รายได้สุทธิ", money(x.net_revenue_satang)], ["ภาษีขาย (VAT)", money(x.vat_satang)], ["ต้นทุนตรง", money(x.direct_costs_satang)], ["ค่าแรงภายใน", money(x.workforce_cost_satang)], ["ยอดจ่ายผู้ให้บริการพันธมิตร", money(x.provider_payable_satang)], ["ค่าคอมมิชชันตลาดกลาง", money(x.marketplace_commission_satang)], ["กำไรขั้นต้น", money(x.gross_profit_satang)], ["ค้างชำระจากลูกค้า", money(x.receivable_satang)], ["รับเงินสุทธิในช่วงนี้", money(x.cash_received_net_satang)], ["ค่าแรงที่ไม่ผูกกับงาน", money(x.unallocated_workforce_cost_satang)]].map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v)))),
           s.jobs.length ? table(["งาน", "ใบแจ้งหนี้", "รายได้สุทธิ", "ต้นทุนรวม", "กำไรขั้นต้น", "%"], s.jobs.map((j) => [j.job_id.slice(0, 8), j.invoice_number, money(j.revenue.net_revenue_satang), money(j.direct_costs.total_satang + j.workforce_cost_satang + j.provider_payable_satang), money(j.gross_profit_satang), j.margin_bp === null ? "-" : (j.margin_bp / 100).toFixed(2)])) : empty("ไม่มีงานที่ออกใบแจ้งหนี้ในช่วงนี้", "เลือกช่วงเวลาอื่นหรือออกใบแจ้งหนี้จากหน้างาน"),

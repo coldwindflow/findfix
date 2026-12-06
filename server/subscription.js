@@ -10,6 +10,7 @@ const FEATURES = ["multi_branch", "finance", "profitability", "warranty", "reten
 const LIMITS = ["max_technicians", "max_branches", "max_jobs_per_month", "max_storage_mb", "max_customers"];
 const FEATURE_ROUTES = [
   [/^\/api\/(job-costs(\/|$)|finance\/jobs\/[^/]+\/profit$)/, "profitability"],
+  [/^\/api\/dashboard\/money$/, "finance"],
   [/^\/api\/(quotations|invoices|credit-notes|payments|documents|finance|finance-settings|compensation-records)(\/|$)/, "finance"],
   [/^\/api\/(warranties|warranty-policies|warranty-requests)(\/|$)/, "warranty"],
   [/^\/api\/(recurrence-rules|service-schedules|retention)(\/|$)/, "retention"],

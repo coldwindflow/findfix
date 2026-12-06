@@ -3,6 +3,7 @@
 // Separates four things that are never netted silently: customer receivables, provider payables, internal workforce cost and marketplace commission.
 const { fail, text, integer, uuid, audit } = require("./lib");
 const { idempotent } = require("./jobs");
+const { entitlements, featureOn } = require("./subscription");
 
 const finance = ["owner", "admin", "accountant"];
 const CATEGORIES = ["MATERIAL", "PART", "TRAVEL", "OTHER"];
@@ -86,8 +87,9 @@ async function summary(db, ctx, from, to, branches = null) {
   };
 }
 function installCosts(route) {
-  const periodOf = (q) => {
-    const to = q.to ? date(q.to) : new Date().toISOString().slice(0, 10);
+  // Default period ends on the tenant's local today (it used the UTC date, which dropped the morning's invoices in Asia/Bangkok).
+  const periodOf = (q, today) => {
+    const to = q.to ? date(q.to) : today;
     const from = q.from ? date(q.from) : new Date(Date.parse(to) - 29 * 86400000).toISOString().slice(0, 10);
     if (from > to || Date.parse(to) - Date.parse(from) > 366 * 86400000) fail(400, "INVALID_PERIOD");
     return { from, to };
@@ -161,19 +163,34 @@ function installCosts(route) {
     (await db.query("SELECT * FROM compensation_records WHERE tenant_id=$1 AND ($2::uuid IS NULL OR job_id=$2) AND ($3::uuid IS NULL OR technician_id=$3) ORDER BY created_at DESC LIMIT 200", [ctx.tenant_id, req.query.job_id ? uuid(req.query.job_id) : null, req.query.technician_id ? uuid(req.query.technician_id) : null])).rows,
   );
   route("get", "/api/finance/jobs/:id/profit", finance, async (db, req, ctx) => jobProfit(db, ctx.tenant_id, uuid(req.params.id)));
+  // FINDFIX-SYS02-PRODUCT-EXPERIENCE-001: these two routes are reachable on "finance" (Free keeps its basic income summary), but cost and profit
+  // figures belong to "profitability". Without it the response carries income only (revenue, VAT, credit, receivable, cash) and says so.
+  const tenantToday = async (db, ctx) => (await db.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].d;
+  const incomeOnly = (s) => ({
+    from: s.from, to: s.to, profit_locked: true,
+    jobs: s.jobs.map((r) => ({ job_id: r.job_id, source: r.source, billed: r.billed, invoice_number: r.invoice_number, revenue: r.revenue, receivable_satang: r.receivable_satang })),
+    totals: { invoiced_total_satang: s.totals.invoiced_total_satang, vat_satang: s.totals.vat_satang, net_revenue_satang: s.totals.net_revenue_satang, receivable_satang: s.totals.receivable_satang, cash_received_net_satang: s.totals.cash_received_net_satang },
+  });
+  const profitable = async (db, ctx) => featureOn(await entitlements(db, ctx), "profitability");
   route("get", "/api/finance/summary", finance, async (db, req, ctx) => {
-    const { from, to } = periodOf(req.query);
-    return summary(db, ctx, from, to);
+    const { from, to } = periodOf(req.query, await tenantToday(db, ctx));
+    const s = await summary(db, ctx, from, to);
+    return (await profitable(db, ctx)) ? { ...s, profit_locked: false } : incomeOnly(s);
   });
   route("get", "/api/finance/export", finance, async (db, req, ctx) => {
-    const { from, to } = periodOf(req.query);
+    const { from, to } = periodOf(req.query, await tenantToday(db, ctx));
     const s = await summary(db, ctx, from, to);
-    const header = ["job_id", "source", "invoice", "net_revenue_satang", "vat_satang", "direct_costs_satang", "workforce_cost_satang", "provider_payable_satang", "marketplace_commission_satang", "gross_profit_satang", "margin_bp", "receivable_satang"];
+    const full = await profitable(db, ctx);
+    const header = full
+      ? ["job_id", "source", "invoice", "net_revenue_satang", "vat_satang", "direct_costs_satang", "workforce_cost_satang", "provider_payable_satang", "marketplace_commission_satang", "gross_profit_satang", "margin_bp", "receivable_satang"]
+      : ["job_id", "source", "invoice", "net_revenue_satang", "vat_satang", "receivable_satang"];
     const lines = [header.join(",")].concat(
-      s.jobs.map((r) => [r.job_id, r.source, r.invoice_number, r.revenue.net_revenue_satang, r.revenue.vat_satang, r.direct_costs.total_satang, r.workforce_cost_satang, r.provider_payable_satang, r.marketplace_commission_satang, r.gross_profit_satang, r.margin_bp, r.receivable_satang].map(csvCell).join(",")),
+      s.jobs.map((r) => (full
+        ? [r.job_id, r.source, r.invoice_number, r.revenue.net_revenue_satang, r.revenue.vat_satang, r.direct_costs.total_satang, r.workforce_cost_satang, r.provider_payable_satang, r.marketplace_commission_satang, r.gross_profit_satang, r.margin_bp, r.receivable_satang]
+        : [r.job_id, r.source, r.invoice_number, r.revenue.net_revenue_satang, r.revenue.vat_satang, r.receivable_satang]).map(csvCell).join(",")),
     );
-    await audit(db, ctx, "finance.exported", ctx.tenant_id, { from, to, rows: s.jobs.length });
-    return { filename: `findfix-finance-${from}_${to}.csv`, csv: lines.join("\r\n") + "\r\n", totals: s.totals };
+    await audit(db, ctx, "finance.exported", ctx.tenant_id, { from, to, rows: s.jobs.length, profit: full });
+    return { filename: `findfix-finance-${from}_${to}.csv`, csv: lines.join("\r\n") + "\r\n", totals: full ? s.totals : incomeOnly(s).totals, profit_locked: !full };
   });
 }
 module.exports = { installCosts, summary, jobProfit, csvCell, marginBp };

@@ -55,13 +55,13 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await pg.locator(".au-form").getByRole("button", { name: "เข้าสู่ระบบ" }).click(); await pg.waitForSelector("nav");
       // ---- R2-03 dashboard shortcut
       const shortcut = pg.getByRole("button", { name: "ตั้งค่ากิจการ", exact: true }).filter({ visible: true });
-      await pg.waitForSelector("#main .kpi-row");
+      await pg.waitForSelector("#main [data-dashboard]"); // WP01: a new business has no KPI row (setup leads); the shortcut is in the page head either way
       const dashBtn = pg.locator("#main").getByRole("button", { name: "ตั้งค่ากิจการ", exact: true });
       check(`${label} R2-03: the owner's dashboard has the "ตั้งค่ากิจการ" shortcut in the starter group`, (await dashBtn.count()) === 1);
       await pg.screenshot({ path: path.join(out, `r2-03-dashboard-${label}.png`), fullPage: true });
       const dctx = await browser.newContext({ viewport, locale: "th-TH" });
       await dctx.addCookies([{ name: "ff_session", value: disp.cookie.split("=")[1], url: origin, httpOnly: true, sameSite: "Strict" }]);
-      const dpg = await dctx.newPage(); await dpg.goto(origin); await dpg.waitForSelector("#main .kpi-row");
+      const dpg = await dctx.newPage(); await dpg.goto(origin); await dpg.waitForSelector("#main [data-dashboard]");
       check(`${label} R2-03: a dispatcher (no settings permission) does not get the shortcut`, (await dpg.locator("#main").getByRole("button", { name: "ตั้งค่ากิจการ", exact: true }).count()) === 0);
       await dctx.close();
       await dashBtn.click(); await pg.waitForSelector(".settings-page form");

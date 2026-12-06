@@ -4,10 +4,10 @@ import { el, button } from "./ui.js";
 const activeTechIds = members => new Set(members.filter(m => m.active && m.role === "technician").map(m => m.user_id));
 const hasWorkWeek = tech => tech.work_days?.length && tech.work_start !== tech.work_end;
 
-export function businessSetupGuide(ctx) {
+export function businessSetupGuide(ctx, opts = {}) {
   const summary = el("summary", {}, "เตรียมกิจการให้พร้อมรับงาน");
   const body = el("div", { class: "stack", "aria-live": "polite" }, el("p", {}, "กำลังตรวจการตั้งค่าที่บันทึกไว้…"));
-  const guide = el("details", { class: "card setup-guide", open: true }, summary, body);
+  const guide = el("details", { class: "card setup-guide", open: opts.compact ? undefined : true }, summary, body);
   const steps = [
     ["ข้อมูลกิจการ", "ระบุที่อยู่หรือช่องทางติดต่อเพื่อใช้ดูแลลูกค้าและออกเอกสาร", "settings", "profile", ["/business-profile"], ([p]) => Boolean(p.name && (p.phone || p.email || p.printed_address))],
     ["พื้นที่ให้บริการ", "เปิดรับงานเฉพาะพื้นที่ที่ทีมเดินทางไปได้", "settings", "areas", ["/service-areas"], ([areas]) => areas.some(a => a.active)],
@@ -39,6 +39,8 @@ export function businessSetupGuide(ctx) {
   })).then(results => {
     const complete = results.filter(row => row.status === true).length;
     if (complete === steps.length && !guide.contains(document.activeElement)) guide.open = false;
+    // An operating business that finished setup does not need the checklist on its overview.
+    if (opts.compact && complete === steps.length) { guide.remove(); return; }
     summary.textContent = `เตรียมกิจการให้พร้อมรับงาน · ตั้งค่าแล้ว ${complete} จาก ${steps.length} ขั้นตอน`;
     body.replaceChildren(el("ol", { class: "setup-items" }, results.map(row =>
       el("li", { "data-setup-status": row.status === null ? "unknown" : row.status ? "done" : "pending" },
