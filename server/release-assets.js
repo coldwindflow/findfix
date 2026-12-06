@@ -64,7 +64,9 @@ function install(app) {
     cached(res).type("application/manifest+json").send(JSON.stringify(manifest));
   });
   const worker = fs.readFileSync(path.join(publicRoot, "sw.js"), "utf8").replace("__FINDFIX_ASSET_PREFIX__", prefix);
-  app.get("/sw.js", (req, res) => res.type("js").send(worker)); // update path for the former registration
+  // Make the transition script byte-distinct so Chromium installs the versioned URL
+  // rather than retaining an identical script under the former registration URL.
+  app.get("/sw.js", (req, res) => res.type("js").send(worker + "\n// Legacy update URL\n"));
   app.get(prefix + "/sw.js", (req, res) =>
     cached(res).set("Service-Worker-Allowed", "/").type("js").send(worker));
   const serve = (dir, allowed) => {

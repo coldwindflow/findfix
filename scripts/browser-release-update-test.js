@@ -87,7 +87,7 @@ withTestDatabase(async () => {
     assert.equal(sw.headers()["cache-control"], "no-store");
     const versionedWorker = await context.request.get(cfg.origin + prefix + "/sw.js");
     assert.equal(versionedWorker.headers()["service-worker-allowed"], "/");
-    assert.equal(await sw.text(), await versionedWorker.text());
+    assert.equal(await sw.text(), (await versionedWorker.text()) + "\n// Legacy update URL\n");
     await page.waitForFunction(expected =>
       navigator.serviceWorker.controller?.scriptURL === location.origin + expected, prefix + "/sw.js");
     if (process.env.FF_EVIDENCE_DIR) {
