@@ -137,7 +137,9 @@ withTestDatabase(async () => {
       await page.reload();
       await guide.getByText(/ตั้งค่าแล้ว 6 จาก 6 ขั้นตอน/).waitFor();
       assert.equal(await guide.getAttribute("open"), null);
-      await guide.locator("summary").click();
+      // SYS02-PX WP03: the guide is a card, not a <details>; when complete its step list is collapsed behind "ดูทุกขั้นตอน".
+      assert.equal(await guide.locator(".setup-toggle").getAttribute("aria-expanded"), "false");
+      await guide.locator(".setup-toggle").click();
       assert.equal(await guide.locator('[data-setup-status="done"]').count(), 6);
       await shot(page, "onboarding-complete-" + width);
     }

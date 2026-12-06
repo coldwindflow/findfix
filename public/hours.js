@@ -21,6 +21,7 @@ export async function hours(ctx){
    impacted.replaceChildren(conflicts(saved.conflicts));
    result.textContent="บันทึกเวลาทำการแล้ว";
    toast("บันทึกนโยบายแล้ว");
+   save.dispatchEvent(new CustomEvent("ff:saved",{bubbles:true})); // WP03 setup guide: confirmed by the API
   }catch(e){
    receipt=null;result.textContent="";
    const next=e.code==="VERSION_CONFLICT"

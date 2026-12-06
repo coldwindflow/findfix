@@ -2,6 +2,7 @@ import { el, button, field, form, toast, card, empty, roleName, modal, icon } fr
 import { api, post, session, setSession } from "./api.js";
 import { accessState } from "./access-state.js";
 import { loadPlanAccess, PURCHASERS } from "./plan-access.js";
+import { mountSetupBar } from "./business-setup.js";
 import { renderAuth } from "./auth-screen.js";
 import {
   dashboard,
@@ -165,8 +166,9 @@ export async function navigate(view = current, options = {}) {
     el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"),
   );
   try {
-    const content = await views[view]({ navigate, session, section: options.section, from: view, plan: planAccess, isCurrent: () => version === renderVersion });
-    if (version === renderVersion) main.replaceChildren(content);
+    const viewCtx = { navigate, session, section: options.section, from: view, plan: planAccess, isCurrent: () => version === renderVersion };
+    const content = await views[view](viewCtx);
+    if (version === renderVersion) { main.replaceChildren(content); mountSetupBar(viewCtx, view, options.section, main); }
   } catch (error) {
     if (version !== renderVersion) return;
     if (error.code === "AUTH_REQUIRED") {

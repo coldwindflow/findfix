@@ -82,6 +82,7 @@ export function form(children, save, label = "บันทึก") {
     error.hidden = true;
     try {
       await save(Object.fromEntries(new FormData(node)), node);
+      node.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); // WP03: the save was confirmed by the API
     } catch (err) {
       error.textContent = err.message;
       error.className = "error";
@@ -93,6 +94,7 @@ export function form(children, save, label = "บันทึก") {
   });
   return node;
 }
+let dialogSeq = 0;
 export function modal(title, body) {
   const node = el(
     "dialog",
@@ -108,6 +110,10 @@ export function modal(title, body) {
   node
     .querySelector(".dialog-head button")
     .setAttribute("aria-label", "ปิดหน้าต่าง");
+  // The dialog is named by its title (screen readers announce it; tests can find it by name).
+  const heading = node.querySelector(".dialog-head h2");
+  heading.id = `dlg-${++dialogSeq}`;
+  node.setAttribute("aria-labelledby", heading.id);
   document.body.append(node);
   node.addEventListener("close", () => node.remove());
   node.showModal();

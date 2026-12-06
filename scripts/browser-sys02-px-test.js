@@ -264,6 +264,115 @@ withTestDatabase(async () => {
         });
         await ctx.close();
       }
+
+      // ---------------- WP03 guided setup wizard ----------------
+      {
+        await admin.query("DELETE FROM auth_limits");
+        const reg = await h.request("POST", "/api/register", { email: `px-wizard-${width}-${f.tag}@example.test`, password: f.password, name: "เจ้าของร้าน", tenant_name: `ร้านทดลองคู่มือ ${width}` }, undefined, { "Idempotency-Key": require("node:crypto").randomUUID() });
+        const { ctx, page, errors, shot } = await open({ cookie: reg.cookie });
+        const wizard = page.locator(".setup-wizard");
+        const bar = (key) => page.locator(`.setup-bar[data-setup-bar=${key}]`);
+        const barButton = (name) => page.locator(".setup-bar").getByRole("button", { name, exact: true });
+        const dashboard = async () => { await go(page, "ภาพรวม"); await wizard.locator(".setup-count").waitFor(); };
+        await check(`${width} WP03 new business: prominent guide (not a details element), progress 0/6, next step highlighted, booking readiness separate`, async () => {
+          await wizard.locator(".setup-count").waitFor();
+          ok(await page.locator("details.setup-guide").count() === 0, "not a <details>");
+          ok((await text(page, ".setup-count")).includes("ตั้งค่าแล้ว 0 จาก 6 ขั้นตอน"), "0/6");
+          ok(await page.locator(".setup-progress[aria-valuenow='0']").count() === 1, "progressbar");
+          ok(await wizard.locator("li.is-next[data-step=profile][aria-current=step]").count() === 1, "profile is next");
+          ok(await wizard.locator("[data-booking-ready=false]").count() === 1, "booking readiness shown on its own");
+          ok(await wizard.getByRole("button", { name: "เริ่มตั้งค่า" }).count() === 1, "start button");
+        });
+        await shot("wp03-start");
+        await check(`${width} WP03 "บันทึกและถัดไป" never advances on unsaved or incomplete data`, async () => {
+          await wizard.getByRole("button", { name: "เริ่มตั้งค่า" }).click();
+          await bar("profile").waitFor();
+          ok((await text(page, ".setup-bar")).includes("ขั้นตอนที่ 1 จาก 6"), "step 1 of 6");
+          await barButton("บันทึกและถัดไป").click();
+          await page.locator(".setup-bar-msg", { hasText: "ขั้นนี้ยังไม่ครบตามข้อมูลที่บันทึกไว้" }).waitFor();
+          ok(await bar("profile").count() === 1, "still on profile");
+        });
+        await check(`${width} WP03 invalid input: the form's own error shows, the guide does not move on`, async () => {
+          await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
+          await page.locator(".settings-page [name=email]").fill("ไม่ใช่อีเมล");
+          await barButton("บันทึกและถัดไป").click();
+          await page.locator(".setup-bar-msg", { hasText: "ยังบันทึกไม่สำเร็จ" }).waitFor();
+          ok(await page.locator(".settings-page .field-err").count() >= 1, "field error under the input");
+          ok(await bar("profile").count() === 1, "still on profile");
+        });
+        await shot("wp03-invalid");
+        await check(`${width} WP03 failed save (server error): no success, stays on the step`, async () => {
+          await page.route("**/api/business-profile", (r) => (r.request().method() === "PUT" ? r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"INTERNAL_ERROR"}' }) : r.continue()));
+          await page.locator(".settings-page [name=email]").fill("shop@example.test");
+          await barButton("บันทึกและถัดไป").click();
+          await page.locator(".setup-bar-msg", { hasText: "ยังบันทึกไม่สำเร็จ" }).waitFor();
+          ok(await bar("profile").count() === 1, "still on profile");
+          await page.unroute("**/api/business-profile");
+        });
+        await check(`${width} WP03 unsaved changes: leaving asks first; "กลับไปบันทึก" keeps the edit`, async () => {
+          await barButton("ข้ามไว้ก่อน").click();
+          const dlg = page.getByRole("dialog", { name: "มีข้อมูลที่ยังไม่บันทึก" });
+          await dlg.waitFor();
+          await dlg.getByRole("button", { name: "กลับไปบันทึก" }).click();
+          ok(await bar("profile").count() === 1, "still on profile");
+          ok(await page.locator(".settings-page [name=email]").inputValue() === "shop@example.test", "edit kept");
+        });
+        await check(`${width} WP03 save: the guide submits the page's form, waits for the API, then moves to step 2`, async () => {
+          await barButton("บันทึกและถัดไป").click();
+          await bar("areas").waitFor({ timeout: 20000 });
+          const saved = (await h.request("GET", "/api/business-profile", undefined, { cookie: reg.cookie, csrf: reg.data.csrf_token })).data;
+          ok(saved.email === "shop@example.test", "saved on the server");
+        });
+        await shot("wp03-step2");
+        await check(`${width} WP03 back returns to the previous step`, async () => {
+          await barButton("ย้อนกลับ").click();
+          await bar("profile").waitFor();
+          await go(page, "ภาพรวม");
+        });
+        await check(`${width} WP03 resume after reload: progress 1/6 from the backend and "ทำต่อ"`, async () => {
+          await page.reload();
+          await wizard.locator(".setup-count").waitFor();
+          ok((await text(page, ".setup-count")).includes("ตั้งค่าแล้ว 1 จาก 6"), "1/6");
+          const resume = wizard.locator(".setup-go");
+          ok((await resume.innerText()).startsWith("ทำต่อ"), "resume");
+          await resume.click();
+          await bar("areas").waitFor();
+        });
+        await check(`${width} WP03 skip is not completion; pause returns to the overview`, async () => {
+          await barButton("ข้ามไว้ก่อน").click();
+          await bar("services").waitFor();
+          await barButton("พักการตั้งค่า").click();
+          await wizard.locator(".setup-count").waitFor();
+          ok((await text(page, ".setup-count")).includes("ตั้งค่าแล้ว 1 จาก 6"), "skip did not count");
+          const areas = wizard.locator("li[data-step=areas]");
+          ok(await areas.getAttribute("data-setup-status") === "pending", "areas still pending");
+          ok((await areas.innerText()).includes("ข้ามไว้ก่อน"), "marked skipped");
+          ok(await wizard.locator("li.is-next[data-step=services]").count() === 1, "next is the step after the skipped one");
+        });
+        await check(`${width} WP03 dismiss hides the guide across reloads and can be restored`, async () => {
+          await wizard.getByRole("button", { name: "ซ่อนคู่มือ" }).click();
+          await page.locator(".setup-wizard.is-dismissed").waitFor();
+          await page.reload();
+          await page.locator(".setup-wizard.is-dismissed", { hasText: "ตั้งค่าแล้ว 1 จาก 6" }).waitFor();
+          await page.getByRole("button", { name: "แสดงคู่มือตั้งค่า" }).click();
+          await wizard.locator(".setup-count").waitFor();
+        });
+        await check(`${width} WP03 the guide never opens the public storefront or a booking by itself`, async () => {
+          ok(ctx.pages().length === 1, "no new tab");
+          ok(!page.url().includes("/s/"), "not on the public storefront");
+        });
+        await check(`${width} WP03 no script errors`, async () => ok(errors.length === 0, errors.join(" | ")));
+        await ctx.close();
+      }
+      {
+        const { ctx, page } = await open(f.ops);
+        await check(`${width} WP03 a fully set-up operating business does not get the guide`, async () => {
+          await page.locator("[data-dashboard=operating]").waitFor();
+          await page.waitForTimeout(800);
+          ok(await page.locator(".setup-wizard").count() === 0, "no guide when 6/6");
+        });
+        await ctx.close();
+      }
     }
     // WP02 subscription inactive is told apart from "not in plan": a suspended Free business reads, sees a banner, and the owner can open plans.
     {

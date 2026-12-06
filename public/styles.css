@@ -2582,3 +2582,64 @@ body:has(.ff-auth-shell) { background: #041942; }
 .more-locked .more-grid { margin-top: 8px; }
 .plan-banner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 12px 24px 0; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--gold-soft); border: 1px solid #f2d67a; color: #5c4300; font-weight: 600; }
 @media (max-width: 720px) { .plan-banner { margin: 8px 12px 0; } .nav-lock { display: none; } }
+
+/* WP03 Guided Setup Wizard (progress widths as classes: no inline styles under the CSP) */
+.setup-progress .w0 { width: 0%; }
+.setup-progress .w5 { width: 5%; }
+.setup-progress .w10 { width: 10%; }
+.setup-progress .w15 { width: 15%; }
+.setup-progress .w20 { width: 20%; }
+.setup-progress .w25 { width: 25%; }
+.setup-progress .w30 { width: 30%; }
+.setup-progress .w35 { width: 35%; }
+.setup-progress .w40 { width: 40%; }
+.setup-progress .w45 { width: 45%; }
+.setup-progress .w50 { width: 50%; }
+.setup-progress .w55 { width: 55%; }
+.setup-progress .w60 { width: 60%; }
+.setup-progress .w65 { width: 65%; }
+.setup-progress .w70 { width: 70%; }
+.setup-progress .w75 { width: 75%; }
+.setup-progress .w80 { width: 80%; }
+.setup-progress .w85 { width: 85%; }
+.setup-progress .w90 { width: 90%; }
+.setup-progress .w95 { width: 95%; }
+.setup-progress .w100 { width: 100%; }
+.setup-wizard { display: grid; gap: 12px; border-top: 4px solid var(--blue); }
+.setup-wizard[data-setup-state="complete"] { border-top-color: var(--green); }
+.setup-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.setup-head h2 { margin: 0; font-size: 20px; color: var(--navy); }
+.setup-count { margin: 4px 0 0; font-weight: 600; color: var(--text-2); }
+.setup-progress { height: 10px; border-radius: 999px; background: #e3e9f1; overflow: hidden; }
+.setup-progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--blue), var(--green)); border-radius: 999px; }
+.setup-next { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--blue-soft); color: var(--navy); }
+.setup-booking { margin: 0; font-size: 14px; }
+.setup-booking.ok strong { color: var(--green); }
+.setup-booking.no strong { color: #8a6300; }
+.setup-actions { gap: 8px; flex-wrap: wrap; }
+.setup-actions .btn, .setup-toggle { min-height: 44px; }
+.setup-wizard .setup-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.setup-wizard .setup-items li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: white; }
+.setup-wizard .setup-items li.is-next { border-color: var(--blue); box-shadow: 0 0 0 2px #005bc522; background: #f5f9ff; }
+.setup-wizard .setup-items li p { margin: 2px 0 0; }
+.setup-num { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: #eef2f7; color: var(--navy); }
+[data-setup-status="done"] .setup-num { background: var(--green-soft); color: var(--green); }
+.is-next .setup-num { background: var(--blue); color: white; }
+.setup-items .btn { min-height: 44px; }
+.setup-wizard.is-dismissed { border-top-width: 1px; padding-block: 10px; }
+.setup-bar { position: sticky; top: 0; z-index: 5; display: grid; gap: 6px; margin: 0 0 16px; padding: 12px 16px; border-radius: var(--radius-md); background: #06234d; color: white; box-shadow: var(--shadow-2); }
+.setup-bar .hint { color: #c9d7ea; margin: 0; }
+.setup-bar-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.setup-bar-step { font-size: 13px; padding: 2px 10px; border-radius: 999px; background: #ffc10733; color: #ffe08a; font-weight: 700; }
+.setup-bar-actions { gap: 8px; flex-wrap: wrap; }
+.setup-bar-actions .btn { min-height: 44px; }
+.setup-bar .btn.ghost { color: white; border-color: #51729f; }
+.setup-bar-msg { margin: 0; color: #ffe08a; font-weight: 600; }
+.setup-bar-msg:empty { display: none; }
+@media (max-width: 720px) {
+  .setup-wizard .setup-items li { grid-template-columns: 32px minmax(0, 1fr); }
+  .setup-wizard .setup-items li > div, .setup-wizard .setup-items li > .setup-status { grid-column: 2; }
+  .setup-wizard .setup-items li > .btn { grid-column: 1 / -1; justify-self: stretch; }
+  .setup-bar { top: 0; padding: 10px 12px; }
+  .setup-bar-actions .btn { flex: 1 1 40%; }
+}

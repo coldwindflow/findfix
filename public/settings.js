@@ -40,6 +40,8 @@ function savedNote(btn, message) {
   btn.parentElement?.querySelectorAll(".save-ok").forEach((n) => n.remove());
   const n = el("span", { class: "save-ok", role: "status" }, `✓ ${message}`);
   btn.after(n);
+  // WP03: tell the setup guide (and anything else listening) that the page confirmed a save.
+  btn.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true }));
   setTimeout(() => n.remove(), 6000);
 }
 const busy = async (btn, work) => {
@@ -147,6 +149,7 @@ async function profileSection(ctx) {
           public_replace: Object.fromEntries(["phone", "email", "address"].filter((k) => form.elements[`replace_${k}`]).map((k) => [k, form.elements[`replace_${k}`].checked])),
         } });
         document.querySelector(".tenant-name") && (document.querySelector(".tenant-name").textContent = saved.name);
+        form.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); // WP03: confirmed by the API, before the page re-renders
         // Re-render from the saved record (new version, public values and notes as stored).
         await ctx.navigate("settings");
         toast("บันทึกข้อมูลกิจการแล้ว");
