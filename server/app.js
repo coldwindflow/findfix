@@ -1,6 +1,7 @@
 "use strict";
 const express = require("express");
 const path = require("node:path");
+const releaseAssets = require("./release-assets");
 const { context, roles, cookie, installAuth } = require("./auth");
 const { installBusiness } = require("./business");
 const { installJobs } = require("./jobs");
@@ -162,9 +163,10 @@ function createApp(db, config, dependencies = {}) {
   require("./ops").install(app, db);
   // Release channel for the interface (no internal detail): lets the login screen state the deployment's restrictions BEFORE any submit.
   app.get("/api/public/release", (req, res) =>
-    res.json(config.publicBeta
+    res.json({ ...(config.publicBeta
       ? { channel: "public-beta", signup_open: config.betaSignup === "synthetic", test_data_only: true }
-      : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true }));
+      : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true }),
+      build_sha: releaseAssets.sha, asset_version: releaseAssets.version }));
   app.get("/api/health", async (req, res, next) => {
     try {
       await db.pool.query("SELECT 1");
@@ -173,19 +175,11 @@ function createApp(db, config, dependencies = {}) {
       next(e);
     }
   });
-  const staticFiles = { dotfiles: "deny", setHeaders(res) {
-    if (!res.req.originalUrl.includes("?")) {
-      res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
-      res.setHeader("X-FindFix-Static", "1");
-    }
-  } };
-  app.use(
-    "/assets",
-    express.static(path.join(__dirname, "../assets"), staticFiles),
-  );
-  app.use(
-    express.static(path.join(__dirname, "../public"), staticFiles),
-  );
+  releaseAssets.install(app);
+  // Legacy URLs remain usable by tabs opened before asset versioning.
+  const legacyStatic = { dotfiles: "deny", index: false, cacheControl: false };
+  app.use("/assets", express.static(path.join(__dirname, "../assets"), legacyStatic));
+  app.use(express.static(path.join(__dirname, "../public"), legacyStatic));
   app.use((req, res) => res.status(404).json({ error: "NOT_FOUND" }));
   app.use((err, req, res, next) => {
     let status = err.status || 500,
@@ -240,7 +234,7 @@ function createApp(db, config, dependencies = {}) {
       code = "INVALID_JSON";
     }
     if (status === 429 && Number.isInteger(err.retryAfter)) res.set("Retry-After", String(err.retryAfter));
-    res.status(status).json({ error: code });
+    res.status(status).json({ error: code, ...(code === "PLAN_FEATURE_REQUIRED" ? { feature: err.feature } : {}) });
   });
   return app;
 }

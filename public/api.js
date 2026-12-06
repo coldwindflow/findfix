@@ -61,6 +61,7 @@ export async function api(path, { method = "GET", body, key } = {}) {
       messages[data.error] || `ทำรายการไม่สำเร็จ (${data.error})`,
     );
     error.code = data.error;
+    error.feature = data.feature;
     throw error;
   }
   return data;

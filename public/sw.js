@@ -1,8 +1,9 @@
 // Only the server's public static responses are eligible for the offline shell.
 const PREFIX = "findfix-shell-";
-const CACHE = PREFIX + "v4";
-const SHELL = ["/", "/styles.css", "/assets/findfix-logo.jpeg"];
-const STATIC = /^\/(?:$|[A-Za-z0-9._-]+\.(?:js|css|html|webmanifest)$|assets\/[A-Za-z0-9._-]+\.(?:jpeg|jpg|png|webp)$)/;
+const BUILD = "__FINDFIX_ASSET_PREFIX__";
+const CACHE = PREFIX + BUILD.split("/").pop();
+const SHELL = ["/index.html", "/styles.css", "/assets/findfix-logo.jpeg"].map(url => BUILD + url);
+const STATIC = /^\/(?:[\w.-]+\.(?:js|css|webmanifest)|assets\/[\w.-]+\.(?:jpeg|jpg|png|webp|svg)|geo\/[\w.-]+\.(?:js|json))$/;
 let generation = 0;
 let pending = Promise.resolve();
 function mutate(work) {
@@ -36,7 +37,14 @@ self.addEventListener("message", event => {
 self.addEventListener("fetch", event => {
   const request = event.request, url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.search ||
-      request.headers.has("Authorization") || !STATIC.test(url.pathname)) return;
+      request.headers.has("Authorization")) return;
+  if (request.mode === "navigate" && ["/", "/index.html"].includes(url.pathname)) {
+    // Revalidate the shell on navigation. Only the matching immutable offline index can be used as fallback.
+    event.respondWith(fetch(request, { cache: "reload" }).catch(async () =>
+      (await caches.match(SHELL[0], { cacheName: CACHE })) || Response.error()));
+    return;
+  }
+  if (!url.pathname.startsWith(BUILD + "/") || !STATIC.test(url.pathname.slice(BUILD.length))) return;
   const started = generation;
   const network = fetch(request);
   event.waitUntil(network.then(response => {
@@ -48,6 +56,6 @@ self.addEventListener("fetch", event => {
   }).catch(() => {}));
   event.respondWith(network.catch(async () => {
     const hit = await caches.match(request, { cacheName: CACHE });
-    return hit || (request.mode === "navigate" && await caches.match("/", { cacheName: CACHE })) || Response.error();
+    return hit || Response.error();
   }));
 });

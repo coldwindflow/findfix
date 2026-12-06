@@ -962,7 +962,7 @@ dialog .dialog-body {
     font-size: 0;
     width: 115px;
     height: 58px;
-    background: #fff url("/assets/findfix-logo.jpeg") center/contain no-repeat;
+    background: #fff url("assets/findfix-logo.jpeg") center/contain no-repeat;
   }
   .topbar > .row {
     padding-top: 8px;
@@ -2012,9 +2012,9 @@ button.ff-cat-card:focus-visible { outline: 3px solid var(--gold, #ffc107); outl
 
 /* ---- Brand backgrounds (B07) as the container's own background; content stays live and readable. ---- */
 .ff-surface { background-repeat: no-repeat; background-size: cover; }
-.ff-surface--navy { background-color: #06234d; background-image: image-set(url("/assets/visual-background-signature-navy-640.webp") 1x, url("/assets/visual-background-signature-navy-1280.webp") 2x); background-position: 70% 60%; color: #fff; }
-.ff-surface--light { background-color: #f6f9ff; background-image: image-set(url("/assets/visual-background-signature-light-640.webp") 1x, url("/assets/visual-background-signature-light-1280.webp") 2x); background-position: 100% 0%; color: var(--navy); }
-.ff-surface--green { background-color: #0f7a35; background-image: image-set(url("/assets/visual-background-signature-green-640.webp") 1x, url("/assets/visual-background-signature-green-1280.webp") 2x); background-position: 0% 40%; color: #fff; }
+.ff-surface--navy { background-color: #06234d; background-image: image-set(url("assets/visual-background-signature-navy-640.webp") 1x, url("assets/visual-background-signature-navy-1280.webp") 2x); background-position: 70% 60%; color: #fff; }
+.ff-surface--light { background-color: #f6f9ff; background-image: image-set(url("assets/visual-background-signature-light-640.webp") 1x, url("assets/visual-background-signature-light-1280.webp") 2x); background-position: 100% 0%; color: var(--navy); }
+.ff-surface--green { background-color: #0f7a35; background-image: image-set(url("assets/visual-background-signature-green-640.webp") 1x, url("assets/visual-background-signature-green-1280.webp") 2x); background-position: 0% 40%; color: #fff; }
 
 /* Business dashboard header on the navy signature background: title, business name and the existing action, nothing nested. */
 .ff-brand-header { border-radius: 18px; padding: clamp(16px, 3vw, 24px) clamp(16px, 3vw, 28px); margin-bottom: var(--space-5, 20px); box-shadow: 0 8px 22px #06234d24; }
@@ -2058,7 +2058,7 @@ button.ff-cat-card:focus-visible { outline: 3px solid var(--gold, #ffc107); outl
 /* Technician quick-offer banner on the green signature background; a localized dark scrim keeps white text at AA over the bright zones. */
 .offer-banner.ff-surface--green {
   border-color: transparent; color: #fff;
-  background-image: linear-gradient(90deg, #08461fd9 0%, #08461fb3 55%, #08461f40 85%), image-set(url("/assets/visual-background-signature-green-640.webp") 1x, url("/assets/visual-background-signature-green-1280.webp") 2x);
+  background-image: linear-gradient(90deg, #08461fd9 0%, #08461fb3 55%, #08461f40 85%), image-set(url("assets/visual-background-signature-green-640.webp") 1x, url("assets/visual-background-signature-green-1280.webp") 2x);
   background-size: cover; background-position: 0% 40%;
 }
 .offer-banner.ff-surface--green .bolt { color: var(--gold, #ffc107); }

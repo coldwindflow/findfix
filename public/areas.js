@@ -6,7 +6,7 @@ import { el, button } from "./ui.js";
 
 let loading = null;
 export function areaData() {
-  loading ||= fetch("/geo/th-areas.json", { credentials: "same-origin" }).then((r) => {
+  loading ||= fetch(new URL("./geo/th-areas.json", import.meta.url), { credentials: "same-origin" }).then((r) => {
     if (!r.ok) throw new Error("โหลดข้อมูลพื้นที่ไม่สำเร็จ กรุณาลองใหม่");
     return r.json();
   }).then((j) => {

@@ -1,4 +1,4 @@
-import {el,button,field,select,check,card,toast,money} from "./ui.js";
+import {el,button,field,select,check,card,toast} from "./ui.js";
 import {api,post} from "./api.js";
 const weekdays=["อาทิตย์","จันทร์","อังคาร","พุธ","พฤหัสบดี","ศุกร์","เสาร์"];
 const format=m=>String(Math.floor((m%1440)/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
@@ -7,9 +7,24 @@ const option=(value,label)=>({value,label});
 export async function hours(ctx){
  const [state,branches,techs,services]=await Promise.all(["/scheduling-policy","/branches","/technicians","/services"].map(p=>api(p)));
  const p=state.policy, root=el("div",{class:"stack"}), editor=el("div",{class:"stack"}), result=el("div",{"aria-live":"polite"}),error=el("p",{role:"alert",class:"error"});
- let scope="tenant",key="w1",receipt=null,version=state.version;
- const save=button("บันทึกนโยบายที่ตรวจแล้ว",()=>run(async()=>{const saved=await post("/scheduling-policy/save",{version,policy:p,receipt});version=saved.version;toast("บันทึกนโยบายแล้ว");await ctx.navigate("hours")}),"primary");
- function changed(){receipt=null;save.disabled=true;result.replaceChildren();error.textContent=""}
+ let scope="tenant",key="w1",receipt=null,version=state.version, revision=0;
+ const impacted=el("div",{},conflicts(state.conflicts));
+ const save=button("บันทึกนโยบายที่ตรวจแล้ว",()=>run(async()=>{
+  if(!receipt)return;
+  save.disabled=true;preview.disabled=true;root.inert=true;
+  result.textContent="กำลังบันทึกเวลาทำการ…";
+  try{
+   const saved=await post("/scheduling-policy/save",{version,policy:p,receipt});
+   version=saved.version;receipt=null;
+   impacted.replaceChildren(conflicts(saved.conflicts));
+   result.textContent="บันทึกเวลาทำการแล้ว";
+   toast("บันทึกนโยบายแล้ว");
+  }catch(e){
+   receipt=null;result.textContent="ตรวจคิวอีกครั้งก่อนบันทึก";
+   throw e;
+  }finally{root.inert=false;preview.disabled=false;preview.focus()}
+ }),"primary");
+ function changed(){revision++;receipt=null;save.disabled=true;result.replaceChildren();error.textContent=""}
  async function run(fn){try{error.textContent="";await fn()}catch(e){error.textContent=e.message}}
  function ctrl(label,name,opts,val,change){const w=select(label,name,opts,val);w.onchange=e=>change(e.target.value);return w}
  function scopeOptions(){return [option("tenant","ทั้งกิจการ"),...branches.map(x=>option("branch:"+x.id,"สาขา · "+x.name)),...Object.entries(p.teams).map(([id,x])=>option("team:"+id,"ทีม · "+x.name)),...techs.map(x=>option("tech:"+x.id,"ช่าง · "+x.name)),...services.map(x=>option("service:"+x.id,"บริการ · "+x.name))]}
@@ -57,7 +72,22 @@ export async function hours(ctx){
  const svc=select("บริการสำหรับดูคิว","previewService",services.filter(s=>s.active&&s.first_min>0).map(x=>option(x.id,x.name)),undefined,false),day=field("วันที่ดูคิว","previewDate",{type:"date",required:false});
  function conflicts(rows){return rows.length?el("ul",{},...rows.map(j=>el("li",{},"งาน "+j.id+" · "+new Intl.DateTimeFormat("th-TH",{dateStyle:"medium",timeStyle:"short",timeZone:ctx.session.timezone}).format(new Date(j.start_at))))):el("p",{},"ไม่มีงานเดิมที่ขัดกับตารางนี้")}
  const incomplete=()=>Object.values(p.layers).some(layer=>Object.values(layer).some(rule=>["regular","overtime"].some(kind=>rule[kind].some(([s,e])=>s<0||e<=s))));
- const preview=button("ตรวจคิวและงานที่ได้รับผลกระทบ",()=>run(async()=>{changed();if(incomplete())throw Error("ระบุเวลาเริ่มและสิ้นสุดให้ครบทุกช่วง");preview.disabled=true;result.textContent="กำลังตรวจตาราง…";try{const d=day.querySelector("input").value,s=svc.querySelector("select").value;const r=await post("/scheduling-policy/preview",{version,policy:p,...(d&&s?{date:d,service_id:s}:{})});receipt=r.receipt;save.disabled=false;result.replaceChildren(conflicts(r.conflicts),...(r.slots?[el("p",{},r.slots.length?r.slots.join(" · "):"ไม่มีคิวว่างในวันที่เลือก")]:[]))}finally{preview.disabled=false}}));
+ const preview=button("ตรวจคิวและงานที่ได้รับผลกระทบ",()=>run(async()=>{
+  changed();
+  if(incomplete())throw Error("ระบุเวลาเริ่มและสิ้นสุดให้ครบทุกช่วง");
+  const checking=revision;
+  preview.disabled=true;result.textContent="กำลังตรวจตาราง…";
+  try{
+   const d=day.querySelector("input").value,s=svc.querySelector("select").value;
+   const r=await post("/scheduling-policy/preview",{version,policy:p,...(d&&s?{date:d,service_id:s}:{})});
+   if(checking!==revision)return;
+   receipt=r.receipt;save.disabled=false;
+   result.replaceChildren(el("p",{},"ตรวจคิวแล้ว สามารถบันทึกเวลาทำการได้"),conflicts(r.conflicts),
+    ...(r.slots?[el("p",{},r.slots.length?r.slots.join(" · "):"ไม่มีคิวว่างในวันที่เลือก")]:[]));
+  }catch(e){
+   if(checking===revision){result.textContent="";throw e}
+  }finally{preview.disabled=false}
+ }));
  const approval=el("div",{class:"stack"});
  if(techs.length && (ctx.session.role==="owner"||p.ot.admin)){
  const who=select("ช่างที่อนุมัติ OT","tech",techs.map(x=>option(x.id,x.name))),date=field("วันที่อนุมัติ OT","otdate",{type:"date"}),why=field("เหตุผลอนุมัติ","reason");
@@ -66,6 +96,6 @@ export async function hours(ctx){
  scopeSelector();draw();teams();save.disabled=true;
  root.append(el("h1",{},"เวลาทำการและการจัดคิว"),el("p",{},"ลูกค้าส่งคำขอจองได้ตลอดวัน เวลาปฏิบัติงานต้องตรงกันทุกตารางที่เกี่ยวข้อง เวลาสิ้นสุดที่น้อยกว่าหรือเท่ากับเวลาเริ่มหมายถึงวันถัดไป"),
  card("ตารางทำงาน",el("div",{class:"stack"},scopeBox,editor)),card("ทีมช่าง",el("div",{class:"stack"},teamBox,name,button("เพิ่มทีม",()=>{const v=name.querySelector("input").value.trim();if(v){p.teams[crypto.randomUUID()]={name:v,members:[]};name.querySelector("input").value="";teams();scopeSelector();changed()}}))),
- card("นโยบายล่วงเวลาและฉุกเฉิน",el("div",{class:"stack"},...controls)),card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},svc,day,preview,result,save)),card("งานที่ต้องจัดการ",conflicts(state.conflicts),button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),card("อนุมัติล่วงเวลา",approval),error);
+ card("นโยบายล่วงเวลาและฉุกเฉิน",el("div",{class:"stack"},...controls)),card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่"),svc,day,preview,result,save)),card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),card("อนุมัติล่วงเวลา",approval),error);
  return root;
 }

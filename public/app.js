@@ -1,5 +1,6 @@
 import { el, button, field, form, toast, card, empty, roleName, modal, icon } from "./ui.js";
 import { api, post, session, setSession } from "./api.js";
+import { accessState } from "./access-state.js";
 import { renderAuth } from "./auth-screen.js";
 import {
   dashboard,
@@ -29,7 +30,7 @@ import {claimsView} from "./claims.js";
 import {networkView} from "./network.js";
 import { customerHomeView, providerView } from "./customerhome.js";
 import {techHomeView, techCalendarView, techProfileView} from "./techhome.js";
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {}); // installable shell; no offline writes
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {}); // installable shell; no offline writes
 import {automationView, integrationsView} from "./automation.js";
 import {growthView} from "./growth.js";
 import {insightsView} from "./insights.js";
@@ -172,17 +173,12 @@ export async function navigate(view = current, options = {}) {
       auth();
       return;
     }
-    main.replaceChildren(
-      card(
-        "โหลดข้อมูลไม่สำเร็จ",
-        el(
-          "div",
-          { class: "stack" },
-          el("p", { class: "error", role: "alert" }, error.message),
-          button("ลองอีกครั้ง", () => navigate(view), "primary"),
-        ),
-      ),
-    );
+    const state = await accessState(error, {
+      label: labels[view]?.[1],
+      openPlans: (menus[session.role] || []).includes("subscription") ? () => navigate("subscription") : null,
+      retry: () => navigate(view, options),
+    });
+    if (version === renderVersion) main.replaceChildren(state);
   }
 }
 const navigationGroups = [

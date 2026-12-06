@@ -67,6 +67,7 @@ function hoursRows(layer) {
   });
 }
 function renderStorefront(info, origin) {
+  const { prefix } = require("./release-assets");
   const b = info.branding, s = info.settings, name = b.display_name || info.name, slug = info.slug;
   const title = s.meta_title || `${name}${s.headline ? " – " + s.headline : ""}`;
   const description = s.meta_description || s.description.slice(0, 160) || `บริการจาก ${name}`;
@@ -74,24 +75,37 @@ function renderStorefront(info, origin) {
   const url = `${origin}/s/${encodeURIComponent(slug)}`;
   const ld = { "@context": "https://schema.org", "@type": "LocalBusiness", name, url, description, ...(b.contact_phone ? { telephone: b.contact_phone } : {}), ...(b.address ? { address: b.address } : {}), ...(b.has_logo ? { image: `${url}/logo` } : {}) };
   const hours = hoursRows(info.hours);
+  const online = Boolean(s.signup_enabled && info.booking_enabled);
+  const contact = [
+    b.contact_phone && `โทร ${esc(b.contact_phone)}`,
+    b.contact_email && esc(b.contact_email),
+    b.address && esc(b.address),
+  ].filter(Boolean);
+  const directContact = Boolean(b.contact_phone || b.contact_email);
+  const contactText = contact.join(" · ") || (online
+    ? "ติดต่อร้านผ่านการจองออนไลน์"
+    : "ร้านนี้ยังไม่เผยแพร่ช่องทางติดต่อ");
+  const closedText = directContact
+    ? "ร้านนี้ยังไม่เปิดรับจองออนไลน์ในขณะนี้ ติดต่อร้านผ่านช่องทางด้านบนได้"
+    : "ร้านนี้ยังไม่เปิดรับจองออนไลน์ในขณะนี้";
   return `<!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="${esc(description)}"><meta name="robots" content="index,follow"><link rel="canonical" href="${esc(url)}">
 <meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(url)}">${b.has_logo ? `<meta property="og:image" content="${esc(url + "/logo")}">` : ""}
-<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/s/${esc(encodeURIComponent(slug))}/theme.css">
+<link rel="stylesheet" href="${prefix}/styles.css"><link rel="stylesheet" href="/s/${esc(encodeURIComponent(slug))}/theme.css">
 <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>
-<script type="module" src="/store.js" data-slug="${esc(slug)}"></script></head>
+<script type="module" src="${prefix}/store.js" data-slug="${esc(slug)}"></script></head>
 <body class="store"><main class="store-main" id="main">
 <header class="store-head">${b.has_logo ? `<img class="store-logo" src="/s/${esc(encodeURIComponent(slug))}/logo" alt="โลโก้ ${esc(name)}" width="72" height="72">` : ""}<div><h1>${esc(name)}</h1>${b.tagline ? `<p class="hint">${esc(b.tagline)}</p>` : ""}</div></header>
 ${s.headline ? `<h2>${esc(s.headline)}</h2>` : ""}${s.description ? `<p>${esc(s.description)}</p>` : ""}
 <section aria-labelledby="svc"><h2 id="svc">บริการ</h2>${info.services.length ? `<ul class="store-services">${info.services.map((v) => `<li data-service><strong>${esc(v.name)}</strong>${v.description ? `<p>${esc(v.description)}</p>` : ""}<small>ใช้เวลาประมาณ ${esc(v.duration_min)} นาที${v.price_satang === null || v.price_satang === undefined ? "" : ` · เริ่มต้น ${esc(baht(v.price_satang))}`}</small></li>`).join("")}</ul>` : "<p>ยังไม่มีบริการที่เปิดแสดง</p>"}</section>
 ${hours.length ? `<section aria-labelledby="hrs"><h2 id="hrs">เวลาทำการ</h2><dl class="ticket">${hours.map(([d, h]) => `<dt>${esc(d)}</dt><dd>${esc(h)}</dd>`).join("")}</dl></section>` : ""}
 ${info.regions.length ? `<section><h2>พื้นที่ให้บริการ</h2><p>${info.regions.map(esc).join(", ")}</p></section>` : ""}
-<section aria-labelledby="ct"><h2 id="ct">ติดต่อ</h2><p>${[b.contact_phone && `โทร ${esc(b.contact_phone)}`, b.contact_email && esc(b.contact_email), b.address && esc(b.address)].filter(Boolean).join(" · ") || "ติดต่อผ่านการจองออนไลน์"}</p></section>
-${s.signup_enabled && info.booking_enabled ? `<section aria-labelledby="av" class="card"><h2 id="av">ตรวจสอบเวลาว่าง</h2><p class="hint">เลือกบริการและวันที่เพื่อดูเวลาเริ่มที่ว่างโดยไม่ต้องสมัครสมาชิก เวลานี้เป็นข้อมูลเบื้องต้น ระบบจะตรวจซ้ำอีกครั้งตอนจองจริง</p><form id="store-availability" class="form" novalidate><label class="field">บริการ<select name="service_id" required></select></label><label class="field">จำนวน<input name="quantity" type="number" min="1" max="20" value="1" required></label><label class="field">วันที่<input name="date" type="date" required></label><button class="btn primary" type="submit">ดูเวลาว่าง</button></form><p id="store-availability-error" class="error" role="alert"></p><ul id="store-slots" class="slots" aria-live="polite"></ul></section>` : ""}
-<section aria-labelledby="bk" class="card"><h2 id="bk">จองบริการ</h2>${s.signup_enabled && info.booking_enabled ? `<p>สมัครสมาชิกเพื่อดูเวลาว่างตามตารางจริงของร้านและจองได้ทันที ติดตามสถานะงาน และจองซ้ำกับร้านเดิม</p>
+<section aria-labelledby="ct"><h2 id="ct">ติดต่อ</h2><p>${contactText}</p></section>
+${online ? `<section aria-labelledby="av" class="card"><h2 id="av">ตรวจสอบเวลาว่าง</h2><p class="hint">เลือกบริการและวันที่เพื่อดูเวลาเริ่มที่ว่างโดยไม่ต้องสมัครสมาชิก เวลานี้เป็นข้อมูลเบื้องต้น ระบบจะตรวจซ้ำอีกครั้งตอนจองจริง</p><form id="store-availability" class="form" novalidate><label class="field">บริการ<select name="service_id" required></select></label><label class="field">จำนวน<input name="quantity" type="number" min="1" max="20" value="1" required></label><label class="field">วันที่<input name="date" type="date" required></label><button class="btn primary" type="submit">ดูเวลาว่าง</button></form><p id="store-availability-error" class="error" role="alert"></p><ul id="store-slots" class="slots" aria-live="polite"></ul></section>` : ""}
+<section aria-labelledby="bk" class="card"><h2 id="bk">จองบริการ</h2>${online ? `<p>สมัครสมาชิกเพื่อดูเวลาว่างตามตารางจริงของร้านและจองได้ทันที ติดตามสถานะงาน และจองซ้ำกับร้านเดิม</p>
 <form id="store-signup" class="form" novalidate><label class="field">ชื่อ<input name="name" autocomplete="name" required></label><label class="field">อีเมล<input name="email" type="email" autocomplete="email" required></label><label class="field">รหัสผ่าน (12 ตัวอักษรขึ้นไป)<input name="password" type="password" autocomplete="new-password" minlength="12" required></label><p class="error" id="store-error" role="alert"></p><button class="btn primary" type="submit">สมัครและจองบริการ</button></form>
-<p><a href="/?store=${esc(encodeURIComponent(slug))}">มีบัญชีแล้ว? เข้าสู่ระบบ</a></p>` : "<p>ร้านนี้ยังไม่เปิดรับจองออนไลน์ในขณะนี้ กรุณาติดต่อร้านโดยตรง</p>"}</section>
+<p><a href="/?store=${esc(encodeURIComponent(slug))}">มีบัญชีแล้ว? เข้าสู่ระบบ</a></p>` : `<p>${closedText}</p>`}</section>
 <footer class="hint">ใช้งานผ่านระบบ FindFix · การจองทั้งหมดเป็นการจองกับร้านโดยตรง</footer></main></body></html>`;
 }
 function installStorefront(app, db, route, config) {
@@ -126,7 +140,7 @@ function installStorefront(app, db, route, config) {
   app.get("/s/:slug", (req, res, next) => guarded(req, res, next, async () => {
     const info = await publicInfo(req.params.slug);
     if (!info) return notFound(res);
-    res.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60" }).send(renderStorefront(info, config.origin));
+    res.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }).send(renderStorefront(info, config.origin));
   }));
   app.get("/s/:slug/theme.css", (req, res, next) => guarded(req, res, next, async () => {
     const info = await publicInfo(req.params.slug);

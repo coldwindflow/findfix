@@ -1,3 +1,4 @@
+import { accessState } from "./access-state.js";
 import { el, button, card, empty, toast, check, field, area, table } from "./ui.js";
 import { api } from "./api.js";
 import { tabs } from "./kit.js";
@@ -70,8 +71,7 @@ async function storefrontCard(refresh) {
     el("h3", {}, "บริการที่แสดงบนหน้าร้าน"), services.length ? el("div", { class: "stack" }, rows) : empty("ยังไม่มีบริการ", "เพิ่มบริการในหน้า บริการและราคา")));
 }
 async function domainCard(refresh) {
-  let d = null;
-  try { d = await api("/storefront/domain"); } catch (e) { return card("โดเมนของกิจการ", el("p", { class: "hint" }, e.message)); }
+  const d = await api("/storefront/domain");
   const input = field("ชื่อโดเมนที่ต้องการใช้ (เช่น shop.example.com)", "domain", { required: false });
   const err = el("p", { class: "error", role: "alert" });
   return card("โดเมนของกิจการ (เตรียมระบบเท่านั้น)", el("div", { class: "stack" },
@@ -82,11 +82,16 @@ async function domainCard(refresh) {
 export async function storefrontView(ctx) {
   const refresh = () => ctx.navigate("storefront");
   // three independent cards become tabs (one task at a time); every card keeps its own logic and its own error state
-  const part = (make) => async () => { try { return await make(refresh); } catch (e) { return card("ไม่สามารถใช้งานส่วนนี้ได้", el("p", { class: "hint" }, e.message)); } };
+  const part = (make, label) => async () => {
+    try { return await make(refresh); }
+    catch (e) {
+      return accessState(e, { label, openPlans: () => ctx.navigate("subscription"), retry: refresh });
+    }
+  };
   const t = tabs([
-    { id: "brand", label: "แบรนด์และโลโก้", build: part(brandingCard) },
-    { id: "store", label: "หน้าร้านออนไลน์", build: part(storefrontCard) },
-    { id: "domain", label: "โดเมน", build: part(domainCard) },
+    { id: "brand", label: "แบรนด์และโลโก้", build: part(brandingCard, "แบรนด์และโลโก้") },
+    { id: "store", label: "หน้าร้านออนไลน์", build: part(storefrontCard, "หน้าร้านออนไลน์") },
+    { id: "domain", label: "โดเมน", build: part(domainCard, "โดเมนของกิจการ") },
   ], "store");
   return el("div", { class: "stack" }, el("h1", {}, "หน้าร้านของฉัน"), t.node);
 }

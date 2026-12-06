@@ -2,7 +2,7 @@
 // M03 Phase B: plan entitlements and subscription state, enforced on the backend for every tenant request.
 // A tenant without a subscription is UNMANAGED (local development and legacy tenants) unless the platform sets require_subscription.
 // Nothing here invents a price, trial length or grace period: they come from plans and platform settings.
-const { fail, integer, text, uuid } = require("./lib");
+const { fail, HttpError, integer, text, uuid } = require("./lib");
 
 // profitability (FINDFIX-FINAL-COMMERCIAL-LAUNCH-001): job-cost / profitability analysis separated from basic financial documents, so Free keeps
 // quotations, invoices, payments and documents while cost analysis can be a paid capability. A plan that does not state it inherits "finance" (unchanged behaviour).
@@ -99,7 +99,11 @@ async function enforce(db, ctx, req) {
   if (write && !e.writes) fail(402, "SUBSCRIPTION_INACTIVE");
   if (!write && !e.reads) fail(402, "SUBSCRIPTION_INACTIVE");
   const needed = FEATURE_ROUTES.find(([re]) => re.test(req.path))?.[1];
-  if (needed && !featureOn(e, needed)) fail(402, "PLAN_FEATURE_REQUIRED");
+  if (needed && !featureOn(e, needed)) {
+    const error = new HttpError(402, "PLAN_FEATURE_REQUIRED");
+    error.feature = needed;
+    throw error;
+  }
   if (!e.managed || req.method !== "POST") return;
   for (const [pattern, key, countSql] of [
     [new RegExp("^/api/customers$"), "max_customers", "SELECT count(*)::int n FROM customers WHERE tenant_id=$1"],
@@ -140,7 +144,10 @@ function installSubscription(route) {
     for (const o of options) {
       o.marketplace_rate_bp = rateFor(o.code);
       // The governed terms in force for this plan (what a tenant would actually get), e.g. max_customers "UNLIMITED".
-      o.terms_limits = (await db.query("SELECT body FROM public.policy_versions_for_plan($1)", [o.code])).rows[0]?.body?.limits ?? null;
+      const terms = (await db.query("SELECT body FROM public.policy_versions_for_plan($1)", [o.code])).rows[0]?.body;
+      o.terms_limits = terms?.limits ?? null;
+      const candidate = { managed: true, features: terms ? terms.features || {} : o.features };
+      o.available_features = FEATURES.filter(feature => featureOn(candidate, feature));
     }
     return { ...e, usage: await usage(db, ctx.tenant_id), events, invoices, plan_requests, self_service_plans: options, known_features: FEATURES, known_limits: LIMITS,
       marketplace_rate_bp: e.plan ? rateFor(e.plan.code) : null, own_commission_bp: 0 };

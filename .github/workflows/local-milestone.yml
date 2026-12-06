@@ -62,6 +62,16 @@ jobs:
       - run: node scripts/browser-sys02-r3-test.js
         env:
           FF_EVIDENCE_DIR: docs/evidence/sys02-r3
+      - name: Verify browser upgrade from the deployed SYS-02 R3
+        run: |
+          base=8d0c20ea5dea0fcc38cef50042b8918acaffb57d
+          git fetch --no-tags --depth=1 origin "$base"
+          git worktree add --detach "$RUNNER_TEMP/sys02-r3-base" "$base"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/sys02-r3-base/node_modules"
+          FF_PREVIOUS_RELEASE_DIR="$RUNNER_TEMP/sys02-r3-base" FF_EVIDENCE_DIR=docs/evidence/sys02-closure node scripts/browser-release-update-test.js
+      - run: node scripts/browser-sys02-closure-test.js
+        env:
+          FF_EVIDENCE_DIR: docs/evidence/sys02-closure
       - name: Backup and restore verification
         run: node scripts/backup.js --keep=2
       - name: Local load and concurrency invariants
@@ -76,3 +86,4 @@ jobs:
             docs/evidence/m05/*.png
             docs/evidence/m05/*.json
             docs/evidence/sys02-r3/*.png
+            docs/evidence/sys02-closure/*.png
