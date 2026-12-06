@@ -63,9 +63,10 @@ function install(app) {
     for (const icon of manifest.icons) icon.src = prefix + icon.src;
     cached(res).type("application/manifest+json").send(JSON.stringify(manifest));
   });
-  app.get("/sw.js", (req, res) => res.type("js").send(
-    fs.readFileSync(path.join(publicRoot, "sw.js"), "utf8").replace("__FINDFIX_ASSET_PREFIX__", prefix),
-  ));
+  const worker = fs.readFileSync(path.join(publicRoot, "sw.js"), "utf8").replace("__FINDFIX_ASSET_PREFIX__", prefix);
+  app.get("/sw.js", (req, res) => res.type("js").send(worker)); // update path for the former registration
+  app.get(prefix + "/sw.js", (req, res) =>
+    cached(res).set("Service-Worker-Allowed", "/").type("js").send(worker));
   const serve = (dir, allowed) => {
     const files = express.static(dir, {
       dotfiles: "deny", index: false, redirect: false, cacheControl: false,

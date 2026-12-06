@@ -2517,3 +2517,5 @@ body:has(.ff-auth-shell) { background: #041942; }
   .setup-items li > div { grid-column: 1 / -1; }
   .setup-items li .btn { justify-self: end; }
 }
+
+.build-version { overflow-wrap: anywhere; }

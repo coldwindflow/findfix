@@ -30,7 +30,7 @@ import {claimsView} from "./claims.js";
 import {networkView} from "./network.js";
 import { customerHomeView, providerView } from "./customerhome.js";
 import {techHomeView, techCalendarView, techProfileView} from "./techhome.js";
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {}); // installable shell; no offline writes
+if ("serviceWorker" in navigator) navigator.serviceWorker.register(new URL("./sw.js", import.meta.url), { scope: "/", updateViaCache: "none" }).catch(() => {}); // installable shell; no offline writes
 import {automationView, integrationsView} from "./automation.js";
 import {growthView} from "./growth.js";
 import {insightsView} from "./insights.js";
@@ -292,6 +292,8 @@ function accountSheet() {
   const others = el("div", { class: "biz-others" }, el("p", { class: "biz-loading" }, "กำลังโหลดกิจการของคุณ…"));
   const logout = el("button", { type: "button", class: "acct-item is-danger", onclick: () => { dialog.close(); signOut(); } }, icon("logout"), el("span", {}, "ออกจากระบบ"));
   body.append(head, current, others, logout);
+  const build = document.querySelector('meta[name="findfix-build"]')?.content;
+  if (build) body.append(el("p", { class: "hint build-version" }, "เวอร์ชัน ", el("code", {}, build)));
   api("/session/businesses").then((info) => {
     const mine = info.businesses.find((b) => b.current);
     if (mine?.has_logo) current.querySelector(".biz-mark").replaceWith(bizMark(mine));

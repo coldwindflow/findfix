@@ -61,6 +61,9 @@ withTestDatabase(async () => {
     assert.match(build.asset_version, /^[a-f0-9]{64}$/);
     assert.equal(await page.locator('meta[name="findfix-build"]').getAttribute("content"), build.build_sha);
     await page.locator(".setup-guide [data-setup-status]").last().waitFor();
+    await page.getByRole("button", { name: /บัญชีของฉัน|เมนูโปรไฟล์/ }).filter({ visible: true }).click();
+    assert.equal(await page.locator(".build-version code").textContent(), build.build_sha);
+    await page.keyboard.press("Escape");
     await page.waitForFunction(async cache => {
       const keys = await caches.keys();
       return keys.includes(cache) && !keys.includes("findfix-shell-v4");
@@ -71,7 +74,7 @@ withTestDatabase(async () => {
     assert.equal(await page.evaluate(() => localStorage.getItem("synthetic-prior-preference")), "preserved");
 
     const resources = await page.evaluate(() => performance.getEntriesByType("resource").map(r => new URL(r.name).pathname));
-    const scripts = resources.filter(p => /\.(?:js|css)$/.test(p) && p !== "/sw.js");
+    const scripts = resources.filter(p => /\.(?:js|css)$/.test(p) && !p.endsWith("/sw.js"));
     assert.ok(scripts.length > 15);
     assert.ok(scripts.every(p => p.startsWith(prefix + "/")), JSON.stringify(scripts));
     for (const name of ["styles.css", "app.js", "workspace.js", "business-setup.js"]) {
@@ -82,7 +85,11 @@ withTestDatabase(async () => {
     assert.equal((await context.request.get(cfg.origin + prefix + "/platform.html")).status(), 404);
     const sw = await context.request.get(cfg.origin + "/sw.js");
     assert.equal(sw.headers()["cache-control"], "no-store");
-    assert.match(await sw.text(), new RegExp(prefix));
+    const versionedWorker = await context.request.get(cfg.origin + prefix + "/sw.js");
+    assert.equal(versionedWorker.headers()["service-worker-allowed"], "/");
+    assert.equal(await sw.text(), await versionedWorker.text());
+    await page.waitForFunction(expected =>
+      navigator.serviceWorker.controller?.scriptURL === location.origin + expected, prefix + "/sw.js");
     if (process.env.FF_EVIDENCE_DIR) {
       fs.mkdirSync(process.env.FF_EVIDENCE_DIR, { recursive: true });
       await page.screenshot({ path: path.join(process.env.FF_EVIDENCE_DIR, "browser-updated.png") });

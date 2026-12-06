@@ -52,6 +52,18 @@ withTestDatabase(async () => {
         assert.equal(await item.getAttribute("data-setup-status"), expected);
       };
       await guide.getByText(/ตั้งค่าแล้ว 3 จาก 6 ขั้นตอน/).waitFor();
+      await shot(page, "dashboard-" + width);
+      await page.locator("#main").getByRole("button", { name: "ตั้งค่ากิจการ", exact: true }).click();
+      const tabs = page.locator(".settings-page .tabbar");
+      await tabs.waitFor();
+      const overflows = await tabs.evaluate(bar => bar.scrollWidth > bar.clientWidth + 2);
+      if (overflows) await page.locator(".settings-page .tabs-more-right").waitFor();
+      await page.getByRole("tab", { name: "การรับจองและจัดคิว" }).click();
+      await page.locator(".settings-page .help-btn").first().click();
+      const popover = await page.locator(".settings-page .help-pop:not([hidden])").boundingBox();
+      assert.ok(popover && popover.x >= 0 && popover.x + popover.width <= width + 1);
+      await shot(page, "help-popover-" + width);
+      await go(page, "ภาพรวม");
       await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
       await page.getByLabel("รูปแบบเวลา").selectOption("ranges");
       await page.getByLabel("เวลาปกติ เริ่ม 1").fill("09:30");
@@ -87,6 +99,13 @@ withTestDatabase(async () => {
       assert.deepEqual((await must(owner, "GET", "/api/technicians")).map(t => t.id), [tech.user_id]);
       await go(page, "ภาพรวม");
       await status("ช่างที่พร้อมรับงาน", "done");
+      await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
+      const now = new Date();
+      const monday = new Date(now.getTime() + ((8 - now.getUTCDay()) % 7 || 7) * 86400000);
+      await page.getByLabel("วันที่ดูคิว").fill(monday.toISOString().slice(0, 10));
+      await page.getByLabel("บริการสำหรับดูคิว").selectOption(service.id);
+      await preview.click();
+      await page.getByText(/^09:30 ·/).waitFor();
 
       await must(owner, "PUT", "/api/storefront/settings", { enabled: true, signup_enabled: false, show_prices: true });
       await must(owner, "PUT", "/api/storefront/services/" + service.id, { visible: true, description: "", sort_order: 0 });
