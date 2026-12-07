@@ -1,4 +1,5 @@
 import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal } from "./ui.js";
+import { lockedPart, paidPart } from "./plan-access.js";
 import { regroup } from "./kit.js";
 import { api, command } from "./api.js";
 
@@ -99,21 +100,25 @@ export async function serviceView(ctx) {
   root.append(card("ใบรับประกัน", warranties.length
     ? table(["บริการ", "สิ้นสุด", "สถานะ", ""], warranties.map((w) => [w.service_name, dayOf(w.expires_on), w.in_force ? "อยู่ในประกัน" : w.status === "VOID" ? "ยกเลิกแล้ว" : "หมดอายุ", button("เปิด", () => warrantyDetail(w.id, ctx, refresh), "small")]))
     : empty("ยังไม่มีใบรับประกัน", "ใบรับประกันจะออกอัตโนมัติเมื่องานที่มีนโยบายรับประกันเสร็จสิ้น")));
+  // SYS02-PX-UAT-CLOSURE Fix A: warranty (Free) and service reminders (retention, paid) are separate entitlements. A part the plan does not
+  // include is shown locked; it never takes the warranty part down with it. The API still enforces both.
   if (customer) {
-    root.append(card("รอบบริการของฉัน", scheduleTable(await api("/service-schedules"), ctx, refresh, true)));
+    const mine = await paidPart(api("/service-schedules"));
+    root.append(mine ? card("รอบบริการของฉัน", scheduleTable(mine, ctx, refresh, true)) : lockedPart(ctx, "retention", "รอบบริการของฉัน", "การเตือนรอบบริการ"));
     return root;
   }
-  const [requests, board] = await Promise.all([api("/warranty-requests"), api("/retention/due?days=60")]);
-  root.append(
+  const [requests, board] = await Promise.all([api("/warranty-requests"), paidPart(api("/retention/due?days=60"))]);
+  root.append(...[
     card("เรื่องแจ้งรับประกัน", requests.length ? table(["แจ้งเมื่อ", "ลูกค้า", "บริการ", "รายละเอียด", "สถานะ", ""], requests.map((r) => [datetime(r.requested_at), r.customer_name, r.service_name, r.description, reqStatus[r.status], !["REJECTED", "RESOLVED"].includes(r.status) ? button("ดำเนินการ", () => handleRequest(r, refresh), "small") : ""])) : empty("ไม่มีเรื่องแจ้งรับประกัน", "เรื่องที่ลูกค้าแจ้งจะแสดงที่นี่")),
-    card(`บริการที่ใกล้ครบกำหนด (60 วัน)`, scheduleTable(board.due, ctx, refresh, false)),
-    card(`ใบเสนอราคาที่ยังรอลูกค้าตอบรับ`, board.quote_follow_ups.length ? table(["เลขที่", "ลูกค้า", "ยอดรวม", "ออกเมื่อ", "ส่งตามแล้ว"], board.quote_follow_ups.map((q) => [q.number, q.customer_name, (q.total_satang / 100).toLocaleString("th-TH"), datetime(q.issued_at), q.follow_ups_sent])) : empty("ไม่มีใบเสนอราคาค้าง", "ใบเสนอราคาที่ลูกค้ายังไม่ตอบจะแสดงที่นี่")),
-  );
+    board ? card(`บริการที่ใกล้ครบกำหนด (60 วัน)`, scheduleTable(board.due, ctx, refresh, false))
+      : lockedPart(ctx, "retention", "บริการที่ใกล้ครบกำหนด (60 วัน)", "รอบบริการ การเตือนลูกค้า และการติดตามใบเสนอราคา"),
+    !board ? null : card(`ใบเสนอราคาที่ยังรอลูกค้าตอบรับ`, board.quote_follow_ups.length ? table(["เลขที่", "ลูกค้า", "ยอดรวม", "ออกเมื่อ", "ส่งตามแล้ว"], board.quote_follow_ups.map((q) => [q.number, q.customer_name, (q.total_satang / 100).toLocaleString("th-TH"), datetime(q.issued_at), q.follow_ups_sent])) : empty("ไม่มีใบเสนอราคาค้าง", "ใบเสนอราคาที่ลูกค้ายังไม่ตอบจะแสดงที่นี่")),
+  ].filter(Boolean)); // DOM append prints null as text: nodes only
   if (admin) {
-    const [services, rules, policies] = await Promise.all([api("/services"), api("/recurrence-rules"), api("/warranty-policies")]);
+    const [services, rules, policies] = await Promise.all([api("/services"), paidPart(api("/recurrence-rules")), api("/warranty-policies")]);
     const active = services.filter((s) => s.active);
-    root.append(rulesCard(active, rules, refresh), policiesCard(active, policies, refresh));
+    root.append(rules ? rulesCard(active, rules, refresh) : lockedPart(ctx, "retention", "กฎรอบบริการ", "กำหนดรอบบริการซ้ำตามบริการ"), policiesCard(active, policies, refresh));
   }
-  regroup(root, [{"id":"warranty","label":"ใบรับประกัน","titles":["ใบรับประกัน","เรื่องแจ้งรับประกัน"]},{"id":"schedule","label":"รอบบริการ","titles":["รอบบริการ"]},{"id":"policy","label":"นโยบายรับประกัน","titles":["นโยบายการรับประกัน"]}]);
+  regroup(root, [{"id":"warranty","label":"ใบรับประกัน","titles":["ใบรับประกัน","เรื่องแจ้งรับประกัน"]},{"id":"schedule","label":"รอบบริการ","titles":["รอบบริการ","บริการที่ใกล้ครบกำหนด","ใบเสนอราคาที่ยังรอ","กฎรอบบริการ"]},{"id":"policy","label":"นโยบายรับประกัน","titles":["นโยบายการรับประกัน"]}]);
   return root;
 }

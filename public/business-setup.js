@@ -8,7 +8,8 @@
 // - Setup progress is kept apart from booking readiness (whether customers can actually book online now), which has its own line.
 // - The guide never opens the public storefront or a booking by itself.
 import { api, post, session } from "./api.js";
-import { el, button, modal } from "./ui.js";
+import { el, button } from "./ui.js";
+import { leaveAllowed } from "./unsaved.js";
 
 const activeTechIds = members => new Set(members.filter(m => m.active && m.role === "technician").map(m => m.user_id));
 const hasWorkWeek = tech => tech.work_days?.length && tech.work_start !== tech.work_end;
@@ -188,8 +189,8 @@ function bookingLine(b) {
   return el("p", { class: `setup-booking ${ready === "true" ? "ok" : ready === "false" ? "no" : ""}`, "data-booking-ready": ready, "data-booking-state": b.state }, el("strong", {}, title), ` · ${detail}`);
 }
 // ---- guide bar on the step's own page
-const tracked = new WeakSet();
-function dirtyForm(main) { return main.querySelector("form[data-dirty], .card[data-dirty]"); }
+// Fix B: dirty marks come from the shared guard (public/unsaved.js); the guide only reads them.
+function dirtyForm(main) { return main.querySelector("[data-dirty]"); }
 // Submit the page's own form and wait for the page to confirm: "ff:saved" (dispatched by the page after the API answered) or an error
 // message appearing in the form. No answer within 20 s counts as not confirmed.
 function submitAndWait(form) {
@@ -205,14 +206,6 @@ function submitAndWait(form) {
     form.requestSubmit();
   });
 }
-async function confirmLeave() {
-  return new Promise((resolve) => {
-    const dialog = modal("มีข้อมูลที่ยังไม่บันทึก", el("div", { class: "stack" },
-      el("p", {}, "การเปลี่ยนแปลงในหน้านี้ยังไม่ถูกบันทึก หากไปต่อ การเปลี่ยนแปลงนี้จะหายไป"),
-      el("div", { class: "row" }, button("กลับไปบันทึก", () => { dialog.close(); resolve(false); }, "primary"), button("ไปต่อโดยไม่บันทึก", () => { dialog.close(); resolve(true); }))));
-    dialog.addEventListener("close", () => resolve(false), { once: true });
-  });
-}
 export function mountSetupBar(ctx, view, section, main) {
   const state = guideState();
   if (state.mode !== "active" || !["owner", "admin"].includes(session?.role)) return;
@@ -220,18 +213,9 @@ export function mountSetupBar(ctx, view, section, main) {
   if (i < 0) return;
   const [key, label, , stepView, stepSection] = STEPS[i];
   if (stepView !== view || (stepSection && section && stepSection !== section)) return;
-  // dirty tracking (cleared when the page confirms a save): a form, or the card that holds inputs outside a form (storefront, hours)
-  // #main lives for the whole session: install the listeners once.
-  if (!tracked.has(main)) {
-    tracked.add(main);
-    const hostOf = (n) => n.form || n.closest?.(".card") || null;
-    const mark = (e) => { if (!e.target.closest?.(".setup-bar")) hostOf(e.target)?.setAttribute("data-dirty", ""); };
-    main.addEventListener("input", mark);
-    main.addEventListener("change", mark);
-    main.addEventListener("ff:saved", (e) => { const host = e.target.closest?.("form") || e.target.closest?.(".card"); host?.removeAttribute("data-dirty"); host?.closest?.(".card")?.removeAttribute("data-dirty"); });
-  }
   const message = el("p", { class: "setup-bar-msg", role: "status", "aria-live": "polite" });
-  const leave = async (fn) => { if (dirtyForm(main) && !(await confirmLeave())) return; if (session === ctx.session) fn(); };
+  // one question, asked once: after "ออกจากหน้าโดยไม่บันทึก" the marks are cleared so navigate() does not ask again
+  const leave = async (fn) => { if (!(await leaveAllowed())) return; if (session === ctx.session) fn(); };
   const go = (j) => { const s = STEPS[j]; patch({ mode: "active", step: s[0] }); ctx.navigate(s[3], { section: s[4] }); };
   const finish = () => { patch({ mode: "idle", step: null }); ctx.navigate("dashboard"); };
   const saveNext = button(i === STEPS.length - 1 ? "บันทึกและเสร็จสิ้น" : "บันทึกและถัดไป", async () => {

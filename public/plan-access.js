@@ -3,6 +3,7 @@
 // which plan includes a feature comes from GET /api/subscription (self-service plans), and only roles that can change the plan load it.
 // Nothing here grants or hides access on its own: the API still refuses a feature the plan does not include.
 import { api } from "./api.js";
+import { el, button, card } from "./ui.js";
 
 export const PURCHASERS = ["owner", "admin"];
 const short = (name) => String(name || "").replace(/^FindFix\s+/i, "");
@@ -25,3 +26,24 @@ export async function loadPlanAccess(role) {
   }
   return { status: "ok", state: e.state, writes: e.writes, locked, partial };
 }
+
+// A paid part of an open page (partial entitlement), e.g. service reminders on the after-sales page. The rest of the page keeps working.
+// The plan that includes the part is named from the catalogue (GET /api/subscription) only for roles that can change the plan; others
+// are told who can. Customers never see plans: they get a neutral sentence. The API still refuses the part on its own.
+export function lockedPart(ctx, feature, title, what) {
+  const role = ctx.session.role;
+  const note = el("p", { class: "hint", "data-lock-plan": "" }, role === "customer" ? "ร้านนี้ยังไม่ได้เปิดใช้ส่วนนี้" : "แพ็กเกจปัจจุบันไม่รวมส่วนนี้");
+  const box = el("div", { class: "cc-lock", "data-locked": feature },
+    el("span", { class: "lock-icon", "aria-hidden": true }, "🔒"),
+    el("div", {}, el("strong", {}, what), note));
+  if (PURCHASERS.includes(role)) {
+    api("/subscription").then((sub) => {
+      const plan = (sub.self_service_plans || []).filter((p) => p.available_features?.includes(feature)).sort((a, b) => a.price_satang - b.price_satang)[0];
+      note.textContent = plan ? `มีในแพ็กเกจ ${plan.name} ขึ้นไป · ส่วนอื่นของหน้านี้ใช้งานได้ตามปกติ` : "ยังไม่มีแพ็กเกจที่เลือกได้เองที่รวมส่วนนี้";
+      if (plan) box.append(button("ดูแพ็กเกจ", () => ctx.navigate("subscription"), "small"));
+    }).catch(() => { /* the lock stays; the API already refused the part */ });
+  } else if (role !== "customer") note.textContent += " · ติดต่อเจ้าของกิจการหากต้องการใช้";
+  return card(title, box);
+}
+// Runs a request that belongs to a paid part; a plan refusal becomes null (the caller shows lockedPart), any other error is real.
+export const paidPart = (promise) => promise.catch((e) => { if (e.code === "PLAN_FEATURE_REQUIRED") return null; throw e; });

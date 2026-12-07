@@ -8,7 +8,7 @@ function minutes(s){if(!/^\d\d:\d\d$/.test(s))throw Error("ระบุเวล
 const option=(value,label)=>({value,label});
 export async function hours(ctx){
  const [state,branches,techs,services,settingsRow]=await Promise.all(["/scheduling-policy","/branches","/technicians","/services","/settings"].map(p=>api(p)));
- const p=state.policy, root=el("div",{class:"stack"}), editor=el("div",{class:"stack"}), result=el("div",{"aria-live":"polite"}),error=el("p",{role:"alert",class:"error"});
+ const p=state.policy, root=el("div",{class:"stack","data-guard-unsaved":""}), editor=el("div",{class:"stack"}), result=el("div",{"aria-live":"polite"}),error=el("p",{role:"alert",class:"error"});
  let scope="tenant",key="w1",receipt=null,version=state.version, revision=0;
  const impacted=el("div",{},conflicts(state.conflicts));
  const saveError=el("p",{role:"alert",class:"error"});
@@ -21,7 +21,7 @@ export async function hours(ctx){
    const saved=await post("/scheduling-policy/save",{version,policy:p,receipt});
    version=saved.version;receipt=null;
    impacted.replaceChildren(conflicts(saved.conflicts));
-   result.textContent="บันทึกเวลาทำการแล้ว";paintWeek();paintSpecials();mark("saved","บันทึกตารางเวลาแล้ว");
+   result.textContent="บันทึกเวลาทำการแล้ว";paintWeek();paintSpecials();policyDraft(false);mark("saved","บันทึกตารางเวลาแล้ว");
    toast("บันทึกนโยบายแล้ว");
    save.dispatchEvent(new CustomEvent("ff:saved",{bubbles:true})); // WP03 setup guide: confirmed by the API
   }catch(e){
@@ -38,7 +38,9 @@ export async function hours(ctx){
  }),"primary");
  const dirtyNote=el("p",{class:"hours-dirty",role:"status","data-hours-state":"clean"},"ยังไม่มีการเปลี่ยนแปลงตารางเวลา");
  const mark=(state,text)=>{dirtyNote.dataset.hoursState=state;dirtyNote.textContent=text};
- function changed(){mark("unsaved","มีการเปลี่ยนแปลงที่ยังไม่บันทึก · กดตรวจคิวก่อนบันทึก");revision++;receipt=null;save.disabled=true;result.replaceChildren();error.textContent="";saveError.textContent=""}
+ // Fix B: the policy draft is marked from this page's own edit state (not from every select change: picking a day to view is no edit)
+ const policyDraft=(on)=>root.toggleAttribute("data-dirty",on);
+ function changed(edit=true){if(!edit){revision++;receipt=null;save.disabled=true;result.replaceChildren();error.textContent="";saveError.textContent="";return}policyDraft(true);mark("unsaved","มีการเปลี่ยนแปลงที่ยังไม่บันทึก · กดตรวจคิวก่อนบันทึก");revision++;receipt=null;save.disabled=true;result.replaceChildren();error.textContent="";saveError.textContent=""}
  async function run(fn){try{error.textContent="";await fn()}catch(e){error.textContent=e.message}}
  function ctrl(label,name,opts,val,change){const w=select(label,name,opts,val);w.onchange=e=>change(e.target.value);return w}
  function scopeOptions(){return [option("tenant","ทั้งกิจการ"),...branches.map(x=>option("branch:"+x.id,"สาขา · "+x.name)),...Object.entries(p.teams).map(([id,x])=>option("team:"+id,"ทีม · "+x.name)),...techs.map(x=>option("tech:"+x.id,"ช่าง · "+x.name)),...services.map(x=>option("service:"+x.id,"บริการ · "+x.name))]}
@@ -88,7 +90,7 @@ export async function hours(ctx){
  function conflicts(rows){return rows.length?el("ul",{},...rows.map(j=>el("li",{},"งาน "+j.id+" · "+new Intl.DateTimeFormat("th-TH",{dateStyle:"medium",timeStyle:"short",timeZone:ctx.session.timezone}).format(new Date(j.start_at))))):el("p",{},"ไม่มีงานเดิมที่ขัดกับตารางนี้")}
  const incomplete=()=>Object.values(p.layers).some(layer=>Object.values(layer).some(rule=>["regular","overtime"].some(kind=>rule[kind].some(([s,e])=>s<0||e<=s))));
  const preview=button("ตรวจคิวและงานที่ได้รับผลกระทบ",()=>run(async()=>{
-  changed();
+  changed(false);
   if(incomplete())throw Error("ระบุเวลาเริ่มและสิ้นสุดให้ครบทุกช่วง");
   const checking=revision;
   preview.disabled=true;result.textContent="กำลังตรวจตาราง…";
@@ -155,10 +157,20 @@ export async function hours(ctx){
  advanced.addEventListener("toggle",()=>{advancedOpen=advanced.open});
  // SYS02-PX-CLOSURE FIX 04: shorter on phones. The explanation opens on request, technician hours fold, and check/save stay reachable in a
  // bar pinned to the bottom with the unsaved/checked/saved state. The preview receipt and versioned save are the same buttons as before.
- const actionBar=el("div",{class:"hours-actions","aria-label":"ตรวจคิวและบันทึก"},dirtyNote,el("div",{class:"row"},preview,save),saveError);
- root.append(el("h1",{},"เวลาทำงานและการรับจอง"),el("details",{class:"card hours-intro"},el("summary",{},el("strong",{},"เวลาทำการกับช่วงเวลาเริ่มงานต่างกันอย่างไร (มีตัวอย่าง)")),example()),
+ const compact=(btn,short)=>{const long=btn.textContent;btn.setAttribute("aria-label",long);btn.replaceChildren(el("span",{class:"lbl-long"},long),el("span",{class:"lbl-short","aria-hidden":"true"},short))};
+ compact(preview,"ตรวจคิว");compact(save,"บันทึก");
+ const actionBar=el("div",{class:"hours-actions","aria-label":"ตรวจคิวและบันทึก"},dirtyNote,preview,save,saveError);
+ // Fix D1: where booking is switched on/off (saved values from /api/settings); the switches themselves stay on one form in settings
+ const onOff=(v)=>v?"เปิด":"ปิด";
+ const bookingCard=el("section",{class:"hours-booking","data-booking-controls":"","aria-label":"สถานะการรับจอง"},
+  el("div",{},el("strong",{},"การรับจองตอนนี้"),el("p",{},`รับจองล่วงหน้า ${onOff(settingsRow.scheduled_enabled)} · งานด่วน ${onOff(settingsRow.urgent_enabled)}${settingsRow.zone_filter?" · งานด่วนจำกัดตามพื้นที่":""}${settingsRow.published_days_only?" · รับเฉพาะวันที่ช่างลงตาราง":""}`),
+   el("p",{class:"hint"},"เวลาในหน้านี้กำหนดว่าคิวไหนว่าง ส่วนการเปิด/ปิดรับจองกำหนดว่าลูกค้าส่งคำขอใหม่ได้หรือไม่")),
+  button("เปิด / ปิดการรับจอง",()=>ctx.navigate("settings",{section:"booking"}),"small"));
+ root.append(el("h1",{},"เวลาทำงานและการรับจอง"),bookingCard,el("details",{class:"card hours-intro"},el("summary",{},el("strong",{},"เวลาทำการกับช่วงเวลาเริ่มงานต่างกันอย่างไร (มีตัวอย่าง)")),example()),
  editorCard,queueCard,techCard,specialCard,
  card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่ (เวลาเริ่มงานและเวลาเดินทางในส่วน B/D บันทึกด้วยปุ่มของส่วนนั้น) เลือกบริการและวันที่เพื่อดูคิวจริงของวันนั้น"),svc,day,result)),
  card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),advanced,error,actionBar);
+ // policy controls report edits through changed(); preview fields and day/scope pickers only browse. The queue form (B/D) is tracked as a form.
+ for(const n of [editorCard,advanced,specialCard,result.closest(".card")])n?.setAttribute("data-no-dirty","");
  return root;
 }

@@ -151,6 +151,43 @@ export async function locations(ctx) {
     historyCard ? el("div", { class: "section-space" }, historyCard) : null,
   );
 }
+// SYS02-PX-UAT-CLOSURE Fix C: when the availability engine finds no slot, say why from what the business has saved, and offer the page
+// that fixes it to the roles allowed to change it. Only causes the data proves are named; anything else gets neutral guidance. The engine
+// and its rules are untouched: after fixing, the person comes back to the same draft and the queue is checked again.
+const weekdayTh = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+export function noSlotHelp(ctx, items, date, services, keepDraft) {
+  const role = ctx.session.role, manager = ["owner", "admin"].includes(role), staffRole = manager || role === "dispatcher";
+  const box = el("div", { class: "noslot", role: "status", "data-noslot": "checking" }, el("p", { class: "hint" }, "ไม่มีคิวว่างในวันที่เลือก กำลังตรวจสาเหตุ…"));
+  if (!staffRole) {
+    box.dataset.noslot = "customer";
+    box.replaceChildren(empty("ไม่มีคิวว่างในวันนี้", "ลองเลือกวันอื่น หรือติดต่อร้านโดยตรง"));
+    return box;
+  }
+  const go = (label, view, section) => button(label, () => { keepDraft(); ctx.navigate(view, section ? { section } : {}); }, "small primary");
+  const show = (cause, title, body, actions = []) => {
+    box.dataset.noslot = cause;
+    box.replaceChildren(el("strong", {}, title), el("p", {}, body),
+      actions.length ? el("div", { class: "row" }, actions) : null,
+      el("p", { class: "hint" }, "ข้อมูลงานที่กรอกไว้ยังอยู่ กลับมาที่ “สร้างงาน” แล้วตรวจคิวใหม่ได้ทันที"));
+  };
+  const day = new Date(date + "T12:00:00Z").getUTCDay(), dayName = `วัน${weekdayTh[day]}`;
+  const ask = manager ? "" : " ให้เจ้าของกิจการหรือผู้ดูแลแก้ไข";
+  Promise.all([api("/technicians"), api("/members"), manager ? api("/scheduling-policy") : Promise.resolve(null)]).then(([techs, members, sched]) => {
+    const active = new Set(members.filter((m) => m.active && m.role === "technician").map((m) => m.user_id));
+    const ready = techs.filter((t) => active.has(t.id) && t.visible && t.work_days?.length && t.work_start !== t.work_end);
+    const wanted = [...new Set(items.map((i) => i.service_id))];
+    const names = wanted.map((id) => services.find((s) => s.id === id)?.name).filter(Boolean).join(", ");
+    if (!ready.length) return show("no-technician", "ยังไม่มีช่างที่พร้อมรับงาน", `ต้องมีช่างที่แสดงในระบบ มีวันทำงาน และรับบริการนี้ก่อน จึงจะมีคิว${ask}`, manager ? [go("ไปที่ทีมช่าง", "team")] : []);
+    const able = ready.filter((t) => wanted.every((id) => t.service_ids?.includes(id)));
+    if (!able.length) return show("no-service-technician", `ยังไม่มีช่างที่รับบริการ ${names}`, `กำหนดบริการที่ช่างรับได้ในหน้าทีมช่าง${ask}`, manager ? [go("กำหนดบริการของช่าง", "team")] : []);
+    const layer = sched?.policy?.layers?.tenant || {};
+    const rule = layer[date] || layer["w" + day];
+    if (rule && !rule.regular.length) return show("shop-closed", `ร้านปิด${layer[date] ? `วันที่ ${date}` : dayName} ตามเวลาทำการ`, `เลือกวันอื่น หรือแก้เวลาทำการของร้าน${ask}`, manager ? [go("ไปที่เวลาทำงานและการรับจอง", "hours")] : []);
+    if (!able.some((t) => t.work_days.includes(day))) return show("no-workday", `ไม่มีช่างที่รับบริการนี้ทำงาน${dayName}`, `เลือกวันอื่น หรือเพิ่มวันทำงานของช่าง${ask}`, manager ? [go("ไปที่ทีมช่าง", "team")] : []);
+    show("full", "ไม่มีช่วงเวลาว่างพอสำหรับงานนี้ในวันที่เลือก", "ช่างที่รับบริการนี้มีงานเต็ม หรือเวลาว่างที่เหลือสั้นกว่าระยะเวลางาน เลือกวันอื่น หรือดูตารางงานของวันนั้น", [go("ดูปฏิทินงาน", "calendar")]);
+  }).catch(() => show("unknown", "ไม่มีคิวว่างในวันที่เลือก", `ยังตรวจสาเหตุไม่ได้ในขณะนี้ ลองเลือกวันอื่น หรือตรวจทีมช่างและเวลาทำงาน${ask}`, manager ? [go("ไปที่ทีมช่าง", "team"), go("ไปที่เวลาทำงานและการรับจอง", "hours")] : []));
+  return box;
+}
 export async function booking(ctx) {
   const customer = ctx.session.role === "customer";
   let sites,
@@ -214,7 +251,9 @@ export async function booking(ctx) {
     availability = null,
     mode = "scheduled",
     urgentGroup = "all",
-    allowTimeProposal = false;
+    allowTimeProposal = false,
+    resumedNote = false,
+    availabilitySeq = 0;
   const storageKey = `ff-booking:${ctx.session.tenant_id}:${ctx.session.user_id}`;
   const draftKey = storageKey + ":draft";
   // M02: a repeat booking carries the previous job id; the server keeps it OWN and links it for repeat-booking history.
@@ -245,6 +284,7 @@ export async function booking(ctx) {
         : "all";
       allowTimeProposal = saved.allowTimeProposal === true;
       stage = saved.stage > 1 ? 2 : 1;
+      resumedNote = stage === 2; // Fix C: back from fixing a setting: say the draft is kept; the queue is checked again when the person searches
     }
   } catch {
     sessionStorage.removeItem(draftKey);
@@ -616,10 +656,11 @@ export async function booking(ctx) {
         );
         if (availability && !availability.slots.length)
           slots.replaceChildren(
-            empty("ไม่มีคิวว่าง", "ลองเลือกวันอื่น หรือติดต่อผู้ดูแลกิจการ"),
+            noSlotHelp(ctx, items, date, services, saveDraft),
           );
       }
       dateField.addEventListener("change", (e) => {
+        resumedNote = false;
         date = e.target.value;
         saveDraft();
         minute = null;
@@ -640,13 +681,18 @@ export async function booking(ctx) {
       const dateForm = form(
           [dateField],
           async () => {
-            availability = await post("/availability", {
+            // only the newest search may change the screen: an earlier answer (a slower previous search) arriving
+            // after the person searched again and picked a time must not clear that pick
+            const mine = ++availabilitySeq;
+            const answer = await post("/availability", {
               date,
               items,
               mode,
               urgent_group: urgentGroup,
               site_id: siteId,
             });
+            if (mine !== availabilitySeq) return;
+            availability = answer;
             const fees=new Map(availability.slots.map(s=>[s.start,s.after_hours_satang||0]));
             availability.slots = normalizePublicSlots({
               ...availability,
@@ -657,7 +703,8 @@ export async function booking(ctx) {
           },
           "ค้นหาเวลาว่าง",
         );
-      body.replaceChildren(
+      body.replaceChildren(...[
+        resumedNote ? el("p", { class: "notice", "data-draft-resumed": "" }, "ข้อมูลงานที่กรอกไว้ยังอยู่ กด “ค้นหาเวลาว่าง” เพื่อตรวจคิวของวันที่เลือกใหม่อีกครั้ง") : null,
         strip,
         dateForm,
         el("div", { class: "section-space" }, slots),
@@ -670,7 +717,7 @@ export async function booking(ctx) {
           }),
           next,
         ),
-      );
+      ].filter(Boolean));
     } else {
       const chosen = sites.find((s) => s.id === siteId);
       body.replaceChildren(

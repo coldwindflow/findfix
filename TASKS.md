@@ -201,3 +201,22 @@ Backlog (not this task): Login "แสดงรหัสผ่าน" contrast 4
   - Nothing is saved, set or added.
 - Owner data export (/api/export, every plan state) now includes the business's raw job_costs and compensation_records, reversals included. No profit is computed. Owner/admin only, audited, own tenant only.
 - Booking readiness names the one service it checked. The cached result is cleared on any confirmed save.
+
+## FINDFIX-SYS02-PX-UAT-CLOSURE (2026-12-07) | CANDIDATE FOR HQ, NOT DEPLOYED, SYS-02 NOT CLOSED
+Base 8e7cd21 (active release), branch fix/sys02-px-uat-closure, worktree C:/Projects/FindFix-SYS02-UAT. Claude Code is the sole implementer.
+- Fix A: after-sales now loads its warranty and service-reminder parts independently. The retention parts (due list, quotation follow-ups, recurrence rules, the customer's own schedules) show a locked section with the plan name from the catalogue; buyers get "ดูแพ็กเกจ", customers get a neutral sentence. Reminder cards now sit in their own tab. PAGE_FEATURES.service declares the retention part.
+- Fix B: one shared guard (public/unsaved.js) for settings, working hours and storefront.
+  - Covers the menu, shortcuts, guide buttons, business switch, sign out, and reload/close via beforeunload.
+  - A confirmed save clears only its own section.
+  - Immediate-save area controls and browse-only controls are not drafts.
+- Fix C: no queue when creating a job:
+  - The cause is named from saved data: no ready technician, no technician for the service, shop closed, nobody works that day, full. When the cause cannot be determined, neutral guidance is shown.
+  - Shortcuts are only for roles that may act. Customers get customer wording.
+  - The existing booking draft is kept and re-checked on one search. Only the newest search result applies.
+- Fix D:
+  - D1: booking status and shortcut on the scheduling page.
+  - D2: readable menu names and plan badges at 894px; workspace label "กิจการ".
+  - D3: one-row phone bar (59px, 7%) with safe area and full accessible names.
+  - D4: one progress display under the guide.
+  - D5: wording matches how each part saves.
+Deferred to SYS-05: a one-person shop has to invite itself as technician (owner-as-technician / self-assignment). Not implemented.

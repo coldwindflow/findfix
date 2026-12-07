@@ -168,3 +168,13 @@ Same worktree and branch, on top of c16cd5f; not deployed.
 - New client helpers in public/areas.js: nearestDistricts and areaLocator (on-device only, nothing saved).
 - Booking readiness in public/business-setup.js probes /api/availability for at most 7 days, only from the dashboard, cached 60 s.
 - Settings no longer embeds the queue form (queueForm lives on the scheduling page only).
+
+## FINDFIX-SYS02-PX-UAT-CLOSURE (2026-12-07)
+Worktree C:/Projects/FindFix-SYS02-UAT, branch fix/sys02-px-uat-closure, from 8e7cd21. No migration.
+- New module: public/unsaved.js.
+  - Pages opt in with [data-guard-unsaved].
+  - Sections are [data-dirty-scope], a form or a .card.
+  - Controls that save at once or only browse carry [data-no-dirty].
+  - A confirmed save dispatches "ff:saved" from inside its section.
+- New helpers in plan-access.js: lockedPart and paidPart.
+Evidence: docs/evidence/sys02-px-uat (LOCAL environment); regenerate with scripts/sys02-px-uat-shots.js.

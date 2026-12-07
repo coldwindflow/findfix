@@ -1,0 +1,10 @@
+A 390: แพ็กเกจปัจจุบันไม่รวมฟังก์ชันนี้ หลังการขาย ติดตามรอบบริการและเตือนลูกค้าเมื่อถึงกำหนด แพ็กเกจที่รองรับ FindFix Business, FindFix Team ดูรายละเอียดแพ็กเกจ
+A 1440: แพ็กเกจปัจจุบันไม่รวมฟังก์ชันนี้ หลังการขาย ติดตามรอบบริการและเตือนลูกค้าเมื่อถึงกำหนด แพ็กเกจที่รองรับ FindFix Business, FindFix Team ดูรายละเอียดแพ็กเกจ
+B: dialog after leaving = 0
+B: draft kept = false
+C 390: ◇ ไม่มีคิวว่าง ลองเลือกวันอื่น หรือติดต่อผู้ดูแลกิจการ
+C 1440: ◇ ไม่มีคิวว่าง ลองเลือกวันอื่น หรือติดต่อผู้ดูแลกิจการ
+D3: bar 112px = 13% of 844
+D1: booking controls link on hours page = 0
+D2: clipped plan badges at 894px = 0
+D4: progress blocks on the settings step = 2

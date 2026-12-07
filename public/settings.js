@@ -57,15 +57,13 @@ const busy = async (btn, work) => {
 const BASIC = ["profile", "areas", "booking"];
 export async function settings(ctx) {
   const progress = el("section", { class: "settings-progress", "aria-live": "polite", "data-settings-progress": "loading" });
-  const page = el("div", { class: "stack settings-page" },
+  const page = el("div", { class: "stack settings-page", "data-guard-unsaved": "" },
     el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "ตั้งค่ากิจการ"), el("p", { class: "muted" }, "เริ่มจากส่วนพื้นฐาน 3 ส่วน แล้วค่อยใช้ส่วนขั้นสูงเมื่อจำเป็น"))),
     progress);
   const urlSection = new URLSearchParams(location.search).get("section");
   const section = [ctx.section, urlSection].find(id => SECTIONS.some(([known]) => known === id));
   // unsaved-change tracking for the pager (a form, or a card holding inputs outside a form); a confirmed save clears it
-  const mark = (e) => (e.target.form || e.target.closest?.(".card"))?.setAttribute("data-unsaved", "");
-  page.addEventListener("input", mark); page.addEventListener("change", mark);
-  page.addEventListener("ff:saved", (e) => { e.target.closest?.("form")?.removeAttribute("data-unsaved"); e.target.closest?.(".card")?.removeAttribute("data-unsaved"); });
+  // unsaved marks come from the shared guard (public/unsaved.js): one tracker for tabs, the pager and leaving the page
   let t;
   const pager = (id) => {
     const i = BASIC.indexOf(id);
@@ -73,7 +71,7 @@ export async function settings(ctx) {
     const note = el("p", { class: "pager-note", role: "status" });
     const move = (to) => {
       const panel = page.querySelector(".tab-panel");
-      if (panel?.querySelector("[data-unsaved]") && !note.dataset.warned) {
+      if (panel?.querySelector("[data-dirty]") && !note.dataset.warned) {
         note.dataset.warned = "1";
         note.textContent = "ส่วนนี้มีการเปลี่ยนแปลงที่ยังไม่บันทึก กดบันทึกก่อน หรือกดอีกครั้งเพื่อไปต่อ (ข้อมูลที่แก้ไว้ยังอยู่ในแท็บนี้)";
         return;
@@ -85,13 +83,15 @@ export async function settings(ctx) {
       el("div", { class: "row spread" },
         i > 0 ? button(`‹ ${SECTIONS.find(([k]) => k === BASIC[i - 1])[1]}`, () => move(BASIC[i - 1]), "small") : el("span"),
         i < BASIC.length - 1 ? button(`ไปส่วนถัดไป: ${SECTIONS.find(([k]) => k === BASIC[i + 1])[1]} ›`, () => move(BASIC[i + 1]), "small") : el("span")),
-      el("p", { class: "hint" }, "การเปลี่ยนส่วนไม่ได้บันทึกให้อัตโนมัติ ใช้ปุ่มบันทึกของแต่ละส่วน"), note);
+      el("p", { class: "hint" }, "ข้อมูลที่แก้ไว้ยังอยู่เมื่อสลับแท็บ แต่บันทึกเมื่อกดปุ่มบันทึกของส่วนนั้นเท่านั้น ถ้าออกจากหน้านี้ก่อนบันทึก ระบบจะถามก่อน"), note);
   };
   t = tabs(SECTIONS.map(([id, label]) => ({ id, label, group: BASIC.includes(id) ? "พื้นฐาน" : "ขั้นสูง",
     build: () => { const box = lazy(() => BUILD[id](ctx)); const p = pager(id); return p ? el("div", { class: "stack" }, box, p) : box; } })),
     "profile", undefined, { section });
   page.append(t.node);
-  loadSetupStatus({ probe: false }).then((s) => {
+  const guided = guideState().mode === "active" && ["profile", "areas"].includes(guideState().step);
+  if (guided) progress.remove(); // the guide bar on this page already shows the step and what is missing
+  if (!guided) loadSetupStatus({ probe: false }).then((s) => {
     const next = s.steps.find((r) => r.status !== true);
     progress.dataset.settingsProgress = next ? "incomplete" : "complete";
     progress.replaceChildren(
@@ -226,7 +226,8 @@ async function areasSection(ctx) {
     catch (e) { if (e.code === "AREA_REVIEW_CHANGED") throw e; err.textContent = e.message; }
     finally { saving = false; root.classList.remove("is-saving"); root.querySelectorAll("[data-was-disabled]").forEach((x) => { x.disabled = x.dataset.wasDisabled === "1"; delete x.dataset.wasDisabled; }); }
   };
-  const add = (code) => { if (rows.some((r) => r.area_code === code && r.active)) return toast("มีพื้นที่นี้แล้ว"); saveAll([{ area_code: code, active: true }], "merge"); };
+  // origin: the control that asked; its section's unsaved mark clears only after the server confirmed the save
+  const add = async (code, origin) => { if (rows.some((r) => r.area_code === code && r.active)) return toast("มีพื้นที่นี้แล้ว"); if (await saveAll([{ area_code: code, active: true }], "merge")) origin?.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); };
   const suggestBox = el("div", { class: "stack" });
   const showSuggestions = (list) => {
     const fresh = list.filter((s) => !rows.some((r) => r.area_code === s.code && r.active));
@@ -238,8 +239,9 @@ async function areasSection(ctx) {
   };
   const manual = addressPicker({}, { subdistrict: false, labels: { district: "เขต / อำเภอที่รับงาน" } });
   const manualErr = fieldErrors(manual.node);
-  const addBtn = button("เพิ่มพื้นที่", () => { const v = manual.value(); manualErr.clear(); if (!v.province_code) return void manualErr.apply([["province_code", "กรุณาเลือกจังหวัด"]]); if (!v.district_code) return void manualErr.apply([["district_code", "กรุณาเลือกเขต / อำเภอ"]]); add(v.district_code); }, "primary");
-  const list = el("div", { class: "stack" });
+  const addBtn = button("เพิ่มพื้นที่", () => { const v = manual.value(); manualErr.clear(); if (!v.province_code) return void manualErr.apply([["province_code", "กรุณาเลือกจังหวัด"]]); if (!v.district_code) return void manualErr.apply([["district_code", "กรุณาเลือกเขต / อำเภอ"]]); add(v.district_code, addBtn); }, "primary");
+  // switching, removing and restoring an area save at once: no draft there
+  const list = el("div", { class: "stack", "data-no-dirty": "" });
   const market = el("div");
   function draw() {
     const area = rows.filter((r) => r.area_code), coords = rows.filter((r) => r.coordinate_zone);
@@ -267,7 +269,7 @@ async function areasSection(ctx) {
     };
     const grouped = (items) => { const m = new Map(); for (const r of items) (m.get(r.province) || m.set(r.province, []).get(r.province)).push(r); return [...m]; };
     const on = area.filter((r) => r.active), off = area.filter((r) => !r.active);
-    list.replaceChildren(...[on.length ? el("section", { class: "stack area-active", "aria-label": "พื้นที่ที่เปิดรับงาน" }, el("strong", {}, `พื้นที่ที่เปิดรับงาน (${on.length})`),
+    list.replaceChildren(...[on.length ? el("section", { class: "stack area-active", "aria-label": "พื้นที่ที่เปิดรับงาน" }, el("div", {}, el("strong", {}, `พื้นที่ที่เปิดรับงาน (${on.length})`), el("p", { class: "hint" }, "เปิด/ปิด นำออก และเปิดใช้อีกครั้ง บันทึกทันทีเมื่อกด")),
         ...grouped(on).map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov), ...items.map(row))))
       : empty("ยังไม่ได้เลือกพื้นที่ให้บริการ", "เพิ่มจากกลุ่มพื้นที่แนะนำ หรือเลือกจังหวัดและเขต/อำเภอด้านบน"),
       off.length ? el("section", { class: "stack area-removed", "aria-label": "พื้นที่ที่นำออกแล้ว" }, el("strong", {}, `พื้นที่ที่นำออกแล้ว (${off.length})`),
@@ -314,13 +316,13 @@ async function areasSection(ctx) {
     }, "small primary");
     const sync = () => { const n = chosen(); count.textContent = n.length ? `เลือก ${n.length} พื้นที่` : ""; reopen.hidden = !n.some((c) => status(c) === "off"); };
     boxes.forEach((b) => b.querySelector("input").addEventListener("change", sync));
-    const body = el("div", { class: "stack" }, note ? el("p", { class: "hint" }, note) : null, el("div", { class: "pick-grid" }, boxes),
+    const body = el("div", { class: "stack" }, el("p", { class: "hint" }, `${note ? note + " · " : ""}ติ๊กเลือกแล้วกด “เพิ่มพื้นที่ที่เลือก” จึงบันทึก`), el("div", { class: "pick-grid" }, boxes),
       el("div", { class: "row" }, button("เลือกทั้งหมด", () => { boxes.forEach((b) => { const i = b.querySelector("input"); if (!i.disabled) i.checked = true; }); sync(); }, "small ghost"),
         button("ไม่เลือกทั้งหมด", () => { boxes.forEach((b) => { const i = b.querySelector("input"); if (!i.disabled) i.checked = false; }); sync(); }, "small ghost")),
       reopen, el("div", { class: "row" }, go, count));
     sync();
     const onCount = items.filter((a) => status(a.code) === "on").length;
-    return el("details", { class: "area-pick", "data-plan-group": extra.key }, el("summary", {}, el("strong", {}, title), el("span", { class: "hint", "data-group-count": "" }, ` · ${items.length} พื้นที่ · เปิดอยู่ ${onCount}`)), body);
+    return el("details", { class: "area-pick", "data-plan-group": extra.key, "data-dirty-scope": "" }, el("summary", {}, el("strong", {}, title), el("span", { class: "hint", "data-group-count": "" }, ` · ${items.length} พื้นที่ · เปิดอยู่ ${onCount}`)), body);
   }
   function paintPlan() {
     if (!plan) { baseBox.replaceChildren(); planBox.replaceChildren(); return; }
@@ -339,15 +341,16 @@ async function areasSection(ctx) {
   const provinceName = (slug) => provinces.get(slug) || slug;
   const bulk = bulkAreas(geo, {
     async load() { rows = await api("/service-areas"); draw(); return rows; },
-    save: selection => saveAll(selection, "merge"),
+    save: async (selection) => { const ok = await saveAll(selection, "merge"); if (ok) bulk.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); return ok; },
   });
   // Layout (Founder review): adding an area comes first — province, district, add, and an on-device location helper — then the areas the
   // shop serves, removed areas, and the helpers for adding many at once. What areas control is one click away.
   const pickNear = (d) => { manual.set({ province_code: d.province_code, district_code: d.code }); addBtn.focus(); };
   root.append(card("พื้นที่ให้บริการ", el("div", { class: "stack" },
-    el("section", { class: "area-manual area-add", "aria-label": "เพิ่มพื้นที่ให้บริการ" },
+    el("section", { class: "area-manual area-add", "aria-label": "เพิ่มพื้นที่ให้บริการ", "data-dirty-scope": "" },
       el("div", { class: "area-add-head" }, el("strong", {}, "เพิ่มพื้นที่ให้บริการ"), baseBox),
       el("div", { class: "area-add-row" }, manual.node, addBtn),
+      el("p", { class: "hint area-add-note" }, "เลือกจังหวัดและเขต แล้วกด “เพิ่มพื้นที่” จึงบันทึก ถ้าออกจากหน้าก่อนกด ระบบจะถามก่อน"),
       areaLocator(pickNear, () => manual.value().province_code || plan?.base?.province_code || null)),
     err, list,
     el("h3", { class: "area-suggest-title" }, "ตัวช่วยเพิ่มหลายพื้นที่"),
@@ -434,7 +437,9 @@ function bulkAreas(geo, { load, save }) {
   }, "primary");
   const title = d => districtLabel(d) + " · " + geo.byCode.get(d.province).th;
   const group = () => (province.value === "metro" ? metro : [province.value]).flatMap(code => geo.districtsOf(code));
-  const update = () => { count.textContent = `เลือก ${selected.size} เขตหรืออำเภอ`; review.disabled = !selected.size; };
+  // Fix B: a pending selection is a draft exactly while something is selected (browsing the list or the search is not)
+  let root = null;
+  const update = () => { count.textContent = `เลือก ${selected.size} เขตหรืออำเภอ`; review.disabled = !selected.size; root?.toggleAttribute("data-dirty", selected.size > 0); };
   function paint() {
     const term = search.value.trim().toLowerCase();
     const rows = group().filter(d => title(d).toLowerCase().includes(term) || (d.en || "").toLowerCase().includes(term));
@@ -453,10 +458,12 @@ function bulkAreas(geo, { load, save }) {
   search.addEventListener("input", paint);
   function toggle(on) { for (const d of group()) { if (on) selected.add(d.code); else selected.delete(d.code); } paint(); }
   paint();
-  return el("details", { class: "advanced" }, el("summary", {}, "เพิ่มหลายพื้นที่พร้อมกัน"),
+  province.setAttribute("data-no-dirty", ""); search.setAttribute("data-no-dirty", "");
+  root = el("details", { class: "advanced", "data-dirty-scope": "", "data-no-dirty": "" }, el("summary", {}, "เพิ่มหลายพื้นที่พร้อมกัน"),
     el("div", { class: "stack" }, province, groupName, search, el("div", { class: "row" },
       button("เลือกทั้งกลุ่ม", () => toggle(true), "small"), button("ยกเลิกการเลือกในกลุ่ม", () => toggle(false), "small")),
     list, count, reviewError, review));
+  return root;
 }
 
 // ---------- 3. การรับจองและจัดคิว ----------
@@ -555,7 +562,7 @@ async function branchesSection(ctx) {
     if (!String(v.name || "").trim()) missing.push(["name", "กรุณากรอกชื่อสาขา"]);
     if (!String(v.address || "").trim()) missing.push(["address", "กรุณากรอกที่อยู่สาขา"]);
     if (missing.length) { feb.apply(missing); return; }
-    busy(save, async () => { try { await post("/branches", { name: v.name.trim(), address: v.address.trim() }); toast("เพิ่มสาขาแล้ว"); ctx.navigate("settings"); } catch (e2) { err.textContent = e2.message; } });
+    busy(save, async () => { try { await post("/branches", { name: v.name.trim(), address: v.address.trim() }); toast("เพิ่มสาขาแล้ว"); form.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); ctx.navigate("settings"); } catch (e2) { err.textContent = e2.message; } });
   });
   return el("div", { class: "stack" },
     card("สาขา", el("div", { class: "stack" },

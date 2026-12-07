@@ -288,6 +288,283 @@ withTestDatabase(async () => {
         await ctx.close();
       }
 
+      // ================= SYS02-PX-UAT-CLOSURE (Fix A–D) =================
+      const unsavedDialog = (page) => page.locator("dialog[open][data-unsaved-dialog]");
+      // ---- Fix A: after-sales partial entitlements
+      {
+        const { ctx, page, errors, shot } = await open(f.freebiz);
+        await check(`${width} Fix A Free owner: after-sales opens, warranty works, only service reminders are locked with the plan from the catalogue`, async () => {
+          await go(page, "หลังการขาย");
+          await page.getByRole("heading", { name: "งานหลังการขาย", level: 1 }).waitFor();
+          ok(await page.locator("[data-access-state]").count() === 0, "no whole-page plan block");
+          ok(await page.locator(".tabbar [role=tab]", { hasText: "ใบรับประกัน" }).getAttribute("aria-selected") === "true", "warranty first");
+          ok((await text(page, "#main")).includes("เรื่องแจ้งรับประกัน"), "warranty requests usable");
+          await page.locator(".tabbar [role=tab]", { hasText: "รอบบริการ" }).click();
+          const lock = page.locator("[data-locked=retention]").first();
+          await lock.getByText("มีในแพ็กเกจ FindFix Business ขึ้นไป", { exact: false }).waitFor();
+          ok(await lock.getByRole("button", { name: "ดูแพ็กเกจ" }).count() === 1, "owner can open plans");
+          ok((await h.request("GET", "/api/retention/due?days=60", undefined, f.freebiz)).status === 402, "server still refuses retention");
+          ok((await h.request("GET", "/api/warranty-requests", undefined, f.freebiz)).status === 200, "server allows warranty");
+        });
+        await shot("uat-A-free-after-sales");
+        await check(`${width} Fix A no script errors (Free after-sales)`, async () => ok(errors.length === 0, errors.join(" | ")));
+        await ctx.close();
+      }
+      {
+        const { ctx, page } = await open(f.ops);
+        await check(`${width} Fix A Business owner: service reminders work, nothing locked`, async () => {
+          await go(page, "หลังการขาย");
+          await page.locator(".tabbar [role=tab]", { hasText: "รอบบริการ" }).click();
+          await page.getByText("บริการที่ใกล้ครบกำหนด (60 วัน)").first().waitFor();
+          ok(await page.locator("[data-locked=retention]").count() === 0, "no lock on Business");
+        });
+        await ctx.close();
+      }
+      if (width === 1440) {
+        const cust = await h.invite(f.freebiz, "customer", "px-uat-cust");
+        await h.request("POST", "/api/customer-profile", { name: "ลูกค้าทดสอบ", phone: "000-000-7007" }, cust, { "Idempotency-Key": require("node:crypto").randomUUID() });
+        const { ctx, page } = await open(cust);
+        await check(`${width} Fix A customer of a Free shop: warranty page works, no plan sales pitch`, async () => {
+          await go(page, "หลังการขาย");
+          await page.getByRole("heading", { name: "การรับประกันและการเตือนบริการ", level: 1 }).waitFor();
+          ok((await text(page, "#main")).includes("ร้านนี้ยังไม่ได้เปิดใช้ส่วนนี้"), "neutral sentence for reminders");
+          ok(await page.getByRole("button", { name: "ดูแพ็กเกจ" }).count() === 0 && !(await text(page, "#main")).includes("FindFix Business"), "no upsell to customers");
+        });
+        await ctx.close();
+      }
+      // ---- Fix B: unsaved changes
+      {
+        const { ctx, page, shot } = await open(f.ops);
+        const profileField = () => page.locator(".settings-page [name=legal_name]");
+        const toSettings = async () => { await go(page, "ตั้งค่ากิจการ"); await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled); };
+        await toSettings();
+        const saved = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.legal_name;
+        await check(`${width} Fix B leaving settings with an edit asks first; staying keeps the draft`, async () => {
+          await profileField().fill("ร่างข้อมูลกิจการ");
+          await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click();
+          await unsavedDialog(page).waitFor();
+          ok((await unsavedDialog(page).innerText()).includes("คุณมีข้อมูลที่ยังไม่ได้บันทึก"), "plain question");
+          await shot("uat-B-unsaved-dialog");
+          await unsavedDialog(page).getByRole("button", { name: "กลับไปแก้ไขต่อ" }).click();
+          ok(await profileField().inputValue() === "ร่างข้อมูลกิจการ", "draft kept");
+          ok(await page.locator(".settings-page").count() === 1, "still on settings");
+        });
+        await check(`${width} Fix B tab switch keeps the draft and does not ask`, async () => {
+          await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
+          ok(await unsavedDialog(page).count() === 0, "no question on tab switch");
+          await page.locator(".settings-page").getByRole("tab", { name: "ข้อมูลกิจการ", exact: true }).click();
+          ok(await profileField().inputValue() === "ร่างข้อมูลกิจการ", "draft kept across tabs");
+        });
+        await check(`${width} Fix B failed save keeps the draft, shows the error, still guarded`, async () => {
+          await page.route("**/api/business-profile", (r) => (r.request().method() === "PUT" ? r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"INTERNAL_ERROR"}' }) : r.continue()));
+          await page.locator(".settings-page").getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
+          await page.locator(".settings-page form [role=alert]").filter({ hasText: /./ }).first().waitFor();
+          ok(await profileField().inputValue() === "ร่างข้อมูลกิจการ", "draft kept");
+          ok(await page.getByText("บันทึกข้อมูลกิจการแล้ว").count() === 0, "no success shown");
+          await page.unroute("**/api/business-profile");
+          await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click();
+          await unsavedDialog(page).waitFor();
+          await unsavedDialog(page).getByRole("button", { name: "กลับไปแก้ไขต่อ" }).click();
+        });
+        await check(`${width} Fix B reload or closing the tab is protected by the browser prompt`, async () => {
+          let kind = null;
+          page.once("dialog", async (d) => { kind = d.type(); await d.dismiss(); });
+          await page.reload({ timeout: 3000 }).catch(() => {});
+          ok(kind === "beforeunload", "beforeunload prompt: " + kind);
+          ok(await profileField().inputValue() === "ร่างข้อมูลกิจการ", "draft still on screen");
+        });
+        await check(`${width} Fix B leaving without saving discards on request; the server value is unchanged`, async () => {
+          await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click();
+          await unsavedDialog(page).getByRole("button", { name: "ออกจากหน้าโดยไม่บันทึก" }).click();
+          await page.locator("[data-dashboard]").waitFor();
+          ok(await unsavedDialog(page).count() === 0, "one question only");
+          ok((await h.request("GET", "/api/business-profile", undefined, f.ops)).data.legal_name === saved, "nothing auto-saved");
+          await toSettings();
+          ok(await profileField().inputValue() === saved, "draft gone after discarding");
+        });
+        await check(`${width} Fix B after a confirmed save, leaving does not ask`, async () => {
+          await profileField().fill("บริษัท ร้านแอร์ทดสอบ จำกัด");
+          await page.locator(".settings-page").getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
+          await page.getByText("บันทึกข้อมูลกิจการแล้ว").first().waitFor();
+          await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click();
+          await page.locator("[data-dashboard]").waitFor();
+          ok(await unsavedDialog(page).count() === 0, "no needless warning");
+        });
+        await check(`${width} Fix B working hours: viewing another day is not an edit; a policy edit is guarded`, async () => {
+          await go(page, "เวลาทำงานและการรับจอง");
+          await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w2");
+          await go(page, "ภาพรวม");
+          ok(await unsavedDialog(page).count() === 0, "browsing asks nothing");
+          await go(page, "เวลาทำงานและการรับจอง");
+          await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
+          await page.getByLabel("รูปแบบเวลา").selectOption("closed");
+          await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click().catch(() => {});
+          if (width < 720) await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click().catch(() => {});
+          await unsavedDialog(page).waitFor();
+          await unsavedDialog(page).getByRole("button", { name: "ออกจากหน้าโดยไม่บันทึก" }).click();
+          await page.locator("[data-dashboard]").waitFor();
+        });
+        await check(`${width} Fix B areas: an unconfirmed pick is guarded; switching an area (saved at once) is not`, async () => {
+          await toSettings();
+          await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
+          const row = page.locator(".area-active [data-area='1009']");
+          await row.locator("input[type=checkbox]").uncheck();
+          await page.locator(".area-removed [data-area='1009']").waitFor();
+          await page.locator(".area-removed [data-area='1009']").getByRole("button", { name: "เปิดใช้อีกครั้ง" }).click();
+          await page.locator(".area-active [data-area='1009']").waitFor();
+          await go(page, "ภาพรวม");
+          ok(await unsavedDialog(page).count() === 0, "immediate saves leave no draft");
+          await toSettings();
+          await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
+          await page.locator(".area-add select[name=province_code]").selectOption("12");
+          await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click().catch(() => {});
+          await unsavedDialog(page).waitFor();
+          await unsavedDialog(page).getByRole("button", { name: "ออกจากหน้าโดยไม่บันทึก" }).click();
+        });
+        await ctx.close();
+      }
+      if (width === 1440) {
+        await admin.query("DELETE FROM auth_limits");
+        const pick = await h.request("POST", "/api/login", { email: f.switcher.email, password: f.switcher.password });
+        const slugB = pick.data.tenants.find((t) => t.name === f.switcher.paidName).slug;
+        const inB = await h.request("POST", "/api/login", { email: f.switcher.email, password: f.switcher.password, slug: slugB });
+        const { ctx, page } = await open({ cookie: inB.cookie });
+        await check(`${width} Fix B switching business with a draft asks first; staying keeps business and draft`, async () => {
+          await go(page, "ตั้งค่ากิจการ");
+          await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
+          await page.locator(".settings-page [name=legal_name]").fill("ร่างของร้าน B");
+          await page.locator(".profile-btn:visible").first().click();
+          await page.locator("dialog[open] .biz-item", { hasText: f.switcher.freeName }).click();
+          await unsavedDialog(page).waitFor();
+          await unsavedDialog(page).getByRole("button", { name: "กลับไปแก้ไขต่อ" }).click();
+          ok(await page.locator("dialog[open] .biz-step").count() === 0, "no password step after staying");
+          await page.keyboard.press("Escape");
+          ok((await page.locator(".tenant-name").innerText()) === f.switcher.paidName, "still business B");
+          ok(await page.locator(".settings-page [name=legal_name]").inputValue() === "ร่างของร้าน B", "draft kept");
+        });
+        await ctx.close();
+      }
+      // ---- Fix C: first job without an eligible technician
+      {
+        const { ctx, page, shot } = await open(f.notech);
+        await check(`${width} Fix C first job without a technician says what to do and opens the right page`, async () => {
+          await page.getByRole("button", { name: "＋ สร้างงาน" }).first().click();
+          await page.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
+          await page.locator(".date-chip").nth(1).click();
+          const help = page.locator("[data-noslot=no-technician]");
+          await help.waitFor();
+          ok(!(await help.innerText()).includes("ติดต่อผู้ดูแลกิจการ"), "never tells the owner to contact the owner");
+          await shot("uat-C-first-job-help");
+          await help.getByRole("button", { name: "ไปที่ทีมช่าง" }).click();
+          await page.getByRole("heading", { name: "ทีมช่าง", level: 1 }).waitFor({ timeout: 15000 }).catch(() => page.locator("#main[data-view=team]").waitFor());
+          ok(await page.locator("#main").getAttribute("data-view") === "team", "team page");
+        });
+        await check(`${width} Fix C coming back keeps the job draft; one search checks the queue again`, async () => {
+          await go(page, "ภาพรวม");
+          await page.getByRole("button", { name: "＋ สร้างงาน" }).first().click();
+          await page.locator("[data-draft-resumed]").waitFor();
+          ok(await page.locator("[data-noslot]").count() === 0, "no stale result is shown before a new search");
+          await page.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
+          await page.locator("[data-noslot]:not([data-noslot=checking])").waitFor();
+          ok(await page.locator(".date-chip[aria-pressed=true]").count() === 1, "chosen date kept");
+        });
+        await ctx.close();
+      }
+      if (width === 1440) {
+        await check(`${width} Fix C causes come from data: technician without the service; shop closed that day; nobody works that day; a real full day`, async () => {
+          const o = f.ready, send = (m, p2, b) => h.request(m, p2, b, o, { "Idempotency-Key": require("node:crypto").randomUUID() });
+          const policyLayers = async (layers) => {
+            const cur = (await h.request("GET", "/api/scheduling-policy", undefined, o)).data;
+            const next = { ...cur.policy, layers: { ...cur.policy.layers, ...layers } };
+            for (const [k, v] of Object.entries(layers)) if (v === null) delete next.layers[k];
+            const pre = await send("POST", "/api/scheduling-policy/preview", { version: cur.version, policy: next });
+            const saved = await send("POST", "/api/scheduling-policy/save", { version: cur.version, policy: next, receipt: pre.data.receipt });
+            if (saved.status >= 300) throw new Error("policy " + JSON.stringify(saved.data));
+          };
+          const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
+          await ctx.addCookies([{ name: "ff_session", value: o.cookie.split("=")[1], url: origin }]);
+          const page = await ctx.newPage(); await page.goto(origin); await page.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor();
+          const dayIndex = (wd) => [...Array(14).keys()].find((i) => i > 0 && new Date(Date.now() + i * 86400000).toLocaleDateString("en-US", { timeZone: "Asia/Bangkok", weekday: "short" }) === wd);
+          const cause = async (serviceName, chip) => {
+            await go(page, "ภาพรวม");
+            await page.getByRole("button", { name: "＋ สร้างงาน" }).first().click();
+            await page.locator("#main .form-actions").first().waitFor();
+            const back = page.locator("#main .form-actions").getByRole("button", { name: "ย้อนกลับ", exact: true });
+            if (await back.count()) await back.click(); // a restored draft starts on step 2: go back to choose the service
+            const sel = page.locator("#main select").filter({ has: page.locator(`option:text-is("${serviceName}")`) }).first();
+            await sel.selectOption({ label: serviceName }, { timeout: 8000 }).catch(async (e) => { throw new Error("options: " + JSON.stringify(await page.locator("#main select").evaluateAll((ss) => ss.map((x) => [...x.options].map((o) => o.text)))) + " stage: " + (await page.locator("#main .booking-steps, #main [aria-current=step]").allInnerTexts()).join("/")); });
+            await page.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
+            await page.locator(".date-chip").nth(chip).click();
+            const n = page.locator("[data-noslot]:not([data-noslot=checking])");
+            await n.waitFor({ timeout: 15000 });
+            return n.getAttribute("data-noslot");
+          };
+          await send("POST", "/api/services", { name: "ล้างเครื่องซักผ้า", price_satang: 50000, first_min: 60, additional_min: 30 });
+          ok(await cause("ล้างเครื่องซักผ้า", 1) === "no-service-technician", "technician does not take this service");
+          // the shop (from the readiness checks above) is open on Sundays only; the technician works Monday–Saturday
+          ok(await cause("ล้างแอร์ติดผนัง", dayIndex("Mon")) === "shop-closed", "shop closed on Monday");
+          ok(await cause("ล้างแอร์ติดผนัง", dayIndex("Sun")) === "no-workday", "nobody works on Sunday");
+          // open every day again; the technician's own schedule leaves 30 minutes a day for a 60-minute service: really no room
+          await policyLayers({ tenant: {}, ["tech:" + o.technician.user_id]: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => ["w" + d, { regular: [[480, 510]], overtime: [] }])) });
+          ok(await cause("ล้างแอร์ติดผนัง", dayIndex("Tue")) === "full", "no room that day");
+          await policyLayers({ ["tech:" + o.technician.user_id]: null });
+          await ctx.close();
+        });
+      }
+      // ---- Fix D
+      if (width === 390) {
+        const { ctx, page, shot } = await open(f.ops);
+        await check(`${width} Fix D3 compact check/save bar: one row, keeps both actions and the state, leaves the content visible`, async () => {
+          await go(page, "เวลาทำงานและการรับจอง");
+          await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
+          await page.getByLabel("รูปแบบเวลา").selectOption("ranges");
+          const bar = page.locator(".hours-actions"), b = await bar.boundingBox();
+          ok(b.height <= 0.1 * 844, `bar ${Math.round(b.height)}px`);
+          ok(await bar.getByRole("button", { name: "ตรวจคิวและงานที่ได้รับผลกระทบ" }).isVisible() && await bar.getByRole("button", { name: "บันทึกนโยบายที่ตรวจแล้ว" }).isVisible(), "both actions, full accessible names");
+          const btns = await bar.locator(".btn").evaluateAll((bs) => bs.map((x) => x.getBoundingClientRect().height));
+          ok(btns.every((hgt) => hgt >= 44), "touch targets");
+          ok((await text(page, "[data-hours-state]")).includes("ยังไม่บันทึก"), "state shown");
+          await shot("uat-D3-bar");
+          await page.getByLabel("รูปแบบเวลา").selectOption("inherit");
+        });
+        await check(`${width} Fix D1 booking on/off status and shortcut on the scheduling page`, async () => {
+          const card = page.locator("[data-booking-controls]");
+          ok((await card.innerText()).includes("รับจองล่วงหน้า เปิด"), "status from the backend");
+          await card.getByRole("button", { name: "เปิด / ปิดการรับจอง" }).click();
+          if (await unsavedDialog(page).count()) await unsavedDialog(page).getByRole("button", { name: "ออกจากหน้าโดยไม่บันทึก" }).click();
+          await page.locator("[data-setting=scheduled_enabled]").waitFor();
+          ok(await page.locator(".settings-page [role=tab][aria-selected=true]").innerText() === "การรับจองและจัดคิว", "lands on the switches");
+        });
+        await ctx.close();
+      }
+      if (width === 1440) {
+        const ctx = await browser.newContext({ viewport: { width: 894, height: 900 }, locale: "th-TH" });
+        await ctx.addCookies([{ name: "ff_session", value: f.freebiz.cookie.split("=")[1], url: origin }]);
+        const page = await ctx.newPage(); await page.goto(origin); await page.locator("nav.nav[data-plan-access=ok]").first().waitFor();
+        await check("894 Fix D2 sidebar: menu names and plan badges are fully readable, groups kept", async () => {
+          const bad = await page.locator(".sidebar nav.nav button").evaluateAll((bs) => bs.filter((b) => {
+            const r = b.getBoundingClientRect(); return [...b.querySelectorAll(".nav-label, .nav-lock")].some((n) => { const q = n.getBoundingClientRect(); return q.right > r.right + 0.5 || q.left < r.left - 0.5 || n.scrollWidth > n.clientWidth + 1; });
+          }).map((b) => b.textContent));
+          ok(bad.length === 0, "clipped: " + bad.join(" | "));
+          ok(await page.locator(".sidebar .nav-caption", { hasText: "เครื่องมือเพิ่มเติมและการอัปเกรด" }).count() === 1, "groups kept");
+          ok((await page.locator(".workspace-tag").innerText()) === "กิจการ", "workspace label no longer reads like a plan");
+        });
+        await page.locator(".sidebar nav.nav").evaluate((n) => { n.scrollTop = n.scrollHeight; n.closest(".sidebar").scrollTop = 1e6; });
+        await page.locator(".sidebar").screenshot({ path: path.join(out, "uat-D2-sidebar-894.png") });
+        await ctx.close();
+      }
+      {
+        const r = await h.register(`px-uat-d4-${width}`);
+        const { ctx, page } = await open(r);
+        await check(`${width} Fix D4 one progress display while the guide leads a settings step`, async () => {
+          await page.locator(".setup-go").click();
+          await page.locator(".setup-bar[data-setup-bar=profile]").waitFor();
+          await page.waitForTimeout(600);
+          ok(await page.locator(".settings-progress").count() === 0, "settings progress card hidden under the guide bar");
+          ok((await text(page, ".setup-bar")).includes("ขั้นตอนที่ 1 จาก 6"), "guide bar keeps the step");
+        });
+        await ctx.close();
+      }
       // ---------------- WP02 plan-aware navigation ----------------
       const navReady = (page) => page.locator("nav.nav[data-plan-access=ok]").first().waitFor({ timeout: 15000 });
       const described = (loc) => loc.evaluate((b) => (b.getAttribute("aria-describedby") || "").split(" ").map((id) => document.getElementById(id)?.textContent || "").join(" "));
@@ -476,9 +753,9 @@ withTestDatabase(async () => {
         });
         await check(`${width} WP03 unsaved changes: leaving asks first; "กลับไปบันทึก" keeps the edit`, async () => {
           await barButton("ข้ามไว้ก่อน").click();
-          const dlg = page.getByRole("dialog", { name: "มีข้อมูลที่ยังไม่บันทึก" });
+          const dlg = page.getByRole("dialog", { name: "คุณมีข้อมูลที่ยังไม่ได้บันทึก" });
           await dlg.waitFor();
-          await dlg.getByRole("button", { name: "กลับไปบันทึก" }).click();
+          await dlg.getByRole("button", { name: "กลับไปแก้ไขต่อ" }).click();
           ok(await bar("profile").count() === 1, "still on profile");
           ok(await page.locator(".settings-page [name=email]").inputValue() === "shop@example.test", "edit kept");
         });
@@ -637,6 +914,8 @@ withTestDatabase(async () => {
           await shot("fix04-scheduling");
           await page.getByLabel("รูปแบบเวลา").selectOption("inherit");
           await go(page, "ตั้งค่ากิจการ");
+          // the day was edited and not saved: leaving asks first (Fix B); this check leaves on purpose
+          await page.locator("dialog[open][data-unsaved-dialog]").getByRole("button", { name: "ออกจากหน้าโดยไม่บันทึก" }).click();
           await page.locator(".settings-page").getByRole("tab", { name: "การรับจองและจัดคิว", exact: true }).click();
           await page.locator("[data-queue-summary]").waitFor();
           ok(await page.locator(".settings-page [name=buffer_min], .settings-page [name=step_min]").count() === 0, "no second editing form");

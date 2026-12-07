@@ -108,7 +108,8 @@ async function buildFixtures({ admin, h }) {
   await call("POST", "/api/compensation-records", { job_id: j2.id, technician_id: partner.user_id, payee_kind: "PARTNER_PROVIDER", basis: "AGREED_AMOUNT", amount_satang: 35000, incurred_on: localDay(0), note: "ค่าตอบแทนพันธมิตร" }, accountant);
   await call("POST", "/api/credit-notes", { invoice_id: i2.id, reason: "ส่วนลดหลังงาน (ทดสอบ)", lines: [{ description: "ส่วนลดหลังงาน", qty: 1, unit_satang: 5000 }] }, accountant);
   // work for today: one unassigned job waiting for a technician
-  await job(ops2, o, localDay(0), null, false).catch(() => null);
+  // late in the day "today" may have no slot left: then tomorrow (the tests need one uninvoiced job, the day itself does not matter)
+  await job(ops2, o, localDay(0), null, false).catch(() => job(ops2, o, localDay(1), null, false)).catch(() => null);
   // SYS02-PX-CLOSURE: a Business shop whose money days include a refund larger than that day's payments (negative cash day) and an invoiced
   // job with no recorded cost (cost data incomplete). Receipt dates are moved in the disposable database only (the API stamps "now").
   const negShop = await setupShop("neg", "ร้านมีคืนเงิน");
@@ -124,6 +125,13 @@ async function buildFixtures({ admin, h }) {
   const rdShop = await setupShop("ready", "ร้านตรวจความพร้อม");
   await call("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, headline: "ทดสอบความพร้อม", description: "ข้อมูลทดสอบ" }, rdShop.o, 200);
   await call("PUT", `/api/storefront/services/${rdShop.svc.id}`, { visible: true, description: "", sort_order: 0 }, rdShop.o, 200);
+  // SYS02-PX-UAT-CLOSURE Fix C: a new shop with a service, a customer and a site but no technician yet (first job cannot find a queue)
+  const notech = await register("notech", "ร้านยังไม่มีช่าง");
+  await profile(notech, "1033", "103301", "000-000-5005");
+  await call("PUT", "/api/service-areas", { mode: "merge", areas: [{ area_code: "1033", active: true, expected_version: null }] }, notech, 200);
+  const ntSvc = await call("POST", "/api/services", { name: "ล้างแอร์", price_satang: 60000, first_min: 60, additional_min: 30 }, notech);
+  const ntCustomer = await call("POST", "/api/customers", { name: "คุณลูกค้าแรก", phone: "000-000-6006" }, notech);
+  await call("POST", "/api/sites", { name: "บ้าน", address: "ที่อยู่ทดสอบ", customer_id: ntCustomer.id, area_code: "1033" }, notech);
   // one account, two businesses: A stays Free, B gets the Business plan (business-switch checks); the session is in B
   const sw = await register("switch", "ร้านสลับ A");
   const b = await h.request("POST", "/api/session/businesses", { tenant_name: "ร้านสลับ B", password: PW }, sw, { "Idempotency-Key": crypto.randomUUID() });
@@ -131,6 +139,6 @@ async function buildFixtures({ admin, h }) {
   const bId = (await admin.query("SELECT t.id FROM tenants t JOIN memberships m ON m.tenant_id=t.id JOIN users u ON u.id=m.user_id WHERE u.email=$1 AND t.name='ร้านสลับ B'", [sw.email])).rows[0].id;
   await call("POST", `/api/platform/tenants/${bId}/subscription`, { action: "change_plan", plan_code: "business", reason: "synthetic authorized grant (FINDFIX-SYS02-PRODUCT-EXPERIENCE-001 fixtures)" }, ops[1]);
   const switcher = { email: sw.email, password: PW, cookie: b.cookie, csrf: b.data.csrf_token, freeName: "ร้านสลับ A", paidName: "ร้านสลับ B" };
-  return { tag, password: PW, fresh, partial, freebiz: free.o, switcher, platform: ops[1], platformEditor: ops[0], ready: { ...rdShop.o, service: rdShop.svc, technician: rdShop.tech }, neg: { ...negShop.o, from: localDay(-6), to: localDay(0), paidOn: localDay(-2), refundOn: localDay(-1) }, ops: { ...o, accountant, dispatcher, technician: ops2.tech } };
+  return { tag, password: PW, fresh, partial, freebiz: free.o, switcher, platform: ops[1], platformEditor: ops[0], notech: { ...notech, service: ntSvc }, ready: { ...rdShop.o, service: rdShop.svc, technician: rdShop.tech }, neg: { ...negShop.o, from: localDay(-6), to: localDay(0), paidOn: localDay(-2), refundOn: localDay(-1) }, ops: { ...o, accountant, dispatcher, technician: ops2.tech } };
 }
 module.exports = { buildFixtures, PW };

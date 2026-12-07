@@ -448,3 +448,17 @@ Evidence: docs/evidence/sys02-px/closure (changed screens only).
 | commercial `sys02-px.test.js` | PASS 10/10. The export assertions check, after downgrades to a plan without profitability and to Free: raw cost and compensation rows with reversals, row counts equal to the DB, own tenant only, no computed profit, accountant/dispatcher/technician 403, audit entry. They fail on e8d6e9d (no job_costs in the export) |
 | `browser-sys02-px-test.js` | PASS 126/126. GPS checks: positions in คลองเตย / พระโขนง / ประเวศ under a Bangkok shop ask no permission and offer no district. A chosen สมุทรปราการ orders only its own districts. A point far from every district is not guessed. No province means no use of the position |
 | `browser-sys02-test`, `-r3-test`, `-final-test` | PASS |
+
+## FINDFIX-SYS02-PX-UAT-CLOSURE (2026-12-07) | implementer: Claude Code | LOCAL test environment (disposable DB, synthetic data, real backend)
+| Command | Result |
+|---|---|
+| `npm test` | PASS 50/50 (page metadata includes the after-sales retention part) |
+| `scripts/test-integration.js` | PASS shared 410, isolated 38. Commercial PASS 25/25 after the fixture fix (see below) |
+| `scripts/browser-sys02-px-test.js` | PASS 164/164, Fix A–D checks at 390/894/1440. A: Free / Business / customer after-sales, server still 402 on retention. B: leave asks once; stay keeps the draft; tab switch; failed save keeps the draft; beforeunload; discard; no prompt after a confirmed save; hours browsing vs edit; area picks vs immediate saves; business switch. C: no technician, technician without the service, shop closed, nobody works that day, really full; shortcut opens team; draft resumed and re-checked. D: 894 sidebar, phone bar <= 10% with 44px targets, booking status shortcut, single progress |
+| Other CI browser suites | PASS: scheduling, m02, m03, m04, m05, public-beta 40/40, sys01 52/52, sys02 62/62, auth-motion 50/50, sys02-r2 43/43, sys02-r3, sys02-closure, sys02-final, browser-test; release-update from R3 PASS |
+Found and fixed while testing:
+- A slower availability answer could clear a newer pick. Only the newest search applies now, and the automatic re-search on resume was dropped (one tap re-checks).
+- Choosing a logo file counted as a text draft.
+- The fixture booked "today" and failed late in the day; it now falls back to tomorrow.
+- A leftover findfix_test_* database from a stopped run failed the recovery test; it was dropped (environment).
+Test adaptation: one earlier hours check now chooses "ออกจากหน้าโดยไม่บันทึก" after leaving an edited day, which is the new guarded behaviour.

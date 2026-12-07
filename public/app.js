@@ -3,6 +3,7 @@ import { api, post, session, setSession } from "./api.js";
 import { accessState } from "./access-state.js";
 import { loadPlanAccess, PURCHASERS } from "./plan-access.js";
 import { mountSetupBar } from "./business-setup.js";
+import { trackUnsaved, leaveAllowed } from "./unsaved.js";
 import { renderAuth } from "./auth-screen.js";
 import {
   dashboard,
@@ -152,6 +153,8 @@ const menus = {
   representative: ["rep", "repjobs", "repassets", "repbilling", "documents", "claims", "repactivity"],
 };
 export async function navigate(view = current, options = {}) {
+  // Fix B: leaving a page with unsaved input asks first (menu, shortcuts, guide buttons and re-renders all pass through here).
+  if (!(await leaveAllowed())) return;
   if (view !== current) document.querySelector("#toast").textContent = "";
   current = view;
   const version = ++renderVersion;
@@ -245,7 +248,7 @@ function appNavigation(menu, personal) {
   const pick = key => el("button", { "data-nav": key, class: [pinned.includes(key) ? "nav-pin" : "", lockedKey(key) ? "nav-locked" : ""].join(" ").trim(),
     "aria-current": key === current ? "page" : "false", "data-locked": lockedKey(key) ? planAccess.locked[key].feature : undefined,
     "aria-describedby": lockedKey(key) ? `nav-lock-${key}` : undefined, onclick: () => navigate(key) },
-    el("span", { class: "nav-icon", "aria-hidden": true }, personal && navIcons[key] ? icon(navIcons[key]) : labels[key][0]), labels[key][1],
+    el("span", { class: "nav-icon", "aria-hidden": true }, personal && navIcons[key] ? icon(navIcons[key]) : labels[key][0]), el("span", { class: "nav-label" }, labels[key][1]),
     // The badge is described, not named: the button keeps its page name ("คลังและจัดซื้อ"), the lock is read as its description.
     lockedKey(key) ? [el("span", { class: "nav-lock", "aria-hidden": "true" }, "🔒 ", planAccess.locked[key].plan || "ไม่มีในแพ็กเกจ"), el("span", { id: `nav-lock-${key}`, hidden: true }, lockNote(key))] : null);
   const group = (links, title, className = "nav-group") => links.length
@@ -261,6 +264,7 @@ function appNavigation(menu, personal) {
   return el("nav", { class: "nav", "aria-label": "เมนูหลัก", "data-plan-access": personal ? undefined : planAccess.status }, sections, more);
 }
 async function signOut() {
+  if (!(await leaveAllowed())) return;
   try {
     await post("/logout", {});
     if ("caches" in window) await caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("findfix-shell-")).map(k => caches.delete(k)))).catch(() => {});
@@ -342,7 +346,8 @@ function accountSheet() {
     const list = rest.map((b) => {
       const item = el("button", { type: "button", class: "acct-item biz-item", "data-business": b.slug }, bizMark(b),
         el("span", { class: "biz-text" }, el("strong", {}, b.name), el("small", {}, roleName[b.role] || b.role)), el("span", { class: "biz-go", "aria-hidden": "true" }, "›"));
-      item.addEventListener("click", () => {
+      item.addEventListener("click", async () => {
+        if (!(await leaveAllowed())) return; // a draft of this business never travels to the next one
         const step = passwordStep({
           title: `เข้าสู่ ${b.name}`, submitLabel: "สลับไปกิจการนี้",
           run: async ({ password }) => { await post("/session/switch", { slug: b.slug, password }); dialog.close(); await enterBusiness(); toast(`เข้าสู่ ${b.name} แล้ว`); },
@@ -354,7 +359,8 @@ function accountSheet() {
     });
     const canAdd = info.can_add_business && release.signup_open;
     const add = canAdd ? el("button", { type: "button", class: "acct-item biz-add" }, el("span", { class: "biz-mark is-add" }, icon("plus")), el("span", { class: "biz-text" }, el("strong", {}, "เพิ่มกิจการใหม่"), el("small", {}, "ใช้บัญชีนี้ ไม่ต้องสมัครใหม่"))) : null;
-    add?.addEventListener("click", () => {
+    add?.addEventListener("click", async () => {
+      if (!(await leaveAllowed())) return;
       const name = field("ชื่อกิจการ", "tenant_name", { autocomplete: "organization", maxlength: 200 });
       const step = passwordStep({
         title: "เพิ่มกิจการใหม่", fields: [name, el("p", { class: "hint" }, "เริ่มต้นด้วยแพ็กเกจ Free ระบบสร้างรหัสกิจการให้อัตโนมัติ ข้อมูลแต่ละกิจการแยกจากกัน")], submitLabel: "สร้างกิจการ",
@@ -404,7 +410,7 @@ function shell() {
         { class: "sidebar" },
         el("div", { class: "brand-wrap" },
           el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix", class: "brand" }),
-          el("span", { class: "workspace-tag" }, personal?.label || "Business"),
+          el("span", { class: "workspace-tag" }, personal?.label || "กิจการ"),
         ),
         appNavigation(menu, personal),
       ),
@@ -417,7 +423,7 @@ function shell() {
           el(
             "div",
             {},
-            el("div", { class: "mobile-title" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("span", {}, personal?.label || "Business")),
+            el("div", { class: "mobile-title" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("span", {}, personal?.label || "กิจการ")),
             el("div", { class: "tenant-name" }, session.tenant_name),
             el("div", { class: "role workspace-slug" }, session.slug),
           ),
@@ -440,6 +446,7 @@ function shell() {
   current = menu.includes(current) ? current : menu[0];
   // A customer arriving from a storefront (?store=slug) lands directly in the booking flow.
   if (session.role === "customer" && new URLSearchParams(location.search).get("store") && menu.includes("booking")) current = "booking";
+  trackUnsaved(document.querySelector("#main")); // the shell (and #main) is rebuilt on sign-in and business switch
   navigate(current);
   refreshPlanAccess(menu, personal);
   applyTheme();

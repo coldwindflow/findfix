@@ -33,7 +33,7 @@ const FEATURE_ROUTES = [
 // Pages not listed need no plan feature (their APIs are not feature-gated).
 const PAGE_FEATURES = {
   finance: { feature: "finance", api: "/api/invoices", parts: { profit: "profitability" } },
-  service: { feature: "warranty", api: "/api/warranties" },
+  service: { feature: "warranty", api: "/api/warranties", parts: { schedules: "retention" } },
   storefront: { feature: "storefront", api: "/api/storefront/settings" },
   claims: { feature: "claims", api: "/api/claims" },
   network: { feature: "provider_network", api: "/api/network" },

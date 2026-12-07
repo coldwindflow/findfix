@@ -19,6 +19,8 @@ test("each page's feature is the one the API enforces for the request the page n
 test("paid parts of open pages name real features", () => {
   assert.equal(featureOfPath("/api/finance/jobs/00000000-0000-0000-0000-000000000000/profit"), PAGE_FEATURES.finance.parts.profit);
   assert.equal(featureOfPath("/api/notification-channels"), PAGE_FEATURES.notifications.parts.channels);
+  for (const p of ["/api/retention/due", "/api/recurrence-rules", "/api/service-schedules"]) assert.equal(featureOfPath(p), PAGE_FEATURES.service.parts.schedules, p);
+  assert.equal(featureOfPath("/api/warranty-requests"), PAGE_FEATURES.service.feature, "warranty requests stay with the page feature");
   for (const meta of Object.values(PAGE_FEATURES)) for (const f of Object.values(meta.parts || {})) assert.ok(FEATURES.includes(f), f);
 });
 test("every listed page exists in the business app menu", () => {

@@ -16,7 +16,7 @@ async function brandingCard(refresh) {
   const paint = () => { sample.style.setProperty("background", color.value); sample.style.setProperty("border-color", color.value); preview.querySelector(".preview-name").textContent = name.querySelector("input").value || "ชื่อกิจการของคุณ"; };
   color.oninput = paint; name.querySelector("input").oninput = paint;
   preview.append(sample);
-  const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", "aria-label": "เลือกไฟล์โลโก้", "data-logo-input": "" });
+  const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", "aria-label": "เลือกไฟล์โลโก้", "data-logo-input": "", "data-no-dirty": "" }); // a chosen file is sent with its own upload button: not a text draft
   const err = el("p", { class: "error", role: "alert" });
   const logoBox = el("div", { class: "brand-preview" });
   if (b.has_logo) {
@@ -34,18 +34,18 @@ async function brandingCard(refresh) {
     name, el("label", { class: "field" }, "สีหลัก", color), phone, mail, address, tagline, preview, err,
     button("บันทึกแบรนด์", async () => {
       err.textContent = "";
-      try { await send("/branding", "PUT", { display_name: name.querySelector("input").value, accent_color: color.value, contact_phone: phone.querySelector("input").value, contact_email: mail.querySelector("input").value, address: address.querySelector("input").value, tagline: tagline.querySelector("input").value }); toast("บันทึกแบรนด์แล้ว"); await refresh(); } catch (e) { err.textContent = e.message; }
+      try { await send("/branding", "PUT", { display_name: name.querySelector("input").value, accent_color: color.value, contact_phone: phone.querySelector("input").value, contact_email: mail.querySelector("input").value, address: address.querySelector("input").value, tagline: tagline.querySelector("input").value }); toast("บันทึกแบรนด์แล้ว"); err.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); await refresh(); } catch (e) { err.textContent = e.message; }
     }, "primary"),
     el("h3", {}, "โลโก้"), logoBox, el("label", { class: "field" }, "ไฟล์โลโก้ (PNG, JPEG หรือ WebP ไม่เกิน 512 KB)", file),
     button("อัปโหลดโลโก้", async () => {
       err.textContent = "";
       const f = file.files[0];
       if (!f) { err.textContent = "กรุณาเลือกไฟล์โลโก้"; return; }
-      try { await send("/branding/logo", "POST", { content_type: f.type, data_base64: await toBase64(f) }); toast("อัปโหลดโลโก้แล้ว"); await refresh(); } catch (e) { err.textContent = e.message; }
+      try { await send("/branding/logo", "POST", { content_type: f.type, data_base64: await toBase64(f) }); toast("อัปโหลดโลโก้แล้ว"); err.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); await refresh(); } catch (e) { err.textContent = e.message; }
     }, "small"),
     button("รีเซ็ตเป็นค่าเริ่มต้น", async () => {
       if (!confirm("ลบสี ข้อความ และโลโก้ของกิจการ แล้วกลับไปใช้รูปแบบเริ่มต้นของแพลตฟอร์ม?")) return;
-      try { await send("/branding", "DELETE", {}); toast("รีเซ็ตแบรนด์แล้ว"); await refresh(); } catch (e) { err.textContent = e.message; }
+      try { await send("/branding", "DELETE", {}); toast("รีเซ็ตแบรนด์แล้ว"); err.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); await refresh(); } catch (e) { err.textContent = e.message; }
     }, "ghost small")));
 }
 async function storefrontCard(refresh) {
@@ -77,7 +77,7 @@ async function domainCard(refresh) {
   return card("โดเมนของกิจการ (เตรียมระบบเท่านั้น)", el("div", { class: "stack" },
     el("p", { class: "hint" }, "บันทึกคำขอโดเมนและรหัสยืนยันไว้ล่วงหน้า ยังไม่มีการเปิดใช้ DNS หรือโดเมนจริง การยืนยันและเปิดใช้ต้องผ่านผู้ดูแลแพลตฟอร์มภายหลัง"),
     d ? el("p", { "data-domain-status": d.status }, `${d.domain} · ${d.status === "PENDING_VERIFICATION" ? "รอการยืนยัน" : d.status} · รหัสยืนยัน ${d.verify_token}`) : null,
-    input, err, button("บันทึกคำขอโดเมน", async () => { err.textContent = ""; try { await send("/storefront/domain", "POST", { domain: input.querySelector("input").value }); toast("บันทึกคำขอแล้ว"); await refresh(); } catch (e) { err.textContent = e.message; } }, "small")));
+    input, err, button("บันทึกคำขอโดเมน", async () => { err.textContent = ""; try { await send("/storefront/domain", "POST", { domain: input.querySelector("input").value }); toast("บันทึกคำขอแล้ว"); err.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); await refresh(); } catch (e) { err.textContent = e.message; } }, "small")));
 }
 export async function storefrontView(ctx) {
   const refresh = () => ctx.navigate("storefront");
@@ -93,5 +93,5 @@ export async function storefrontView(ctx) {
     { id: "store", label: "หน้าร้านออนไลน์", build: part(storefrontCard, "หน้าร้านออนไลน์") },
     { id: "domain", label: "โดเมน", build: part(domainCard, "โดเมนของกิจการ") },
   ], "store", undefined, { section: ctx.section });
-  return el("div", { class: "stack" }, el("h1", {}, "หน้าร้านของฉัน"), t.node);
+  return el("div", { class: "stack", "data-guard-unsaved": "" }, el("h1", {}, "หน้าร้านของฉัน"), t.node); // Fix B: unsaved storefront edits are guarded
 }
