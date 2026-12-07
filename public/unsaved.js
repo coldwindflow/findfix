@@ -44,7 +44,13 @@ export function confirmDiscard() {
   }).finally(() => { asking = null; });
   return asking;
 }
+// Asks only; keeps the marks. For actions that can still fail or be cancelled after the answer (switching business needs a password,
+// signing out needs the server): the caller clears the marks with clearUnsaved() only once the action really happened.
+export async function confirmLeave() {
+  return !hasUnsaved() || (await confirmDiscard());
+}
 // true when it is fine to leave: nothing unsaved, or the person chose to discard (then the marks are cleared so no second prompt follows).
+// Used by navigate(), which always completes once allowed.
 export async function leaveAllowed() {
   if (!hasUnsaved()) return true;
   if (!(await confirmDiscard())) return false;

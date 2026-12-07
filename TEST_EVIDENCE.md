@@ -462,3 +462,10 @@ Found and fixed while testing:
 - The fixture booked "today" and failed late in the day; it now falls back to tomorrow.
 - A leftover findfix_test_* database from a stopped run failed the recovery test; it was dropped (environment).
 Test adaptation: one earlier hours check now chooses "ออกจากหน้าโดยไม่บันทึก" after leaving an edited day, which is the new guarded behaviour.
+
+## FINDFIX-SYS02-PX-UAT-CLOSURE-FINAL (2026-12-07) | implementer: Claude Code | LOCAL test environment
+| Command | Result |
+|---|---|
+| `npm test` | PASS 50/50 |
+| `scripts/browser-sys02-px-test.js` | PASS 169/169. B1: cancelled password step, wrong password, failed switch request, failed sign-out all keep the draft guarded; a successful switch asks once. These fail on fa19c68, which cleared the marks at the question. C1: a cause is named only when proven (owner: no technician shown / none takes the service; tenant schedule closed with no overtime); Sunday and a really full day give the agreed neutral message |
+| sys01 52/52, public-beta 40/40, auth-motion 50/50, browser-test, m02 | PASS |

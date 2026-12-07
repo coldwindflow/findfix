@@ -444,6 +444,76 @@ withTestDatabase(async () => {
         });
         await ctx.close();
       }
+      if (width === 1440) {
+        // B1: the draft stays protected until the switch or sign-out really happened
+        await admin.query("DELETE FROM auth_limits");
+        const pick = await h.request("POST", "/api/login", { email: f.switcher.email, password: f.switcher.password });
+        const slugB = pick.data.tenants.find((t) => t.name === f.switcher.paidName).slug;
+        const inB = await h.request("POST", "/api/login", { email: f.switcher.email, password: f.switcher.password, slug: slugB });
+        const { ctx, page } = await open({ cookie: inB.cookie });
+        const field = () => page.locator(".settings-page [name=legal_name]");
+        const menuLeave = async () => { await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click(); await unsavedDialog(page).waitFor(); await unsavedDialog(page).getByRole("button", { name: "กลับไปแก้ไขต่อ" }).click(); };
+        const startSwitch = async () => {
+          await page.locator(".profile-btn:visible").first().click();
+          await page.locator("dialog[open] .biz-item", { hasText: f.switcher.freeName }).click();
+          await unsavedDialog(page).waitFor();
+          await unsavedDialog(page).getByRole("button", { name: "ออกจากหน้าโดยไม่บันทึก" }).click();
+          await page.locator("dialog[open] .biz-step").waitFor();
+        };
+        const closeAccount = async () => { await page.keyboard.press("Escape"); await page.waitForFunction(() => !document.querySelector("dialog[open]")); };
+        await go(page, "ตั้งค่ากิจการ");
+        await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
+        await field().fill("ร่างที่ต้องยังปลอดภัย");
+        await check(`${width} B1 cancelling the password step keeps the draft protected`, async () => {
+          await startSwitch();
+          await page.locator("dialog[open] .biz-step").getByRole("button", { name: "ยกเลิก" }).click();
+          await closeAccount();
+          await menuLeave();
+          ok(await field().inputValue() === "ร่างที่ต้องยังปลอดภัย", "draft kept and still guarded");
+        });
+        await check(`${width} B1 a wrong password keeps the draft protected`, async () => {
+          await admin.query("DELETE FROM auth_limits");
+          await startSwitch();
+          await page.locator("dialog[open] .biz-step [name=password]").fill("wrong-password-123");
+          await page.locator("dialog[open] .biz-step").getByRole("button", { name: "สลับไปกิจการนี้" }).click();
+          await page.waitForSelector("dialog[open] .biz-error:not([hidden])");
+          await closeAccount();
+          ok((await page.locator(".tenant-name").innerText()) === f.switcher.paidName, "still business B");
+          await menuLeave();
+        });
+        await check(`${width} B1 a failed switch request keeps the draft protected`, async () => {
+          await admin.query("DELETE FROM auth_limits");
+          await page.route("**/api/session/switch", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"INTERNAL_ERROR"}' }));
+          await startSwitch();
+          await page.locator("dialog[open] .biz-step [name=password]").fill(f.switcher.password);
+          await page.locator("dialog[open] .biz-step").getByRole("button", { name: "สลับไปกิจการนี้" }).click();
+          await page.waitForSelector("dialog[open] .biz-error:not([hidden])");
+          await page.unroute("**/api/session/switch");
+          await closeAccount();
+          await menuLeave();
+        });
+        await check(`${width} B1 a failed sign-out keeps the draft protected`, async () => {
+          await page.route("**/api/logout", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"INTERNAL_ERROR"}' }));
+          await page.getByRole("button", { name: "ออกจากระบบ" }).filter({ visible: true }).first().click();
+          await unsavedDialog(page).waitFor();
+          await unsavedDialog(page).getByRole("button", { name: "ออกจากหน้าโดยไม่บันทึก" }).click();
+          await page.waitForTimeout(800);
+          await page.unroute("**/api/logout");
+          ok(await page.locator(".settings-page").count() === 1, "still signed in on the page");
+          await menuLeave();
+          ok(await field().inputValue() === "ร่างที่ต้องยังปลอดภัย", "draft kept");
+        });
+        await check(`${width} B1 a successful switch asks once and lands in the other business`, async () => {
+          await admin.query("DELETE FROM auth_limits");
+          await startSwitch();
+          await page.locator("dialog[open] .biz-step [name=password]").fill(f.switcher.password);
+          await page.locator("dialog[open] .biz-step").getByRole("button", { name: "สลับไปกิจการนี้" }).click();
+          await page.waitForFunction((name) => !document.querySelector("dialog[open]") && document.querySelector(".tenant-name")?.textContent === name, f.switcher.freeName);
+          await page.waitForTimeout(400);
+          ok(await unsavedDialog(page).count() === 0, "no second warning");
+        });
+        await ctx.close();
+      }
       // ---- Fix C: first job without an eligible technician
       {
         const { ctx, page, shot } = await open(f.notech);
@@ -471,7 +541,7 @@ withTestDatabase(async () => {
         await ctx.close();
       }
       if (width === 1440) {
-        await check(`${width} Fix C causes come from data: technician without the service; shop closed that day; nobody works that day; a real full day`, async () => {
+        await check(`${width} Fix C/C1 named causes only when proven (no technician for the service, shop closed); otherwise the neutral message`, async () => {
           const o = f.ready, send = (m, p2, b) => h.request(m, p2, b, o, { "Idempotency-Key": require("node:crypto").randomUUID() });
           const policyLayers = async (layers) => {
             const cur = (await h.request("GET", "/api/scheduling-policy", undefined, o)).data;
@@ -503,10 +573,12 @@ withTestDatabase(async () => {
           ok(await cause("ล้างเครื่องซักผ้า", 1) === "no-service-technician", "technician does not take this service");
           // the shop (from the readiness checks above) is open on Sundays only; the technician works Monday–Saturday
           ok(await cause("ล้างแอร์ติดผนัง", dayIndex("Mon")) === "shop-closed", "shop closed on Monday");
-          ok(await cause("ล้างแอร์ติดผนัง", dayIndex("Sun")) === "no-workday", "nobody works on Sunday");
+          // C1: whether anybody can work that day also depends on daily schedules, leave, branches and policies: not claimed, neutral message
+          ok(await cause("ล้างแอร์ติดผนัง", dayIndex("Sun")) === "unknown", "no claim about who works on Sunday");
+          ok((await text(page, "[data-noslot=unknown]")).includes("ไม่พบช่วงเวลาที่รองรับงานนี้ในวันที่เลือก ลองเลือกวันอื่น หรือตรวจตารางงานและการตั้งค่าทีมช่าง"), "agreed neutral wording");
           // open every day again; the technician's own schedule leaves 30 minutes a day for a 60-minute service: really no room
           await policyLayers({ tenant: {}, ["tech:" + o.technician.user_id]: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => ["w" + d, { regular: [[480, 510]], overtime: [] }])) });
-          ok(await cause("ล้างแอร์ติดผนัง", dayIndex("Tue")) === "full", "no room that day");
+          ok(await cause("ล้างแอร์ติดผนัง", dayIndex("Tue")) === "unknown", "no 'full' claim: the reason is not provable here");
           await policyLayers({ ["tech:" + o.technician.user_id]: null });
           await ctx.close();
         });

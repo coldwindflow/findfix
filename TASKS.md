@@ -220,3 +220,6 @@ Base 8e7cd21 (active release), branch fix/sys02-px-uat-closure, worktree C:/Proj
   - D4: one progress display under the guide.
   - D5: wording matches how each part saves.
 Deferred to SYS-05: a one-person shop has to invite itself as technician (owner-as-technician / self-assignment). Not implemented.
+FINDFIX-SYS02-PX-UAT-CLOSURE-FINAL | CANDIDATE |
+- B1: business switch, new business and sign-out only ask first. The draft marks are cleared after the action really succeeds.
+- C1: the no-queue help names only proven causes (technician causes for the owner only; shop closed only without regular or overtime hours). Everything else gets the HQ neutral message, and the shortcuts and draft recovery are kept.

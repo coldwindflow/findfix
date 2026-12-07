@@ -172,20 +172,28 @@ export function noSlotHelp(ctx, items, date, services, keepDraft) {
   };
   const day = new Date(date + "T12:00:00Z").getUTCDay(), dayName = `วัน${weekdayTh[day]}`;
   const ask = manager ? "" : " ให้เจ้าของกิจการหรือผู้ดูแลแก้ไข";
-  Promise.all([api("/technicians"), api("/members"), manager ? api("/scheduling-policy") : Promise.resolve(null)]).then(([techs, members, sched]) => {
-    const active = new Set(members.filter((m) => m.active && m.role === "technician").map((m) => m.user_id));
-    const ready = techs.filter((t) => active.has(t.id) && t.visible && t.work_days?.length && t.work_start !== t.work_end);
-    const wanted = [...new Set(items.map((i) => i.service_id))];
-    const names = wanted.map((id) => services.find((s) => s.id === id)?.name).filter(Boolean).join(", ");
-    if (!ready.length) return show("no-technician", "ยังไม่มีช่างที่พร้อมรับงาน", `ต้องมีช่างที่แสดงในระบบ มีวันทำงาน และรับบริการนี้ก่อน จึงจะมีคิว${ask}`, manager ? [go("ไปที่ทีมช่าง", "team")] : []);
-    const able = ready.filter((t) => wanted.every((id) => t.service_ids?.includes(id)));
-    if (!able.length) return show("no-service-technician", `ยังไม่มีช่างที่รับบริการ ${names}`, `กำหนดบริการที่ช่างรับได้ในหน้าทีมช่าง${ask}`, manager ? [go("กำหนดบริการของช่าง", "team")] : []);
+  // C1: name a cause only when the data proves it. The engine also applies daily schedules, leave, branch rules and per-level policies,
+  // so "nobody works that day" or "full" cannot be told apart from those here: such cases get the neutral message.
+  // Technician causes are read only for the owner, the one role whose technician list is never branch-limited (it is the full list).
+  const neutral = () => show("unknown", "ไม่พบช่วงเวลาที่รองรับงานนี้ในวันที่เลือก", "ไม่พบช่วงเวลาที่รองรับงานนี้ในวันที่เลือก ลองเลือกวันอื่น หรือตรวจตารางงานและการตั้งค่าทีมช่าง",
+    manager ? [go("ไปที่ทีมช่าง", "team"), go("ไปที่เวลาทำงานและการรับจอง", "hours")] : [go("ดูปฏิทินงาน", "calendar")]);
+  const owner = role === "owner";
+  Promise.all([owner ? api("/technicians") : null, owner ? api("/members") : null, manager ? api("/scheduling-policy") : null]).then(([techs, members, sched]) => {
+    if (owner) {
+      // availability only offers technicians shown in the system (visible) with an active membership, and only for services they take
+      const active = new Set(members.filter((m) => m.active && m.role === "technician").map((m) => m.user_id));
+      const shown = techs.filter((t) => active.has(t.id) && t.visible);
+      const wanted = [...new Set(items.map((i) => i.service_id))];
+      const names = wanted.map((id) => services.find((s) => s.id === id)?.name).filter(Boolean).join(", ");
+      if (!shown.length) return show("no-technician", "ยังไม่มีช่างที่พร้อมรับงาน", "ต้องมีช่างที่แสดงในระบบ มีวันทำงาน และรับบริการนี้ก่อน จึงจะมีคิว", [go("ไปที่ทีมช่าง", "team")]);
+      if (!shown.some((t) => wanted.every((id) => t.service_ids?.includes(id)))) return show("no-service-technician", `ยังไม่มีช่างที่รับบริการ ${names}`, "กำหนดบริการที่ช่างรับได้ในหน้าทีมช่าง", [go("กำหนดบริการของช่าง", "team")]);
+    }
+    // the business's own schedule closes the date only when it has neither regular nor overtime hours for it (a date rule replaces the weekday)
     const layer = sched?.policy?.layers?.tenant || {};
     const rule = layer[date] || layer["w" + day];
-    if (rule && !rule.regular.length) return show("shop-closed", `ร้านปิด${layer[date] ? `วันที่ ${date}` : dayName} ตามเวลาทำการ`, `เลือกวันอื่น หรือแก้เวลาทำการของร้าน${ask}`, manager ? [go("ไปที่เวลาทำงานและการรับจอง", "hours")] : []);
-    if (!able.some((t) => t.work_days.includes(day))) return show("no-workday", `ไม่มีช่างที่รับบริการนี้ทำงาน${dayName}`, `เลือกวันอื่น หรือเพิ่มวันทำงานของช่าง${ask}`, manager ? [go("ไปที่ทีมช่าง", "team")] : []);
-    show("full", "ไม่มีช่วงเวลาว่างพอสำหรับงานนี้ในวันที่เลือก", "ช่างที่รับบริการนี้มีงานเต็ม หรือเวลาว่างที่เหลือสั้นกว่าระยะเวลางาน เลือกวันอื่น หรือดูตารางงานของวันนั้น", [go("ดูปฏิทินงาน", "calendar")]);
-  }).catch(() => show("unknown", "ไม่มีคิวว่างในวันที่เลือก", `ยังตรวจสาเหตุไม่ได้ในขณะนี้ ลองเลือกวันอื่น หรือตรวจทีมช่างและเวลาทำงาน${ask}`, manager ? [go("ไปที่ทีมช่าง", "team"), go("ไปที่เวลาทำงานและการรับจอง", "hours")] : []));
+    if (rule && !rule.regular?.length && !rule.overtime?.length) return show("shop-closed", `ร้านปิด${layer[date] ? `วันที่ ${date}` : dayName} ตามเวลาทำการ`, `เลือกวันอื่น หรือแก้เวลาทำการของร้าน${ask}`, [go("ไปที่เวลาทำงานและการรับจอง", "hours")]);
+    neutral();
+  }).catch(() => neutral());
   return box;
 }
 export async function booking(ctx) {

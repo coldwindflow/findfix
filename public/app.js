@@ -3,7 +3,7 @@ import { api, post, session, setSession } from "./api.js";
 import { accessState } from "./access-state.js";
 import { loadPlanAccess, PURCHASERS } from "./plan-access.js";
 import { mountSetupBar } from "./business-setup.js";
-import { trackUnsaved, leaveAllowed } from "./unsaved.js";
+import { trackUnsaved, leaveAllowed, confirmLeave, clearUnsaved } from "./unsaved.js";
 import { renderAuth } from "./auth-screen.js";
 import {
   dashboard,
@@ -264,9 +264,10 @@ function appNavigation(menu, personal) {
   return el("nav", { class: "nav", "aria-label": "เมนูหลัก", "data-plan-access": personal ? undefined : planAccess.status }, sections, more);
 }
 async function signOut() {
-  if (!(await leaveAllowed())) return;
+  if (!(await confirmLeave())) return;
   try {
     await post("/logout", {});
+    clearUnsaved(); // signed out for real: the draft is no longer protected (a failed sign-out keeps it guarded)
     if ("caches" in window) await caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("findfix-shell-")).map(k => caches.delete(k)))).catch(() => {});
     navigator.serviceWorker?.controller?.postMessage("clear-caches");
     setSession(null);
@@ -347,10 +348,11 @@ function accountSheet() {
       const item = el("button", { type: "button", class: "acct-item biz-item", "data-business": b.slug }, bizMark(b),
         el("span", { class: "biz-text" }, el("strong", {}, b.name), el("small", {}, roleName[b.role] || b.role)), el("span", { class: "biz-go", "aria-hidden": "true" }, "›"));
       item.addEventListener("click", async () => {
-        if (!(await leaveAllowed())) return; // a draft of this business never travels to the next one
+        // ask first, but keep protecting the draft until the switch really happened (cancel, wrong password or a failed request keep it)
+        if (!(await confirmLeave())) return;
         const step = passwordStep({
           title: `เข้าสู่ ${b.name}`, submitLabel: "สลับไปกิจการนี้",
-          run: async ({ password }) => { await post("/session/switch", { slug: b.slug, password }); dialog.close(); await enterBusiness(); toast(`เข้าสู่ ${b.name} แล้ว`); },
+          run: async ({ password }) => { await post("/session/switch", { slug: b.slug, password }); clearUnsaved(); dialog.close(); await enterBusiness(); toast(`เข้าสู่ ${b.name} แล้ว`); },
           onCancel: () => step.replaceWith(item),
         });
         item.replaceWith(step);
@@ -360,11 +362,11 @@ function accountSheet() {
     const canAdd = info.can_add_business && release.signup_open;
     const add = canAdd ? el("button", { type: "button", class: "acct-item biz-add" }, el("span", { class: "biz-mark is-add" }, icon("plus")), el("span", { class: "biz-text" }, el("strong", {}, "เพิ่มกิจการใหม่"), el("small", {}, "ใช้บัญชีนี้ ไม่ต้องสมัครใหม่"))) : null;
     add?.addEventListener("click", async () => {
-      if (!(await leaveAllowed())) return;
+      if (!(await confirmLeave())) return;
       const name = field("ชื่อกิจการ", "tenant_name", { autocomplete: "organization", maxlength: 200 });
       const step = passwordStep({
         title: "เพิ่มกิจการใหม่", fields: [name, el("p", { class: "hint" }, "เริ่มต้นด้วยแพ็กเกจ Free ระบบสร้างรหัสกิจการให้อัตโนมัติ ข้อมูลแต่ละกิจการแยกจากกัน")], submitLabel: "สร้างกิจการ",
-        run: async ({ tenant_name, password }) => { await post("/session/businesses", { tenant_name: tenant_name.trim(), password }, crypto.randomUUID()); dialog.close(); await enterBusiness(); toast(`สร้าง ${tenant_name.trim()} แล้ว`); },
+        run: async ({ tenant_name, password }) => { await post("/session/businesses", { tenant_name: tenant_name.trim(), password }, crypto.randomUUID()); clearUnsaved(); dialog.close(); await enterBusiness(); toast(`สร้าง ${tenant_name.trim()} แล้ว`); },
         onCancel: () => step.replaceWith(add),
       });
       add.replaceWith(step);
