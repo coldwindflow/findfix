@@ -40,6 +40,7 @@ const at = key => STEPS.findIndex(s => s[0] === key);
 
 // ---- status from the backend: one request per API path, shared by the steps; a failed read is "unknown", never "done"
 export async function loadSetupStatus(opts = {}) {
+  const actor = session, generation = probeGeneration;
   const requests = new Map();
   const from = path => { if (!requests.has(path)) requests.set(path, api(path)); return requests.get(path); };
   const rows = await Promise.all(STEPS.map(async ([key, label, hint, view, section, paths, check, missing]) => {
@@ -52,14 +53,17 @@ export async function loadSetupStatus(opts = {}) {
   //    the technicians offer, day by day over the next 7 days (stops at the first free slot). It never claims more than that check shows.
   const done = rows.filter(r => r.status === true).length;
   let booking;
-  try { booking = await bookingReadiness(from, opts); } catch { booking = { state: "unknown", blockers: [] }; }
+  try { booking = await bookingReadiness(from, opts, actor, generation); } catch { booking = { state: "unknown", blockers: [] }; }
   return { steps: rows, done, booking };
 }
 const probeCache = new Map();
+let probeGeneration = 0;
 // Any confirmed save may change availability (hours, technicians, services, storefront): the next readiness line checks again.
-if (typeof document !== "undefined") document.addEventListener("ff:saved", () => probeCache.clear());
-async function bookingReadiness(from, opts) {
+if (typeof document !== "undefined") document.addEventListener("ff:saved", () => { probeGeneration++; probeCache.clear(); });
+async function bookingReadiness(from, opts, actor, generation) {
+  const stale = () => actor !== session || generation !== probeGeneration;
   const [store, controls, storeServices, techs, members, areas, sched] = await Promise.all(["/storefront/settings", "/settings", "/storefront/services", "/technicians", "/members", "/service-areas", "/scheduling-policy"].map(from));
+  if (stale()) return { state: "unknown", blockers: [] };
   const ids = activeTechIds(members);
   const weekly = sched.policy.layers.tenant || {};
   const shopOpen = (d) => !weekly["w" + d] || weekly["w" + d].regular.length > 0; // a day the shop has not set follows the technician
@@ -79,18 +83,20 @@ async function bookingReadiness(from, opts) {
   if (blockers.length) return { state: "blocked", blockers };
   if (opts.probe === false) return { state: "unknown", blockers };
   const service = offered[0];
-  const key = `${session?.slug}:${service.id}`, hit = probeCache.get(key);
+  const key = `${actor?.tenant_id}:${actor?.user_id}:${service.id}`, hit = probeCache.get(key);
   if (hit && Date.now() - hit.at < 60000) return hit.value;
-  const tz = session?.timezone || "Asia/Bangkok";
+  const tz = actor?.timezone || "Asia/Bangkok";
   const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: tz });
   let value = { state: "no_slots", blockers, service: service.name, days: 7 };
   for (let n = 1; n <= 7; n++) {
     let r;
     try { r = await post("/availability", { date: day(n), items: [{ service_id: service.id, quantity: 1 }] }); }
     catch { value = { state: "unknown", blockers, service: service.name }; break; }
+    if (stale()) return { state: "unknown", blockers };
     const slot = (r.slots || []).find(x => x.available);
     if (slot) { value = { state: "slots", blockers, service: service.name, date: day(n), start: slot.start }; break; }
   }
+  if (stale()) return { state: "unknown", blockers };
   probeCache.set(key, { at: Date.now(), value });
   return value;
 }
@@ -218,7 +224,7 @@ export function mountSetupBar(ctx, view, section, main) {
     main.addEventListener("ff:saved", (e) => { const host = e.target.closest?.("form") || e.target.closest?.(".card"); host?.removeAttribute("data-dirty"); host?.closest?.(".card")?.removeAttribute("data-dirty"); });
   }
   const message = el("p", { class: "setup-bar-msg", role: "status", "aria-live": "polite" });
-  const leave = async (fn) => { if (dirtyForm(main) && !(await confirmLeave())) return; fn(); };
+  const leave = async (fn) => { if (dirtyForm(main) && !(await confirmLeave())) return; if (session === ctx.session) fn(); };
   const go = (j) => { const s = STEPS[j]; patch({ mode: "active", step: s[0] }); ctx.navigate(s[3], { section: s[4] }); };
   const finish = () => { patch({ mode: "idle", step: null }); ctx.navigate("dashboard"); };
   const saveNext = button(i === STEPS.length - 1 ? "บันทึกและเสร็จสิ้น" : "บันทึกและถัดไป", async () => {
@@ -228,7 +234,9 @@ export function mountSetupBar(ctx, view, section, main) {
       // A section without a form has its own save button with its own checks (e.g. "ตรวจคิว" before saving hours): the guide does not press it.
       if (form && form.tagName !== "FORM") { message.textContent = "มีการเปลี่ยนแปลงที่ยังไม่บันทึก กดปุ่มบันทึกของส่วนนั้นก่อน แล้วกด “บันทึกและถัดไป” อีกครั้ง"; form.scrollIntoView({ block: "center" }); return; }
       if (form && !(await submitAndWait(form))) { message.textContent = "ยังบันทึกไม่สำเร็จ แก้ไขตามข้อความในฟอร์มแล้วลองอีกครั้ง"; return; }
+      if (session !== ctx.session) return;
       const status = await loadSetupStatus({ probe: false });
+      if (session !== ctx.session) return;
       const row = status.steps[i];
       if (row.status !== true) { message.textContent = `ขั้นนี้ยังไม่ครบตามข้อมูลที่บันทึกไว้: ${row.missing}`; return; }
       const state2 = guideState();

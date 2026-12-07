@@ -225,6 +225,36 @@ withTestDatabase(async () => {
           ok(state === "no_slots" && ready === "false" && t.includes("ยังไม่พบคิวว่าง"), t);
           await policy(null, techKey);
         });
+        await check(`${width} FIX 03 successful save invalidates a pending readiness probe`, async () => {
+          await line();
+          let resume, held;
+          const gate = new Promise(resolve => { resume = resolve; });
+          const captured = new Promise(resolve => { held = resolve; });
+          const route = async request => {
+            const response = await request.fetch();
+            if ((await response.json()).slots?.length) { held(); await gate; }
+            await request.fulfill({ response });
+          };
+          await page.route("**/api/availability", route);
+          try {
+            await page.evaluate(async () => {
+              const entry = document.querySelector('script[type="module"]').src;
+              const { loadSetupStatus } = await import(new URL("./business-setup.js", entry));
+              document.dispatchEvent(new Event("ff:saved"));
+              window.__pxReadiness = { loadSetupStatus, pending: loadSetupStatus() };
+            });
+            await Promise.race([captured, new Promise((_, reject) => setTimeout(() => reject(Error("probe was not received")), 8000))]);
+            await policy(Object.fromEntries(Array.from({ length: 7 }, (_, d) => ["w" + d, { regular: [[0, 60]], overtime: [] }])));
+            await page.evaluate(() => document.dispatchEvent(new Event("ff:saved")));
+            resume();
+            ok(await page.evaluate(async () => (await window.__pxReadiness.pending).booking.state) === "unknown", "stale response discarded");
+            ok(await page.evaluate(async () => (await window.__pxReadiness.loadSetupStatus()).booking.state) === "no_slots", "a new request reflects saved hours");
+          } finally {
+            resume();
+            await page.unroute("**/api/availability", route);
+            await policy(null);
+          }
+        });
         await check(`${width} FIX 03 shop closed every day -> not ready`, async () => {
           await policy(Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => ["w" + d, { regular: [], overtime: [] }])));
           const [state, ready, t] = await line();
@@ -643,6 +673,22 @@ withTestDatabase(async () => {
           await page.locator(".area-active [data-area='1033']").waitFor();
           const codes = await activeCodes();
           ok(codes.length === 13 && !codes.includes("1007") && !codes.includes("1004") && codes.includes("1033"), codes.join(","));
+        });
+        await check(`${width} WP06 a concurrent change cannot be overwritten by a stale remove`, async () => {
+          const change = active => h.request("PUT", "/api/service-areas", {
+            mode: "merge", areas: [{ area_code: "1039", active }],
+          }, owner);
+          const item = page.locator(".area-active [data-area='1039']");
+          await item.waitFor();
+          ok((await change(false)).status === 200 && (await change(true)).status === 200, "simulated second tab changed the area");
+          const [response] = await Promise.all([
+            page.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith("/api/service-areas")),
+            item.getByRole("button", { name: "นำออก", exact: true }).click(),
+          ]);
+          ok(response.status() === 409 && (await response.json()).error === "AREA_REVIEW_CHANGED", "stale removal rejected");
+          await page.getByText(/พื้นที่ให้บริการเปลี่ยนหลังตรวจรายการ/).waitFor();
+          await item.waitFor();
+          ok((await activeCodes()).includes("1039"), "the newer area state is preserved");
         });
         await check(`${width} WP06 remove = switch off: hidden from the active list, listed under removed, restorable`, async () => {
           await page.locator(".area-active [data-area='1039']").getByRole("button", { name: "นำออก" }).click();

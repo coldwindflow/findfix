@@ -59,6 +59,32 @@ test("SYS02-PX: dashboard money, plan rights for profit data, roles, tenant isol
       assert.equal(m.timezone, "Asia/Bangkok");
     });
 
+    await t.test("branch-scoped admin reports agree and signed CSV amounts remain numeric", async () => {
+      const branch = (await admin.query(
+        "INSERT INTO branches(tenant_id,name,address) VALUES($1,'PX branch','Synthetic') RETURNING id", [ops.tenant_id],
+      )).rows[0].id;
+      const invoices = (await admin.query(
+        "SELECT job_id FROM documents WHERE tenant_id=$1 AND kind='INVOICE' ORDER BY number", [ops.tenant_id],
+      )).rows;
+      await admin.query("UPDATE jobs SET branch_id=$2 WHERE tenant_id=$1 AND id=$3", [ops.tenant_id, branch, invoices[0].job_id]);
+      const member = await h.invite(ops, "admin", "px-branch-review");
+      assert.equal((await h.request("PUT", `/api/members/${member.user_id}/branches`, { branch_ids: [branch] }, ops)).status, 200);
+      const dash = await get("/api/dashboard/money", member);
+      const finance = await get("/api/finance/summary", member);
+      const exported = await get("/api/finance/export", member);
+      assert.deepEqual([dash.status, finance.status, exported.status], [200, 200, 200]);
+      assert.equal(dash.data.income.net_revenue_satang, 80000);
+      assert.equal(finance.data.totals.net_revenue_satang, 80000);
+      assert.deepEqual(finance.data.jobs.map(j => j.job_id), [invoices[0].job_id]);
+      assert.equal(exported.data.csv.trim().split("\r\n").length, 2);
+      assert.doesNotMatch(exported.data.csv, new RegExp(invoices[1].job_id));
+      assert.equal((await get(`/api/finance/jobs/${invoices[1].job_id}/profit`, member)).status, 404);
+      const whole = await get("/api/finance/export", ops);
+      const lines = whole.data.csv.split("\r\n");
+      const profitColumn = lines[0].split(",").indexOf("gross_profit_satang");
+      assert.equal(lines.find(line => line.startsWith(invoices[2].job_id)).split(",")[profitColumn], "-15000");
+    });
+
     await t.test("a loss-making job stays negative; an invoiced job without costs is flagged as incomplete cost data", async () => {
       const jobs = (await get("/api/finance/summary?from=" + (await get("/api/dashboard/money", ops)).data.from, ops)).data.jobs;
       assert.ok(jobs.some((j) => j.gross_profit_satang === 80000 - 95000), "negative profit is reported, not clamped");

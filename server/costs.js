@@ -4,6 +4,7 @@
 const { fail, text, integer, uuid, audit } = require("./lib");
 const { idempotent } = require("./jobs");
 const { entitlements, featureOn } = require("./subscription");
+const { branchScope } = require("./branches");
 
 const finance = ["owner", "admin", "accountant"];
 const CATEGORIES = ["MATERIAL", "PART", "TRAVEL", "OTHER"];
@@ -48,6 +49,7 @@ async function jobProfit(db, tenantId, jobId) {
   };
 }
 const csvCell = (v) => {
+  if (typeof v === "number") return String(v); // Server-computed amounts and margins remain numeric, including losses.
   let s = v === null || v === undefined ? "" : String(v);
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // spreadsheet formula injection
   return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
@@ -162,7 +164,13 @@ function installCosts(route) {
   route("get", "/api/compensation-records", finance, async (db, req, ctx) =>
     (await db.query("SELECT * FROM compensation_records WHERE tenant_id=$1 AND ($2::uuid IS NULL OR job_id=$2) AND ($3::uuid IS NULL OR technician_id=$3) ORDER BY created_at DESC LIMIT 200", [ctx.tenant_id, req.query.job_id ? uuid(req.query.job_id) : null, req.query.technician_id ? uuid(req.query.technician_id) : null])).rows,
   );
-  route("get", "/api/finance/jobs/:id/profit", finance, async (db, req, ctx) => jobProfit(db, ctx.tenant_id, uuid(req.params.id)));
+  route("get", "/api/finance/jobs/:id/profit", finance, async (db, req, ctx) => {
+    const id = uuid(req.params.id), branches = await branchScope(db, ctx);
+    if (branches && !(await db.query(
+      "SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2 AND branch_id=ANY($3::uuid[])", [ctx.tenant_id, id, branches],
+    )).rowCount) fail(404, "NOT_FOUND");
+    return jobProfit(db, ctx.tenant_id, id);
+  });
   // FINDFIX-SYS02-PRODUCT-EXPERIENCE-001: these two routes are reachable on "finance" (Free keeps its basic income summary), but cost and profit
   // figures belong to "profitability". Without it the response carries income only (revenue, VAT, credit, receivable, cash) and says so.
   const tenantToday = async (db, ctx) => (await db.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].d;
@@ -174,12 +182,12 @@ function installCosts(route) {
   const profitable = async (db, ctx) => featureOn(await entitlements(db, ctx), "profitability");
   route("get", "/api/finance/summary", finance, async (db, req, ctx) => {
     const { from, to } = periodOf(req.query, await tenantToday(db, ctx));
-    const s = await summary(db, ctx, from, to);
+    const s = await summary(db, ctx, from, to, await branchScope(db, ctx));
     return (await profitable(db, ctx)) ? { ...s, profit_locked: false } : incomeOnly(s);
   });
   route("get", "/api/finance/export", finance, async (db, req, ctx) => {
     const { from, to } = periodOf(req.query, await tenantToday(db, ctx));
-    const s = await summary(db, ctx, from, to);
+    const s = await summary(db, ctx, from, to, await branchScope(db, ctx));
     const full = await profitable(db, ctx);
     const header = full
       ? ["job_id", "source", "invoice", "net_revenue_satang", "vat_satang", "direct_costs_satang", "workforce_cost_satang", "provider_payable_satang", "marketplace_commission_satang", "gross_profit_satang", "margin_bp", "receivable_satang"]

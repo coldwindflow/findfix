@@ -216,7 +216,13 @@ async function areasSection(ctx) {
     saving = true; root.classList.add("is-saving");
     root.querySelectorAll("button, input[type=checkbox], select").forEach((x) => { x.dataset.wasDisabled = x.disabled ? "1" : ""; x.disabled = true; });
     err.textContent = "";
-    try { rows = await api("/service-areas", { method: "PUT", body: { mode, areas: next } }); draw(); toast("บันทึกพื้นที่ให้บริการแล้ว"); return true; }
+    try {
+      rows = await api("/service-areas", { method: "PUT", body: { mode, areas: next } });
+      draw();
+      root.firstElementChild?.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true }));
+      toast("บันทึกพื้นที่ให้บริการแล้ว");
+      return true;
+    }
     catch (e) { if (e.code === "AREA_REVIEW_CHANGED") throw e; err.textContent = e.message; }
     finally { saving = false; root.classList.remove("is-saving"); root.querySelectorAll("[data-was-disabled]").forEach((x) => { x.disabled = x.dataset.wasDisabled === "1"; delete x.dataset.wasDisabled; }); }
   };
@@ -243,11 +249,21 @@ async function areasSection(ctx) {
     const row = (r) => {
       const label = districtLabel({ prefix: r.prefix, th: r.name });
       const sw = el("input", { type: "checkbox", checked: r.active, "aria-label": `เปิดรับงานใน${label}` });
-      sw.addEventListener("change", () => saveAll([{ area_code: r.area_code, active: sw.checked }], "merge").then(saved => { if (!saved) sw.checked = r.active; }));
+      const setActive = async active => {
+        try {
+          if (!(await saveAll([{ area_code: r.area_code, active, expected_version: r.version }], "merge"))) sw.checked = r.active;
+        } catch (e) {
+          // The displayed row was stale. Show current values and let the user decide again.
+          sw.checked = r.active;
+          err.textContent = e.message;
+          try { rows = await api("/service-areas"); draw(); } catch { /* keep the conflict message */ }
+        }
+      };
+      sw.addEventListener("change", () => setActive(sw.checked));
       return el("div", { class: `area-row${r.active ? "" : " is-off"}`, "data-area": r.area_code },
         el("label", { class: "area-name" }, el("span", {}, label), el("span", { class: "switch" }, sw, el("span", {}, r.active ? "เปิดรับงาน" : "ปิดอยู่"))),
-        r.active ? button("นำออก", () => saveAll([{ area_code: r.area_code, active: false }], "merge"), "small ghost area-remove")
-          : button("เปิดใช้อีกครั้ง", () => saveAll([{ area_code: r.area_code, active: true }], "merge"), "small area-restore"));
+        r.active ? button("นำออก", () => setActive(false), "small ghost area-remove")
+          : button("เปิดใช้อีกครั้ง", () => setActive(true), "small area-restore"));
     };
     const grouped = (items) => { const m = new Map(); for (const r of items) (m.get(r.province) || m.set(r.province, []).get(r.province)).push(r); return [...m]; };
     const on = area.filter((r) => r.active), off = area.filter((r) => !r.active);
