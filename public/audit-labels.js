@@ -2,7 +2,7 @@
 // otherwise "verb + item" from the code; an unknown code is shown as a generic system action, never guessed.
 const EXACT = {
   "tenant.created": "สร้างกิจการ", "tenant.updated": "แก้ไขการตั้งค่ากิจการ", "tenant.exported": "ดาวน์โหลดสำเนาข้อมูลกิจการ",
-  "business.profile_saved": "บันทึกข้อมูลกิจการ", "service_area.updated": "เปลี่ยนพื้นที่ให้บริการ", "service_region.saved": "บันทึกเขตบริการแบบพิกัด",
+  "business.profile_saved": "บันทึกข้อมูลกิจการ", "business.signatory_saved": "บันทึกผู้มีอำนาจลงนาม", "business.signature_uploaded": "อัปโหลดลายเซ็นผู้ลงนาม", "business.signature_removed": "นำลายเซ็นผู้ลงนามออก", "business.seal_uploaded": "อัปโหลดตราประทับ", "business.seal_removed": "นำตราประทับออก", "service_area.updated": "เปลี่ยนพื้นที่ให้บริการ", "service_region.saved": "บันทึกเขตบริการแบบพิกัด",
   "booking.controls_updated": "เปลี่ยนการเปิดรับจอง", "settings.changed": "เปลี่ยนการตั้งค่า", "booking.created": "สร้างการจองงาน",
   "branch.created": "เพิ่มสาขา", "branch.updated": "แก้ไขสาขา", "branch.regions_saved": "กำหนดพื้นที่ของสาขา", "branch.services_saved": "กำหนดบริการของสาขา",
   "invitation.created": "ส่งคำเชิญเข้าทีม", "membership.accepted": "เข้าร่วมทีมจากคำเชิญ", "membership.changed": "เปลี่ยนสถานะสมาชิก", "membership.storefront_signup": "ลูกค้าสมัครผ่านหน้าร้าน",
@@ -41,6 +41,7 @@ export function actionLabel(code) {
 }
 // Before/after values shown only for fields recorded for that purpose (business profile); anything else stays hidden.
 export const CHANGE_FIELDS = {
+  signatory_name: "ชื่อผู้ลงนาม", signatory_title: "ตำแหน่งผู้ลงนาม", sign_documents: "พิมพ์ลายเซ็นบนเอกสาร",
   name: "ชื่อกิจการ", timezone: "เขตเวลา", legal_name: "ชื่อสำหรับออกเอกสาร", branch_code: "สำนักงาน/สาขา", phone: "เบอร์โทรศัพท์", email: "อีเมล", printed_address: "ที่อยู่",
   step_min: "ช่วงเวลาเริ่มงานที่ให้เลือก (นาที)", buffer_min: "เวลาเดินทางหลังงาน (นาที)", scheduled_enabled: "เปิดรับจองล่วงหน้า", urgent_enabled: "เปิดรับงานด่วน",
   zone_filter: "จำกัดงานด่วนตามพื้นที่ให้บริการ", published_days_only: "รับจองเฉพาะวันที่ช่างลงตาราง",

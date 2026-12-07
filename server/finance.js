@@ -25,9 +25,11 @@ const vatOf = (total, rateBp) => Math.floor((2 * total * rateBp + (10000 + rateB
 const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", vat_registered: false, vat_rate_bp: 700, accent_color: "#06234D", footer_note: "", prefixes: { QUOTATION: "QT", INVOICE: "INV", TAX_INVOICE: "TAX", RECEIPT: "RC", CREDIT_NOTE: "CN" }, quote_follow_up_days: 3, prices_include_vat: true, tax_documents_approved: false, version: 0 };
 async function settingsOf(db, ctx) {
   const row = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || { ...DEFAULTS, tenant_id: ctx.tenant_id };
-  // Tenant branding (M03 Phase D) supplies the look and fallback contact details for documents.
-  const b = (await db.query("SELECT display_name,accent_color,contact_phone,address FROM tenant_branding WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
-  return b ? { ...row, accent_color: b.accent_color || row.accent_color, brand_name: b.display_name, address: row.address || b.address, phone: row.phone || b.contact_phone } : row;
+  // FINDFIX-SYS02-FOUNDER-PX-V2: the issuer identity comes only from the business profile (finance_settings). Tenant branding supplies the
+  // document colour and the CURRENT logo version; the public storefront contact copy is never used in place of the issuer's own data.
+  const b = (await db.query("SELECT b.display_name,b.accent_color,b.logo_asset_id,a.mime AS logo_mime FROM tenant_branding b LEFT JOIN tenant_assets a ON a.tenant_id=b.tenant_id AND a.id=b.logo_asset_id WHERE b.tenant_id=$1", [ctx.tenant_id])).rows[0];
+  const logo = b && ["image/png", "image/jpeg"].includes(b.logo_mime) ? b.logo_asset_id : null; // pdfkit cannot embed WebP
+  return { ...row, accent_color: b?.accent_color || row.accent_color, brand_name: b?.display_name, logo_asset_id: logo };
 }
 // Tax documents (tax invoices and their credit notes) stay blocked until accounting/legal approval is recorded by the platform.
 function taxGate(s) {
@@ -61,7 +63,19 @@ async function customerOf(db, ctx, id) {
   if (!c) fail(404, "NOT_FOUND");
   return c;
 }
-const sellerOf = (s, tenantName) => ({ name: s.legal_name || s.brand_name || tenantName, tax_id: s.tax_id, branch_code: s.branch_code, address: s.address, phone: s.phone, vat_registered: s.vat_registered, accent_color: s.accent_color, footer_note: s.footer_note });
+// Issuer snapshot stored on every new document. The image references are VERSIONS (immutable asset rows): changing the logo, signatory or
+// signature later never changes an issued document. The signature and seal are included only when the owner allowed printing them on
+// issued documents (sign_documents) and a current (not revoked) signature exists; otherwise the document carries an unsigned signatory box.
+const sellerOf = (s, tenantName) => {
+  const signed = Boolean(s.sign_documents && s.signature_asset_id);
+  return {
+    name: s.legal_name || tenantName, tax_id: s.tax_id, branch_code: s.branch_code, address: s.address, phone: s.phone, email: s.email || "",
+    vat_registered: s.vat_registered, accent_color: s.accent_color, footer_note: s.footer_note,
+    logo_asset_id: s.logo_asset_id || null,
+    signatory: { name: s.signatory_name || "", title: s.signatory_title || "" },
+    signature_asset_id: signed ? s.signature_asset_id : null, seal_asset_id: signed && s.seal_asset_id ? s.seal_asset_id : null,
+  };
+};
 const buyerOf = (c) => ({ name: c.name, phone: c.phone, email: c.email });
 function money(v, max = MAX_SATANG) {
   return integer(v, 0, max);
@@ -95,8 +109,10 @@ async function issue(db, ctx, settings, tenantName, customer, d) {
       ],
     )
   ).rows[0];
-  await event(db, ctx, row.id, `${d.kind.toLowerCase()}.issued`, { number, total_satang: total });
-  await audit(db, ctx, `document.${d.kind.toLowerCase()}_issued`, row.id, { number, total_satang: total });
+  // who issued it and when are the event's actor and time; the signature version printed (if any) is recorded with them
+  const signature = row.seller?.signature_asset_id ? { signature_asset_id: row.seller.signature_asset_id, seal_asset_id: row.seller.seal_asset_id } : {};
+  await event(db, ctx, row.id, `${d.kind.toLowerCase()}.issued`, { number, total_satang: total, ...signature });
+  await audit(db, ctx, `document.${d.kind.toLowerCase()}_issued`, row.id, { number, total_satang: total, ...signature });
   await notify.enqueue(db, ctx, {
     type: "document.available",
     job: { id: row.id, customer_id: customer.id, customer_user: customer.user_id, email: customer.email, phone: customer.phone, technician_id: null },
@@ -112,6 +128,17 @@ const view = (r) => r;
 // Tenant logo for documents (Phase D replaces this with the tenant-scoped asset store).
 let brandingLogo = async () => null;
 const setBrandingLogo = (fn) => { brandingLogo = fn; };
+// Images printed on a document. A document issued with this release names its logo/signature/seal VERSIONS in the seller snapshot: those
+// exact rows are used (a revoked signature still renders on the documents issued with it; row security lets only readers of such a document
+// read it). Documents issued earlier have no image snapshot: they keep the previous behaviour (current logo, no signatory box); no history
+// is invented for them.
+async function documentImages(db, ctx, seller) {
+  if (!seller || !Object.prototype.hasOwnProperty.call(seller, "logo_asset_id")) return { logo: await brandingLogo(db, ctx) };
+  const ids = [seller.logo_asset_id, seller.signature_asset_id, seller.seal_asset_id].filter(Boolean);
+  const rows = ids.length ? (await db.query("SELECT id,data,mime FROM tenant_assets WHERE tenant_id=$1 AND id=ANY($2::uuid[])", [ctx.tenant_id, ids])).rows : [];
+  const pick = (id) => { const r = id && rows.find((x) => x.id === id); return r && ["image/png", "image/jpeg"].includes(r.mime) ? r.data : null; };
+  return { logo: pick(seller.logo_asset_id), signatory: seller.signatory || null, signature: pick(seller.signature_asset_id), seal: pick(seller.seal_asset_id) };
+}
 
 function installFinance(route) {
   route("get", "/api/finance-settings", [...readers, "customer"], async (db, req, ctx) => {
@@ -119,21 +146,29 @@ function installFinance(route) {
     if (ctx.role === "customer") return { accent_color: s.accent_color };
     return { ...s, tax_ready: taxReady(s) };
   });
+  // FINDFIX-SYS02-FOUNDER-PX-V2: field-owned partial update. A field missing from the body keeps its STORED value (never a default and
+  // never a value borrowed from the storefront), so saving document settings cannot erase the issuer identity kept in the business
+  // profile. Older clients that send every field keep working. With "version" the save is refused when someone saved in between.
   route("put", "/api/finance-settings", ["owner", "admin"], async (db, req, ctx) => {
-    const b = req.body, current = await settingsOf(db, ctx);
+    const b = req.body || {};
+    const stored = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0] || { ...DEFAULTS };
+    if (b.version !== undefined && (!Number.isInteger(b.version) || b.version !== stored.version)) fail(409, "VERSION_CONFLICT");
+    const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
     const next = {
-      legal_name: opt(b.legal_name, 200), tax_id: String(b.tax_id ?? "").trim(), branch_code: String(b.branch_code ?? "00000"),
-      address: opt(b.address, 500), phone: opt(b.phone, 50), vat_registered: b.vat_registered === true,
-      vat_rate_bp: integer(b.vat_rate_bp ?? 700, 0, 3000), accent_color: String(b.accent_color ?? "#06234D"), footer_note: opt(b.footer_note, 500),
-      quote_follow_up_days: integer(b.quote_follow_up_days ?? current.quote_follow_up_days ?? 3, 0, 30),
-      prices_include_vat: b.prices_include_vat === undefined ? current.prices_include_vat !== false : b.prices_include_vat,
+      legal_name: has("legal_name") ? opt(b.legal_name, 200) : stored.legal_name, tax_id: has("tax_id") ? String(b.tax_id ?? "").trim() : stored.tax_id,
+      branch_code: has("branch_code") ? String(b.branch_code ?? "00000") : stored.branch_code, address: has("address") ? opt(b.address, 500) : stored.address,
+      phone: has("phone") ? opt(b.phone, 50) : stored.phone, vat_registered: has("vat_registered") ? b.vat_registered : stored.vat_registered,
+      vat_rate_bp: integer(has("vat_rate_bp") ? b.vat_rate_bp : stored.vat_rate_bp ?? 700, 0, 3000),
+      accent_color: has("accent_color") ? String(b.accent_color ?? "#06234D") : stored.accent_color,
+      footer_note: has("footer_note") ? opt(b.footer_note, 500) : stored.footer_note,
+      quote_follow_up_days: integer(has("quote_follow_up_days") ? b.quote_follow_up_days : stored.quote_follow_up_days ?? 3, 0, 30),
+      prices_include_vat: has("prices_include_vat") ? b.prices_include_vat : stored.prices_include_vat !== false,
     };
-    if (typeof next.prices_include_vat !== "boolean") fail(400, "INVALID_FINANCE_SETTINGS");
-    if (b.vat_registered !== undefined && typeof b.vat_registered !== "boolean") fail(400, "INVALID_FINANCE_SETTINGS");
+    if (typeof next.prices_include_vat !== "boolean" || typeof next.vat_registered !== "boolean") fail(400, "INVALID_FINANCE_SETTINGS");
     if (next.tax_id && !validTaxId(next.tax_id)) fail(400, "INVALID_TAX_ID");
     if (!/^[0-9]{5}$/.test(next.branch_code) || !/^#[0-9A-Fa-f]{6}$/.test(next.accent_color)) fail(400, "INVALID_FINANCE_SETTINGS");
     if (next.vat_registered && !taxReady(next)) fail(409, "TAX_PROFILE_INCOMPLETE");
-    const prefixes = { ...DEFAULTS.prefixes, ...(current.prefixes || {}) };
+    const prefixes = { ...DEFAULTS.prefixes, ...(stored.prefixes || {}) };
     for (const [k, v] of Object.entries(b.prefixes || {})) if (KINDS.includes(k) && /^[A-Za-z0-9]{1,8}$/.test(String(v))) prefixes[k] = String(v).toUpperCase();
     const r = await db.query(
       `INSERT INTO finance_settings(tenant_id,legal_name,tax_id,branch_code,address,phone,vat_registered,vat_rate_bp,accent_color,footer_note,prefixes,updated_by,quote_follow_up_days,prices_include_vat) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
@@ -143,7 +178,8 @@ function installFinance(route) {
          postcode=CASE WHEN finance_settings.address=EXCLUDED.address THEN finance_settings.postcode END,phone=EXCLUDED.phone,vat_registered=EXCLUDED.vat_registered,vat_rate_bp=EXCLUDED.vat_rate_bp,accent_color=EXCLUDED.accent_color,footer_note=EXCLUDED.footer_note,prefixes=EXCLUDED.prefixes,updated_by=EXCLUDED.updated_by,quote_follow_up_days=EXCLUDED.quote_follow_up_days,prices_include_vat=EXCLUDED.prices_include_vat,version=finance_settings.version+1,updated_at=now() RETURNING *`,
       [ctx.tenant_id, next.legal_name, next.tax_id, next.branch_code, next.address, next.phone, next.vat_registered, next.vat_rate_bp, next.accent_color, next.footer_note, prefixes, ctx.user_id, next.quote_follow_up_days, next.prices_include_vat],
     );
-    await audit(db, ctx, "finance.settings_saved", ctx.tenant_id, { vat_registered: next.vat_registered });
+    const identity = ["legal_name", "tax_id", "branch_code", "address", "phone"].filter((k) => next[k] !== stored[k]);
+    await audit(db, ctx, "finance.settings_saved", ctx.tenant_id, { vat_registered: next.vat_registered, ...(identity.length ? { identity_fields_changed: identity } : {}) });
     return { ...r.rows[0], tax_ready: taxReady(r.rows[0]) };
   });
 
@@ -345,9 +381,25 @@ function installFinance(route) {
     if (!doc) fail(404, "NOT_FOUND");
     const invoice = ["INVOICE", "TAX_INVOICE"].includes(doc.kind);
     const related = doc.related_document_id ? (await db.query("SELECT number FROM documents WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, doc.related_document_id])).rows[0]?.number : null;
-    const buffer = await require("./pdf").renderDocumentPdf({ ...doc, balance_satang: invoice ? doc.total_satang - doc.credited_satang - doc.paid_satang : null }, { logo: await brandingLogo(db, ctx), relatedNumber: related });
+    const buffer = await require("./pdf").renderDocumentPdf({ ...doc, balance_satang: invoice ? doc.total_satang - doc.credited_satang - doc.paid_satang : null }, { ...(await documentImages(db, ctx, doc.seller)), relatedNumber: related });
     await audit(db, ctx, "document.downloaded", doc.id, { kind: doc.kind, number: doc.number });
     return { __raw: { buffer, type: "application/pdf", filename: `${doc.number}.pdf` } };
+  });
+  // WP09 sample of the document header from the SAVED business profile. Read-only: no number is taken from the sequence, no document,
+  // event or accounting row is written. The page is marked as a sample and the signature area shows a note instead of the image, so the
+  // sample can never pass for a signed, issued document.
+  route("get", "/api/document-preview", finance, async (db, req, ctx) => {
+    const kind = ["QUOTATION", "INVOICE", "RECEIPT"].includes(req.query.kind) ? req.query.kind : "INVOICE";
+    const s = await settingsOf(db, ctx);
+    const tenantName = (await db.query("SELECT name FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].name;
+    const seller = sellerOf(s, tenantName);
+    const images = await documentImages(db, ctx, { logo_asset_id: seller.logo_asset_id });
+    const sample = { kind, number: "ตัวอย่าง", status: "ISSUED", issued_at: new Date().toISOString(), seller, buyer: { name: "ลูกค้าตัวอย่าง", phone: "" },
+      lines: [{ description: "รายการตัวอย่าง (ไม่ใช่รายการจริง)", qty: 1, unit_satang: 100000, amount_satang: 100000 }],
+      subtotal_satang: 100000, discount_satang: 0, adjustment_satang: 0, vat_satang: 0, total_satang: 100000, vat_mode: "NONE", vat_rate_bp: 0, balance_satang: null, notes: "" };
+    const note = s.sign_documents && s.signature_asset_id ? "ลายเซ็นที่บันทึกไว้จะพิมพ์ในช่องนี้บนเอกสารที่ออกจริง" : "ยังไม่ได้อนุญาตให้พิมพ์ลายเซ็น เอกสารจะมีช่องว่างสำหรับลงนาม";
+    const buffer = await require("./pdf").renderDocumentPdf(sample, { logo: images.logo, signatory: seller.signatory, sample: true, signatureNote: note });
+    return { __raw: { buffer, type: "application/pdf", filename: "document-preview.pdf", inline: true } };
   });
   route("get", "/api/documents/:id", [...readers, "customer", "representative"], async (db, req, ctx) => {
     const doc = (await db.query(`SELECT d.*,${balanceSql} AS paid_satang,${creditedSql} AS credited_satang FROM documents d WHERE d.tenant_id=$1 AND d.id=$2`, [ctx.tenant_id, uuid(req.params.id)])).rows[0];
@@ -366,4 +418,4 @@ function installFinance(route) {
     return { invoices: open, customers: Object.values(byCustomer), total_outstanding_satang: open.reduce((s, r) => s + r.balance_satang, 0) };
   });
 }
-module.exports = { creditedSql, balanceSql, vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };
+module.exports = { documentImages, sellerOf, creditedSql, balanceSql, vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };

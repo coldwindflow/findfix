@@ -17,10 +17,10 @@ export const el = (tag, attrs = {}, ...children) => {
   }
   return node;
 };
-export const button = (label, onClick, kind = "") =>
+export const button = (label, onClick, kind = "", attrs = {}) =>
   el(
     "button",
-    { type: "button", class: `btn ${kind}`, onclick: onClick },
+    { type: "button", class: `btn ${kind}`, onclick: onClick, ...attrs },
     label,
   );
 export const field = (label, name, options = {}) => {

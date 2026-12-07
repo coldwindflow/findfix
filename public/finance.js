@@ -22,7 +22,7 @@ function sheet(d) {
     "article",
     { class: "doc-sheet", "data-document": d.number },
     el("header", { class: "doc-head" },
-      el("div", {}, el("h2", {}, seller.name || ""), seller.tax_id ? el("p", {}, `เลขประจำตัวผู้เสียภาษี ${seller.tax_id} (สาขา ${seller.branch_code})`) : null, el("p", {}, seller.address || ""), seller.phone ? el("p", {}, "โทร " + seller.phone) : null),
+      el("div", {}, el("h2", {}, seller.name || ""), seller.tax_id ? el("p", {}, `เลขประจำตัวผู้เสียภาษี ${seller.tax_id} (สาขา ${seller.branch_code})`) : null, el("p", {}, seller.address || ""), seller.phone || seller.email ? el("p", {}, [seller.phone && "โทร " + seller.phone, seller.email].filter(Boolean).join(" · ")) : null),
       el("div", { class: "doc-title" }, el("h1", {}, kindName[d.kind]), el("p", {}, `เลขที่ ${d.number}`), el("p", {}, `วันที่ ${dateOf(d.issued_at)}`), d.status !== "ISSUED" ? el("p", { class: "badge" }, statusName[d.status]) : null)),
     el("section", {}, el("strong", {}, "ลูกค้า: "), `${buyer.name || ""} ${buyer.phone || ""}`),
     el("div", { class: "table-wrap" }, el("table", { class: "doc-lines" },
@@ -40,6 +40,11 @@ function sheet(d) {
     d.due_date ? el("p", {}, "ครบกำหนดชำระ " + dayOf(d.due_date)) : null,
     d.notes ? el("p", {}, d.notes) : null,
     seller.footer_note ? el("footer", {}, seller.footer_note) : null,
+    // Documents issued with a signatory box (from FINDFIX-SYS02-FOUNDER-PX-V2): the same box as the PDF. The image itself is printed in the
+    // PDF only; here the screen says whether the issued document carries it. Older documents have no box (nothing is invented).
+    seller.signatory ? el("section", { class: "doc-sign", "data-doc-signatory": seller.signature_asset_id ? "signed" : "blank" },
+      el("span", { class: "doc-sign-line" }, seller.signature_asset_id ? "ลงนามด้วยภาพลายเซ็นที่บันทึกไว้ (ดูในไฟล์ PDF)" : ""),
+      el("span", {}, seller.signatory.name ? `(${seller.signatory.name})` : "(                    )"), el("small", {}, seller.signatory.title || "ผู้มีอำนาจลงนาม")) : null,
   );
   // Style attributes are blocked by the CSP; CSSOM updates are allowed. The colour is validated server-side (#RRGGBB).
   if (/^#[0-9A-Fa-f]{6}$/.test(d.accent_color || "")) node.style.setProperty("--accent", d.accent_color);
@@ -307,14 +312,25 @@ export async function financeView(ctx) {
     },
     async settings() {
       const s = await api("/finance-settings");
+      // FINDFIX-SYS02-FOUNDER-PX-V2 WP07: the issuer (name, tax id, branch, address, phone) is edited once, in ตั้งค่ากิจการ › ข้อมูลเอกสาร.
+      // This page shows it read-only and keeps only what is specific to documents and tax. The save sends these fields only (the server
+      // keeps every field it is not sent) with the version it read, so an older screen cannot overwrite a newer save.
       const vat = check("จดทะเบียนภาษีมูลค่าเพิ่ม (ออกใบกำกับภาษี)", "vat_registered", s.vat_registered);
       const inclusive = check("ราคาของกิจการรวม VAT แล้ว (ถ้าไม่เลือก ใบเสนอราคาจะบวก VAT เพิ่ม; ใบแจ้งหนี้จากงานยังไม่รองรับกรณีนี้)", "prices_include_vat", s.prices_include_vat !== false);
       const approval = el("p", { class: "hint", "data-tax-approval": String(!!s.tax_documents_approved) }, s.vat_registered ? (s.tax_documents_approved ? "แพลตฟอร์มบันทึกการอนุมัติให้ออกเอกสารภาษีแล้ว" : "ยังไม่ได้รับอนุมัติให้ออกเอกสารภาษี รอการตรวจสอบด้านบัญชีและกฎหมายจากผู้ดูแลแพลตฟอร์ม ระบบไม่รับรองว่าเอกสารตรงตามข้อกำหนดของกรมสรรพากร") : "ธุรกิจที่ไม่ได้จดทะเบียน VAT ไม่ออกเอกสารภาษี");
       const err = el("p", { class: "error", role: "alert" });
-      return card("ตั้งค่าเอกสาร", el("div", { class: "stack" }, el("p", { class: "hint" }, "ธุรกิจที่ไม่ได้จดทะเบียน VAT จะออกใบแจ้งหนี้และใบเสร็จธรรมดา ไม่ออกใบกำกับภาษี ราคาที่ลูกค้าอนุมัติเป็นราคารวม VAT เสมอ ระบบแยก VAT ออกจากยอดโดยไม่เปลี่ยนราคา"),
-        form([field("ชื่อนิติบุคคล / ชื่อที่ใช้ออกเอกสาร", "legal_name", { value: s.legal_name, required: false }), field("เลขประจำตัวผู้เสียภาษี (13 หลัก)", "tax_id", { value: s.tax_id, required: false }), field("รหัสสาขา", "branch_code", { value: s.branch_code }), field("ที่อยู่", "address", { value: s.address, required: false }), field("โทรศัพท์", "phone", { value: s.phone, required: false }), vat, inclusive, approval,
+      const branch = s.branch_code && s.branch_code !== "00000" ? `สาขาที่ ${s.branch_code}` : "สำนักงานใหญ่";
+      const issuer = card("ผู้ออกเอกสาร", el("div", { class: "stack", "data-issuer-summary": "" },
+        el("dl", { class: "status-list" },
+          el("dt", {}, "ชื่อบนเอกสาร"), el("dd", {}, s.legal_name || el("span", { class: "muted" }, "ใช้ชื่อกิจการ")),
+          el("dt", {}, "เลขผู้เสียภาษี"), el("dd", {}, s.tax_id ? `${s.tax_id} · ${branch}` : el("span", { class: "muted" }, "ไม่ได้ระบุ")),
+          el("dt", {}, "ที่อยู่"), el("dd", {}, s.address || el("span", { class: "warn-text" }, "ยังไม่ได้กรอก")),
+          el("dt", {}, "โทร"), el("dd", {}, s.phone || el("span", { class: "muted" }, "ไม่ได้ระบุ"))),
+        ["owner", "admin"].includes(role) ? button("แก้ไขข้อมูลกิจการ", () => ctx.navigate("settings", { section: "documents" }), "small") : null));
+      return el("div", { class: "stack" }, issuer, card("ตั้งค่าเอกสารและภาษี", el("div", { class: "stack" },
+        form([vat, inclusive, approval,
           field("สีหลักของเอกสาร", "accent_color", { value: s.accent_color }), field("ข้อความท้ายเอกสาร", "footer_note", { value: s.footer_note, required: false }), field("ติดตามใบเสนอราคาหลัง (วัน, 0 = ปิด)", "quote_follow_up_days", { type: "number", min: 0, max: 30, value: s.quote_follow_up_days }), err],
-          async (data, node) => { err.textContent = ""; try { await api("/finance-settings", { method: "PUT", body: { ...data, vat_registered: node.elements.vat_registered.checked, prices_include_vat: node.elements.prices_include_vat.checked, quote_follow_up_days: Number(data.quote_follow_up_days) } }); toast("บันทึกการตั้งค่าเอกสารแล้ว"); } catch (e) { err.textContent = e.code === "TAX_PROFILE_INCOMPLETE" ? "ต้องกรอกชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีให้ครบก่อนเปิดใช้ VAT" : e.code === "INVALID_TAX_ID" ? "เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง" : e.message; throw e; } })));
+          async (data, node) => { err.textContent = ""; try { await api("/finance-settings", { method: "PUT", body: { version: s.version, accent_color: data.accent_color, footer_note: data.footer_note, vat_registered: node.elements.vat_registered.checked, prices_include_vat: node.elements.prices_include_vat.checked, quote_follow_up_days: Number(data.quote_follow_up_days) } }); toast("บันทึกการตั้งค่าเอกสารแล้ว"); refresh(); } catch (e) { err.textContent = e.code === "TAX_PROFILE_INCOMPLETE" ? "ต้องกรอกชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีให้ครบก่อนเปิดใช้ VAT (แก้ไขที่ ตั้งค่ากิจการ › ข้อมูลเอกสาร)" : e.code === "VERSION_CONFLICT" ? "มีการบันทึกการตั้งค่านี้จากหน้าจออื่น โหลดหน้าใหม่แล้วลองอีกครั้ง" : e.message; throw e; } }))));
     },
   };
   root.append(el("h1", {}, canManage ? "การเงินและเอกสาร" : "เอกสาร"), ...(canManage ? [overview] : []), bar, panel);

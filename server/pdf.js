@@ -80,7 +80,9 @@ function block(doc, text, x, y, maxWidth, opts = {}) {
 const colorOf = (hex) => (/^#[0-9A-Fa-f]{6}$/.test(hex || "") ? hex : "#06234D");
 
 // d: document as returned by GET /api/documents/:id (with payments, credit_notes), options: { logo: Buffer|null, relatedNumber }
-function renderDocumentPdf(d, { logo = null, relatedNumber = null } = {}) {
+// options.signatory (documents issued from FINDFIX-SYS02-FOUNDER-PX-V2 on): a signatory box at the end. options.signature/seal: the image
+// VERSIONS named in the document snapshot (never the current ones). options.sample: a preview, marked on every page, never signed.
+function renderDocumentPdf(d, { logo = null, relatedNumber = null, signatory = null, signature = null, seal = null, sample = false, signatureNote = "" } = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margins: { top: 40, left: 40, right: 40, bottom: 10 }, bufferPages: true, info: { Title: `${KIND[d.kind]} ${d.number}`, Author: d.seller?.name || "FindFix", Creator: "FindFix", Producer: "FindFix", CreationDate: new Date(d.issued_at) } });
     const chunks = [];
@@ -156,13 +158,33 @@ function renderDocumentPdf(d, { logo = null, relatedNumber = null } = {}) {
       if (notes) {
         const need = wrap(doc, notes, W, 9, false).length * 13;
         if (y + need > BOTTOM) { doc.addPage(); y = 40; }
-        block(doc, notes, L, y, W, { size: 9, color: "#52627A" });
+        y = block(doc, notes, L, y, W, { size: 9, color: "#52627A" });
+      }
+      if (signatory) {
+        // Signatory box on the right: the printed signature only when the snapshot carries one; otherwise an empty line to sign on paper.
+        const BW = 200, BH = 110, bx = R - BW;
+        if (y + BH + 12 > BOTTOM) { doc.addPage(); y = 40; }
+        y += 12;
+        if (seal) { try { doc.image(seal, bx - 92, y + 6, { fit: [80, 80] }); } catch { /* unreadable image: box stays */ } }
+        if (signature) { try { doc.image(signature, bx + 20, y, { fit: [BW - 40, 56], align: "center", valign: "bottom" }); } catch { /* unreadable image */ } }
+        else if (signatureNote) block(doc, signatureNote, bx, y + 18, BW, { size: 8, color: "#8A6D00" });
+        doc.moveTo(bx + 10, y + 62).lineTo(R - 10, y + 62).lineWidth(0.8).strokeColor("#9AA8BA").stroke();
+        let sy = y + 66;
+        sy = block(doc, signatory.name ? `(${signatory.name})` : "(                                        )", bx, sy, BW, { size: 9 , color: "#14243B" });
+        block(doc, signatory.title || "ผู้มีอำนาจลงนาม", bx, sy, BW, { size: 8, color: "#52627A" });
+        y += BH;
       }
       const range = doc.bufferedPageRange();
       for (let i = 0; i < range.count; i++) {
         doc.switchToPage(range.start + i);
         line(doc, `${KIND[d.kind]} ${d.number}`, L, 842 - 36, { size: 8, color: "#52627A" });
         line(doc, `หน้า ${i + 1}/${range.count}`, R, 842 - 36, { size: 8, color: "#52627A", align: "right" });
+        if (sample) {
+          line(doc, "ตัวอย่างเอกสาร · ไม่ใช่เอกสารที่ออกจริง · ไม่มีเลขที่เอกสารและไม่มีผลทางบัญชี", L, 842 - 50, { size: 8, bold: true, color: "#B42318" });
+          doc.save().rotate(-30, { origin: [297, 421] }).fillOpacity(0.08);
+          line(doc, "ตัวอย่าง", 297 - width(doc, "ตัวอย่าง", 110, true) / 2, 360, { size: 110, bold: true, color: "#B42318" });
+          doc.restore();
+        }
       }
       doc.end();
     } catch (error) {

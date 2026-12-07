@@ -1,15 +1,15 @@
-// SYS-02 Business Settings R1: one page, six sections in the order the owner thinks about the shop:
-// 1 ข้อมูลกิจการ  2 พื้นที่ให้บริการ  3 การรับจองและจัดคิว  4 สาขา  5 ประวัติการเปลี่ยนแปลง  6 จัดการข้อมูล
+// SYS-02 Business Settings: one page, sections in the order the owner thinks about the shop:
+// พื้นฐาน: ข้อมูลกิจการ · ข้อมูลเอกสาร · พื้นที่ให้บริการ · การรับจองและจัดคิว   ขั้นสูง: สาขา · ประวัติการเปลี่ยนแปลง · จัดการข้อมูล
 // Every control calls a real API; wording explains effects in shop terms (checked against the server code, see comments).
 import { el, button, field, select, check, card, toast, empty, help, roleName, datetime, download, modal } from "./ui.js";
 import { tabs } from "./kit.js";
 import { api, post } from "./api.js";
 import { addressPicker, areaData, districtLabel, locationButton, areaLocator } from "./areas.js";
 import { actionLabel, CHANGE_FIELDS } from "./audit-labels.js";
-import { loadSetupStatus, guideState } from "./business-setup.js";
+import { guideState } from "./business-setup.js";
 
 const SECTIONS = [
-  ["profile", "ข้อมูลกิจการ"], ["areas", "พื้นที่ให้บริการ"], ["booking", "การรับจองและจัดคิว"],
+  ["profile", "ข้อมูลกิจการ"], ["documents", "ข้อมูลเอกสาร"], ["areas", "พื้นที่ให้บริการ"], ["booking", "การรับจองและจัดคิว"],
   ["branches", "สาขา"], ["history", "ประวัติการเปลี่ยนแปลง"], ["data", "จัดการข้อมูล"],
 ];
 const labelWithHelp = (text, tip) => el("span", { class: "field-label" }, text, tip ? help(tip, `คำอธิบาย: ${text}`) : null);
@@ -52,22 +52,19 @@ const busy = async (btn, work) => {
   try { await work(); } finally { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = label; }
 };
 
-// WP04: the three sections a shop needs to start taking work come first ("พื้นฐาน"); branches, change history and data management are
-// "ขั้นสูง" (used when needed, not onboarding steps). Tabs keep each opened section in memory, so moving between tabs never drops an edit.
-const BASIC = ["profile", "areas", "booking"];
+// FINDFIX-SYS02-FOUNDER-PX-V2 WP04: basic sections first — the business, its document identity, service areas, booking; then advanced
+// (branches, change history, data). Tabs keep each opened section in memory, so moving between tabs never drops an edit. The setup
+// progress lives in the dashboard guide only (no second progress card here); explanations sit behind "?".
+const BASIC = ["profile", "documents", "areas", "booking"];
 export async function settings(ctx) {
-  const progress = el("section", { class: "settings-progress", "aria-live": "polite", "data-settings-progress": "loading" });
   const page = el("div", { class: "stack settings-page", "data-guard-unsaved": "" },
-    el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "ตั้งค่ากิจการ"), el("p", { class: "muted" }, "เริ่มจากส่วนพื้นฐาน 3 ส่วน แล้วค่อยใช้ส่วนขั้นสูงเมื่อจำเป็น"))),
-    progress);
+    el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "ตั้งค่ากิจการ"), el("p", { class: "muted" }, "ข้อมูลที่ใช้ร่วมกันทั้งระบบ กรอกครั้งเดียว"))));
   const urlSection = new URLSearchParams(location.search).get("section");
   const section = [ctx.section, urlSection].find(id => SECTIONS.some(([known]) => known === id));
-  // unsaved-change tracking for the pager (a form, or a card holding inputs outside a form); a confirmed save clears it
-  // unsaved marks come from the shared guard (public/unsaved.js): one tracker for tabs, the pager and leaving the page
   let t;
   const pager = (id) => {
     const i = BASIC.indexOf(id);
-    if (i < 0 || guideState().mode === "active") return null; // the setup guide bar already offers back/next
+    if (i < 0 || guideState().mode === "active") return null; // the setup guide offers back/next itself
     const note = el("p", { class: "pager-note", role: "status" });
     const move = (to) => {
       const panel = page.querySelector(".tab-panel");
@@ -81,26 +78,14 @@ export async function settings(ctx) {
     };
     return el("nav", { class: "settings-pager", "aria-label": "ส่วนพื้นฐาน" },
       el("div", { class: "row spread" },
-        i > 0 ? button(`‹ ${SECTIONS.find(([k]) => k === BASIC[i - 1])[1]}`, () => move(BASIC[i - 1]), "small") : el("span"),
-        i < BASIC.length - 1 ? button(`ไปส่วนถัดไป: ${SECTIONS.find(([k]) => k === BASIC[i + 1])[1]} ›`, () => move(BASIC[i + 1]), "small") : el("span")),
-      el("p", { class: "hint" }, "ข้อมูลที่แก้ไว้ยังอยู่เมื่อสลับแท็บ แต่บันทึกเมื่อกดปุ่มบันทึกของส่วนนั้นเท่านั้น ถ้าออกจากหน้านี้ก่อนบันทึก ระบบจะถามก่อน"), note);
+        i > 0 ? button(`‹ ${SECTIONS.find(([k]) => k === BASIC[i - 1])[1]}`, () => move(BASIC[i - 1]), "ghost small") : el("span"),
+        i < BASIC.length - 1 ? button(`ไปส่วนถัดไป: ${SECTIONS.find(([k]) => k === BASIC[i + 1])[1]} ›`, () => move(BASIC[i + 1]), "ghost small") : el("span")),
+      note);
   };
   t = tabs(SECTIONS.map(([id, label]) => ({ id, label, group: BASIC.includes(id) ? "พื้นฐาน" : "ขั้นสูง",
     build: () => { const box = lazy(() => BUILD[id](ctx)); const p = pager(id); return p ? el("div", { class: "stack" }, box, p) : box; } })),
     "profile", undefined, { section });
   page.append(t.node);
-  const guided = guideState().mode === "active" && ["profile", "areas"].includes(guideState().step);
-  if (guided) progress.remove(); // the guide bar on this page already shows the step and what is missing
-  if (!guided) loadSetupStatus({ probe: false }).then((s) => {
-    const next = s.steps.find((r) => r.status !== true);
-    progress.dataset.settingsProgress = next ? "incomplete" : "complete";
-    progress.replaceChildren(
-      el("div", { class: "row spread" }, el("strong", {}, next ? `ตั้งค่าร้านแล้ว ${s.done} จาก ${s.steps.length} ขั้นตอน` : "ตั้งค่าร้านครบทุกขั้นตอนแล้ว"),
-        next ? button(`ทำต่อ: ${next.label}`, () => ctx.navigate(next.view, { section: next.section }), "small primary") : null),
-      el("div", { class: "setup-progress", role: "progressbar", "aria-label": "ความคืบหน้าการตั้งค่า", "aria-valuemin": 0, "aria-valuemax": s.steps.length, "aria-valuenow": s.done },
-        el("span", { class: `w${Math.round((s.done * 100) / s.steps.length / 5) * 5}` })),
-      el("p", { class: "hint" }, next ? `ถัดไป: ${next.label} — ${next.missing}` : "แก้ไขข้อมูลได้ทุกเมื่อ การเปลี่ยนแปลงมีผลกับงานใหม่ และบันทึกไว้ในประวัติการเปลี่ยนแปลง"));
-  }).catch(() => progress.remove());
   return page;
 }
 // A section loads its own data when opened; failures stay inside the section.
@@ -109,6 +94,9 @@ function lazy(make) {
   Promise.resolve().then(make).then((n) => box.replaceChildren(n)).catch((e) => box.replaceChildren(card("โหลดข้อมูลไม่สำเร็จ", el("p", { role: "alert" }, e.message))));
   return box;
 }
+// Card with a short title, an optional "?" and an optional action on the right.
+const panel = (title, tip, body, attrs = {}) => el("section", { class: "card set-card", ...attrs },
+  el("div", { class: "set-card-head" }, el("h2", {}, title), tip ? help(tip, `คำอธิบาย: ${title}`) : null), body);
 
 // ---------- 1. ข้อมูลกิจการ ----------
 const TZ_TH = { "Asia/Bangkok": "กรุงเทพฯ", "Asia/Ho_Chi_Minh": "โฮจิมินห์", "Asia/Vientiane": "เวียงจันทน์", "Asia/Phnom_Penh": "พนมเปญ", "Asia/Yangon": "ย่างกุ้ง", "Asia/Kuala_Lumpur": "กัวลาลัมเปอร์", "Asia/Singapore": "สิงคโปร์", "Asia/Jakarta": "จาการ์ตา", "Asia/Manila": "มะนิลา", "Asia/Hong_Kong": "ฮ่องกง", "Asia/Shanghai": "เซี่ยงไฮ้", "Asia/Taipei": "ไทเป", "Asia/Tokyo": "โตเกียว", "Asia/Seoul": "โซล", "Asia/Kolkata": "อินเดีย", "Asia/Dubai": "ดูไบ", "Europe/London": "ลอนดอน", "Australia/Sydney": "ซิดนีย์", UTC: "เวลาสากล" };
@@ -136,70 +124,184 @@ async function profileSection(ctx) {
   const err = errorBox();
   const tz = timezonePicker(p.timezone);
   const addr = addressPicker(p, { subdistrict: true });
-  const isBranch = p.branch_code !== "00000";
-  const office = el("fieldset", { class: "field radio-row" }, el("legend", {}, labelWithHelp("สถานะสำนักงาน (สำหรับเอกสาร)", "ใช้แสดงบนใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จ ส่วนใหญ่เลือก สำนักงานใหญ่ ถ้าจดทะเบียนเป็นสาขาให้ใส่เลขที่สาขา 5 หลัก")),
-    el("label", { class: "check" }, el("input", { type: "radio", name: "office", value: "hq", ...(isBranch ? {} : { checked: true }) }), "สำนักงานใหญ่"),
-    el("label", { class: "check" }, el("input", { type: "radio", name: "office", value: "branch", ...(isBranch ? { checked: true } : {}) }), "สาขา"),
-    field("เลขที่สาขา", "branch_code", { value: isBranch ? p.branch_code : "", required: false, inputmode: "numeric", maxlength: 5, placeholder: "00001" }));
-  // The branch number is asked only when "สาขา" is chosen.
-  const syncOffice = () => { const b = office.querySelector("[name=branch_code]").closest(".field"); b.hidden = office.querySelector("[name=office]:checked")?.value !== "branch"; };
-  office.addEventListener("change", syncOffice); syncOffice();
   const logo = el("div", { class: "logo-row" },
     el("div", { class: "logo-box" }, p.has_logo ? el("img", { src: "/api/branding/logo", alt: "โลโก้กิจการ" }) : el("span", { class: "muted" }, "ยังไม่มีโลโก้")),
     p.can_upload_logo
       ? button(p.has_logo ? "เปลี่ยนโลโก้" : "อัปโหลดโลโก้", () => ctx.navigate("storefront"), "small")
       : el("p", { class: "hint" }, "ใส่โลโก้ได้ในแพ็กเกจ Business ขึ้นไป ", el("a", { href: "#", onclick: (e) => { e.preventDefault(); ctx.navigate("subscription"); } }, "ดูแพ็กเกจ")));
-  const pub = el("fieldset", { class: "field" }, el("legend", {}, labelWithHelp("แสดงบนหน้าร้านออนไลน์ (สาธารณะ)", "เลือกเฉพาะข้อมูลที่ต้องการให้ลูกค้าเห็นบนหน้าร้าน ข้อมูลที่ไม่ได้เลือกใช้ภายในร้านและในเอกสารเท่านั้น")),
-    ...[["phone", "เบอร์โทรศัพท์"], ["email", "อีเมล"], ["address", "ที่อยู่"]].map(([k, label]) => el("div", { class: "pub-item", "data-public": k }, check(label, `pub_${k}`, p.public[k]),
+  const pub = el("fieldset", { class: "field pub-choices" }, el("legend", {}, labelWithHelp("แสดงบนหน้าร้านออนไลน์", "เลือกเฉพาะข้อมูลที่ต้องการให้ลูกค้าเห็นบนหน้าร้าน ข้อมูลที่ไม่ได้เลือกใช้ภายในร้านและในเอกสารเท่านั้น")),
+    el("div", { class: "pub-row" }, ...[["phone", "เบอร์โทรศัพท์"], ["email", "อีเมล"], ["address", "ที่อยู่"]].map(([k, label]) => el("div", { class: "pub-item", "data-public": k }, check(label, `pub_${k}`, p.public[k]),
       // A public value different from the internal one stays as it is unless the owner explicitly replaces it.
       p.public_differs?.[k] ? el("div", { class: "pub-differs" }, el("p", { class: "hint" }, `หน้าร้านแสดงอยู่: ${p.public_values[k]} (ต่างจากข้อมูลด้านบน และจะยังแสดงค่าเดิม)`),
-        check("ใช้ข้อมูลด้านบนแทนบนหน้าร้าน", `replace_${k}`, false)) : null)));
+        check("ใช้ข้อมูลด้านบนแทนบนหน้าร้าน", `replace_${k}`, false)) : null))));
   // Saving waits for the address list: nothing is saved while it loads or after it failed (the saved codes stay as they are).
   const save = el("button", { type: "submit", class: "btn primary", disabled: true }, "บันทึกข้อมูลกิจการ");
   addr.node.addEventListener("areastate", (e) => { save.disabled = e.detail !== "ready"; save.title = e.detail === "ready" ? "" : "รอโหลดรายชื่อพื้นที่ก่อนบันทึก"; });
-  const form = el("form", { class: "form", novalidate: true },
-    el("p", { class: "hint" }, "ข้อมูลนี้เป็นค่าเริ่มต้นของใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จที่ออกใหม่ เอกสารที่ออกไปแล้วจะไม่เปลี่ยนตาม"),
-    field("ชื่อกิจการ", "name", { value: p.name, maxlength: 200 }),
-    el("div", { class: "field" }, el("span", { class: "field-label" }, "โลโก้กิจการ"), logo),
-    fieldH("ชื่อบุคคลหรือบริษัทสำหรับออกเอกสาร (ถ้ามี)", "legal_name", { value: p.legal_name, required: false, maxlength: 200, placeholder: "เช่น บริษัท ตัวอย่าง จำกัด" }, "ชื่อที่จะพิมพ์บนเอกสาร ถ้าเว้นว่าง ระบบใช้ชื่อกิจการแทน"),
-    office,
-    fieldH("เลขประจำตัวผู้เสียภาษี (ถ้ามี)", "tax_id", { value: p.tax_id, required: false, inputmode: "numeric", maxlength: 17, placeholder: "13 หลัก" }, "ใส่เมื่อต้องการให้เลขนี้ปรากฏบนเอกสาร การกรอกเลขนี้ไม่ได้เปิดการออกใบกำกับภาษีโดยอัตโนมัติ"),
-    field("ที่อยู่ (บ้านเลขที่ อาคาร ซอย ถนน)", "address_line", { value: p.address_line, required: false, maxlength: 300 }),
-    addr.node,
+  const more = el("details", { class: "set-more" }, el("summary", {}, "เขตเวลาและตำแหน่งที่ตั้ง"),
+    el("div", { class: "stack" }, tz.node, el("div", { class: "field" }, labelWithHelp("ตำแหน่งที่ตั้งกิจการ", "ใช้ตำแหน่งของอุปกรณ์ช่วยเลือกเขตที่ตั้งร้านเท่านั้น ระบบไม่บันทึกพิกัด"), locationButton())));
+  const form = el("form", { class: "form set-form", novalidate: true },
+    el("div", { class: "form-grid" }, field("ชื่อกิจการ", "name", { value: p.name, maxlength: 200 }), el("div", { class: "field" }, el("span", { class: "field-label" }, "โลโก้กิจการ"), logo)),
     el("div", { class: "form-grid" }, field("เบอร์โทรศัพท์", "phone", { value: p.phone, required: false, type: "tel", maxlength: 50 }), field("อีเมล", "email", { value: p.email, required: false, type: "email", maxlength: 200 })),
-    pub, tz.node, err, save);
+    fieldH("ที่อยู่ (บ้านเลขที่ อาคาร ซอย ถนน)", "address_line", { value: p.address_line, required: false, maxlength: 300 }, "ที่อยู่นี้ใช้บนเอกสารของกิจการด้วย เอกสารที่ออกไปแล้วไม่เปลี่ยนตาม"),
+    addr.node, pub, more, err, el("div", { class: "form-actions" }, save));
   const fe = fieldErrors(form);
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     err.textContent = ""; fe.clear();
     if (addr.state() !== "ready") { err.textContent = "ยังบันทึกไม่ได้ เพราะรายชื่อพื้นที่ยังโหลดไม่เสร็จ (ที่อยู่เดิมยังอยู่ครบ)"; return; }
     const v = Object.fromEntries(new FormData(form));
-    const branch = v.office === "branch" ? String(v.branch_code || "").trim() : "00000";
     const problems = [];
     if (!v.name.trim()) problems.push(["name", "กรุณากรอกชื่อกิจการ"]);
-    if (v.office === "branch" && (!/^[0-9]{5}$/.test(branch) || branch === "00000")) problems.push(["branch_code", "เลขที่สาขาต้องเป็นตัวเลข 5 หลัก เช่น 00001"]);
-    const tax = String(v.tax_id || "").replace(/[\s-]/g, "");
-    if (tax && !/^[0-9]{13}$/.test(tax)) problems.push(["tax_id", "เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก"]);
     if (String(v.phone || "").trim() && String(v.phone).replace(/\D/g, "").length < 6) problems.push(["phone", "เบอร์โทรศัพท์ต้องมีตัวเลขอย่างน้อย 6 หลัก"]);
     if (String(v.email || "").trim() && !EMAIL.test(String(v.email).trim())) problems.push(["email", "รูปแบบอีเมลไม่ถูกต้อง เช่น name@example.test"]);
     if (problems.length) { fe.apply(problems); return; }
     busy(save, async () => {
       try {
+        // field-owned save: only this section's fields (the document identity is saved in its own section)
         const saved = await api("/business-profile", { method: "PUT", body: {
-          version: p.version, name: v.name.trim(), timezone: tz.get(), legal_name: v.legal_name, branch_code: branch, tax_id: v.tax_id, address_line: v.address_line,
-          ...addr.value(), phone: v.phone, email: v.email, public: { phone: form.elements.pub_phone.checked, email: form.elements.pub_email.checked, address: form.elements.pub_address.checked },
+          version: p.version, name: v.name.trim(), timezone: tz.get(), address_line: v.address_line, ...addr.value(), phone: v.phone, email: v.email,
+          public: { phone: form.elements.pub_phone.checked, email: form.elements.pub_email.checked, address: form.elements.pub_address.checked },
           public_replace: Object.fromEntries(["phone", "email", "address"].filter((k) => form.elements[`replace_${k}`]).map((k) => [k, form.elements[`replace_${k}`].checked])),
         } });
         document.querySelector(".tenant-name") && (document.querySelector(".tenant-name").textContent = saved.name);
-        form.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); // WP03: confirmed by the API, before the page re-renders
-        // Re-render from the saved record (new version, public values and notes as stored).
-        await ctx.navigate("settings");
+        form.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); // confirmed by the API, before the page re-renders
+        await ctx.navigate("settings", { section: "profile" });
         toast("บันทึกข้อมูลกิจการแล้ว");
       } catch (e2) { if (!(SERVER_FIELD[e2.code] && fe.apply([[SERVER_FIELD[e2.code], e2.message]]))) err.textContent = e2.message; }
     });
   });
-  return card("ข้อมูลกิจการ", el("div", { class: "stack" }, form,
-    el("section", { class: "stack" }, el("h3", {}, "ตำแหน่งที่ตั้งกิจการ"), locationButton())));
+  return panel("ข้อมูลกิจการ", "ชื่อ ช่องทางติดต่อ และที่อยู่ของกิจการ ใช้ทั้งในระบบ บนเอกสาร และบนหน้าร้านเฉพาะส่วนที่เลือกแสดง", form);
+}
+
+// ---------- 2. ข้อมูลเอกสาร (WP07–WP09) ----------
+// The issuer identity printed on quotations, invoices, receipts, tax invoices and credit notes. It is the SAME record as the business
+// details (finance_settings via /api/business-profile): name for documents, office/branch and tax id are edited here; the address, phone
+// and e-mail come from "ข้อมูลกิจการ" and are shown read-only with a way back. VAT and the tax-document approval stay in the finance
+// document settings (unchanged gate). The signatory and the signature/seal images are the owner's to manage.
+const fmtBranch = (code) => (code && code !== "00000" ? `สาขาที่ ${code}` : "สำนักงานใหญ่");
+async function documentsSection(ctx) {
+  const p = await api("/business-profile");
+  const owner = ctx.session.role === "owner";
+  const err = errorBox();
+  const isBranch = p.branch_code !== "00000";
+  const office = el("fieldset", { class: "field radio-row" }, el("legend", {}, labelWithHelp("สำนักงาน", "ส่วนใหญ่เลือก สำนักงานใหญ่ ถ้าจดทะเบียนเป็นสาขาให้ใส่เลขที่สาขา 5 หลัก ใช้แสดงบนเอกสาร")),
+    el("label", { class: "check" }, el("input", { type: "radio", name: "office", value: "hq", ...(isBranch ? {} : { checked: true }) }), "สำนักงานใหญ่"),
+    el("label", { class: "check" }, el("input", { type: "radio", name: "office", value: "branch", ...(isBranch ? { checked: true } : {}) }), "สาขา"),
+    field("เลขที่สาขา", "branch_code", { value: isBranch ? p.branch_code : "", required: false, inputmode: "numeric", maxlength: 5, placeholder: "00001" }));
+  const syncOffice = () => { const b = office.querySelector("[name=branch_code]").closest(".field"); b.hidden = office.querySelector("[name=office]:checked")?.value !== "branch"; };
+  office.addEventListener("change", syncOffice); syncOffice();
+  const save = el("button", { type: "submit", class: "btn primary" }, "บันทึกข้อมูลผู้ออกเอกสาร");
+  const fromProfile = el("div", { class: "doc-inherit" },
+    el("dl", {}, el("dt", {}, "ที่อยู่บนเอกสาร"), el("dd", {}, p.printed_address || el("span", { class: "warn-text" }, "ยังไม่ได้กรอก")),
+      el("dt", {}, "โทร / อีเมล"), el("dd", {}, [p.phone, p.email].filter(Boolean).join(" · ") || el("span", { class: "muted" }, "ยังไม่ได้กรอก"))),
+    button("แก้ไขที่อยู่และช่องทางติดต่อ", () => ctx.navigate("settings", { section: "profile" }), "small"));
+  const form = el("form", { class: "form set-form", novalidate: true, "data-dirty-scope": "" },
+    fieldH("ชื่อผู้ออกเอกสาร", "legal_name", { value: p.legal_name, required: false, maxlength: 200, placeholder: p.name }, "ชื่อบุคคลหรือนิติบุคคลที่พิมพ์บนเอกสาร ถ้าเว้นว่าง ระบบใช้ชื่อกิจการ"),
+    el("div", { class: "form-grid" }, office,
+      fieldH("เลขประจำตัวผู้เสียภาษี (ถ้ามี)", "tax_id", { value: p.tax_id, required: false, inputmode: "numeric", maxlength: 17, placeholder: "13 หลัก" }, "พิมพ์บนเอกสารเมื่อกรอก การกรอกเลขนี้ไม่ได้เปิดการจดทะเบียน VAT หรือการออกใบกำกับภาษี")),
+    fromProfile, err, el("div", { class: "form-actions" }, save));
+  const fe = fieldErrors(form);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault(); err.textContent = ""; fe.clear();
+    const v = Object.fromEntries(new FormData(form));
+    const branch = v.office === "branch" ? String(v.branch_code || "").trim() : "00000";
+    const tax = String(v.tax_id || "").replace(/[\s-]/g, "");
+    const problems = [];
+    if (v.office === "branch" && (!/^[0-9]{5}$/.test(branch) || branch === "00000")) problems.push(["branch_code", "เลขที่สาขาต้องเป็นตัวเลข 5 หลัก เช่น 00001"]);
+    if (tax && !/^[0-9]{13}$/.test(tax)) problems.push(["tax_id", "เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก"]);
+    if (problems.length) { fe.apply(problems); return; }
+    busy(save, async () => {
+      try {
+        await api("/business-profile", { method: "PUT", body: { version: p.version, legal_name: v.legal_name, branch_code: branch, tax_id: v.tax_id } });
+        form.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true }));
+        await ctx.navigate("settings", { section: "documents" });
+        toast("บันทึกข้อมูลผู้ออกเอกสารแล้ว");
+      } catch (e2) { if (!(SERVER_FIELD[e2.code] && fe.apply([[SERVER_FIELD[e2.code], e2.message]]))) err.textContent = e2.code === "TAX_PROFILE_INCOMPLETE" ? "กิจการจดทะเบียน VAT อยู่ ต้องมีชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีครบ" : e2.message; }
+    });
+  });
+  const tax = p.tax;
+  const taxCard = panel("ข้อมูลภาษี", "การจดทะเบียน VAT อัตรา VAT และการคิดราคารวม VAT ตั้งค่าที่ การเงินและเอกสาร การออกใบกำกับภาษีต้องได้รับอนุมัติจากผู้ดูแลระบบก่อนเสมอ",
+    el("div", { class: "stack" }, el("dl", { class: "status-list", "data-tax-status": "" },
+      el("dt", {}, "ภาษีมูลค่าเพิ่ม"), el("dd", {}, tax.vat_registered ? `จดทะเบียน VAT · ${tax.vat_rate_bp / 100}% · ${tax.prices_include_vat ? "ราคารวม VAT" : "ราคาไม่รวม VAT"}` : "ไม่ได้จดทะเบียน VAT"),
+      el("dt", {}, "ข้อมูลสำหรับใบกำกับภาษี"), el("dd", { class: tax.tax_ready ? "ok-text" : "" }, tax.tax_ready ? "ครบ (ชื่อ ที่อยู่ เลขผู้เสียภาษี)" : "ยังไม่ครบ"),
+      el("dt", {}, "การออกใบกำกับภาษี"), el("dd", {}, tax.tax_documents_approved ? "ได้รับอนุมัติแล้ว" : "ยังไม่ได้รับอนุมัติ")),
+      button("ตั้งค่าภาษีและเอกสาร", () => ctx.navigate("finance", { section: "settings" }), "small")));
+  return el("div", { class: "stack" },
+    panel("ผู้ออกเอกสาร", "ใช้กับใบเสนอราคา ใบแจ้งหนี้ ใบเสร็จ ใบกำกับภาษี และใบลดหนี้ที่ออกใหม่ เอกสารที่ออกไปแล้วไม่เปลี่ยนตาม", form, { "data-doc-issuer": "" }),
+    await signatoryPanel(ctx, p, owner), taxCard, previewPanel(p));
+}
+// The signatory box and the private images. Owner only (the API refuses anyone else); others see the status.
+async function signatoryPanel(ctx, p, owner) {
+  const s = p.signatory;
+  if (!owner) return panel("ผู้มีอำนาจลงนาม", "เฉพาะเจ้าของกิจการตั้งค่าผู้ลงนามและลายเซ็นได้",
+    el("dl", { class: "status-list", "data-signatory": "readonly" }, el("dt", {}, "ผู้ลงนาม"), el("dd", {}, s.name ? `${s.name}${s.title ? ` · ${s.title}` : ""}` : "ยังไม่ได้ระบุ"),
+      el("dt", {}, "ลายเซ็นบนเอกสาร"), el("dd", {}, s.sign_documents ? "พิมพ์บนเอกสารที่ออกใหม่" : "ไม่พิมพ์ (มีช่องลงนาม)")), { "data-signatory-card": "" });
+  const err = errorBox();
+  const image = (kind, has, label) => {
+    const box = el("div", { class: "sig-box", "data-image": kind }, el("span", { class: "muted" }, has ? "กำลังโหลด…" : `ยังไม่มี${label}`));
+    if (has) fetch(`/api/business-profile/images/${kind}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) box.replaceChildren(el("img", { src: URL.createObjectURL(b), alt: `${label}ที่บันทึกไว้` })); }).catch(() => {});
+    const input = el("input", { type: "file", accept: "image/png,image/jpeg", class: "sr-only", "data-no-dirty": "", "aria-label": `เลือกไฟล์${label}` });
+    input.addEventListener("change", () => {
+      const file = input.files?.[0]; if (!file) return;
+      err.textContent = "";
+      if (!["image/png", "image/jpeg"].includes(file.type)) { err.textContent = "รองรับเฉพาะไฟล์ PNG หรือ JPEG"; return; }
+      if (file.size > 512 * 1024) { err.textContent = "ไฟล์ต้องไม่เกิน 512 KB"; return; }
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try { await post(`/business-profile/images/${kind}`, { content_type: file.type, data_base64: String(reader.result).split(",")[1] }); toast(`บันทึก${label}แล้ว`); ctx.navigate("settings", { section: "documents" }); }
+        catch (e) { err.textContent = { IMAGE_DIMENSIONS_INVALID: "ขนาดภาพต้องอยู่ระหว่าง 16–2000 พิกเซล", IMAGE_SIZE_INVALID: "ไฟล์ต้องไม่เกิน 512 KB", UNSUPPORTED_IMAGE_TYPE: "รองรับเฉพาะไฟล์ PNG หรือ JPEG", IMAGE_TYPE_MISMATCH: "ไฟล์ไม่ตรงกับชนิดที่ระบุ" }[e.code] || e.message; }
+      };
+      reader.readAsDataURL(file);
+    });
+    const remove = has ? button("นำออก", () => {
+      const dialog = modal(`นำ${label}ออก`, el("div", { class: "stack" }, el("p", {}, `เอกสารที่ออกใหม่จะไม่มี${label}นี้ เอกสารที่ออกไปแล้วยังแสดงตามเดิม`),
+        el("div", { class: "row" }, button("ยกเลิก", () => dialog.close()), button(`นำ${label}ออก`, async () => {
+          try { await api(`/business-profile/images/${kind}`, { method: "DELETE", body: {} }); dialog.close(); toast(`นำ${label}ออกแล้ว`); ctx.navigate("settings", { section: "documents" }); } catch (e) { err.textContent = e.message; dialog.close(); }
+        }, "danger"))));
+    }, "ghost small") : null;
+    return el("div", { class: "sig-item" }, el("span", { class: "field-label" }, label), box,
+      el("div", { class: "row" }, el("label", { class: "btn small file-btn" }, has ? `เปลี่ยน${label}` : `อัปโหลด${label}`, input), remove));
+  };
+  const name = field("ชื่อ–นามสกุลผู้ลงนาม", "signatory_name", { value: s.name, required: false, maxlength: 200 });
+  const title = field("ตำแหน่ง", "signatory_title", { value: s.title, required: false, maxlength: 120, placeholder: "เช่น เจ้าของกิจการ" });
+  const sign = el("label", { class: "check sign-toggle" }, el("input", { type: "checkbox", name: "sign_documents", checked: s.sign_documents, disabled: !s.has_signature }),
+    el("span", {}, "พิมพ์ลายเซ็นบนเอกสารที่ออกใหม่"),
+    help("การอัปโหลดลายเซ็นไม่ได้หมายถึงการอนุมัติเอกสาร ระบบจะพิมพ์ลายเซ็นเฉพาะเมื่อเปิดตัวเลือกนี้ และเฉพาะเอกสารที่ออกหลังจากนี้ เปลี่ยนลายเซ็นใหม่แล้วต้องเปิดตัวเลือกนี้อีกครั้ง ภาพลายเซ็นไม่ใช่ลายมือชื่ออิเล็กทรอนิกส์ที่รับรองโดยผู้ให้บริการออกใบรับรอง", "คำอธิบาย: การพิมพ์ลายเซ็น"));
+  const save = el("button", { type: "submit", class: "btn primary" }, "บันทึกผู้ลงนาม");
+  const form = el("form", { class: "form set-form", novalidate: true, "data-dirty-scope": "" },
+    el("div", { class: "form-grid" }, name, title),
+    el("div", { class: "sig-grid" }, image("signature", s.has_signature, "ลายเซ็น"), image("seal", s.has_seal, "ตราประทับ")),
+    sign, s.has_signature ? null : el("p", { class: "hint" }, "อัปโหลดลายเซ็นก่อนจึงเลือกพิมพ์บนเอกสารได้ ถ้าไม่มี เอกสารจะมีช่องว่างสำหรับลงนาม"),
+    err, el("div", { class: "form-actions" }, save));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault(); err.textContent = "";
+    busy(save, async () => {
+      try {
+        await api("/business-profile/signatory", { method: "PUT", body: { name: form.elements.signatory_name.value, title: form.elements.signatory_title.value, sign_documents: form.elements.sign_documents.checked } });
+        form.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true }));
+        await ctx.navigate("settings", { section: "documents" });
+        toast("บันทึกผู้ลงนามแล้ว");
+      } catch (e2) { err.textContent = { SIGNATORY_NAME_REQUIRED: "กรอกชื่อผู้ลงนามก่อนเลือกพิมพ์ลายเซ็น", SIGNATURE_REQUIRED: "อัปโหลดลายเซ็นก่อนเลือกพิมพ์ลายเซ็น" }[e2.code] || e2.message; }
+    });
+  });
+  return panel("ผู้มีอำนาจลงนาม", "ชื่อและตำแหน่งพิมพ์ใต้ช่องลงนามของเอกสาร ภาพลายเซ็นและตราประทับเก็บเป็นข้อมูลส่วนตัวของกิจการ ไม่แสดงบนหน้าร้าน", form, { "data-signatory-card": "" });
+}
+// Sample of the header and signatory box from SAVED values only (an unsaved edit above is not shown until saved).
+function previewPanel(p) {
+  const s = p.signatory;
+  const head = el("div", { class: "doc-sample", "data-doc-preview": "" },
+    el("span", { class: "doc-sample-tag" }, "ตัวอย่าง"),
+    el("div", { class: "doc-sample-head" },
+      p.has_logo ? el("img", { src: "/api/branding/logo", alt: "", class: "doc-sample-logo" }) : null,
+      el("div", {}, el("strong", { class: "doc-sample-name" }, p.legal_name || p.name),
+        p.tax_id ? el("p", {}, `เลขประจำตัวผู้เสียภาษี ${p.tax_id} · ${fmtBranch(p.branch_code)}`) : el("p", {}, fmtBranch(p.branch_code)),
+        p.printed_address ? el("p", {}, p.printed_address) : null,
+        [p.phone && `โทร ${p.phone}`, p.email].filter(Boolean).length ? el("p", {}, [p.phone && `โทร ${p.phone}`, p.email].filter(Boolean).join(" · ")) : null),
+      el("div", { class: "doc-sample-kind" }, el("strong", {}, "ใบแจ้งหนี้"), el("span", {}, "เลขที่ (ตัวอย่าง)"))),
+    el("div", { class: "doc-sample-sign" }, el("span", { class: "doc-sample-line" }, s.sign_documents && s.has_signature ? "ลายเซ็นจะพิมพ์ที่นี่บนเอกสารที่ออกจริง" : ""),
+      el("span", {}, s.name ? `(${s.name})` : "(                              )"), el("small", {}, s.title || "ผู้มีอำนาจลงนาม")));
+  return panel("ตัวอย่างหัวเอกสาร", "ตัวอย่างจากข้อมูลที่บันทึกแล้ว ไม่ได้ออกเอกสารจริง ไม่ใช้เลขที่เอกสาร และไม่มีผลทางบัญชี",
+    el("div", { class: "stack" }, head, el("a", { class: "btn small", href: "/api/document-preview?kind=INVOICE", target: "_blank", rel: "noopener" }, "ดูตัวอย่าง PDF")));
 }
 
 // ---------- 2. พื้นที่ให้บริการ ----------
@@ -242,6 +344,7 @@ async function areasSection(ctx) {
   const addBtn = button("เพิ่มพื้นที่", () => { const v = manual.value(); manualErr.clear(); if (!v.province_code) return void manualErr.apply([["province_code", "กรุณาเลือกจังหวัด"]]); if (!v.district_code) return void manualErr.apply([["district_code", "กรุณาเลือกเขต / อำเภอ"]]); add(v.district_code, addBtn); }, "primary");
   // switching, removing and restoring an area save at once: no draft there
   const list = el("div", { class: "stack", "data-no-dirty": "" });
+  const countBox = el("span", { class: "area-count", "data-area-count": "" });
   const market = el("div");
   function draw() {
     const area = rows.filter((r) => r.area_code), coords = rows.filter((r) => r.coordinate_zone);
@@ -269,10 +372,14 @@ async function areasSection(ctx) {
     };
     const grouped = (items) => { const m = new Map(); for (const r of items) (m.get(r.province) || m.set(r.province, []).get(r.province)).push(r); return [...m]; };
     const on = area.filter((r) => r.active), off = area.filter((r) => !r.active);
-    list.replaceChildren(...[on.length ? el("section", { class: "stack area-active", "aria-label": "พื้นที่ที่เปิดรับงาน" }, el("div", {}, el("strong", {}, `พื้นที่ที่เปิดรับงาน (${on.length})`), el("p", { class: "hint" }, "เปิด/ปิด นำออก และเปิดใช้อีกครั้ง บันทึกทันทีเมื่อกด")),
-        ...grouped(on).map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov), ...items.map(row))))
+    // FINDFIX-SYS02-FOUNDER-PX-V2 WP06: the open areas, one foldable group per province (all open while the list is short); removed areas
+    // fold away with their count and stay restorable. Switching, removing and restoring save at once (said once, next to the list).
+    countBox.textContent = `เปิดรับงาน ${on.length} พื้นที่`;
+    const many = on.length > 12;
+    list.replaceChildren(...[on.length ? el("section", { class: "stack area-active", "aria-label": "พื้นที่ที่เปิดรับงาน" }, el("div", { class: "row spread" }, el("strong", {}, `พื้นที่ที่เปิดรับงาน (${on.length})`), el("span", { class: "hint" }, "เปิด/ปิด และนำออก บันทึกทันที")),
+        ...grouped(on).map(([prov, items]) => el("details", { class: "area-group", open: !many || items.some((r) => r.province_code === plan?.base?.province_code) || undefined }, el("summary", {}, el("strong", {}, prov), el("span", { class: "hint" }, ` · ${items.length}`)), ...items.map(row))))
       : empty("ยังไม่ได้เลือกพื้นที่ให้บริการ", "เพิ่มจากกลุ่มพื้นที่แนะนำ หรือเลือกจังหวัดและเขต/อำเภอด้านบน"),
-      off.length ? el("section", { class: "stack area-removed", "aria-label": "พื้นที่ที่นำออกแล้ว" }, el("strong", {}, `พื้นที่ที่นำออกแล้ว (${off.length})`),
+      off.length ? el("details", { class: "stack area-removed", "aria-label": "พื้นที่ที่นำออกแล้ว" }, el("summary", {}, el("strong", {}, `พื้นที่ที่นำออกแล้ว (${off.length})`)),
         el("p", { class: "hint", "data-removed-effect": "" }, "ไม่แสดงบนหน้าร้าน และไม่ใช้จับคู่ช่างตามพื้นที่ (งานด่วนเมื่อเปิด “จำกัดงานด่วนตามพื้นที่ให้บริการ” และสาขาที่กำหนดพื้นที่ดูแล) ระบบไม่ได้ปฏิเสธงานนัดหมายจากที่อยู่ในพื้นที่นี้ และงานที่ยืนยันแล้วไม่ถูกยกเลิก เปิดใช้อีกครั้งได้ทุกเมื่อ"),
         ...grouped(off).map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov), ...items.map(row)))) : null,
       coords.length ? el("details", { class: "advanced" }, el("summary", {}, `พื้นที่แบบพิกัดที่ตั้งไว้เดิม (${coords.length})`),
@@ -343,27 +450,23 @@ async function areasSection(ctx) {
     async load() { rows = await api("/service-areas"); draw(); return rows; },
     save: async (selection) => { const ok = await saveAll(selection, "merge"); if (ok) bulk.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); return ok; },
   });
-  // Layout (Founder review): adding an area comes first — province, district, add, and an on-device location helper — then the areas the
-  // shop serves, removed areas, and the helpers for adding many at once. What areas control is one click away.
+  // FINDFIX-SYS02-FOUNDER-PX-V2 WP06 layout: summary (base and count) and the add row first — province, district, add, and the on-device
+  // location helper — then the open areas, the removed ones (folded), and the helpers for adding many at once. What areas control: "?".
   const pickNear = (d) => { manual.set({ province_code: d.province_code, district_code: d.code }); addBtn.focus(); };
-  root.append(card("พื้นที่ให้บริการ", el("div", { class: "stack" },
-    el("section", { class: "area-manual area-add", "aria-label": "เพิ่มพื้นที่ให้บริการ", "data-dirty-scope": "" },
-      el("div", { class: "area-add-head" }, el("strong", {}, "เพิ่มพื้นที่ให้บริการ"), baseBox),
-      el("div", { class: "area-add-row" }, manual.node, addBtn),
-      el("p", { class: "hint area-add-note" }, "เลือกจังหวัดและเขต แล้วกด “เพิ่มพื้นที่” จึงบันทึก ถ้าออกจากหน้าก่อนกด ระบบจะถามก่อน"),
-      areaLocator(pickNear, () => manual.value().province_code || plan?.base?.province_code || null)),
-    err, list,
-    el("h3", { class: "area-suggest-title" }, "ตัวช่วยเพิ่มหลายพื้นที่"),
-    planBox, suggestBox, bulk,
-    el("details", { class: "area-effects" }, el("summary", {}, "พื้นที่ให้บริการมีผลกับอะไร"),
-      el("ul", { "data-area-effects": "" },
-        el("li", {}, "หน้าร้าน: แสดงรายชื่อพื้นที่ที่เปิดอยู่"),
-        el("li", {}, "งานนัดหมายล่วงหน้า: ระบบไม่ปฏิเสธการจองตามพื้นที่ ลูกค้าและร้านยังจองได้ ร้านตรวจที่อยู่เอง"),
-        el("li", {}, "งานด่วน: เมื่อเปิด “จำกัดงานด่วนตามพื้นที่ให้บริการ” เสนองานให้เฉพาะช่างที่ดูแลพื้นที่ของสถานที่ลูกค้า สถานที่นอกพื้นที่ที่เปิดอยู่จะไม่มีช่างได้รับข้อเสนอ"),
-        el("li", {}, "สาขาที่กำหนดพื้นที่ดูแล: ช่างของสาขาได้รับงานที่สถานที่อยู่ในพื้นที่ของสาขา"),
-        el("li", {}, "ช่าง: ใช้กำหนดพื้นที่ที่ช่างดูแลสำหรับงานด่วน · Marketplace: ใช้ตั้งจังหวัดได้เมื่อกดยืนยันเอง"),
-        el("li", {}, "นำพื้นที่ออก: ไม่ลบข้อมูล งานที่ยืนยันแล้วยังทำต่อได้"))),
-    market)));
+  const effects = help("หน้าร้าน: แสดงรายชื่อพื้นที่ที่เปิดอยู่ · งานนัดหมายล่วงหน้า: ระบบไม่ปฏิเสธการจองตามพื้นที่ ลูกค้าและร้านยังจองได้ ร้านตรวจที่อยู่เอง · งานด่วน: เมื่อเปิด “จำกัดงานด่วนตามพื้นที่ให้บริการ” เสนองานให้เฉพาะช่างที่ดูแลพื้นที่ของสถานที่ลูกค้า สถานที่นอกพื้นที่ที่เปิดอยู่จะไม่มีช่างได้รับข้อเสนอ · สาขาที่กำหนดพื้นที่ดูแล: ช่างของสาขาได้รับงานที่สถานที่อยู่ในพื้นที่ของสาขา · ช่าง: ใช้กำหนดพื้นที่ที่ช่างดูแลสำหรับงานด่วน · Marketplace: ใช้ตั้งจังหวัดได้เมื่อกดยืนยันเอง · นำพื้นที่ออก: ไม่ลบข้อมูล งานที่ยืนยันแล้วยังทำต่อได้", "พื้นที่ให้บริการมีผลกับอะไร");
+  effects.classList.add("area-effects");
+  effects.querySelector(".help-pop")?.setAttribute("data-area-effects", "");
+  root.append(el("section", { class: "card set-card area-card" },
+    el("div", { class: "set-card-head" }, el("h2", {}, "พื้นที่ให้บริการ"), effects, countBox),
+    el("div", { class: "stack" },
+      el("section", { class: "area-manual area-add", "aria-label": "เพิ่มพื้นที่ให้บริการ", "data-dirty-scope": "" },
+        el("div", { class: "area-add-head" }, el("strong", {}, "เพิ่มพื้นที่"), baseBox),
+        el("div", { class: "area-add-row" }, manual.node, addBtn),
+        areaLocator(pickNear, () => manual.value().province_code || plan?.base?.province_code || null)),
+      err, list,
+      el("h3", { class: "area-suggest-title" }, "เพิ่มหลายพื้นที่"),
+      planBox, suggestBox, bulk,
+      market)));
   draw();
   return root;
 }
@@ -492,7 +595,7 @@ export function queueForm(ctx, s, opts = {}) {
         select("", "step_min", [15, 30, 60].map((v) => ({ value: v, label: `ทุก ${v} นาที` })), s.step_min).querySelector("select")),
       el("label", { class: "field" }, labelWithHelp("เวลาเดินทางหลังงาน (นาที)", "เวลาที่ระบบเผื่อไว้หลังจบงาน ก่อนให้ช่างคนเดิมรับงานถัดไป เช่น เก็บของและเดินทาง ใช้กับงานที่จองใหม่ งานที่จองไว้แล้วใช้ค่าเดิม"),
         el("input", { name: "buffer_min", type: "number", min: 0, max: 240, value: s.buffer_min, inputmode: "numeric" }))),
-    err1, save1);
+    err1, el("div", { class: "form-actions" }, save1));
   const presets = select("รูปแบบการจัดคิวแนะนำ", "queue-preset", [
     { value: "", label: "กำหนดเอง" }, { value: "15", label: "งานระยะสั้น (15 + 15 นาที)" },
     { value: "30", label: "งานตามนัดหมาย (30 + 30 นาที)" }, { value: "60", label: "งานติดตั้งและโครงการ (60 + 60 นาที)" },
@@ -501,9 +604,9 @@ export function queueForm(ctx, s, opts = {}) {
     const value = event.target.value;
     if (value) queue.elements.step_min.value = queue.elements.buffer_min.value = value;
   });
-  queue.prepend(...[presets, el("p", { class: "hint" }, "เลือกค่าแนะนำแล้วปรับตัวเลขได้ ระบบจะใช้ค่าที่แสดงเมื่อกดบันทึก"),
-    button("กำหนดระยะเวลาต่อบริการ", () => ctx.navigate("catalog"), "small"),
-    opts.fromHours ? null : button("กำหนดวันทำงานและเวลาของช่าง", () => ctx.navigate("hours"), "small")].filter(Boolean));
+  queue.prepend(...[presets,
+    el("div", { class: "row" }, button("กำหนดระยะเวลาต่อบริการ", () => ctx.navigate("catalog"), "ghost small"),
+      opts.fromHours ? null : button("กำหนดวันทำงานและเวลาของช่าง", () => ctx.navigate("hours"), "ghost small"))].filter(Boolean));
   for (const name of ["step_min", "buffer_min"]) queue.elements[name].addEventListener("input", () => { presets.querySelector("select").value = ""; });
   const fe1 = fieldErrors(queue);
   queue.addEventListener("submit", (e) => {
@@ -522,10 +625,10 @@ async function bookingSection(ctx) {
   const err2 = errorBox();
   const save2 = el("button", { type: "submit", class: "btn primary" }, "บันทึกการเปิดรับจอง");
   const controls = el("form", { class: "form switches", novalidate: true },
+    // what each switch affects stays with it, behind its "?" (one line per switch on screen)
     ...SWITCHES.map(([key, label, tip]) => el("div", { class: "switch-row", "data-setting": key },
-      el("label", { class: "check" }, el("input", { type: "checkbox", name: key, checked: s[key] }), el("span", {}, label), help(tip, `คำอธิบาย: ${label}`)),
-      el("p", { class: "hint" }, `มีผลกับ: ${CHANNEL[key].join(" · ")}`))),
-    el("p", { class: "hint" }, "มีผลทันทีกับคำขอใหม่ งานที่ยืนยันแล้วยังอยู่และให้บริการต่อได้ตามเดิม"), err2, save2);
+      el("label", { class: "check" }, el("input", { type: "checkbox", name: key, checked: s[key] }), el("span", {}, label), help(`${tip} · มีผลกับ: ${CHANNEL[key].join(" · ")}`, `คำอธิบาย: ${label}`)))),
+    el("p", { class: "hint" }, "มีผลกับคำขอใหม่ทันที งานที่ยืนยันแล้วยังให้บริการต่อได้ตามเดิม"), err2, el("div", { class: "form-actions" }, save2));
   controls.addEventListener("submit", (e) => {
     e.preventDefault(); err2.textContent = "";
     busy(save2, async () => {
@@ -535,11 +638,10 @@ async function bookingSection(ctx) {
   });
   return el("div", { class: "stack" },
     // SYS02-PX-CLOSURE FIX 04: one place edits hours and the queue ("เวลาทำงานและการรับจอง"); this tab only summarises them.
-    card("เวลาทำงานและการจัดคิว", el("div", { class: "stack", "data-queue-summary": "" },
-      el("p", {}, `ลูกค้าเลือกเวลาเริ่มงานได้ทุก ${s.step_min} นาที · เผื่อเวลาเดินทางหลังงาน ${s.buffer_min} นาที`),
-      el("p", { class: "hint" }, "เวลาทำการของร้าน เวลาของช่าง วันหยุดพิเศษ และงานนอกเวลา แก้ไขได้ในหน้าเดียว"),
-      button("แก้ไขที่ เวลาทำงานและการรับจอง", () => ctx.navigate("hours"), "primary"))),
-    card("เปิด / ปิดการรับจอง", controls));
+    panel("เปิด / ปิดการรับจอง", null, controls, { "data-booking-switches": "" }),
+    panel("เวลาทำงานและการจัดคิว", "เวลาทำการของร้าน เวลาของช่าง วันหยุดพิเศษ และงานนอกเวลา แก้ไขได้ที่หน้าเวลาทำงานและการรับจอง", el("div", { class: "row spread", "data-queue-summary": "" },
+      el("p", {}, `เริ่มงานได้ทุก ${s.step_min} นาที · เผื่อเดินทาง ${s.buffer_min} นาที`),
+      button("แก้ไขเวลาทำงาน", () => ctx.navigate("hours"), "ghost small"))));
 }
 
 // ---------- 4. สาขา ----------
@@ -613,4 +715,4 @@ async function dataSection(ctx) {
     el("p", { class: "hint" }, "ดาวน์โหลดได้เฉพาะเจ้าของกิจการและผู้ดูแล ทุกครั้งที่ดาวน์โหลดจะถูกบันทึกในประวัติการเปลี่ยนแปลง"),
     err, btn));
 }
-const BUILD = { profile: profileSection, areas: areasSection, booking: bookingSection, branches: branchesSection, history: historySection, data: dataSection };
+const BUILD = { profile: profileSection, documents: documentsSection, areas: areasSection, booking: bookingSection, branches: branchesSection, history: historySection, data: dataSection };

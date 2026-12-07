@@ -27,8 +27,8 @@ const zoneCode = (district) => `D${district}`;
 
 async function profileOf(db, ctx) {
   const t = (await db.query("SELECT name,slug,timezone,version FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0];
-  const f = (await db.query("SELECT legal_name,tax_id,branch_code,address,phone,email,address_line,province_code,district_code,subdistrict_code,postcode,vat_registered FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0]
-    || { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", email: "", address_line: "", province_code: null, district_code: null, subdistrict_code: null, postcode: null, vat_registered: false };
+  const f = (await db.query("SELECT legal_name,tax_id,branch_code,address,phone,email,address_line,province_code,district_code,subdistrict_code,postcode,vat_registered,vat_rate_bp,prices_include_vat,tax_documents_approved,signatory_name,signatory_title,signature_asset_id,seal_asset_id,sign_documents,version FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0]
+    || { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", email: "", address_line: "", province_code: null, district_code: null, subdistrict_code: null, postcode: null, vat_registered: false, vat_rate_bp: 700, prices_include_vat: true, tax_documents_approved: false, signatory_name: "", signatory_title: "", signature_asset_id: null, seal_asset_id: null, sign_documents: false, version: 0 };
   const b = (await db.query("SELECT contact_phone,contact_email,address,logo_asset_id IS NOT NULL AS has_logo FROM tenant_branding WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || {};
   const e = await sub.entitlements(db, ctx);
   const structured = Boolean(f.province_code || f.address_line);
@@ -44,6 +44,11 @@ async function profileOf(db, ctx) {
     // (e.g. a hotline set on the branding page) is kept until the owner explicitly replaces it.
     public_values: { phone: b.contact_phone || "", email: b.contact_email || "", address: b.address || "" },
     public_differs: { phone: Boolean(b.contact_phone) && b.contact_phone !== f.phone, email: Boolean(b.contact_email) && b.contact_email !== f.email, address: Boolean(b.address) && b.address !== f.address },
+    // WP07/WP08: who signs documents and whether a signature/seal is on file (the images themselves: owner only, see the image routes),
+    // and the tax status read from the same record (changing VAT stays in the finance document settings and its approval gate).
+    signatory: { name: f.signatory_name, title: f.signatory_title, has_signature: Boolean(f.signature_asset_id), has_seal: Boolean(f.seal_asset_id), sign_documents: f.sign_documents, can_manage: ctx.role === "owner" },
+    tax: { vat_registered: f.vat_registered, vat_rate_bp: f.vat_rate_bp, prices_include_vat: f.prices_include_vat !== false, tax_ready: taxReady({ vat_registered: true, tax_id: f.tax_id, legal_name: f.legal_name, address: f.address }), tax_documents_approved: f.tax_documents_approved === true },
+    finance_version: f.version,
   };
 }
 
@@ -51,8 +56,17 @@ function installBusinessSettings(route) {
   route("get", "/api/business-profile", admins, async (db, req, ctx) => profileOf(db, ctx));
 
   route("put", "/api/business-profile", admins, async (db, req, ctx) => {
-    const b = req.body || {};
+    // FINDFIX-SYS02-FOUNDER-PX-V2: field-owned partial update. The settings page saves the business details and the document details
+    // separately; a field (or the whole address, or a public flag) missing from the body keeps its saved value. Older clients that send
+    // every field behave as before. The tenant version still refuses a save made from a stale screen.
+    const raw = req.body || {};
     const before = await profileOf(db, ctx);
+    const has = (k) => Object.prototype.hasOwnProperty.call(raw, k);
+    const addressKeys = ["address_line", "province_code", "district_code", "subdistrict_code", "postcode"];
+    const b = { ...raw };
+    for (const k of ["name", "timezone", "legal_name", "phone", "email", "tax_id", "branch_code"]) if (!has(k)) b[k] = before[k];
+    if (!addressKeys.some(has)) for (const k of addressKeys) b[k] = before[k];
+    b.public = { ...before.public, ...(raw.public || {}) };
     const name = text(b.name, 200), timezone = text(b.timezone, 80);
     try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { fail(400, "INVALID_TIMEZONE"); }
     const next = {
@@ -108,6 +122,66 @@ function installBusinessSettings(route) {
     if (before.tax_id !== after.tax_id) changes.tax_id = "changed";
     await audit(db, ctx, "business.profile_saved", ctx.tenant_id, { changes });
     return after;
+  });
+
+  // --- WP08 authorized signatory, signature and seal (owner only) ---
+  // Images live in the existing private tenant asset store (tenant_assets, row security per tenant). They are never served by a public
+  // or storefront endpoint and never by the logo route. Each upload is a new immutable version; the previous one is revoked, not deleted,
+  // so documents issued with it keep rendering it, and a revoked version can never be printed on a new document (only the current
+  // pointer in finance_settings is used at issue). Uploading or replacing a signature does NOT allow printing it: the owner turns
+  // "sign_documents" on explicitly, and a replacement turns it off again until confirmed.
+  const owner = ["owner"];
+  const IMAGE = { signature: ["SIGNATURE", "signature_asset_id"], seal: ["SEAL", "seal_asset_id"] };
+  const imageKind = (k) => IMAGE[k] || fail(404, "NOT_FOUND");
+  const signatoryOf = async (db, ctx) => (await db.query("SELECT signatory_name,signatory_title,signature_asset_id,seal_asset_id,sign_documents,version FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0];
+  const ensureRow = (db, ctx) => db.query("INSERT INTO finance_settings(tenant_id,updated_by) VALUES($1,$2) ON CONFLICT(tenant_id) DO NOTHING", [ctx.tenant_id, ctx.user_id]);
+  route("put", "/api/business-profile/signatory", owner, async (db, req, ctx) => {
+    const b = req.body || {};
+    await ensureRow(db, ctx);
+    const cur = await signatoryOf(db, ctx);
+    if (b.version !== undefined && b.version !== cur.version) fail(409, "VERSION_CONFLICT");
+    if (b.sign_documents !== undefined && typeof b.sign_documents !== "boolean") fail(400, "INVALID_SIGNATORY");
+    const next = { name: b.name === undefined ? cur.signatory_name : opt(b.name, 200), title: b.title === undefined ? cur.signatory_title : opt(b.title, 120), sign: b.sign_documents === undefined ? cur.sign_documents : b.sign_documents };
+    if (next.sign && !cur.signature_asset_id) fail(409, "SIGNATURE_REQUIRED");
+    if (next.sign && !next.name) fail(409, "SIGNATORY_NAME_REQUIRED");
+    const r = await db.query("UPDATE finance_settings SET signatory_name=$2,signatory_title=$3,sign_documents=$4,updated_by=$5,updated_at=now(),version=version+1 WHERE tenant_id=$1 RETURNING version", [ctx.tenant_id, next.name, next.title, next.sign, ctx.user_id]);
+    const changes = {};
+    if (next.name !== cur.signatory_name) changes.signatory_name = [cur.signatory_name, next.name];
+    if (next.title !== cur.signatory_title) changes.signatory_title = [cur.signatory_title, next.title];
+    if (next.sign !== cur.sign_documents) changes.sign_documents = [cur.sign_documents, next.sign];
+    await audit(db, ctx, "business.signatory_saved", ctx.tenant_id, { changes, signature_asset_id: cur.signature_asset_id });
+    return { ...(await profileOf(db, ctx)).signatory, finance_version: r.rows[0].version };
+  });
+  route("post", "/api/business-profile/images/:kind", owner, async (db, req, ctx) => {
+    const [kind, column] = imageKind(req.params.kind);
+    const img = require("./storefront").parseLogo(req.body || {});
+    if (!["image/png", "image/jpeg"].includes(img.mime)) fail(400, "UNSUPPORTED_IMAGE_TYPE"); // documents embed PNG/JPEG only; never SVG
+    if (img.width > 2000 || img.height > 2000) fail(400, "IMAGE_DIMENSIONS_INVALID");
+    await ensureRow(db, ctx);
+    const cur = await signatoryOf(db, ctx);
+    const asset = (await db.query("INSERT INTO tenant_assets(tenant_id,kind,mime,size_bytes,width,height,sha256,data,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id", [ctx.tenant_id, kind, img.mime, img.data.length, img.width, img.height, img.sha256, img.data, ctx.user_id])).rows[0];
+    if (cur[column]) await db.query("UPDATE tenant_assets SET revoked_at=now(),revoked_by=$3 WHERE tenant_id=$1 AND id=$2 AND revoked_at IS NULL", [ctx.tenant_id, cur[column], ctx.user_id]);
+    await db.query(`UPDATE finance_settings SET ${column}=$2${kind === "SIGNATURE" ? ",sign_documents=false" : ""},updated_by=$3,updated_at=now(),version=version+1 WHERE tenant_id=$1`, [ctx.tenant_id, asset.id, ctx.user_id]);
+    // the audit names the versions only; the image itself is never written to logs or audit
+    await audit(db, ctx, `business.${req.params.kind}_uploaded`, asset.id, { previous: cur[column], mime: img.mime, size: img.data.length, width: img.width, height: img.height, sign_documents_reset: kind === "SIGNATURE" && cur.sign_documents });
+    return (await profileOf(db, ctx)).signatory;
+  });
+  route("delete", "/api/business-profile/images/:kind", owner, async (db, req, ctx) => {
+    const [kind, column] = imageKind(req.params.kind);
+    await ensureRow(db, ctx);
+    const cur = await signatoryOf(db, ctx);
+    if (!cur[column]) fail(404, "NOT_FOUND");
+    await db.query(`UPDATE finance_settings SET ${column}=NULL${kind === "SIGNATURE" ? ",sign_documents=false" : ""},updated_by=$2,updated_at=now(),version=version+1 WHERE tenant_id=$1`, [ctx.tenant_id, ctx.user_id]);
+    await db.query("UPDATE tenant_assets SET revoked_at=now(),revoked_by=$3 WHERE tenant_id=$1 AND id=$2 AND revoked_at IS NULL", [ctx.tenant_id, cur[column], ctx.user_id]);
+    await audit(db, ctx, `business.${req.params.kind}_removed`, cur[column], { kind });
+    return (await profileOf(db, ctx)).signatory;
+  });
+  // The current image for the owner's own settings screen (no id in the URL: nothing to enumerate). Never cached.
+  route("get", "/api/business-profile/images/:kind", owner, async (db, req, ctx) => {
+    const [, column] = imageKind(req.params.kind);
+    const a = (await db.query(`SELECT a.mime,a.data FROM finance_settings f JOIN tenant_assets a ON a.tenant_id=f.tenant_id AND a.id=f.${column} WHERE f.tenant_id=$1 AND a.revoked_at IS NULL`, [ctx.tenant_id])).rows[0];
+    if (!a) fail(404, "NOT_FOUND");
+    return { __raw: { buffer: a.data, type: a.mime, filename: req.params.kind, inline: true } };
   });
 
   // --- service areas (districts from the national master) ---

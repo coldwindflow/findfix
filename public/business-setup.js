@@ -8,7 +8,7 @@
 // - Setup progress is kept apart from booking readiness (whether customers can actually book online now), which has its own line.
 // - The guide never opens the public storefront or a booking by itself.
 import { api, post, session } from "./api.js";
-import { el, button } from "./ui.js";
+import { el, button, help } from "./ui.js";
 import { leaveAllowed } from "./unsaved.js";
 
 const activeTechIds = members => new Set(members.filter(m => m.active && m.role === "technician").map(m => m.user_id));
@@ -125,54 +125,52 @@ function nextStep(status, state = guideState()) {
 const goTo = (ctx, step) => { patch({ mode: "active", step: step.key }); ctx.navigate(step.view, { section: step.section }); };
 
 // ---- dashboard card
-export function businessSetupGuide(ctx, opts = {}) {
+// FINDFIX-SYS02-FOUNDER-PX-V2 WP02: a compact, secondary card under the business figures. Title, n/6, one solid progress bar, the one
+// next step with one primary action, and a visible close (X). The six steps and the booking-readiness detail open only on request.
+// Closing hides the guide everywhere (this browser, this business and user) until it is opened again from the account menu; it never
+// changes what is complete (completion is always read from the backend) and never leaves a "guide hidden" card behind.
+export const reopenGuide = () => patch({ mode: "paused" });
+export function businessSetupGuide(ctx) {
+  if (guideState().mode === "dismissed") return null;
   const root = el("section", { class: "card setup-guide setup-wizard", "aria-labelledby": "setup-title", "data-setup-state": "loading" },
-    el("p", { role: "status" }, "กำลังตรวจการตั้งค่าที่บันทึกไว้…"));
-  loadSetupStatus().then((status) => render(root, ctx, status, opts)).catch(() => root.replaceChildren(el("p", { class: "error", role: "alert" }, "ตรวจการตั้งค่าไม่สำเร็จ")));
+    el("p", { role: "status", class: "hint" }, "กำลังตรวจการตั้งค่าที่บันทึกไว้…"));
+  loadSetupStatus().then((status) => render(root, ctx, status)).catch(() => root.replaceChildren(el("p", { class: "error", role: "alert" }, "ตรวจการตั้งค่าไม่สำเร็จ")));
   return root;
 }
-function render(root, ctx, status, opts) {
+const closeButton = (onclick) => el("button", { type: "button", class: "icon-btn guide-close", "data-guide-close": "", "aria-label": "ปิดคู่มือตั้งค่า", title: "ปิดคู่มือ (เปิดใหม่ได้จากเมนูบัญชี)", onclick }, "✕");
+const bar = (done, total, label = "ความคืบหน้าการตั้งค่า") => el("div", { class: "setup-progress", role: "progressbar", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": done },
+  el("span", { class: `w${Math.round((done * 100) / total / 5) * 5}` }));
+function render(root, ctx, status) {
   const state = guideState(), total = STEPS.length, complete = status.done === total;
   const next = nextStep(status, state);
   root.dataset.setupState = complete ? "complete" : "incomplete";
-  // An operating business that finished setup does not need the guide on its overview.
-  if (opts.compact && complete) { root.remove(); return; }
-  if (state.mode === "dismissed" && !complete) {
-    root.classList.add("is-dismissed");
-    root.replaceChildren(el("div", { class: "row spread" }, el("span", {}, `คู่มือตั้งค่าถูกซ่อนไว้ · ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน`),
-      button("แสดงคู่มือตั้งค่า", () => { patch({ mode: "paused" }); render(root, ctx, status, opts); }, "small")));
-    return;
-  }
-  root.classList.remove("is-dismissed");
-  // SYS02-PX-CLOSURE FIX 02: compact by default. Progress, the one next step with one primary action, booking readiness; the six-step list
-  // only when asked (the choice is remembered with the guide position). Pause and hide stay available as small secondary actions.
+  // A finished setup needs no guide on the overview; a closed guide leaves nothing behind.
+  if (complete || state.mode === "dismissed") { root.remove(); return; }
   const listId = "setup-steps";
-  const expanded = !complete && Boolean(state.expanded); // a finished guide always starts collapsed
-  const toggle = el("button", { type: "button", class: "btn ghost small setup-toggle", "aria-expanded": String(expanded), "aria-controls": listId }, expanded ? "ซ่อนรายการขั้นตอน" : `ดูทั้ง ${total} ขั้นตอน`);
-  const list = el("ol", { class: "setup-items", id: listId, hidden: expanded ? undefined : true }, status.steps.map((row, i) => {
-    const skipped = row.status !== true && state.skipped.includes(row.key);
-    const isNext = next && row.key === next.key;
-    return el("li", { "data-setup-status": row.status === null ? "unknown" : row.status ? "done" : "pending", "data-step": row.key, class: isNext ? "is-next" : "", "aria-current": isNext ? "step" : undefined },
-      el("span", { class: "setup-num", "aria-hidden": true }, row.status === true ? "✓" : String(i + 1)),
-      el("div", {}, el("strong", {}, row.label), row.status === null ? el("p", { class: "hint" }, "ตรวจสถานะไม่ได้ในขณะนี้") : null),
-      el("span", { class: "setup-status" }, row.status === null ? "ยังตรวจสอบไม่ได้" : row.status ? "ตั้งค่าแล้ว" : skipped ? "ข้ามไว้ก่อน" : "ยังไม่เสร็จ"),
-      button("เปิด" + row.label, () => goTo(ctx, row), "small"));
-  }));
-  toggle.addEventListener("click", () => { const open = list.hidden; list.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "ซ่อนรายการขั้นตอน" : `ดูทั้ง ${total} ขั้นตอน`; patch({ expanded: open }); });
+  const expanded = Boolean(state.expanded);
+  const toggle = el("button", { type: "button", class: "link-btn setup-toggle", "aria-expanded": String(expanded), "aria-controls": listId }, expanded ? "ซ่อนรายละเอียด" : `ดูทั้ง ${total} ขั้นตอน`);
+  const list = el("div", { class: "setup-detail", id: listId, hidden: expanded ? undefined : true },
+    el("ol", { class: "setup-items" }, status.steps.map((row, i) => {
+      const skipped = row.status !== true && state.skipped.includes(row.key);
+      const isNext = next && row.key === next.key;
+      return el("li", { "data-setup-status": row.status === null ? "unknown" : row.status ? "done" : "pending", "data-step": row.key, class: isNext ? "is-next" : "", "aria-current": isNext ? "step" : undefined },
+        el("span", { class: "setup-num", "aria-hidden": true }, row.status === true ? "✓" : String(i + 1)),
+        el("span", { class: "setup-label" }, row.label),
+        el("span", { class: "setup-status" }, row.status === null ? "ตรวจไม่ได้" : row.status ? "เสร็จแล้ว" : skipped ? "ข้ามไว้" : "ยังไม่เสร็จ"),
+        button("เปิด", () => goTo(ctx, row), "ghost small", { "aria-label": `เปิด${row.label}` }));
+    })),
+    bookingLine(status.booking));
+  toggle.addEventListener("click", () => { const open = list.hidden; list.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "ซ่อนรายละเอียด" : `ดูทั้ง ${total} ขั้นตอน`; patch({ expanded: open }); });
   const started = state.mode !== "idle" || status.done > 0;
-  const pct = Math.round((status.done * 100) / total);
-  const nextBlock = !complete && next ? el("div", { class: "setup-next", "data-next-step": next.key },
-    el("div", {}, el("strong", {}, `ขั้นต่อไป (${at(next.key) + 1}/${total}): ${next.label}`), el("p", {}, next.missing)),
-    button(started ? `ทำต่อ: ${next.label}` : "เริ่มตั้งค่า", () => goTo(ctx, next), "primary setup-go")) : null;
-  const secondary = el("div", { class: "row setup-actions" }, toggle,
-    !complete && state.mode === "active" ? button("พักการตั้งค่า", () => { patch({ mode: "paused" }); render(root, ctx, status, opts); }, "ghost small") : null,
-    !complete ? button("ซ่อนคู่มือ", () => { patch({ mode: "dismissed" }); render(root, ctx, status, opts); }, "ghost small") : null);
   root.replaceChildren(
     el("div", { class: "setup-head" },
-      el("h2", { id: "setup-title" }, complete ? "ตั้งค่ากิจการครบแล้ว" : "ตั้งค่ากิจการให้พร้อมรับงาน"),
-      el("p", { class: "setup-count" }, `ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน`)),
-    el("div", { class: "setup-progress", role: "progressbar", "aria-label": "ความคืบหน้าการตั้งค่า", "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": status.done }, el("span", { class: `w${Math.round(pct / 5) * 5}` })),
-    nextBlock, bookingLine(status.booking), secondary, list);
+      el("div", { class: "setup-title" }, el("h2", { id: "setup-title" }, "คู่มือตั้งค่ากิจการ"), el("span", { class: "setup-count", "aria-label": `ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน` }, `${status.done}/${total}`)),
+      closeButton(() => { patch({ mode: "dismissed" }); root.remove(); })),
+    bar(status.done, total),
+    next ? el("div", { class: "setup-next", "data-next-step": next.key },
+      el("div", { class: "setup-next-text" }, el("span", { class: "hint" }, `ขั้นต่อไป · ${at(next.key) + 1}/${total}`), el("strong", {}, next.label), el("small", { class: "hint" }, next.missing)),
+      button(started ? "ทำต่อ" : "เริ่มตั้งค่า", () => goTo(ctx, next), "primary setup-go", { "aria-label": `${started ? "ทำต่อ" : "เริ่มตั้งค่า"}: ${next.label}` })) : null,
+    toggle, list);
 }
 
 const fmtDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -211,7 +209,7 @@ export function mountSetupBar(ctx, view, section, main) {
   if (state.mode !== "active" || !["owner", "admin"].includes(session?.role)) return;
   const i = at(state.step);
   if (i < 0) return;
-  const [key, label, , stepView, stepSection] = STEPS[i];
+  const [key, label, hint, stepView, stepSection] = STEPS[i];
   if (stepView !== view || (stepSection && section && stepSection !== section)) return;
   const message = el("p", { class: "setup-bar-msg", role: "status", "aria-live": "polite" });
   // one question, asked once: after "ออกจากหน้าโดยไม่บันทึก" the marks are cleared so navigate() does not ask again
@@ -237,17 +235,26 @@ export function mountSetupBar(ctx, view, section, main) {
     } catch { message.textContent = "ตรวจสถานะการตั้งค่าไม่สำเร็จ ข้อมูลที่บันทึกแล้วยังอยู่ ลองอีกครั้ง"; }
     finally { saveNext.disabled = false; }
   }, "primary");
-  const bar = el("section", { class: "setup-bar", "aria-label": "คู่มือตั้งค่ากิจการ", "data-setup-bar": key },
-    el("div", { class: "setup-bar-head" }, el("span", { class: "setup-bar-step" }, `ขั้นตอนที่ ${i + 1} จาก ${STEPS.length}`), el("strong", {}, label)),
-    el("p", { class: "hint" }, STEPS[i][2]),
-    el("div", { class: "row setup-bar-actions" },
-      i > 0 ? button("ย้อนกลับ", () => leave(() => go(i - 1)), "small") : null,
-      button("ข้ามไว้ก่อน", () => leave(() => {
-        const s = guideState(); patch({ skipped: [...new Set([...s.skipped, key])] });
-        if (i < STEPS.length - 1) go(i + 1); else finish();
-      }), "small"),
-      saveNext,
-      button("พักการตั้งค่า", () => leave(() => { patch({ mode: "paused" }); ctx.navigate("dashboard"); }), "ghost small")),
+  // FINDFIX-SYS02-FOUNDER-PX-V2 WP02: a slim white strip at the top of the page (not sticky, never over the form) with the step, a small
+  // progress bar, "?" for what this step is for, pause, and a visible close. Back / skip / save-and-next sit at the END of the page, where
+  // the person finishes the step. Closing removes both and leaves the page and its draft exactly as they are.
+  const head = el("section", { class: "setup-bar", "aria-label": "คู่มือตั้งค่ากิจการ", "data-setup-bar": key },
+    el("div", { class: "setup-bar-head" },
+      el("div", { class: "setup-bar-text" }, el("span", { class: "setup-bar-step" }, `คู่มือตั้งค่า · ขั้นตอนที่ ${i + 1}/${STEPS.length}`),
+        el("span", { class: "setup-bar-title" }, el("strong", {}, label), help(hint, `ขั้นตอนนี้คืออะไร: ${label}`))),
+      closeButton(() => { patch({ mode: "dismissed" }); head.remove(); foot.remove(); })),
+    el("div", { class: "setup-bar-row" }, bar(i, STEPS.length, "ขั้นตอนของคู่มือตั้งค่า"),
+      el("button", { type: "button", class: "link-btn setup-pause", onclick: () => leave(() => { patch({ mode: "paused" }); ctx.navigate("dashboard"); }) }, "พักการตั้งค่า")));
+  const foot = el("nav", { class: "setup-foot", "aria-label": "ไปขั้นตอนอื่นของคู่มือตั้งค่า", "data-setup-foot": key },
+    el("div", { class: "setup-foot-row" },
+      i > 0 ? button("‹ ย้อนกลับ", () => leave(() => go(i - 1)), "ghost", { "aria-label": "ย้อนกลับ" }) : el("span"),
+      el("span", { class: "setup-foot-main" },
+        button("ข้ามไว้ก่อน", () => leave(() => {
+          const s = guideState(); patch({ skipped: [...new Set([...s.skipped, key])] });
+          if (i < STEPS.length - 1) go(i + 1); else finish();
+        }), "ghost"),
+        saveNext)),
     message);
-  main.prepend(bar);
+  main.prepend(head);
+  main.append(foot);
 }

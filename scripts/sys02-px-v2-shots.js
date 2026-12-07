@@ -1,0 +1,58 @@
+"use strict";
+// FINDFIX-SYS02-FOUNDER-PX-V2 visual evidence. LOCAL test environment, real backend, synthetic data only (disposable database).
+//   node --env-file=.env scripts/sys02-px-v2-shots.js <outdir>
+// Every screen is captured as the person first sees it (viewport, no scrolling, nothing hidden) and, where the page is long, also as a
+// full page. The same script runs on the active release (before) and on the candidate (after); screens that do not exist yet are noted.
+const path = require("node:path"), fs = require("node:fs"); const ROOT = process.cwd(); const out = path.resolve(process.argv[2]); fs.mkdirSync(out, { recursive: true });
+const { withTestDatabase } = require(path.join(ROOT, "scripts/test-database"));
+withTestDatabase(async () => {
+  const { Client } = require(path.join(ROOT, "node_modules/pg")); const { harness } = require(path.join(ROOT, "test/integration/helpers"));
+  const { chromium } = require(path.join(ROOT, "node_modules/@playwright/test")); const { config } = require(path.join(ROOT, "server/config"));
+  const { go } = require(path.join(ROOT, "scripts/lib/nav"));
+  const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL }); admin.on("error", () => {}); await admin.connect();
+  const h = await harness(); const origin = config().origin; const browser = await chromium.launch(); const notes = [];
+  const sha = require("node:child_process").execSync("git rev-parse --short HEAD").toString().trim();
+  notes.push(`LOCAL test environment · commit ${sha} · synthetic data · ${new Date().toISOString()}`);
+  try {
+    const f = await require(path.join(ROOT, "scripts/lib/px-fixtures")).buildFixtures({ admin, h });
+    const open = async (who, w, height = 844) => { const ctx = await browser.newContext({ viewport: { width: w, height: w >= 1000 ? 900 : height }, locale: "th-TH", timezoneId: "Asia/Bangkok", deviceScaleFactor: 1 }); await ctx.addCookies([{ name: "ff_session", value: who.cookie.split("=")[1], url: origin }]); const pg = await ctx.newPage(); await pg.goto(origin); await pg.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor(); await pg.waitForTimeout(1800); return { ctx, pg }; };
+    const shot = async (pg, name, full = false) => { await pg.screenshot({ path: path.join(out, `${name}.png`), fullPage: full }); };
+    const both = async (pg, name) => { await shot(pg, `${name}-view`); await shot(pg, `${name}-full`, true); };
+    const step = async (label, fn) => { try { await fn(); } catch (e) { notes.push(`${label}: NOT CAPTURED (${String(e.message).split("\n")[0]})`); } };
+    for (const w of [390, 1440]) {
+      // 1 new business dashboard, 3 after closing the guide, 5 guided step
+      await step(`dash-new-${w}`, async () => { const { ctx, pg } = await open(f.fresh, w); await both(pg, `01-dashboard-new-${w}`);
+        const x = pg.locator("[data-guide-close]").first();
+        if (await x.count()) await x.click(); else await pg.getByRole("button", { name: "ซ่อนคู่มือ" }).click();
+        await pg.waitForTimeout(600); await both(pg, `03-dashboard-guide-closed-${w}`);
+        await pg.reload(); await pg.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor(); await pg.waitForTimeout(1800); await shot(pg, `03b-dashboard-after-reload-${w}-view`);
+        notes.push(`${w}: guide visible after close+reload = ${await pg.locator(".setup-guide:not(.is-dismissed)").count()}`); await ctx.close(); });
+      await step(`guided-${w}`, async () => { const { ctx, pg } = await open(f.partial, w); await pg.locator(".setup-go").first().click(); await pg.waitForTimeout(1800); await both(pg, `05-guided-step-${w}`); await ctx.close(); });
+      // 2 operating business dashboard (Business plan, real synthetic money)
+      await step(`dash-ops-${w}`, async () => { const { ctx, pg } = await open(f.ops, w); await pg.waitForTimeout(800); await both(pg, `02-dashboard-operating-${w}`); await ctx.close(); });
+      // 4 navigation and upgrade discovery (Free owner)
+      await step(`nav-${w}`, async () => { const { ctx, pg } = await open(f.freebiz, w);
+        if (w < 900) { await pg.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "เพิ่มเติม", exact: true }).click(); await pg.locator(".more-sheet").waitFor(); await pg.waitForTimeout(500); await shot(pg, `04-more-menu-${w}-view`);
+          await pg.locator("dialog[open]").evaluate((d) => { d.style.maxHeight = "none"; }).catch(() => {}); await pg.locator("dialog[open]").screenshot({ path: path.join(out, `04-more-menu-${w}-sheet.png`) }); }
+        else { await shot(pg, `04-navigation-${w}-view`); await pg.locator(".sidebar").screenshot({ path: path.join(out, `04-sidebar-${w}.png`) }); }
+        await ctx.close(); });
+      // 6 business settings (identity), 7 hours, 8 service areas
+      await step(`settings-${w}`, async () => { const { ctx, pg } = await open(f.ops, w); await go(pg, "ตั้งค่ากิจการ"); await pg.waitForTimeout(2200); await both(pg, `06-business-settings-${w}`);
+        const tab = pg.getByRole("tab", { name: "พื้นที่ให้บริการ" }); await tab.click(); await pg.waitForTimeout(2500); await both(pg, `08-service-areas-${w}`); await ctx.close(); });
+      await step(`hours-${w}`, async () => { const { ctx, pg } = await open(f.ops, w); await go(pg, "เวลาทำงานและการรับจอง"); await pg.waitForTimeout(2200); await both(pg, `07-working-hours-${w}`); await ctx.close(); });
+      // 9 identity in the finance page (before: duplicate issuer form), 10 signatory, 11 document header preview
+      await step(`finance-${w}`, async () => { const { ctx, pg } = await open(f.ops, w); await go(pg, "การเงินและเอกสาร"); await pg.waitForTimeout(1500);
+        const t = pg.getByRole("tab", { name: /ตั้งค่าเอกสาร|ตั้งค่า/ }).first(); if (await t.count()) { await t.click(); await pg.waitForTimeout(1500); }
+        await both(pg, `09-finance-document-settings-${w}`); await ctx.close(); });
+      await step(`identity-${w}`, async () => { const { ctx, pg } = await open(f.ops, w); await go(pg, "ตั้งค่ากิจการ"); await pg.waitForTimeout(1500);
+        const t = pg.getByRole("tab", { name: "ข้อมูลเอกสาร" }); if (!(await t.count())) throw new Error("no document identity tab in this release");
+        await t.click(); await pg.waitForTimeout(2200); await both(pg, `10-document-identity-signatory-${w}`);
+        const p = pg.locator("[data-doc-preview]").first(); if (await p.count()) { await p.scrollIntoViewIfNeeded(); await pg.waitForTimeout(400); await shot(pg, `11-document-header-preview-${w}-view`); }
+        await ctx.close(); });
+    }
+    // 894 intermediate: navigation only
+    await step("nav-894", async () => { const { ctx, pg } = await open(f.freebiz, 894); await shot(pg, "04-navigation-894-view"); await pg.locator(".sidebar").screenshot({ path: path.join(out, "04-sidebar-894.png") }); await ctx.close(); });
+  } catch (e) { console.error("SHOTS ERROR", e); process.exitCode = 1; }
+  fs.writeFileSync(path.join(out, "notes.txt"), notes.join("\n") + "\n"); console.log(notes.join("\n"));
+  await browser.close(); await h.close(); await admin.end();
+}).catch((e) => { console.error(e); process.exit(1); });

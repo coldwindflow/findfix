@@ -144,40 +144,29 @@ export async function dashboard(ctx) {
       el("div", {}, el("strong", {}, t.name), el("div", { class: "hint" }, `งานวันนี้ ${mine.length} งาน`)),
       el("span", { class: `status-chip${busy ? " busy" : ""}` }, busy ? "กำลังทำงาน" : "ว่างตอนนี้"));
   });
-  // WP01 Business Command Center. A new business (no job yet) is led by Guided Setup and one "first steps" card instead of a wall of
-  // zeros and empty boards; an operating business is led by today's work, performance and the next actions. The day-board is secondary.
+  // FINDFIX-SYS02-FOUNDER-PX-V2 WP01: one dashboard for every business, new or operating. Order: page head with "create job", the
+  // business figures (owner/admin, from /api/dashboard/money: zeros only when the backend says zero), the day at a glance, the compact
+  // setup guide (secondary and closable), today's jobs and the team, then the dispatch board. Nothing is estimated in the browser.
   const manager = ["owner", "admin"].includes(ctx.session.role);
   const isNew = data.length === 0;
   const awaiting = active.filter((j) => waitingStates.includes(j.state) || !j.technician_id);
   const ready = techs.filter((t) => t.visible && t.work_days?.length && t.work_start !== t.work_end);
-  const actions = el("div", { class: "row" },
-    manager ? button("ตั้งค่ากิจการ", () => ctx.navigate("settings"), "small") : null,
-    button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"));
-  if (isNew)
-    return el("div", { class: "stack dash dash-new", "data-dashboard": "new" },
-      head("ภาพรวมกิจการ", identity, actions),
-      manager ? businessSetupGuide(ctx) : null,
-      card("เมื่อพร้อมรับงานแรก", el("div", { class: "stack" },
-        el("p", { class: "hint" }, techs.length ? `มีช่างในทีม ${techs.length} คน พร้อมรับงาน ${ready.length} คน · ยังไม่มีงานในปฏิทิน` : "ยังไม่มีงานและยังไม่มีช่างในทีม งานวันนี้ ความพร้อมทีม และปฏิทินมอบหมายงาน จะแสดงที่นี่เมื่อเริ่มรับงาน"),
-        el("div", { class: "row" }, button("＋ สร้างงานแรก", () => ctx.navigate("booking"), "small"), button("เชิญสมาชิก", () => ctx.navigate("team"), "small"), button("เพิ่มลูกค้าและสถานที่", () => ctx.navigate("business"), "small")))),
-      el("p", { class: "hint" }, "งานของร้านใช้ปฏิทินเดียวกัน และไม่มีค่าธรรมเนียม marketplace"));
   return el(
     "div",
-    { class: "stack dash", "data-dashboard": "operating" },
-    head("ภาพรวมกิจการ", identity, actions),
-    el("div", { class: "kpi-row" },
-      kpi("▤", "", "งานวันนี้", todays.length, `เสร็จแล้ว ${todays.filter((j) => j.state === "ACCEPTED").length} · กำลังดำเนินการ ${todays.filter((j) => runningStates.includes(j.state)).length}`, () => ctx.navigate("jobs")),
-      kpi("◷", awaiting.length ? "gold" : "green", "รอจัดช่าง", awaiting.length, awaiting.length ? "งานที่ยังไม่มีช่างรับ" : "ทุกงานมีช่างรับแล้ว", () => ctx.navigate("calendar")),
-      kpi("▥", "", "งานที่ยังไม่ปิด", active.length, "ตั้งแต่ยืนยันคิวจนรอลูกค้ายืนยัน", () => ctx.navigate("jobs")),
-      kpi("♧", ready.length ? "green" : "red", "ทีมพร้อมรับงาน", `${ready.length}/${techs.length}`, "ช่างที่แสดงในระบบและมีวันทำงาน", () => ctx.navigate("team"))),
-    manager ? businessSetupGuide(ctx, { compact: true }) : null,
+    { class: "stack dash", "data-dashboard": isNew ? "new" : "operating" },
+    head("ภาพรวมกิจการ", identity, button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary")),
     manager ? moneyCenter(ctx) : null,
+    el("section", { class: "kpi-row", "aria-label": "งานวันนี้โดยสรุป" },
+      kpi("▤", "", "งานวันนี้", todays.length, `เสร็จแล้ว ${todays.filter((j) => j.state === "ACCEPTED").length} · กำลังทำ ${todays.filter((j) => runningStates.includes(j.state)).length}`, () => ctx.navigate("jobs")),
+      kpi("◷", awaiting.length ? "gold" : "green", "รอจัดช่าง", awaiting.length, awaiting.length ? "งานที่ยังไม่มีช่างรับ" : "ทุกงานมีช่างรับแล้ว", () => ctx.navigate("calendar")),
+      kpi("▥", "", "งานที่ยังไม่ปิด", active.length, "ยืนยันคิวแล้ว ยังไม่ปิดงาน", () => ctx.navigate("jobs")),
+      kpi("♧", ready.length ? "green" : techs.length ? "red" : "", "ทีมพร้อมรับงาน", `${ready.length}/${techs.length}`, techs.length ? "แสดงในระบบและมีวันทำงาน" : "ยังไม่มีช่างในทีม", () => ctx.navigate("team"))),
+    manager ? businessSetupGuide(ctx) : null,
     el("div", { class: "grid two-col" },
       card(`งานวันนี้ (${todays.length})`, el("div", { class: "stack" }, seg, listBox), button("ดูงานทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
-      card("ความพร้อมทีมช่าง", teamRows.length ? el("ul", { class: "next-list" }, teamRows) : empty("ยังไม่มีทีมช่าง", "เชิญสมาชิกและจัดทีมช่างเพื่อเริ่มรับงาน", null, visual("business-team")), button("จัดการทีมช่าง", () => ctx.navigate("team"), "ghost small"))),
-    el("details", { class: "card dash-board", open: window.matchMedia?.("(min-width: 900px)").matches || undefined },
-      el("summary", {}, el("strong", {}, "ปฏิทินมอบหมายงาน (Dispatch)")), boardBox, button("เปิดปฏิทินงานเต็มรูปแบบ", () => ctx.navigate("calendar"), "ghost small")),
-    el("p", { class: "hint" }, "งานของร้านใช้ปฏิทินเดียวกัน และไม่มีค่าธรรมเนียม marketplace"),
+      card("ความพร้อมทีมช่าง", teamRows.length ? el("ul", { class: "next-list" }, teamRows) : empty("ยังไม่มีช่างในทีม", "เชิญช่างเพื่อเริ่มรับและจัดงาน"), button("จัดการทีมช่าง", () => ctx.navigate("team"), "ghost small"))),
+    el("details", { class: "card dash-board", open: (!isNew && window.matchMedia?.("(min-width: 900px)").matches) || undefined },
+      el("summary", {}, el("strong", {}, "ปฏิทินมอบหมายงาน")), boardBox, button("เปิดปฏิทินงานเต็มรูปแบบ", () => ctx.navigate("calendar"), "ghost small")),
   );
 }
 export const jobTable = (rows, ctx) =>

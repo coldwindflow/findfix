@@ -1,4 +1,6 @@
-import {el,button,field,select,check,card,toast} from "./ui.js";
+import {el,button,field,select,check,card,toast,help} from "./ui.js";
+// FINDFIX-SYS02-FOUNDER-PX-V2 WP05: short titles; what each part means sits behind its "?" (tap or keyboard); status and impact stay visible.
+const hcard=(title,tip,body,attrs={})=>{const h=tip?help(tip,"คำอธิบาย: "+title):null;if(attrs.popAttr&&h){h.querySelector(".help-pop")?.setAttribute(attrs.popAttr,"");delete attrs.popAttr}return el("section",{class:"card set-card",...attrs},el("div",{class:"set-card-head"},el("h2",{},title),h),body)};
 import {api,post} from "./api.js";
 import {queueForm} from "./settings.js";
 let advancedOpen=false;
@@ -8,7 +10,7 @@ function minutes(s){if(!/^\d\d:\d\d$/.test(s))throw Error("ระบุเวล
 const option=(value,label)=>({value,label});
 export async function hours(ctx){
  const [state,branches,techs,services,settingsRow]=await Promise.all(["/scheduling-policy","/branches","/technicians","/services","/settings"].map(p=>api(p)));
- const p=state.policy, root=el("div",{class:"stack","data-guard-unsaved":""}), editor=el("div",{class:"stack"}), result=el("div",{"aria-live":"polite"}),error=el("p",{role:"alert",class:"error"});
+ const p=state.policy, root=el("div",{class:"stack","data-guard-unsaved":""}), editor=el("div",{class:"hours-editor"}), result=el("div",{"aria-live":"polite"}),error=el("p",{role:"alert",class:"error"});
  let scope="tenant",key="w1",receipt=null,version=state.version, revision=0;
  const impacted=el("div",{},conflicts(state.conflicts));
  const saveError=el("p",{role:"alert",class:"error"});
@@ -124,7 +126,7 @@ export async function hours(ctx){
  paintWeek();
  const specials=el("div",{class:"stack"});
  function paintSpecials(){const t=p.layers.tenant||{};const keys=Object.keys(t).filter(k=>!k.startsWith("w")).sort();
-  specials.replaceChildren(keys.length?el("ul",{class:"hours-week"},...keys.map(k=>el("li",{},el("strong",{},new Date(k+"T12:00:00Z").toLocaleDateString("th-TH",{dateStyle:"medium",timeZone:"UTC"})),el("span",{},dayText(t[k])),button("แก้ไขวันนี้",()=>{scope="tenant";key=k;scopeSelector();draw();editorCard.scrollIntoView({block:"start"})},"small")))):el("p",{class:"hint"},"ยังไม่มีวันหยุดพิเศษ เลือกวันที่ในตาราง A ที่ช่อง “วันที่พิเศษ / วันลา” แล้วตั้งเป็น “ปิด / ลา”"))}
+  specials.replaceChildren(keys.length?el("ul",{class:"hours-week"},...keys.map(k=>el("li",{},el("strong",{},new Date(k+"T12:00:00Z").toLocaleDateString("th-TH",{dateStyle:"medium",timeZone:"UTC"})),el("span",{},dayText(t[k])),button("แก้ไขวันนี้",()=>{scope="tenant";key=k;scopeSelector();draw();editorCard.scrollIntoView({block:"start"})},"small")))):el("p",{class:"hint"},"ยังไม่มีวันหยุดพิเศษ เลือกวันที่ในเวลาทำการประจำสัปดาห์ ที่ช่อง “วันที่พิเศษ / วันลา” แล้วตั้งเป็น “ปิด / ลา”"))}
  paintSpecials();
  const svcFirst=services.find(x=>x.active&&x.first_min>0);
  function example(){
@@ -141,17 +143,16 @@ export async function hours(ctx){
    el("p",{class:"hint","data-example-source":rule&&rule.regular.length?"shop":"technician"},`ตัวอย่างจากค่าที่บันทึกไว้ (วันจันทร์${rule&&rule.regular.length?"":" ตามเวลาของช่าง"}): เปิด ${format(open)}–${format(close)} · เริ่มทุก ${step} นาที · ${svcFirst?svcFirst.name:"งาน"} ใช้ ${dur} นาที → ลูกค้าเลือกเวลาเริ่มได้ ${shown.length?shown.join(", "):"ไม่มี (งานยาวกว่าเวลาเปิด)"} งานต้องจบก่อน ${format(close)}`),
    el("p",{class:"hint"},"ตัวอย่างนี้ยังไม่หักงานที่จองแล้วและวันทำงานของช่าง ดูคิวจริงของวันที่เลือกได้ที่ “ตรวจสอบก่อนบันทึก”"));
  }
- const editorCard=card("A. วันและเวลาเปิดร้าน",el("div",{class:"stack"},week,scopeNoteBox,editor,
-  el("p",{class:"hint ot-note","data-ot-meaning":""},"“เวลาที่อนุญาต OT” ในหน้านี้หมายถึงช่วงนอกเวลาทำการที่ยอมให้นัดหรือทำงานต่อได้ ไม่ใช่ค่าแรง ค่าแรงล่วงเวลาของช่างบันทึกที่ การเงิน › ค่าตอบแทนช่าง")));
- const techCard=card("C. เวลาทำงานของช่าง",el("div",{class:"stack"},
+ const editorCard=hcard("เวลาทำการประจำสัปดาห์","เวลาทำการคือช่วงที่ร้านรับงาน วันที่ไม่กำหนดใช้เวลาของช่าง · “เวลาที่อนุญาต OT” หมายถึงช่วงนอกเวลาทำการที่ยอมให้นัดหรือทำงานต่อได้ ไม่ใช่ค่าแรง ค่าแรงล่วงเวลาของช่างบันทึกที่ การเงิน › ค่าตอบแทนช่าง",el("div",{class:"stack"},week,scopeNoteBox,editor),{popAttr:"data-ot-meaning"});
+ const techCard=hcard("เวลาของช่าง","คิวที่ลูกค้าเห็นคือช่วงที่ทั้งเวลาทำการของร้านและเวลาของช่างตรงกัน",el("div",{class:"stack"},
   techs.length?el("details",{class:"hours-techs"},el("summary",{},`ดูเวลาของช่าง (${techs.length} คน)`),el("ul",{class:"hours-week"},...techs.map(x=>el("li",{},el("strong",{},x.name),el("span",{},x.work_days?.length&&x.work_start!==x.work_end?x.work_days.slice().sort().map(d=>days[d]).join(" ")+" · "+format(x.work_start)+"–"+format(x.work_end):"ยังไม่มีวันทำงาน"),x.visible?null:el("span",{class:"hint"},"ไม่แสดงในระบบ"))))):el("p",{class:"hint"},"ยังไม่มีช่าง เพิ่มช่างและวันทำงานที่ทีมช่าง"),
-  el("p",{class:"hint"},"คิวที่ลูกค้าเห็นคือช่วงที่ทั้งเวลาทำการของร้านและเวลาของช่างตรงกัน"),button("แก้ไขเวลาของช่างที่ทีมช่าง",()=>ctx.navigate("team"),"small")));
- const queueCard=card("B. เวลาเริ่มงานที่ลูกค้าเลือกได้ และ D. เวลาเดินทางระหว่างงาน",el("div",{class:"hours-queue"},queueForm(ctx,settingsRow,{fromHours:true})));
+  button("แก้ไขเวลาของช่างที่ทีมช่าง",()=>ctx.navigate("team"),"ghost small")));
+ const queueCard=hcard("การจัดคิว","ช่วงเวลาเริ่มงาน คือระยะห่างของเวลาเริ่มที่ลูกค้าเลือกได้ (ระยะเวลางานมาจากบริการที่เลือก) · เวลาเดินทาง คือเวลาที่เผื่อไว้หลังจบงานก่อนให้ช่างคนเดิมรับงานถัดไป · ปุ่มบันทึกของส่วนนี้บันทึกแยกจากตารางเวลา",el("div",{class:"stack hours-queue"},queueForm(ctx,settingsRow,{fromHours:true}),el("details",{class:"hours-intro"},el("summary",{},"ดูตัวอย่างเวลาเริ่มงานจากค่าที่บันทึก"),example())));
  const after=p.ot;
- const specialCard=card("E. วันหยุดพิเศษและงานนอกเวลา",el("div",{class:"stack"},specials,
+ const specialCard=hcard("วันหยุดพิเศษและงานนอกเวลา","วันหยุดหรือวันลาเฉพาะวัน เพิ่มได้จากตารางเวลาด้านบน (เลือกวันที่พิเศษ) · กติกางานนอกเวลาเปลี่ยนได้ในตั้งค่าขั้นสูง",el("div",{class:"stack"},specials,
   el("p",{class:"hint","data-after-hours":""},"งานนอกเวลาตอนนี้: "+[after.finish?"ให้งานที่เริ่มในเวลาจบช่วงนอกเวลาได้":"งานต้องจบในเวลาทำการ",after.start?"เริ่มงานใหม่นอกเวลาได้":null,after.emergency?"รับงานด่วนนอกเวลาได้":null,after.fee>0?"ค่าบริการนอกเวลา "+(after.fee/100).toLocaleString("th-TH")+" บาทต่องาน":null].filter(Boolean).join(" · ")+" (เปลี่ยนได้ในตั้งค่าขั้นสูง)")));
  const advanced=el("details",{class:"card hours-advanced",open:advancedOpen||undefined},el("summary",{},el("strong",{},"ตั้งค่าขั้นสูง"),el("span",{class:"hint"}," · ตารางรายสาขา ทีม บริการ ช่างรายคน นโยบายนอกเวลา และการอนุมัติ OT")),
-  el("div",{class:"stack"},card("ตารางของระดับอื่น",el("div",{class:"stack"},el("p",{class:"hint"},"เลือกสาขา ทีม ช่าง หรือบริการ แล้วแก้ตารางในส่วน A ระดับเหล่านี้จำกัดเพิ่มจากเวลาของร้าน ขยายเกินไม่ได้"),scopeBox)),
+  el("div",{class:"stack"},card("ตารางของระดับอื่น",el("div",{class:"stack"},el("p",{class:"hint"},"เลือกสาขา ทีม ช่าง หรือบริการ แล้วแก้ตารางในเวลาทำการประจำสัปดาห์ ระดับเหล่านี้จำกัดเพิ่มจากเวลาของร้าน ขยายเกินไม่ได้"),scopeBox)),
    card("ทีมช่าง",el("div",{class:"stack"},teamBox,name,button("เพิ่มทีม",()=>{const v=name.querySelector("input").value.trim();if(v){p.teams[crypto.randomUUID()]={name:v,members:[]};name.querySelector("input").value="";teams();scopeSelector();changed()}}))),
    card("นโยบายล่วงเวลาและฉุกเฉิน",el("div",{class:"stack"},el("p",{class:"hint"},"OT ในที่นี้หมายถึงการอนุญาตให้นัดหรือทำงานนอกเวลาทำการ ไม่ใช่การคำนวณค่าแรง"),...controls)),card("อนุมัติล่วงเวลา",approval)));
  advanced.addEventListener("toggle",()=>{advancedOpen=advanced.open});
@@ -163,12 +164,12 @@ export async function hours(ctx){
  // Fix D1: where booking is switched on/off (saved values from /api/settings); the switches themselves stay on one form in settings
  const onOff=(v)=>v?"เปิด":"ปิด";
  const bookingCard=el("section",{class:"hours-booking","data-booking-controls":"","aria-label":"สถานะการรับจอง"},
-  el("div",{},el("strong",{},"การรับจองตอนนี้"),el("p",{},`รับจองล่วงหน้า ${onOff(settingsRow.scheduled_enabled)} · งานด่วน ${onOff(settingsRow.urgent_enabled)}${settingsRow.zone_filter?" · งานด่วนจำกัดตามพื้นที่":""}${settingsRow.published_days_only?" · รับเฉพาะวันที่ช่างลงตาราง":""}`),
-   el("p",{class:"hint"},"เวลาในหน้านี้กำหนดว่าคิวไหนว่าง ส่วนการเปิด/ปิดรับจองกำหนดว่าลูกค้าส่งคำขอใหม่ได้หรือไม่")),
+  el("div",{},el("strong",{},"การรับจองตอนนี้",help("เวลาในหน้านี้กำหนดว่าคิวไหนว่าง ส่วนการเปิด/ปิดรับจองกำหนดว่าลูกค้าส่งคำขอใหม่ได้หรือไม่","คำอธิบาย: การรับจอง")),el("p",{},`รับจองล่วงหน้า ${onOff(settingsRow.scheduled_enabled)} · งานด่วน ${onOff(settingsRow.urgent_enabled)}${settingsRow.zone_filter?" · งานด่วนจำกัดตามพื้นที่":""}${settingsRow.published_days_only?" · รับเฉพาะวันที่ช่างลงตาราง":""}`),
+   ),
   button("เปิด / ปิดการรับจอง",()=>ctx.navigate("settings",{section:"booking"}),"small"));
- root.append(el("h1",{},"เวลาทำงานและการรับจอง"),bookingCard,el("details",{class:"card hours-intro"},el("summary",{},el("strong",{},"เวลาทำการกับช่วงเวลาเริ่มงานต่างกันอย่างไร (มีตัวอย่าง)")),example()),
+ root.append(el("div",{class:"page-head"},el("h1",{},"เวลาทำงานและการรับจอง")),bookingCard,
  editorCard,queueCard,techCard,specialCard,
- card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่ (เวลาเริ่มงานและเวลาเดินทางในส่วน B/D บันทึกด้วยปุ่มของส่วนนั้น) เลือกบริการและวันที่เพื่อดูคิวจริงของวันนั้น"),svc,day,result)),
+ hcard("ตรวจคิวก่อนบันทึก","การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว กด “ตรวจคิว” ที่แถบด้านล่างเพื่อดูว่างานใดต้องจัดการ ถ้าแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่ · เลือกบริการและวันที่เพื่อดูคิวจริงของวันนั้น",el("div",{class:"stack"},el("div",{class:"form-grid"},svc,day),result)),
  card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),advanced,error,actionBar);
  // policy controls report edits through changed(); preview fields and day/scope pickers only browse. The queue form (B/D) is tracked as a form.
  for(const n of [editorCard,advanced,specialCard,result.closest(".card")])n?.setAttribute("data-no-dirty","");

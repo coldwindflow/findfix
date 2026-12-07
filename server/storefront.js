@@ -297,7 +297,8 @@ function installStorefront(app, db, route, config) {
   // Reset to the approved defaults (platform look): removes colours, texts and the uploaded logo.
   route("delete", "/api/branding", owner, async (db2, req, ctx) => {
     await db2.query("DELETE FROM tenant_branding WHERE tenant_id=$1", [ctx.tenant_id]);
-    await db2.query("DELETE FROM tenant_assets WHERE tenant_id=$1", [ctx.tenant_id]);
+    // logos only: signature/seal versions are revoked, never deleted; logo versions printed on issued documents are kept by row security
+    await db2.query("DELETE FROM tenant_assets WHERE tenant_id=$1 AND kind='LOGO'", [ctx.tenant_id]);
     await audit(db2, ctx, "branding.reset", ctx.tenant_id);
     return themeOf(db2, ctx);
   });

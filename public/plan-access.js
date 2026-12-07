@@ -18,13 +18,51 @@ export async function loadPlanAccess(role) {
   let plans = [];
   if (PURCHASERS.includes(role)) plans = (await api("/subscription").catch(() => null))?.self_service_plans || [];
   const planFor = (f) => plans.filter((p) => p.available_features?.includes(f)).sort((a, b) => a.price_satang - b.price_satang)[0] || null;
-  const locked = {}, partial = {};
+  const locked = {}, partial = {}, upgrades = [];
+  const planName = (f) => (planFor(f) ? short(planFor(f).name) : null);
   for (const [page, meta] of Object.entries(e.pages || {})) {
-    if (meta.feature && !on(meta.feature)) locked[page] = { feature: meta.feature, plan: planFor(meta.feature) ? short(planFor(meta.feature).name) : null };
-    const parts = Object.values(meta.parts || {}).filter((f) => !on(f));
-    if (parts.length) partial[page] = parts;
+    const pageLocked = Boolean(meta.feature && !on(meta.feature));
+    if (pageLocked) locked[page] = { feature: meta.feature, plan: planName(meta.feature) };
+    const parts = Object.entries(meta.parts || {}).filter(([, f]) => !on(f));
+    if (parts.length) partial[page] = parts.map(([, f]) => f);
+    // FINDFIX-SYS02-FOUNDER-PX-V2 Upgrade Discovery: what this business does not have yet AND a self-service plan really includes.
+    // A part of an open page (profit analysis inside finance, service reminders inside after-sales) is offered with its section.
+    if (pageLocked && planName(meta.feature)) upgrades.push({ page, feature: meta.feature, plan: planName(meta.feature) });
+    if (!pageLocked) for (const [section, f] of parts) if (planName(f)) upgrades.push({ page, section, feature: f, plan: planName(f), part: true });
   }
-  return { status: "ok", state: e.state, writes: e.writes, locked, partial };
+  const seen = new Set();
+  const ordered = upgrades.sort((a, b) => rank(a.feature) - rank(b.feature)).filter((u) => !seen.has(u.feature) && seen.add(u.feature));
+  return { status: "ok", state: e.state, writes: e.writes, locked, partial, upgrades: ordered };
+}
+// Features in the order a service business usually gains most from them; anything not listed follows.
+const ORDER = ["profitability", "inventory", "retention", "multi_branch", "analytics", "growth", "workforce_skills", "b2b_contracts", "notification_settings"];
+const rank = (f) => (ORDER.includes(f) ? ORDER.indexOf(f) : ORDER.length);
+// One plain sentence per feature: what it does for the business (no promise about results). [icon, name, benefit]
+export const FEATURE_COPY = {
+  profitability: ["฿", "วิเคราะห์ต้นทุนและกำไร", "เห็นกำไรขั้นต้นของแต่ละงานจากต้นทุน ค่าแรง และค่าตอบแทนที่บันทึก"],
+  inventory: ["▤", "วัสดุ อะไหล่ และจัดซื้อ", "ติดตามสต็อกและวัสดุที่ใช้ในแต่ละงาน"],
+  retention: ["⟳", "รอบบริการและติดตามลูกค้า", "เตือนรอบบริการครั้งถัดไปให้ลูกค้ากลับมาใช้บริการ"],
+  multi_branch: ["⌘", "หลายสาขาและกำลังคน", "แยกทีม งาน และพื้นที่ดูแลของแต่ละสาขา"],
+  analytics: ["▥", "รายงานและวิเคราะห์", "สรุปงาน รายได้ และคุณภาพบริการตามช่วงเวลา"],
+  growth: ["↗", "การเติบโตและลูกค้าสัมพันธ์", "จัดกลุ่มลูกค้าและติดตามโอกาสกลับมาใช้บริการ"],
+  workforce_skills: ["✦", "ทักษะและทีมช่าง", "จับคู่งานกับช่างตามทักษะและใบรับรอง"],
+  b2b_contracts: ["▧", "สัญญาองค์กรและ SLA", "ดูแลลูกค้าองค์กรตามสัญญาและเวลาให้บริการที่ตกลง"],
+  notification_settings: ["◔", "ช่องทางแจ้งเตือนภายนอก", "ส่งการแจ้งเตือนถึงลูกค้าผ่านช่องทางภายนอก"],
+  provider_network: ["⛓", "เครือข่ายผู้ให้บริการ", "รับและส่งต่องานกับผู้ให้บริการพันธมิตร"],
+  claims: ["⚑", "เคลมและข้อร้องเรียน", "ติดตามเคลมและข้อร้องเรียนจนปิดเรื่อง"],
+  storefront: ["⌂", "หน้าร้านออนไลน์", "ให้ลูกค้าดูบริการและจองคิวได้เอง"],
+  warranty: ["✓", "การรับประกัน", "ออกและติดตามการรับประกันหลังงาน"],
+};
+// Upgrade Discovery: icon, function, one-line benefit, the real plan name, locked state, and the way to the page (which explains the
+// lock and links to plans). Gold marks premium items only. "compact" is the short sidebar card; the full list is the same component.
+export function upgradeList(items, open, opts = {}) {
+  return el("ul", { class: `upgrade-list${opts.compact ? " compact" : ""}` }, items.map((u) => {
+    const [ic, name, benefit] = FEATURE_COPY[u.feature] || ["★", u.feature, ""];
+    return el("li", {}, el("button", { type: "button", class: "upgrade-item", "data-upgrade": u.feature, "aria-label": `${name} ต้องใช้แพ็กเกจ ${u.plan}`, onclick: () => open(u) },
+      el("span", { class: "upgrade-icon", "aria-hidden": "true" }, ic),
+      el("span", { class: "upgrade-text" }, el("strong", {}, name), opts.compact ? null : el("small", {}, benefit)),
+      el("span", { class: "upgrade-plan", "aria-hidden": "true" }, el("span", { class: "upgrade-lock" }, "🔒"), u.plan)));
+  }));
 }
 
 // A paid part of an open page (partial entitlement), e.g. service reminders on the after-sales page. The rest of the page keeps working.
