@@ -62,7 +62,7 @@ let probeGeneration = 0;
 if (typeof document !== "undefined") document.addEventListener("ff:saved", () => { probeGeneration++; probeCache.clear(); });
 async function bookingReadiness(from, opts, actor, generation) {
   const stale = () => actor !== session || generation !== probeGeneration;
-  const [store, controls, storeServices, techs, members, areas, sched] = await Promise.all(["/storefront/settings", "/settings", "/storefront/services", "/technicians", "/members", "/service-areas", "/scheduling-policy"].map(from));
+  const [store, controls, storeServices, techs, members, areas, sched, catalog] = await Promise.all(["/storefront/settings", "/settings", "/storefront/services", "/technicians", "/members", "/service-areas", "/scheduling-policy", "/services"].map(from));
   if (stale()) return { state: "unknown", blockers: [] };
   const ids = activeTechIds(members);
   const weekly = sched.policy.layers.tenant || {};
@@ -83,17 +83,23 @@ async function bookingReadiness(from, opts, actor, generation) {
   if (blockers.length) return { state: "blocked", blockers };
   if (opts.probe === false) return { state: "unknown", blockers };
   const service = offered[0];
-  const key = `${actor?.tenant_id}:${actor?.user_id}:${service.id}`, hit = probeCache.get(key);
+  const config = catalog.find(s => s.id === service.id);
+  const quantity = config?.requirements?.find(q => q.affects === "QUANTITY")?.min ?? 1;
+  const key = `${actor?.tenant_id}:${actor?.user_id}:${service.id}:${config?.requirements_hash}`, hit = probeCache.get(key);
   if (hit && Date.now() - hit.at < 60000) return hit.value;
   const tz = actor?.timezone || "Asia/Bangkok";
   const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: tz });
   let value = { state: "no_slots", blockers, service: service.name, days: 7 };
   for (let n = 1; n <= 7; n++) {
     let r;
-    try { r = await post("/availability", { date: day(n), items: [{ service_id: service.id, quantity: 1 }] }); }
-    catch { value = { state: "unknown", blockers, service: service.name }; break; }
+    try {
+      r = await post(`/storefront/${encodeURIComponent(actor.slug)}/availability`, { date: day(n), items: [{ service_id: service.id, quantity }] });
+    } catch (error) {
+      value = { state: error.code === "QUOTATION_REQUIRED" ? "quote_required" : "unknown", blockers, service: service.name };
+      break;
+    }
     if (stale()) return { state: "unknown", blockers };
-    const slot = (r.slots || []).find(x => x.available);
+    const slot = r.slots[0];
     if (slot) { value = { state: "slots", blockers, service: service.name, date: day(n), start: slot.start }; break; }
   }
   if (stale()) return { state: "unknown", blockers };
@@ -176,8 +182,9 @@ function bookingLine(b) {
     slots: ["true", `พบคิวว่างจริงของบริการ ${b.service}`, `${b.date ? fmtDay(b.date) : ""} ${b.start || ""} · ตรวจจากระบบคิวจริงเฉพาะบริการนี้ บริการอื่นอาจต่างกัน`],
     no_slots: ["false", `ตั้งค่าการรับจองครบ แต่ยังไม่พบคิวว่างของบริการ ${b.service}`, `ไม่มีคิวว่างใน ${b.days} วันข้างหน้า (ตรวจบริการนี้บริการเดียว) ตรวจเวลาทำการ เวลาของช่าง และงานที่จองไว้`],
     blocked: ["false", "ยังรับจองออนไลน์ไม่ได้", b.blockers.join(" · ")],
-    unknown: ["unknown", "ตั้งค่าการรับจองครบ", "ความพร้อมของคิวขึ้นอยู่กับบริการและวันเวลาที่ลูกค้าเลือก"],
-  }[b.state] || ["unknown", "ตั้งค่าการรับจองครบ", "ความพร้อมของคิวขึ้นอยู่กับบริการและวันเวลาที่ลูกค้าเลือก"];
+    quote_required: ["false", `บริการ ${b.service} ต้องขอใบเสนอราคาก่อนจอง`, "ตรวจเฉพาะบริการนี้"],
+    unknown: ["unknown", "ยังยืนยันความพร้อมรับจองไม่ได้", "ลองตรวจใหม่ภายหลัง"],
+  }[b.state];
   return el("p", { class: `setup-booking ${ready === "true" ? "ok" : ready === "false" ? "no" : ""}`, "data-booking-ready": ready, "data-booking-state": b.state }, el("strong", {}, title), ` · ${detail}`);
 }
 // ---- guide bar on the step's own page

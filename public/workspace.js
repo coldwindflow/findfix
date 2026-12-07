@@ -329,6 +329,7 @@ export async function catalog(ctx) {
     const save = button("บันทึกคำถาม", async () => {
       try {
         await api(`/services/${s.id}/requirements`, { method: "PUT", body: { attributes: editor.list(), expected_hash: s.requirements_hash } });
+        save.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true }));
         d.close(); toast("บันทึกคำถามสำหรับลูกค้าแล้ว"); ctx.navigate("catalog");
       } catch (e) { toast(e.message); }
     }, "primary small");

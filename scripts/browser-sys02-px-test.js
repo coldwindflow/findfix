@@ -208,6 +208,25 @@ withTestDatabase(async () => {
           ok(state === "slots" && ready === "true" && t.includes("พบคิวว่างจริง") && t.includes("ล้างแอร์ติดผนัง"), t);
         });
         await page.screenshot({ path: path.join(out, `fix03-ready-${width}.png`) });
+        await check(`${width} FIX 03 readiness follows customer quotation and minimum quantity rules`, async () => {
+          const endpoint = `/api/services/${rd.service.id}/requirements`;
+          const price = { key: "area", label: "พื้นที่", kind: "NUMBER", required: true, min: 1, max: 500, affects: "PRICE" };
+          const quantity = { key: "units", label: "จำนวน", kind: "NUMBER", required: true, min: 2, max: 3, affects: "QUANTITY" };
+          const saveRequirements = async attributes => {
+            const before = await h.request("GET", "/api/services", undefined, rd);
+            const service = before.data.find(s => s.id === rd.service.id);
+            const saved = await send("PUT", endpoint, { attributes, expected_hash: service.requirements_hash });
+            ok(saved.status === 200, JSON.stringify(saved.data));
+          };
+          try {
+            await saveRequirements([price]);
+            const [quoteState, quoteReady, quoteText] = await line();
+            ok(quoteState === "quote_required" && quoteReady === "false" && quoteText.includes("ต้องขอใบเสนอราคา"), quoteText);
+            await saveRequirements([quantity]);
+            const [quantityState, quantityReady, quantityText] = await line();
+            ok(quantityState === "slots" && quantityReady === "true", quantityText);
+          } finally { await saveRequirements([]); }
+        });
         await check(`${width} FIX 03 technician does not take the published service -> not ready, says why`, async () => {
           const s2 = (await send("POST", "/api/services", { name: "ซ่อมตู้เย็น", price_satang: 90000, first_min: 60, additional_min: 30 })).data;
           await send("PUT", `/api/storefront/services/${rd.service.id}`, { visible: false, description: "", sort_order: 0 });
@@ -235,7 +254,7 @@ withTestDatabase(async () => {
             if ((await response.json()).slots?.length) { held(); await gate; }
             await request.fulfill({ response });
           };
-          await page.route("**/api/availability", route);
+          await page.route("**/api/storefront/*/availability", route);
           try {
             await page.evaluate(async () => {
               const entry = document.querySelector('script[type="module"]').src;
@@ -251,7 +270,7 @@ withTestDatabase(async () => {
             ok(await page.evaluate(async () => (await window.__pxReadiness.loadSetupStatus()).booking.state) === "no_slots", "a new request reflects saved hours");
           } finally {
             resume();
-            await page.unroute("**/api/availability", route);
+            await page.unroute("**/api/storefront/*/availability", route);
             await policy(null);
           }
         });
