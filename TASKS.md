@@ -178,3 +178,18 @@ Base fcd40a6, branch feat/sys02-product-experience, one commit per work package:
 - WP06 89a48c8: service area base, operating group presets from the CWF 8 zones (names resolved to DOPA codes), approximate neighbours, remove/restore.
 Policy note for HQ: Free basic finance vs paid profitability is enforced in the API (finance summary/export carried cost/profit on Free before). Prices, plans and Free rights are unchanged.
 Open: pre-existing login contrast on "แสดงรหัสผ่าน" (4.38:1, ui001 only, Login out of scope). Pre-existing harness flake: a random registration prefix can trip the Beta guard. Bangkok districts have no coordinates in the geo master, so nearby distances are offered only where coordinates exist.
+
+## FINDFIX-SYS02-PX-CLOSURE (2026-12-07) | CANDIDATE FOR HQ, NOT DEPLOYED, SYS-02 NOT CLOSED
+Targeted corrections on c16cd5f (no redesign, no migration):
+- FIX 01: the chart draws negative values around a labelled zero line in baht and groups long ranges (week/month) without overlap. The donut is withheld with the reason stated (incomplete costs, loss, revenue not positive, negative costs). Gross profit is stated as based on recorded costs only.
+- FIX 02: the guide is compact: progress, the next step and one primary action. All six steps show on request and the choice is remembered.
+- FIX 03: booking readiness is separate from setup. It lists configuration blockers, including no technician for a published service, shop closed every day, and technician days that never meet shop days. It then checks the existing availability engine for 7 days and claims a free slot only when one is found.
+- FIX 04: "เวลาทำงานและการรับจอง" is the one editing place; the settings tab only summarises it. The page is shorter on phones and has a pinned check/save bar showing unsaved, checked and saved states.
+- FIX 05:
+  - The add box is at the top, with province, district, add and an on-device location helper that lists up to 3 approximate nearest districts and adds nothing by itself.
+  - Group pickers are collapsed with counts.
+  - The effect wording matches the backend: scheduled bookings are not refused by area; urgent jobs use areas only with the zone filter; branch territories.
+  - The preset path keeps the version-checked merge.
+- FIX 06: /api/analytics withholds cost, profit, stock value and per-branch profit without "profitability". The job finance panel locks only its profit part.
+- Test stability: the harness/fixture prefix is letters only. The random hex prefix tripped the Beta guard in ~3.15% of runs (9+ digit run). The guard is unchanged.
+Backlog (not this task): Login "แสดงรหัสผ่าน" contrast 4.38:1. Bangkok district coordinates are missing from the geo master, so there are no distances or location picks for Bangkok. Owner data export (/api/export) does not include job_costs or compensation records (portability gap, report to HQ).

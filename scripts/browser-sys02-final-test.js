@@ -38,9 +38,11 @@ withTestDatabase(async () => {
       const page = await ctx.newPage();
       await page.goto(origin);
       const guide = page.locator(".setup-guide");
+      // SYS02-PX-CLOSURE: the guide shows only the next step by default; a person opens the six-step list to reach any step.
+      const openSteps = async () => { const t = guide.locator(".setup-toggle"); await t.waitFor(); if (await t.getAttribute("aria-expanded") === "false") await t.click(); };
       const selected = async (target, label) =>
         target.getByRole("tab", { name: label, exact: true, selected: true }).waitFor();
-      const step = label => guide.getByRole("button", { name: "เปิด" + label, exact: true }).click();
+      const step = async label => { await openSteps(); await guide.getByRole("button", { name: "เปิด" + label, exact: true }).click(); };
       const dashboard = () => go(page, "ภาพรวม");
       const settings = target => go(target, "ตั้งค่ากิจการ");
       const shot = (name) => page.screenshot({ path: path.join(output, name + "-" + width + ".png") });

@@ -424,3 +424,19 @@ Tests adapted, no assertion removed:
 - scheduling: follows the new title and opens "ตั้งค่าขั้นสูง".
 - nav helper: opens the collapsed "higher plan" row.
 Remote CI: see the push result in the HQ report.
+
+## FINDFIX-SYS02-PX-CLOSURE (2026-12-07) | implementer: Claude Code | candidate on c16cd5f, NOT deployed
+Same local environment. Synthetic data only; disposable databases.
+| Command | Result |
+|---|---|
+| `npm test` | PASS 50/50 |
+| `scripts/test-integration.js` (on the closure backend changes) | PASS shared 410, isolated 38, commercial 24. sys02-px is 10/10 and adds FIX 01 (refund day -30000 in the series, cost incomplete) and FIX 06 (plan with analytics and without profitability: no cost/profit in analytics, dashboard, summary or export; job costs and job profit 402; rows kept; owner export unchanged; restored on upgrade) |
+| `scripts/browser-sys02-px-test.js` | PASS 120/120. Adds FIX 01 negative bar, zero line, baht scale, table match, donut withheld with reason, week/month grouping without overlap. FIX 02 compact guide. FIX 03 slots / technician without published service / no free time (technician schedule) / closed every day / days never meet. FIX 04 pinned bar states, single editing place. FIX 05 collapsed groups, wording, stale-version stop. Founder add box with on-device location picks |
+| CI browser suites (one clean run) | PASS: browser, scheduling, m02, m03, m04, m05, public-beta 40/40, sys01 52/52, sys02 62/62, auth-motion 50/50, sys02-r2 43/43, sys02-r3, sys02-closure, sys02-final |
+| `browser-release-update-test.js` | 1 FAIL (service worker did not take control within the test's 8 s wait), then 2/2 PASS on immediate reruns. Timing; no code path changed there |
+An earlier run was invalid: a stopped loop kept running and collided on the test port. All processes were stopped and the clean run above replaced it.
+Test adaptations (no assertion removed):
+- The guide step list is collapsed by default. Tests open it first (final, closure, r3), and the upgrade proof waits for the rows to be attached.
+- Queue form checks moved to the scheduling page (r2, r3, sys02). The help count is kept by summing the booking tab and the queue form.
+- The harness prefix is letters only (Beta guard false positive in ~3.15% of runs).
+Evidence: docs/evidence/sys02-px/closure (changed screens only).

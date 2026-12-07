@@ -9,7 +9,7 @@ const SVG = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs = {}, ...kids) => {
   const n = document.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) n.setAttribute(k, String(v));
-  for (const k of kids.flat()) if (k !== null && k !== undefined) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined) n.append(k.nodeType ? k : document.createTextNode(String(k)));
   return n;
 };
 // Chart colours (validated: lightness band, chroma, CVD and normal-vision separation pass; gold needs visible labels -> legend + table).
@@ -23,43 +23,74 @@ let saved = { period: "this_month", from: "", to: "" };
 function tile(tone, label, value, note, attrs = {}) {
   return el("div", { class: `cc-tile ${tone}`, ...attrs }, el("span", { class: "cc-label" }, label), el("strong", { class: "cc-value" }, value), note ? el("span", { class: "cc-note" }, note) : null);
 }
-// Daily bars: net revenue (by invoice date) beside cash received (by payment date). One y-axis, both in baht.
-function dailyChart(m) {
+// Revenue (by invoice date) beside cash received (by payment date), one y-axis in baht. Values can be negative (credit notes, a day where
+// refunds exceed payments): bars grow up or down from a marked zero line, the scale is labelled, and nothing is clipped to zero.
+// Long ranges are grouped (week, then month) so bars never overlap; the table lists exactly the same groups and sums.
+const bahtShort = (s) => `${s < 0 ? "−" : ""}฿${Math.abs(s / 100).toLocaleString("th-TH", { maximumFractionDigits: 0 })}`;
+function buckets(m) {
   const days = [];
   for (let t = Date.parse(m.from + "T00:00:00Z"); t <= Date.parse(m.to + "T00:00:00Z"); t += 86400000) days.push(new Date(t).toISOString().slice(0, 10));
-  if (days.length < 2) return null;
   const by = Object.fromEntries(m.series.map((p) => [p.date, p]));
-  const max = Math.max(1, ...m.series.map((p) => Math.max(p.net_revenue_satang, p.cash_received_net_satang)));
-  const narrow = window.matchMedia?.("(max-width: 560px)").matches, W = narrow ? 360 : 720, H = narrow ? 180 : 220, L = 8, B = 28, T = 12, plot = H - B - T, slot = (W - L * 2) / days.length, bw = Math.max(2, Math.min(14, slot / 2 - 2));
-  const y = (v) => T + plot - (Math.max(0, v) / max) * plot;
-  const bar = (x, v, color) => (v > 0 ? svg("rect", { x, y: y(v), width: bw, height: Math.max(1, T + plot - y(v)), rx: Math.min(4, bw / 2), fill: color }) : null);
-  const grid = [0.5, 1].map((f) => svg("line", { x1: L, x2: W - L, y1: y(max * f), y2: y(max * f), stroke: "#e3e9f1", "stroke-width": 1 }));
-  const labelEvery = Math.ceil(days.length / (narrow ? 5 : 8));
-  const cols = days.map((d, i) => {
-    const p = by[d] || { net_revenue_satang: 0, cash_received_net_satang: 0 };
+  const unit = days.length <= 45 ? "day" : days.length <= 180 ? "week" : "month";
+  const groups = [];
+  days.forEach((d, i) => {
+    const key = unit === "day" ? d : unit === "week" ? `w${Math.floor(i / 7)}` : d.slice(0, 7);
+    let g = groups[groups.length - 1];
+    if (!g || g.key !== key) groups.push(g = { key, from: d, to: d, rev: 0, cash: 0, profit: 0 });
+    g.to = d;
+    const p = by[d];
+    if (p) { g.rev += p.net_revenue_satang; g.cash += p.cash_received_net_satang; g.profit += p.gross_profit_satang || 0; }
+  });
+  const label = (g) => unit === "day" ? thDay(g.from) : unit === "week" ? `${thDay(g.from)}–${thDay(g.to)}` : thDay(g.from, { month: "short", year: "2-digit" });
+  return { unit, groups: groups.map((g) => ({ ...g, label: label(g) })) };
+}
+function dailyChart(m) {
+  const { unit, groups } = buckets(m);
+  if (groups.length < 2) return null;
+  const vals = groups.flatMap((g) => [g.rev, g.cash]);
+  let hi = Math.max(0, ...vals), lo = Math.min(0, ...vals);
+  if (hi === lo) hi = 1;
+  const narrow = window.matchMedia?.("(max-width: 560px)").matches;
+  const W = narrow ? 360 : 720, H = narrow ? 200 : 240, L = narrow ? 58 : 72, R = 8, T = 14, B = 26, plot = H - T - B;
+  const y = (v) => T + ((hi - v) / (hi - lo)) * plot, zero = y(0);
+  const slot = (W - L - R) / groups.length, bw = Math.max(3, Math.min(14, (slot - 4) / 2));
+  const bar = (x, v, color, kind) => (v === 0 ? null : svg("rect", { x, y: Math.min(y(v), zero), width: bw, height: Math.max(1, Math.abs(y(v) - zero)), rx: Math.min(3, bw / 2), fill: color, "data-bar": kind, "data-neg": v < 0 ? "1" : undefined }));
+  const ticks = [hi, ...(lo < 0 ? [0, lo] : [0])];
+  const axis = ticks.map((v) => [svg("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? "#6b7c93" : "#e3e9f1", "stroke-width": v === 0 ? 1.5 : 1 }),
+    svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: "#52627a", "data-tick": v }, bahtShort(v))]);
+  const every = Math.ceil(groups.length / (narrow ? 5 : 8));
+  const cols = groups.map((g, i) => {
     const x0 = L + i * slot + slot / 2 - bw - 1;
     return svg("g", { class: "cc-day" },
-      svg("title", {}, `${thDay(d)} · รายได้สุทธิ ${baht(p.net_revenue_satang)} · เงินรับเข้า ${baht(p.cash_received_net_satang)}`),
+      svg("title", {}, `${g.label} · รายได้สุทธิ ${baht(g.rev)} · เงินรับเข้า ${baht(g.cash)}`),
       svg("rect", { x: L + i * slot, y: T, width: slot, height: plot, fill: "transparent" }),
-      bar(x0, p.net_revenue_satang, C.revenue), bar(x0 + bw + 2, p.cash_received_net_satang, C.cash),
-      i % labelEvery === 0 ? svg("text", { x: L + i * slot + slot / 2, y: H - 8, "text-anchor": "middle", "font-size": 12, fill: "#52627a" }, thDay(d, { day: "numeric" })) : null);
+      bar(x0, g.rev, C.revenue, "revenue"), bar(x0 + bw + 2, g.cash, C.cash, "cash"),
+      i % every === 0 ? svg("text", { x: L + i * slot + slot / 2, y: H - 8, "text-anchor": "middle", "font-size": 11, fill: "#52627a" }, unit === "day" ? thDay(g.from, { day: "numeric" }) : g.label) : null);
   });
-  const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "cc-chart", role: "img", "aria-label": `รายได้สุทธิและเงินรับเข้ารายวัน ${thDay(m.from)} ถึง ${thDay(m.to)}` },
-    grid, svg("line", { x1: L, x2: W - L, y1: T + plot, y2: T + plot, stroke: "#c9d4e3" }), cols);
-  const rows = m.series.map((p) => [thDay(p.date), baht(p.net_revenue_satang), baht(p.cash_received_net_satang), ...(m.profit.locked ? [] : [baht(p.gross_profit_satang)])]);
+  const per = { day: "รายวัน", week: "รายสัปดาห์ (ช่วงยาว)", month: "รายเดือน (ช่วงยาว)" }[unit];
+  const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "cc-chart", role: "img", "data-unit": unit, "aria-label": `รายได้สุทธิและเงินรับเข้า${per} ${thDay(m.from)} ถึง ${thDay(m.to)} หน่วยบาท` }, axis, cols);
+  const rows = groups.filter((g) => g.rev || g.cash || g.profit).map((g) => [g.label, baht(g.rev), baht(g.cash), ...(m.profit.locked ? [] : [baht(g.profit)])]);
   return el("figure", { class: "cc-figure" },
-    el("figcaption", { class: "row spread" }, el("strong", {}, "รายได้และเงินรับเข้ารายวัน"),
-      el("span", { class: "cc-legend" }, el("span", {}, el("i", { class: "sw sw-revenue" }), "รายได้สุทธิ (ตามวันออกใบแจ้งหนี้)"), el("span", {}, el("i", { class: "sw sw-cash" }), "เงินรับเข้า (ตามวันรับเงิน)"))),
+    el("figcaption", { class: "row spread" }, el("strong", {}, `รายได้และเงินรับเข้า${per}`),
+      el("span", { class: "cc-legend" }, el("span", {}, el("i", { class: "sw sw-revenue" }), "รายได้สุทธิ (ตามวันออกใบแจ้งหนี้)"), el("span", {}, el("i", { class: "sw sw-cash" }), "เงินรับเข้า (ตามวันรับเงิน หักเงินคืน)"))),
     chart,
+    el("p", { class: "hint cc-scale" }, `หน่วย: บาท · เส้นเข้มคือศูนย์ แท่งใต้เส้นคือค่าติดลบ เช่น วันที่คืนเงินมากกว่ารับเงิน`),
     el("details", { class: "cc-table" }, el("summary", {}, "ดูเป็นตาราง"),
-      rows.length ? table(["วันที่", "รายได้สุทธิ", "เงินรับเข้า", ...(m.profit.locked ? [] : ["กำไรขั้นต้น"])], rows) : el("p", { class: "hint" }, "ไม่มีรายการในช่วงนี้")));
+      rows.length ? table([unit === "day" ? "วันที่" : "ช่วง", "รายได้สุทธิ", "เงินรับเข้า", ...(m.profit.locked ? [] : ["กำไรขั้นต้น"])], rows) : el("p", { class: "hint" }, "ไม่มีรายการในช่วงนี้")));
 }
-// Where the period's net revenue went: recorded costs and gross profit. Only drawn when it is a true split (revenue > 0, profit >= 0, costs complete
-// enough to show). A loss or incomplete cost data would make a donut misleading, so the figures stay as text then.
+// Where the period's net revenue went: recorded costs and gross profit. Drawn only when it is a true split: revenue > 0, gross profit >= 0,
+// recorded costs >= 0 and no invoiced job without any recorded cost. Otherwise the figures stay as text and the reason is stated.
 function donut(m) {
   const p = m.profit, rev = m.income.net_revenue_satang;
-  if (p.locked || rev <= 0 || p.gross_profit_satang < 0) return null;
-  const costs = rev - p.gross_profit_satang, parts = [["ต้นทุนที่บันทึก", costs, C.costs, "sw-costs"], ["กำไรขั้นต้น", p.gross_profit_satang, C.profit, "sw-profit"]];
+  if (p.locked) return null;
+  const costs = rev - p.gross_profit_satang;
+  const why = rev <= 0 ? "ไม่แสดงสัดส่วน เพราะรายได้สุทธิในช่วงนี้ไม่เป็นบวก"
+    : p.gross_profit_satang < 0 ? "ไม่แสดงสัดส่วน เพราะกำไรขั้นต้นติดลบ (ดูตัวเลขด้านบน)"
+    : costs < 0 ? "ไม่แสดงสัดส่วน เพราะต้นทุนสุทธิติดลบ"
+    : !p.cost_data_complete ? `ไม่แสดงสัดส่วนกำไร เพราะยังมี ${p.jobs_without_costs} งานที่ไม่ได้บันทึกต้นทุน`
+    : null;
+  if (why) return el("p", { class: "hint cc-donut-hidden", "data-donut-hidden": why }, why);
+  const parts = [["ต้นทุนที่บันทึก", costs, C.costs, "sw-costs"], ["กำไรขั้นต้น", p.gross_profit_satang, C.profit, "sw-profit"]];
   const R = 52, r = 34, cx = 64, cy = 64; let a = -Math.PI / 2;
   const arc = (v, color) => {
     if (v <= 0) return null;
@@ -72,7 +103,8 @@ function donut(m) {
   return el("figure", { class: "cc-donut" },
     svg("svg", { viewBox: "0 0 128 128", width: 128, height: 128, role: "img", "aria-label": `รายได้สุทธิ ${baht(rev)} แบ่งเป็นต้นทุนที่บันทึก ${baht(costs)} และกำไรขั้นต้น ${baht(p.gross_profit_satang)}` }, parts.map(([, v, c]) => arc(v, c))),
     el("figcaption", {}, el("strong", {}, "รายได้สุทธิไปที่ไหน"),
-      el("ul", { class: "cc-legend list" }, parts.map(([label, v, , sw]) => el("li", {}, el("i", { class: `sw ${sw}` }), `${label} ${baht(v)} (${Math.round((v * 100) / rev)}%)`)))));
+      el("ul", { class: "cc-legend list" }, parts.map(([label, v, , sw]) => el("li", {}, el("i", { class: `sw ${sw}` }), `${label} ${baht(v)} (${Math.round((v * 100) / rev)}%)`))),
+      el("small", { class: "hint" }, "จากต้นทุนที่บันทึกแล้วเท่านั้น")));
 }
 async function upgradeHint(ctx) {
   const box = el("div", { class: "cc-lock", "data-locked": "profitability" }, el("span", { class: "lock-icon", "aria-hidden": true }, "🔒"),
@@ -125,7 +157,7 @@ export function moneyCenter(ctx) {
         tile("blue", "รายได้สุทธิ", baht(i.net_revenue_satang), `${i.invoiced_jobs} งานที่ออกใบแจ้งหนี้ · ไม่รวม VAT${i.credited_satang ? ` · หักลดหนี้ ${baht(i.credited_satang)}` : ""}`, { "data-kpi": "net_revenue" }),
         tile("green", "เงินรับเข้าจริง", baht(i.cash_received_net_satang), "รับชำระหักคืนเงิน ในช่วงนี้", { "data-kpi": "cash" }),
         tile("gold", "ลูกหนี้ค้างรับ", baht(i.receivable_satang), "ของใบแจ้งหนี้ในช่วงนี้ที่ยังไม่ได้รับเงิน", { "data-kpi": "receivable" }),
-        p.locked ? null : tile(p.gross_profit_satang < 0 ? "red" : "green", "กำไรขั้นต้น", baht(p.gross_profit_satang), `รายได้สุทธิหักต้นทุนที่บันทึก (ยังไม่ใช่กำไรสุทธิ)${pct(p.margin_bp)}`, { "data-kpi": "gross_profit" })),
+        p.locked ? null : tile(p.gross_profit_satang < 0 ? "red" : "green", "กำไรขั้นต้น", baht(p.gross_profit_satang), `จากต้นทุนที่บันทึกแล้ว · ยังไม่ใช่กำไรสุทธิ${pct(p.margin_bp)}`, { "data-kpi": "gross_profit" })),
       p.locked ? null : el("div", { class: "cc-tiles" },
         tile("navy", "ต้นทุนงานที่บันทึก", baht(p.direct_costs_satang), "วัสดุ อะไหล่ ค่าเดินทาง และอื่น ๆ", { "data-kpi": "direct_costs" }),
         tile("navy", "ค่าแรงภายใน", baht(p.workforce_cost_satang), "ค่าตอบแทนพนักงานที่ผูกกับงาน", { "data-kpi": "workforce" }),
@@ -144,8 +176,9 @@ export function moneyCenter(ctx) {
         el("p", { class: "hint" }, "ตัวเลขรายได้ เงินรับเข้า และกำไร จะคำนวณจากใบแจ้งหนี้และการรับชำระที่บันทึกในเมนูการเงิน ไม่ได้ประเมินจากมูลค่างาน"),
         ["owner", "admin", "accountant"].includes(ctx.session.role) ? button("ไปที่การเงินและเอกสาร", () => ctx.navigate("finance"), "small") : null) : tiles,
       ...warnings,
+      p.locked ? null : el("p", { class: "hint cc-footnote", "data-profit-basis": "" }, "กำไรขั้นต้น = รายได้สุทธิ หักต้นทุน ค่าแรง ค่าตอบแทนพันธมิตร และค่าคอมมิชชันที่บันทึกแล้ว ไม่ได้ยืนยันว่าต้นทุนครบทุกประเภท"),
       lock,
-      chart || split ? el("div", { class: `cc-visuals${chart && split ? "" : " single"}` }, chart, split) : null,
+      chart || split ? el("div", { class: `cc-visuals${chart && split?.tagName === "FIGURE" ? "" : " single"}` }, chart, split) : null,
     ].filter(Boolean));
   };
   root.append(el("div", { class: "row spread cc-head" }, el("h2", { id: "cc-title" }, "ผลประกอบการ"), seg), custom, body);

@@ -116,3 +116,44 @@ export function zoneChooser(zones, current = []) {
     more.length ? el("details", {}, el("summary", {}, "พื้นที่อื่นที่รับได้"), el("div", { class: "stack" }, more)) : null);
   return { node, value: () => [...new Set([primary.value, secondary.value, ...more.map((m) => m.firstChild).filter((i) => i.checked).map((i) => i.value)].filter(Boolean))] };
 }
+
+// SYS02-PX-CLOSURE: "ใช้ตำแหน่งปัจจุบัน" for choosing a SERVICE AREA. HQ GPS conditions hold: permission only on this button, one reading
+// (no tracking), the position stays on this device (never sent or saved), and manual choice always works. The national master has no
+// district boundaries, so the result is a short list of districts whose centre (average of their subdistrict coordinates) is nearest,
+// with an approximate distance; the person picks one and still confirms with "เพิ่มพื้นที่". Districts without coordinates in the
+// master (currently Bangkok) cannot be listed and the message says so.
+const kmBetween = (a, b) => {
+  const r = (x) => (x * Math.PI) / 180, h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+};
+export async function nearestDistricts(lat, lng, { max = 3, withinKm = 10 } = {}) {
+  const geo = await areaData(), sums = new Map();
+  for (const s of geo.byCode.values()) {
+    if (!s.district || s.lat === null || s.lat === undefined || s.lng === null || s.lng === undefined) continue;
+    const t = sums.get(s.district) || { lat: 0, lng: 0, n: 0 };
+    t.lat += Number(s.lat); t.lng += Number(s.lng); t.n += 1; sums.set(s.district, t);
+  }
+  return [...sums].map(([code, t]) => {
+    const d = geo.byCode.get(code), p = geo.byCode.get(code.slice(0, 2));
+    return { code, province_code: code.slice(0, 2), name: districtLabel(d), province: p?.th || "", km: Math.round(kmBetween({ lat, lng }, { lat: t.lat / t.n, lng: t.lng / t.n }) * 10) / 10 };
+  }).filter((d) => d.km <= withinKm).sort((a, b) => a.km - b.km).slice(0, max);
+}
+export function areaLocator(onPick) {
+  const msg = el("p", { class: "hint", role: "status" });
+  const list = el("div", { class: "locate-picks row" });
+  const locate = button("📍 ใช้ตำแหน่งปัจจุบัน", () => {
+    if (!navigator.geolocation) { msg.textContent = "อุปกรณ์นี้ระบุตำแหน่งไม่ได้ เลือกจังหวัดและเขตด้านบนได้เลย"; return; }
+    locate.disabled = true; list.replaceChildren(); msg.textContent = "กำลังขอสิทธิ์และระบุตำแหน่งบนอุปกรณ์นี้…";
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      locate.disabled = false;
+      const near = await nearestDistricts(coords.latitude, coords.longitude).catch(() => []);
+      if (!near.length) { msg.textContent = "ยังระบุเขตจากตำแหน่งนี้ไม่ได้ (ข้อมูลพิกัดของบางพื้นที่ เช่น กรุงเทพฯ ยังไม่ครบ) เลือกจังหวัดและเขตด้านบนเอง"; return; }
+      msg.textContent = "เขตที่ใกล้ตำแหน่งของคุณ (โดยประมาณ จากจุดกึ่งกลางเขต) เลือกหนึ่งรายการ แล้วกด “เพิ่มพื้นที่” เพื่อยืนยัน · พิกัดไม่ถูกบันทึก · ข้อมูลพิกัดเขตในกรุงเทพฯ ยังไม่มี หากร้านอยู่ในกรุงเทพฯ ให้เลือกเขตเอง";
+      list.replaceChildren(...near.map((d) => button(`${d.name} ${d.province} · ~${d.km} กม.`, () => onPick(d), "small ghost")));
+    }, (error) => {
+      locate.disabled = false;
+      msg.textContent = error.code === 1 ? "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง เลือกจังหวัดและเขตด้านบนได้เลย" : "ระบุตำแหน่งไม่ได้ในขณะนี้ เลือกจังหวัดและเขตด้านบนได้เลย";
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  }, "small");
+  return el("div", { class: "area-locate-picks stack" }, locate, msg, list);
+}

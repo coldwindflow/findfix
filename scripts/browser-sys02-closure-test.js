@@ -45,6 +45,8 @@ withTestDatabase(async () => {
       }, 201);
       const page = await session(owner, width);
       const guide = page.locator(".setup-guide");
+      // SYS02-PX-CLOSURE: the guide shows only the next step by default; a person opens the six-step list to reach any step.
+      const openSteps = async () => { const t = guide.locator(".setup-toggle"); await t.waitFor(); if (await t.getAttribute("aria-expanded") === "false") await t.click(); };
       const row = label => guide.locator("[data-setup-status]").filter({ hasText: label });
       const status = async (label, expected) => {
         const item = row(label);
@@ -64,7 +66,7 @@ withTestDatabase(async () => {
       assert.ok(popover && popover.x >= 0 && popover.x + popover.width <= width + 1);
       await shot(page, "help-popover-" + width);
       await go(page, "ภาพรวม");
-      await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
+      await openSteps(); await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
       await page.getByLabel("รูปแบบเวลา").selectOption("ranges");
       await page.getByLabel("เวลาปกติ เริ่ม 1").fill("09:30");
       await page.getByLabel("เวลาปกติ สิ้นสุด 1").fill("16:30");
@@ -83,14 +85,14 @@ withTestDatabase(async () => {
       assert.deepEqual((await must(owner, "GET", "/api/scheduling-policy")).policy.layers.tenant.w1.regular, [[570, 1020]]);
       await page.reload();
       await status("วันและเวลาทำงาน", "done");
-      await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
+      await openSteps(); await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
       assert.equal(await page.getByLabel("เวลาปกติ เริ่ม 1").inputValue(), "09:30");
       assert.equal(await page.getByLabel("เวลาปกติ สิ้นสุด 1").inputValue(), "17:00");
 
       const tech = await h.invite(owner, "technician", "sole-" + width);
       await go(page, "ภาพรวม");
       await status("ช่างที่พร้อมรับงาน", "pending");
-      await guide.getByRole("button", { name: "เปิดช่างที่พร้อมรับงาน", exact: true }).click();
+      await openSteps(); await guide.getByRole("button", { name: "เปิดช่างที่พร้อมรับงาน", exact: true }).click();
       await page.getByRole("button", { name: "＋ เพิ่มโปรไฟล์ช่าง" }).click();
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("บริการทดสอบ", { exact: true }).check();
@@ -99,7 +101,7 @@ withTestDatabase(async () => {
       assert.deepEqual((await must(owner, "GET", "/api/technicians")).map(t => t.id), [tech.user_id]);
       await go(page, "ภาพรวม");
       await status("ช่างที่พร้อมรับงาน", "done");
-      await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
+      await openSteps(); await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
       const now = new Date();
       const monday = new Date(now.getTime() + ((8 - now.getUTCDay()) % 7 || 7) * 86400000);
       await page.getByLabel("วันที่ดูคิว").fill(monday.toISOString().slice(0, 10));
@@ -128,7 +130,7 @@ withTestDatabase(async () => {
       assert.ok(direct.includes("public-contact@example.test") &&
         direct.includes("ติดต่อร้านผ่านช่องทางด้านบนได้") && !direct.includes('id="store-signup"'));
 
-      await guide.getByRole("button", { name: "เปิดตรวจหน้าร้านและเปิดรับจอง", exact: true }).click();
+      await openSteps(); await guide.getByRole("button", { name: "เปิดตรวจหน้าร้านและเปิดรับจอง", exact: true }).click();
       await page.getByLabel("ให้ลูกค้าสมัครสมาชิกและจองเอง").check();
       await page.getByRole("button", { name: "บันทึกหน้าร้าน", exact: true }).click();
       await page.getByText("บันทึกหน้าร้านแล้ว", { exact: true }).waitFor();

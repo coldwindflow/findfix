@@ -161,3 +161,10 @@ Evidence: docs/evidence/sys02-px/{before,after,flows}; regenerate with scripts/s
 Before deploying (after HQ acceptance):
 - the usual no-migration release runbook;
 - a private tab for checks (Cloudflare asset cache).
+
+## FINDFIX-SYS02-PX-CLOSURE (2026-12-07)
+Same worktree and branch, on top of c16cd5f; not deployed.
+- Contract change: /api/analytics without "profitability" returns money.profit_locked and no profit, expense, stock value or per-branch profit.
+- New client helpers in public/areas.js: nearestDistricts and areaLocator (on-device only, nothing saved).
+- Booking readiness in public/business-setup.js probes /api/availability for at most 7 days, only from the dashboard, cached 60 s.
+- Settings no longer embeds the queue form (queueForm lives on the scheduling page only).

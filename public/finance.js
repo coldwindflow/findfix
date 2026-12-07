@@ -176,17 +176,18 @@ export function financeActions(job, ctx) {
   const box = el("section", { class: "card stack", "aria-label": "การเงินของงานนี้", "data-finance-job": job.id }, el("p", { role: "status" }, "กำลังโหลดข้อมูลการเงิน…"));
   async function draw() {
     try {
-      const [docs, profit] = await Promise.all([api(`/documents?job_id=${job.id}`), api(`/finance/jobs/${job.id}/profit`)]);
+      // SYS02-PX-CLOSURE: job profit is a plan feature; without it the documents part still works and the profit part says why it is absent.
+      const [docs, profit] = await Promise.all([api(`/documents?job_id=${job.id}`), api(`/finance/jobs/${job.id}/profit`).catch((e) => { if (e.code === "PLAN_FEATURE_REQUIRED") return null; throw e; })]);
       const invoice = docs.find((d) => ["INVOICE", "TAX_INVOICE"].includes(d.kind) && d.status !== "VOID");
       box.replaceChildren(
         el("strong", {}, "การเงินของงานนี้"),
         invoice
           ? el("p", {}, `${kindName[invoice.kind]} ${invoice.number} · ${money(invoice.total_satang)} · คงค้าง ${money(invoice.balance_satang)} `, button("เปิดเอกสาร", () => showDocument(invoice.id, ctx, draw), "small"))
           : el("p", { class: "hint" }, "ยังไม่ได้ออกใบแจ้งหนี้"),
-        el("dl", { class: "details", "data-profit": profit.gross_profit_satang },
+        !profit ? el("p", { class: "hint", "data-locked": "profitability" }, "🔒 ต้นทุนและกำไรของงานนี้อยู่ในแพ็กเกจที่มีการวิเคราะห์ต้นทุนและกำไร") : el("dl", { class: "details", "data-profit": profit.gross_profit_satang },
           ...[["รายได้สุทธิ (ไม่รวม VAT)", money(profit.revenue.net_revenue_satang)], ["ต้นทุนตรง", money(profit.direct_costs.total_satang)], ["ค่าแรงภายใน", money(profit.workforce_cost_satang)], ["ยอดจ่ายผู้ให้บริการพันธมิตร", money(profit.provider_payable_satang)], ["ค่าคอมมิชชันตลาดกลาง", money(profit.marketplace_commission_satang)], ["กำไรขั้นต้น", money(profit.gross_profit_satang) + (profit.margin_bp === null ? "" : ` (${(profit.margin_bp / 100).toFixed(2)}%)`)]]
             .map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v)))),
-        el("div", { class: "row" }, invoice ? null : button("ออกใบแจ้งหนี้", () => invoiceForm(job, draw), "primary small"), button("บันทึกต้นทุน", () => costForm(job, draw), "small")),
+        el("div", { class: "row" }, invoice ? null : button("ออกใบแจ้งหนี้", () => invoiceForm(job, draw), "primary small"), profit ? button("บันทึกต้นทุน", () => costForm(job, draw), "small") : null),
       );
     } catch (e) {
       box.replaceChildren(el("p", { class: "error", role: "alert" }, e.message));

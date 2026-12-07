@@ -137,6 +137,108 @@ withTestDatabase(async () => {
         await ctx.close();
       }
 
+      // ---------------- SYS02-PX-CLOSURE FIX 01: chart integrity ----------------
+      const period = async (page, from, to) => {
+        await page.locator("[data-period=custom]").click();
+        await page.getByLabel("ตั้งแต่วันที่").fill(from);
+        await page.getByLabel("ถึงวันที่").fill(to);
+        await page.locator(".cc-custom").getByRole("button", { name: "แสดง" }).click();
+        await page.locator(".cc-range").filter({ hasText: "เวลาตาม" }).waitFor();
+        await page.waitForTimeout(300);
+      };
+      {
+        const { ctx, page, shot } = await open(f.neg);
+        await page.locator("[data-kpi=net_revenue]").waitFor();
+        await period(page, f.neg.from, f.neg.to);
+        await check(`${width} FIX 01 a refund-heavy day is drawn below a marked zero line, with a baht scale, and matches the table`, async () => {
+          await page.locator("svg.cc-chart").waitFor();
+          ok(await page.locator("svg.cc-chart rect[data-bar=cash][data-neg]").count() === 1, "one negative cash bar");
+          ok(await page.locator("svg.cc-chart [data-tick='0']").count() === 1, "zero line labelled");
+          ok((await page.locator("svg.cc-chart").evaluate((n) => n.textContent)).includes("−฿300"), "negative scale tick");
+          ok((await text(page, ".cc-scale")).includes("หน่วย: บาท"), "unit stated");
+          await page.locator(".cc-table summary").click();
+          const rows = await page.locator(".cc-table tbody tr, .cc-table tr").allInnerTexts();
+          ok(rows.some((r) => r.includes("300.00") && /-|−/.test(r)), rows.join(" | "));
+          ok(rows.some((r) => r.includes("800.00")), "payment day");
+        });
+        await check(`${width} FIX 01 donut withheld while cost data is incomplete; gross profit says it uses recorded costs only`, async () => {
+          ok(await page.locator(".cc-donut").count() === 0, "no donut");
+          ok((await text(page, "[data-donut-hidden]")).includes("ยังมี 1 งานที่ไม่ได้บันทึกต้นทุน"), "reason given");
+          ok((await text(page, "[data-kpi=gross_profit]")).includes("จากต้นทุนที่บันทึกแล้ว"), "tile wording");
+          ok((await text(page, "[data-profit-basis]")).includes("ไม่ได้ยืนยันว่าต้นทุนครบทุกประเภท"), "basis footnote");
+        });
+        await shot("fix01-negative-chart");
+        await ctx.close();
+      }
+      {
+        const { ctx, page } = await open(f.ops);
+        await page.locator("[data-kpi=net_revenue]").waitFor();
+        const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+        await check(`${width} FIX 01 long ranges are grouped (week, month) so bars never overlap`, async () => {
+          for (const [days, unit] of [[100, "week"], [200, "month"]]) {
+            await period(page, day(-days), day(0));
+            const chart = page.locator("svg.cc-chart");
+            await chart.waitFor();
+            ok(await chart.getAttribute("data-unit") === unit, `${days} days -> ${await chart.getAttribute("data-unit")}`);
+            const bars = await chart.locator("rect[data-bar]").evaluateAll((rs) => rs.map((r) => [Number(r.getAttribute("x")), Number(r.getAttribute("width"))]).sort((a, b) => a[0] - b[0]));
+            ok(bars.every(([x, w], i) => i === 0 || bars[i - 1][0] + bars[i - 1][1] <= x + 0.01), "no overlap");
+          }
+        });
+        await ctx.close();
+      }
+
+      // ---------------- SYS02-PX-CLOSURE FIX 03: booking readiness only as far as the checks go ----------------
+      if (width === 1440) {
+        const rd = f.ready, send = (m, path, body) => h.request(m, path, body, rd, { "Idempotency-Key": require("node:crypto").randomUUID() });
+        const policy = async (layer, key = "tenant") => {
+          const cur = (await h.request("GET", "/api/scheduling-policy", undefined, rd)).data;
+          const layers = { ...cur.policy.layers };
+          if (layer === null) delete layers[key]; else layers[key] = layer;
+          const next = { ...cur.policy, layers };
+          const pre = await send("POST", "/api/scheduling-policy/preview", { version: cur.version, policy: next });
+          const saved = await send("POST", "/api/scheduling-policy/save", { version: cur.version, policy: next, receipt: pre.data.receipt });
+          if (saved.status >= 300) throw new Error("policy " + JSON.stringify(saved.data));
+        };
+        const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
+        await ctx.addCookies([{ name: "ff_session", value: rd.cookie.split("=")[1], url: origin }]);
+        const page = await ctx.newPage();
+        const line = async () => { await page.goto(origin); const l = page.locator("[data-booking-state]"); await l.waitFor({ timeout: 20000 }); return [await l.getAttribute("data-booking-state"), await l.getAttribute("data-booking-ready"), (await l.innerText()).replace(/\s+/g, " ")]; };
+        await check(`${width} FIX 03 complete and bookable: a real free slot from the existing availability engine`, async () => {
+          const [state, ready, t] = await line();
+          ok(state === "slots" && ready === "true" && t.includes("พบคิวว่างจริง") && t.includes("ล้างแอร์ติดผนัง"), t);
+        });
+        await page.screenshot({ path: path.join(out, `fix03-ready-${width}.png`) });
+        await check(`${width} FIX 03 technician does not take the published service -> not ready, says why`, async () => {
+          const s2 = (await send("POST", "/api/services", { name: "ซ่อมตู้เย็น", price_satang: 90000, first_min: 60, additional_min: 30 })).data;
+          await send("PUT", `/api/storefront/services/${rd.service.id}`, { visible: false, description: "", sort_order: 0 });
+          await send("PUT", `/api/storefront/services/${s2.id}`, { visible: true, description: "", sort_order: 0 });
+          const [state, ready, t] = await line();
+          ok(state === "blocked" && ready === "false" && t.includes("ไม่มีช่างที่รับบริการที่แสดงบนหน้าร้าน"), t);
+          await send("PUT", `/api/storefront/services/${s2.id}`, { visible: false, description: "", sort_order: 0 });
+          await send("PUT", `/api/storefront/services/${rd.service.id}`, { visible: true, description: "", sort_order: 0 });
+        });
+        await check(`${width} FIX 03 settings complete but the technician has no free time -> "no free slot", never ready`, async () => {
+          // the technician's own schedule (policy layer tech:<id>) leaves 30 minutes a day; the published service needs 60
+          const techKey = "tech:" + rd.technician.user_id;
+          await policy(Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => ["w" + d, { regular: [[480, 510]], overtime: [] }])), techKey);
+          const [state, ready, t] = await line();
+          ok(state === "no_slots" && ready === "false" && t.includes("ยังไม่พบคิวว่าง"), t);
+          await policy(null, techKey);
+        });
+        await check(`${width} FIX 03 shop closed every day -> not ready`, async () => {
+          await policy(Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => ["w" + d, { regular: [], overtime: [] }])));
+          const [state, ready, t] = await line();
+          ok(state === "blocked" && ready === "false" && t.includes("ปิดทุกวัน"), t);
+        });
+        await check(`${width} FIX 03 shop days and technician days never meet -> not ready`, async () => {
+          await policy({ w0: { regular: [[480, 1020]], overtime: [] }, ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((d) => ["w" + d, { regular: [], overtime: [] }])) });
+          const [state, ready, t] = await line();
+          ok(state === "blocked" && ready === "false" && t.includes("วันทำงานของช่างไม่ตรงกับวันเปิดร้าน"), t);
+        });
+        await page.screenshot({ path: path.join(out, `fix03-mismatch-${width}.png`) });
+        await ctx.close();
+      }
+
       // ---------------- WP02 plan-aware navigation ----------------
       const navReady = (page) => page.locator("nav.nav[data-plan-access=ok]").first().waitFor({ timeout: 15000 });
       const described = (loc) => loc.evaluate((b) => (b.getAttribute("aria-describedby") || "").split(" ").map((id) => document.getElementById(id)?.textContent || "").join(" "));
@@ -282,6 +384,20 @@ withTestDatabase(async () => {
           ok(await wizard.locator("li.is-next[data-step=profile][aria-current=step]").count() === 1, "profile is next");
           ok(await wizard.locator("[data-booking-ready=false]").count() === 1, "booking readiness shown on its own");
           ok(await wizard.getByRole("button", { name: "เริ่มตั้งค่า" }).count() === 1, "start button");
+        });
+        await check(`${width} FIX 02 compact guide: progress, only the next step, one primary action; all six on request (remembered)`, async () => {
+          ok(await page.locator("#setup-steps").evaluate((n) => n.hidden), "step list collapsed by default");
+          ok(await wizard.locator(".btn.primary").count() === 1, "one primary action");
+          ok((await text(page, ".setup-next")).includes("ขั้นต่อไป (1/6): ข้อมูลกิจการ"), "next step");
+          await wizard.locator(".setup-toggle").click();
+          ok(await wizard.locator(".setup-items li:visible").count() === 6, "six steps on request");
+          await page.reload();
+          await wizard.locator(".setup-count").waitFor();
+          ok(!(await page.locator("#setup-steps").evaluate((n) => n.hidden)), "choice remembered");
+          await wizard.locator(".setup-toggle").click();
+          ok(await page.locator("#setup-steps").evaluate((n) => n.hidden), "collapsed again");
+          const h0 = await wizard.boundingBox();
+          ok(h0.height < (width < 720 ? 700 : 420), "card height " + Math.round(h0.height));
         });
         await shot("wp03-start");
         await check(`${width} WP03 "บันทึกและถัดไป" never advances on unsaved or incomplete data`, async () => {
@@ -438,14 +554,15 @@ withTestDatabase(async () => {
         });
         await check(`${width} WP05 hours vs start interval explained with an example from saved values (technician hours here)`, async () => {
           const ex = page.locator("[data-schedule-example]");
-          ok((await ex.innerText()).includes("ช่วงเวลาเริ่มงาน"), "explains");
+          const exText = await ex.evaluate((n) => n.textContent);
+          ok(exText.includes("ช่วงเวลาเริ่มงาน"), "explains (folded until asked)");
           ok(await ex.locator("[data-example-source=technician]").count() === 1, "from technician hours");
-          ok((await ex.innerText()).includes("08:00–18:00") && (await ex.innerText()).includes("ล้างแอร์ติดผนัง ใช้ 60 นาที"), await ex.innerText());
+          ok(exText.includes("08:00–18:00") && exText.includes("ล้างแอร์ติดผนัง ใช้ 60 นาที"), exText);
           ok((await text(page, "[data-ot-meaning]")).includes("ไม่ใช่ค่าแรง"), "OT is not wages");
         });
         await check(`${width} WP05 technicians listed from their profiles; save still needs a queue check`, async () => {
           ok((await text(page, ".hours-week")).length > 0, "week summary");
-          ok((await page.locator("#main").innerText()).includes("ช่างพันธมิตรวิชัย"), "partner listed");
+          ok((await page.locator("#main").evaluate((n) => n.textContent)).includes("ช่างพันธมิตรวิชัย"), "partner listed (folded on the page)");
           ok(await page.getByRole("button", { name: "บันทึกนโยบายที่ตรวจแล้ว" }).isDisabled(), "no save before preview");
         });
         await check(`${width} WP05 travel buffer saves through the same settings API`, async () => {
@@ -455,6 +572,27 @@ withTestDatabase(async () => {
           await page.getByRole("button", { name: "บันทึกการจัดคิว" }).click();
           await page.locator(".save-ok", { hasText: "บันทึกการจัดคิวแล้ว" }).waitFor();
           ok((await h.request("GET", "/api/settings", undefined, f.ops)).data.buffer_min === want, "persisted");
+        });
+        await check(`${width} FIX 04 check/save stay reachable with the unsaved state; the settings tab only summarises`, async () => {
+          const bar = page.locator(".hours-actions");
+          ok(await page.locator("[data-hours-state=clean]").count() === 1, "clean at start");
+          await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
+          await page.getByLabel("รูปแบบเวลา").selectOption("ranges");
+          await page.locator("[data-hours-state=unsaved]").waitFor();
+          const b = await bar.boundingBox(), vh = page.viewportSize().height;
+          ok(b && b.y + b.height <= vh + 1 && b.y >= 0, "action bar on screen while editing");
+          ok(await bar.getByRole("button", { name: "บันทึกนโยบายที่ตรวจแล้ว" }).isDisabled(), "save needs a check first");
+          await bar.getByRole("button", { name: "ตรวจคิวและงานที่ได้รับผลกระทบ" }).click();
+          await page.locator("[data-hours-state=checked]").waitFor();
+          ok(!(await page.locator("details.hours-intro").evaluate((d) => d.open)), "explanation opens on request");
+          await shot("fix04-scheduling");
+          await page.getByLabel("รูปแบบเวลา").selectOption("inherit");
+          await go(page, "ตั้งค่ากิจการ");
+          await page.locator(".settings-page").getByRole("tab", { name: "การรับจองและจัดคิว", exact: true }).click();
+          await page.locator("[data-queue-summary]").waitFor();
+          ok(await page.locator(".settings-page [name=buffer_min], .settings-page [name=step_min]").count() === 0, "no second editing form");
+          await page.getByRole("button", { name: "แก้ไขที่ เวลาทำงานและการรับจอง" }).click();
+          await page.getByRole("heading", { name: "เวลาทำงานและการรับจอง", level: 1 }).waitFor();
         });
         await shot("wp05-basic");
         await check(`${width} WP05 advanced opens with per-scope schedules, teams, OT policy and approval`, async () => {
@@ -486,11 +624,16 @@ withTestDatabase(async () => {
         await check(`${width} WP06 คลองเตย: base shown, its own operating group first, ดอนเมือง not suggested, no invented distances`, async () => {
           await page.locator("[data-base='1033']").waitFor();
           ok((await text(page, "[data-base]")).includes("เขตคลองเตย"), "base");
-          ok(await own.evaluate((d) => d.open), "own group open");
+          ok(!(await own.evaluate((d) => d.open)), "groups start collapsed (FIX 05)");
+          ok((await own.locator("summary").innerText()).includes("15 พื้นที่ · เปิดอยู่ 0"), await own.locator("summary").innerText());
+          ok(await page.locator(".area-suggest-title").count() === 1 && await page.locator(".settings-page .tab-panel").evaluate((n) => { const a = n.querySelector(".area-active, .empty"), t = n.querySelector(".area-suggest-title"); return a && t && (a.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING); }), "active areas before the suggestions");
+          await own.locator("summary").click();
           ok((await own.innerText()).includes("ไม่ใช่เขตการปกครอง"), "labelled as an operating group, not a boundary");
           ok(await own.locator("[data-pick='1036']").count() === 0, "ดอนเมือง not in the คลองเตย group");
           ok(await page.locator("[data-plan-group=nearby]").count() === 0, "no distance list where the master has no coordinates");
           ok((await page.locator(".area-effects").innerText()).includes("พื้นที่ให้บริการมีผลกับอะไร"), "explains effects");
+          const effects = await page.locator("[data-area-effects]").evaluate((n) => n.textContent);
+          ok(effects.includes("ระบบไม่ปฏิเสธการจองตามพื้นที่") && effects.includes("จำกัดงานด่วนตามพื้นที่ให้บริการ") && effects.includes("สาขาที่กำหนดพื้นที่ดูแล"), "scheduled / urgent / branch effects as enforced");
         });
         await shot("wp06-groups");
         await check(`${width} WP06 multi-select: unselect before confirming; only the chosen areas are added`, async () => {
@@ -505,6 +648,8 @@ withTestDatabase(async () => {
           await page.locator(".area-active [data-area='1039']").getByRole("button", { name: "นำออก" }).click();
           await page.locator(".area-removed [data-area='1039'].is-off").waitFor();
           ok(await page.locator(".area-active [data-area='1039']").count() === 0, "not in active list");
+          const removedText = await text(page, "[data-removed-effect]");
+          ok(removedText.includes("ไม่ได้ปฏิเสธงานนัดหมาย") && !removedText.includes("ไม่รับงานใหม่"), "removed wording matches the backend");
           ok(!(await activeCodes()).includes("1039"), "inactive on the server");
           const row = (await h.request("GET", "/api/service-areas", undefined, owner)).data.find((r) => r.area_code === "1039");
           ok(row && row.active === false, "kept, not deleted");
@@ -516,18 +661,35 @@ withTestDatabase(async () => {
         await check(`${width} WP06 re-adding a removed area from a group needs an explicit confirmation`, async () => {
           await page.locator(".area-active [data-area='1039']").getByRole("button", { name: "นำออก" }).click();
           await page.locator(".area-removed [data-area='1039']").waitFor();
+          if (!(await own.evaluate((d) => d.open))) await own.locator("summary").click();
           const pick = own.locator("[data-pick='1039']");
           ok((await pick.innerText()).includes("เคยนำออก"), "marked");
           await pick.locator("input").check();
           for (const c of ["1007", "1004"]) await own.locator(`[data-pick='${c}'] input`).uncheck();
           await own.getByRole("button", { name: "เพิ่มพื้นที่ที่เลือก" }).click();
           await own.locator(".pick-reopen:not([hidden])").waitFor();
+          if (!(await own.evaluate((d) => d.open))) await own.locator("summary").click();
           ok(!(await activeCodes()).includes("1039"), "not reopened before confirming");
           await own.locator(".pick-reopen input").check();
           await own.getByRole("button", { name: "เพิ่มพื้นที่ที่เลือก" }).click();
           await page.locator(".area-active [data-area='1039']").waitFor();
           ok((await activeCodes()).includes("1039"), "reopened after confirming");
         });
+        await check(`${width} FIX 05 adding a group keeps concurrent-update protection: a change made elsewhere stops the whole save`, async () => {
+          await page.reload();
+          await go(page, "ตั้งค่ากิจการ");
+          await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
+          const g = page.locator("[data-plan-group=bkk-inner]");
+          await g.locator("summary").click();
+          await g.locator("[data-pick='1004'] input").check();
+          await g.locator("[data-pick='1007'] input").check();
+          await h.request("PUT", "/api/service-areas", { mode: "merge", areas: [{ area_code: "1004", active: false, expected_version: null }] }, owner, { "Idempotency-Key": require("node:crypto").randomUUID() });
+          await g.getByRole("button", { name: "เพิ่มพื้นที่ที่เลือก" }).click();
+          await page.getByText("พื้นที่บางส่วนเพิ่งถูกเปลี่ยนจากหน้าจออื่น").waitFor();
+          const codes = await activeCodes();
+          ok(!codes.includes("1007") && !codes.includes("1004"), "nothing from the stale selection was saved: " + codes.join(","));
+        });
+        await shot("fix05-areas");
         await check(`${width} WP06 no script errors`, async () => ok(errors.length === 0, errors.join(" | ")));
         await ctx.close();
       }
@@ -539,12 +701,35 @@ withTestDatabase(async () => {
         await check(`${width} WP06 a province outside the presets (เชียงใหม่): approximate nearby districts, none preselected, no group`, async () => {
           const near = page.locator("[data-plan-group=nearby]");
           await near.waitFor();
+          ok((await near.locator("summary").innerText()).includes("พื้นที่"), "name and count first");
+          await near.locator("summary").click();
           ok((await near.innerText()).includes("โดยประมาณ") && (await near.innerText()).includes("กม."), "approximate with km");
           ok(await near.locator("input:checked").count() === 0, "nothing preselected");
           ok((await near.innerText()).includes("สันทราย"), "neighbour listed");
           ok(await page.locator("[data-plan-group]:not([data-plan-group=nearby])[open]").count() === 0, "no own group");
           ok((await h.request("GET", "/api/service-areas", undefined, owner)).data.length === 0, "nothing added automatically");
         });
+        await check(`${width} Founder: add box first with on-device location help; a pick fills the picker, nothing is added until confirmed`, async () => {
+          const box = page.locator(".area-add");
+          ok(await page.locator(".settings-page .tab-panel").evaluate((n) => { const a = n.querySelector(".area-add"), l = n.querySelector(".area-active, .empty"); return !!(a && l && (a.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING)); }), "add box above the area list");
+          await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 18.79, longitude: 98.985, accuracy: 30 } }); });
+          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          const picks = box.locator(".locate-picks .btn");
+          await picks.first().waitFor();
+          ok((await picks.count()) <= 3 && (await picks.first().innerText()).includes("กม."), "up to three approximate picks");
+          ok((await box.innerText()).includes("พิกัดไม่ถูกบันทึก"), "position not saved");
+          await picks.first().click();
+          ok(await box.locator("select[name=province_code]").inputValue() === "50" && (await box.locator("select[name=district_code]").inputValue()).startsWith("50"), "picker filled");
+          ok((await h.request("GET", "/api/service-areas", undefined, owner)).data.length === 0, "nothing added by the location");
+          await box.getByRole("button", { name: "เพิ่มพื้นที่", exact: true }).click();
+          await page.locator(".area-active [data-area]").first().waitFor();
+          ok((await h.request("GET", "/api/service-areas", undefined, owner)).data.filter((r) => r.active).length === 1, "added after confirming");
+          await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok, fail) => fail({ code: 1 }); });
+          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.getByText("ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง").waitFor();
+          ok(await box.locator("select[name=province_code]").isEnabled(), "manual choice still works");
+        });
+        await shot("founder-area-add");
         await shot("wp06-other-province");
         await ctx.close();
       }
@@ -552,8 +737,8 @@ withTestDatabase(async () => {
         const { ctx, page } = await open(f.fresh);
         await check(`${width} WP05 nothing saved yet: no invented example hours`, async () => {
           await go(page, "เวลาทำงานและการรับจอง");
-          await page.locator("[data-schedule-example=none]").waitFor();
-          ok(!(await text(page, "[data-schedule-example]")).includes("08:00–17:00"), "no default hours shown");
+          await page.locator("[data-schedule-example=none]").waitFor({ state: "attached" });
+          ok(!(await page.locator("[data-schedule-example]").evaluate((n) => n.textContent)).includes("08:00–17:00"), "no default hours shown");
         });
         await ctx.close();
       }

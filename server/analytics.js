@@ -133,6 +133,10 @@ function installAnalytics(route) {
     const { from, to } = periodOf(req.query, today);
     const branches = await branchFilter(db, ctx, req.query.branch_id);
     const fin = finance.includes(ctx.role);
+    // SYS02-PX-CLOSURE FIX 06: "analytics" does not imply "profitability". Without it (whatever the plan, overlay or grandfathered terms say
+    // through entitlements()), costs, gross profit, stock value and per-branch profit are not sent; revenue, cash and receivables stay.
+    const { entitlements, featureOn } = require("./subscription");
+    const profitable = fin && featureOn(await entitlements(db, ctx), "profitability");
     const ops = await operations(db, ctx, from, to, branches);
     const branchPerf = (await db.query(
       `SELECT b.id AS branch_id,b.name,count(j.id) FILTER (WHERE j.state<>'CANCELLED')::int AS jobs,count(j.id) FILTER (WHERE j.state='ACCEPTED')::int AS completed,count(j.id) FILTER (WHERE j.state='CANCELLED')::int AS cancelled
@@ -140,12 +144,15 @@ function installAnalytics(route) {
         WHERE b.tenant_id=$1 AND ($4::uuid[] IS NULL OR b.id=ANY($4)) GROUP BY b.id,b.name ORDER BY b.name`,
       [ctx.tenant_id, from, to, branches],
     )).rows;
-    const out = { from, to, branch_ids: branches, ...ops, inventory: await inventoryUse(db, ctx, from, to, branches, fin), branches: branchPerf };
+    const out = { from, to, branch_ids: branches, ...ops, inventory: await inventoryUse(db, ctx, from, to, branches, profitable), branches: branchPerf };
     if (fin) {
       const m = await money(db, ctx, from, to, branches);
-      out.money = { revenue: m.revenue, profit: m.profit, cash: m.cash, receivables: m.receivables, expenses: m.expenses };
-      out.branches = branchPerf.map((b) => ({ ...b, ...(m.per_branch[b.branch_id] || { revenue_satang: 0, gross_profit_satang: 0, invoiced_jobs: 0 }) }));
-      if (!branches && m.per_branch.none) out.unassigned_branch = m.per_branch.none;
+      const cut = (b) => (profitable ? b : { revenue_satang: b.revenue_satang, invoiced_jobs: b.invoiced_jobs });
+      out.money = profitable
+        ? { revenue: m.revenue, profit: m.profit, cash: m.cash, receivables: m.receivables, expenses: m.expenses }
+        : { revenue: m.revenue, cash: m.cash, receivables: m.receivables, profit_locked: true };
+      out.branches = branchPerf.map((b) => ({ ...b, ...cut(m.per_branch[b.branch_id] || { revenue_satang: 0, gross_profit_satang: 0, invoiced_jobs: 0 }) }));
+      if (!branches && m.per_branch.none) out.unassigned_branch = cut(m.per_branch.none);
     }
     return out;
   });

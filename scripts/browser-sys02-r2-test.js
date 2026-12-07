@@ -94,20 +94,29 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       check(`${label} R2-05: a rule only the server knows (tax-id check digit) is shown under the tax-id field too`, (await f.locator("[name=tax_id]").evaluate((i) => i.closest(".field").querySelector(":scope > .field-err")?.textContent || "")).includes("เลขประจำตัวผู้เสียภาษี"));
       await f.locator("[name=tax_id]").fill("");
       // ---- R2-02 help on the booking tab + R2-05 buffer
+      // SYS02-PX-CLOSURE FIX 04: start interval and travel time are edited only on "เวลาทำงานและการรับจอง"; the booking tab keeps the switches and
+      // a summary. The same help checks run on both places and their counts add up (4 switch helps + 2 queue helps).
       await pg.getByRole("tab", { name: "การรับจองและจัดคิว" }).click(); await pg.waitForTimeout(300);
-      const vw = viewport.width, helps = pg.locator(".settings-page .help-btn");
-      const n = await helps.count(); let allIn = true, noCover = true, noClip = true;
-      const saveBox = async () => (await pg.getByRole("button", { name: "บันทึกการจัดคิว" }).boundingBox());
-      for (let i = 0; i < n; i++) {
+      const vw = viewport.width; let n = 0, allIn = true, noCover = true, noClip = true;
+      const helpPass = async (scope, saveName, shotAt) => {
+      const helps = pg.locator(scope + " .help-btn"), count = await helps.count();
+      const saveBox = async () => (await pg.getByRole("button", { name: saveName }).boundingBox());
+      for (let i = 0; i < count; i++) {
         await helps.nth(i).scrollIntoViewIfNeeded(); await helps.nth(i).click();
         const pop = pg.locator(".help-pop:not([hidden])"); const b = await pop.boundingBox(); const sb = await saveBox();
         allIn = allIn && b.x >= 0 && b.x + b.width <= vw + 0.5 && !(await overflow());
         noClip = noClip && (await pop.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
         if (sb) noCover = noCover && (b.y + b.height <= sb.y || b.y >= sb.y + sb.height || b.x + b.width <= sb.x || b.x >= sb.x + sb.width);
-        if (i === 1) await pg.screenshot({ path: path.join(out, `r2-02-help-${label}.png`) });
+        if (shotAt && i === 1) await pg.screenshot({ path: path.join(out, `r2-02-help-${label}.png`) });
         await pg.locator("h1").first().click({ position: { x: 4, y: 4 } });
         if ((await pg.locator(".help-pop:not([hidden])").count()) !== 0) { allIn = false; }
       }
+      n += count;
+      };
+      await helpPass(".settings-page", "บันทึกการเปิดรับจอง", true);
+      await pg.getByRole("button", { name: "แก้ไขที่ เวลาทำงานและการรับจอง" }).click();
+      await pg.getByRole("heading", { name: "เวลาทำงานและการรับจอง", level: 1 }).waitFor();
+      await helpPass("#main form", "บันทึกการจัดคิว", false);
       check(`${label} R2-02: all ${n} explanations open fully inside the screen, never cover the save button, no horizontal overflow, close on a tap elsewhere`, n >= 6 && allIn && noCover && noClip, `${n}`);
       // buffer error
       await pg.locator("[name=buffer_min]").fill("999");
@@ -124,6 +133,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       check(`${label} R2-07: double press sends one request; button shows "กำลังบันทึก…" while busy; "✓ บันทึกการจัดคิวแล้ว" next to the button afterwards`, patches.length === 1 && during[0] && during[1].includes("กำลังบันทึก") && (await pg.locator(".save-ok").innerText()).includes("บันทึกการจัดคิวแล้ว"), `${patches.length} ${during}`);
       await pg.screenshot({ path: path.join(out, `r2-07-save-${label}.png`) });
       await pg.unroute("**/api/settings");
+      await go(pg, "ตั้งค่ากิจการ"); await pg.getByRole("tab", { name: "การรับจองและจัดคิว" }).click(); await pg.waitForSelector("[data-setting=urgent_enabled]");
       await pg.locator("[data-setting=urgent_enabled] input").uncheck(); await pg.locator("[data-setting=published_days_only] input").check();
       await pg.getByRole("button", { name: "บันทึกการเปิดรับจอง" }).click(); await pg.waitForSelector("[data-setting] ~ * .save-ok, .switches .save-ok, form.switches ~ .save-ok, .save-ok");
       // ---- R2-06 history shows before/after

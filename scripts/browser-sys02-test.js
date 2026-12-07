@@ -136,13 +136,17 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await tab("การรับจองและจัดคิว");
       const book = await pg.locator(".settings-page").innerText();
       check(`${label}: booking switches say which channels they affect`, /มีผลกับ: หน้าร้านออนไลน์ · แอปลูกค้า · Marketplace/.test(book) && /งานด่วนทุกช่องทาง รวมงานที่เจ้าหน้าที่สร้าง/.test(book));
-      const stepHelp = pg.locator(".settings-page .help-btn").first();
+      // SYS02-PX-CLOSURE FIX 04: the booking tab summarises start interval and travel time; they are edited on the one scheduling page.
+      await pg.getByRole("button", { name: "แก้ไขที่ เวลาทำงานและการรับจอง" }).click();
+      await pg.getByRole("heading", { name: "เวลาทำงานและการรับจอง", level: 1 }).waitFor();
+      const stepHelp = pg.locator("#main form .help-btn").first();
       await stepHelp.click();
-      check(`${label}: start-time help text`, (await pg.locator(".settings-page .help-pop:not([hidden])").first().innerText()).includes("09:00, 09:30, 10:00"));
+      check(`${label}: start-time help text`, (await pg.locator("#main .help-pop:not([hidden])").first().innerText()).includes("09:00, 09:30, 10:00"));
       await pg.locator("[name=buffer_min]").fill("45");
       await pg.getByRole("button", { name: "บันทึกการจัดคิว" }).click();
       await pg.waitForFunction(() => /บันทึกการจัดคิวแล้ว/.test(document.querySelector("#toast")?.textContent || ""));
       await pg.screenshot({ path: path.join(out, `sys02-booking-${label}.png`), fullPage: true });
+      await go(pg, "ตั้งค่ากิจการ");
       // 4. branches
       await tab("สาขา");
       check(`${label}: branch form says what is required and what it is used for`, (await pg.locator(".settings-page").innerText()).includes("ชื่อสาขา (จำเป็น)") && (await pg.locator(".settings-page .help-btn").count()) >= 2);

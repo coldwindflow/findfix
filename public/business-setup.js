@@ -7,7 +7,7 @@
 //   save, then re-reads the step from the backend; it moves on only when the saved data completes the step.
 // - Setup progress is kept apart from booking readiness (whether customers can actually book online now), which has its own line.
 // - The guide never opens the public storefront or a booking by itself.
-import { api, session } from "./api.js";
+import { api, post, session } from "./api.js";
 import { el, button, modal } from "./ui.js";
 
 const activeTechIds = members => new Set(members.filter(m => m.active && m.role === "technician").map(m => m.user_id));
@@ -39,7 +39,7 @@ export const STEPS = [
 const at = key => STEPS.findIndex(s => s[0] === key);
 
 // ---- status from the backend: one request per API path, shared by the steps; a failed read is "unknown", never "done"
-export async function loadSetupStatus() {
+export async function loadSetupStatus(opts = {}) {
   const requests = new Map();
   const from = path => { if (!requests.has(path)) requests.set(path, api(path)); return requests.get(path); };
   const rows = await Promise.all(STEPS.map(async ([key, label, hint, view, section, paths, check, missing]) => {
@@ -47,19 +47,50 @@ export async function loadSetupStatus() {
     try { status = Boolean(check(await Promise.all(paths.map(from)))); } catch { status = null; }
     return { key, label, hint, view, section, missing, status };
   }));
-  // Booking readiness is a separate fact: can a customer book online right now? Built from the same saved data.
+  // Booking readiness is a separate fact from setup progress (SYS02-PX-CLOSURE FIX 03): settings can be complete while no queue is free.
+  // 1. configuration blockers from saved data; 2. when none, a real check with the existing availability engine for a published service
+  //    the technicians offer, day by day over the next 7 days (stops at the first free slot). It never claims more than that check shows.
+  const done = rows.filter(r => r.status === true).length;
+  let booking;
+  try { booking = await bookingReadiness(from, opts); } catch { booking = { state: "unknown", blockers: [] }; }
+  return { steps: rows, done, booking };
+}
+const probeCache = new Map();
+async function bookingReadiness(from, opts) {
+  const [store, controls, storeServices, techs, members, areas, sched] = await Promise.all(["/storefront/settings", "/settings", "/storefront/services", "/technicians", "/members", "/service-areas", "/scheduling-policy"].map(from));
+  const ids = activeTechIds(members);
+  const weekly = sched.policy.layers.tenant || {};
+  const shopOpen = (d) => !weekly["w" + d] || weekly["w" + d].regular.length > 0; // a day the shop has not set follows the technician
+  const ready = techs.filter(t => ids.has(t.id) && t.visible && hasWorkWeek(t));
+  const published = storeServices.filter(s => s.active && s.visible);
+  const offered = published.filter(s => ready.some(t => t.service_ids?.includes(s.id)));
   const blockers = [];
-  try {
-    const [store, controls, storeServices, techs, members, areas] = await Promise.all(["/storefront/settings", "/settings", "/storefront/services", "/technicians", "/members", "/service-areas"].map(from));
-    const ids = activeTechIds(members);
-    if (!store.public_available) blockers.push("หน้าร้านยังไม่เปิดให้ลูกค้าเห็น");
-    if (!store.signup_enabled) blockers.push("ลูกค้ายังสมัครและจองจากหน้าร้านไม่ได้");
-    if (!controls.scheduled_enabled) blockers.push("ปิดรับจองตามนัดหมายอยู่");
-    if (!storeServices.some(s => s.active && s.visible)) blockers.push("ไม่มีบริการที่แสดงบนหน้าร้าน");
-    if (!techs.some(t => ids.has(t.id) && t.visible && hasWorkWeek(t))) blockers.push("ไม่มีช่างที่พร้อมรับคิว");
-    if (!areas.some(a => a.active)) blockers.push("ไม่มีพื้นที่ที่เปิดรับงาน");
-  } catch { return { steps: rows, done: rows.filter(r => r.status === true).length, booking: null }; }
-  return { steps: rows, done: rows.filter(r => r.status === true).length, booking: { ready: blockers.length === 0, blockers } };
+  if (!store.public_available) blockers.push("หน้าร้านยังไม่เปิดให้ลูกค้าเห็น");
+  if (!store.signup_enabled) blockers.push("ลูกค้ายังสมัครและจองจากหน้าร้านไม่ได้");
+  if (!controls.scheduled_enabled) blockers.push("ปิดรับจองตามนัดหมายอยู่");
+  if (!published.length) blockers.push("ไม่มีบริการที่แสดงบนหน้าร้าน");
+  if (!areas.some(a => a.active)) blockers.push("ไม่มีพื้นที่ที่เปิดรับงาน");
+  if (![0, 1, 2, 3, 4, 5, 6].some(shopOpen)) blockers.push("ตารางเวลาทำการของร้านปิดทุกวัน");
+  else if (!ready.length) blockers.push("ไม่มีช่างที่แสดงในระบบและมีวันทำงาน");
+  else if (!ready.some(t => t.work_days.some(shopOpen))) blockers.push("วันทำงานของช่างไม่ตรงกับวันเปิดร้าน");
+  if (published.length && ready.length && !offered.length) blockers.push("ไม่มีช่างที่รับบริการที่แสดงบนหน้าร้าน");
+  if (blockers.length) return { state: "blocked", blockers };
+  if (opts.probe === false) return { state: "unknown", blockers };
+  const service = offered[0];
+  const key = `${session?.slug}:${service.id}`, hit = probeCache.get(key);
+  if (hit && Date.now() - hit.at < 60000) return hit.value;
+  const tz = session?.timezone || "Asia/Bangkok";
+  const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: tz });
+  let value = { state: "no_slots", blockers, service: service.name, days: 7 };
+  for (let n = 1; n <= 7; n++) {
+    let r;
+    try { r = await post("/availability", { date: day(n), items: [{ service_id: service.id, quantity: 1 }] }); }
+    catch { value = { state: "unknown", blockers, service: service.name }; break; }
+    const slot = (r.slots || []).find(x => x.available);
+    if (slot) { value = { state: "slots", blockers, service: service.name, date: day(n), start: slot.start }; break; }
+  }
+  probeCache.set(key, { at: Date.now(), value });
+  return value;
 }
 
 // ---- where the person is in the guide (this browser only; never a completion record)
@@ -98,40 +129,49 @@ function render(root, ctx, status, opts) {
     return;
   }
   root.classList.remove("is-dismissed");
+  // SYS02-PX-CLOSURE FIX 02: compact by default. Progress, the one next step with one primary action, booking readiness; the six-step list
+  // only when asked (the choice is remembered with the guide position). Pause and hide stay available as small secondary actions.
   const listId = "setup-steps";
-  const expanded = !complete && !opts.compact;
-  const toggle = el("button", { type: "button", class: "btn ghost small setup-toggle", "aria-expanded": String(expanded), "aria-controls": listId }, expanded ? "ซ่อนรายละเอียด" : "ดูทุกขั้นตอน");
+  const expanded = !complete && Boolean(state.expanded); // a finished guide always starts collapsed
+  const toggle = el("button", { type: "button", class: "btn ghost small setup-toggle", "aria-expanded": String(expanded), "aria-controls": listId }, expanded ? "ซ่อนรายการขั้นตอน" : `ดูทั้ง ${total} ขั้นตอน`);
   const list = el("ol", { class: "setup-items", id: listId, hidden: expanded ? undefined : true }, status.steps.map((row, i) => {
     const skipped = row.status !== true && state.skipped.includes(row.key);
     const isNext = next && row.key === next.key;
     return el("li", { "data-setup-status": row.status === null ? "unknown" : row.status ? "done" : "pending", "data-step": row.key, class: isNext ? "is-next" : "", "aria-current": isNext ? "step" : undefined },
       el("span", { class: "setup-num", "aria-hidden": true }, row.status === true ? "✓" : String(i + 1)),
-      el("div", {}, el("strong", {}, row.label), el("p", { class: "hint" }, row.status === true ? row.hint : row.status === null ? "ตรวจสถานะไม่ได้ในขณะนี้" : row.missing)),
+      el("div", {}, el("strong", {}, row.label), row.status === null ? el("p", { class: "hint" }, "ตรวจสถานะไม่ได้ในขณะนี้") : null),
       el("span", { class: "setup-status" }, row.status === null ? "ยังตรวจสอบไม่ได้" : row.status ? "ตั้งค่าแล้ว" : skipped ? "ข้ามไว้ก่อน" : "ยังไม่เสร็จ"),
-      button("เปิด" + row.label, () => goTo(ctx, row), isNext ? "small primary" : "small"));
+      button("เปิด" + row.label, () => goTo(ctx, row), "small"));
   }));
-  toggle.addEventListener("click", () => { const open = list.hidden; list.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "ซ่อนรายละเอียด" : "ดูทุกขั้นตอน"; });
+  toggle.addEventListener("click", () => { const open = list.hidden; list.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "ซ่อนรายการขั้นตอน" : `ดูทั้ง ${total} ขั้นตอน`; patch({ expanded: open }); });
   const started = state.mode !== "idle" || status.done > 0;
-  const actions = complete ? [] : [
-    next ? button(started ? `ทำต่อ: ${next.label}` : "เริ่มตั้งค่า", () => goTo(ctx, next), "primary setup-go") : null,
-    state.mode === "active" ? button("พักการตั้งค่า", () => { patch({ mode: "paused" }); render(root, ctx, status, opts); }, "small") : null,
-    button("ซ่อนคู่มือ", () => { patch({ mode: "dismissed" }); render(root, ctx, status, opts); }, "ghost small"),
-  ];
   const pct = Math.round((status.done * 100) / total);
-  const booking = status.booking;
+  const nextBlock = !complete && next ? el("div", { class: "setup-next", "data-next-step": next.key },
+    el("div", {}, el("strong", {}, `ขั้นต่อไป (${at(next.key) + 1}/${total}): ${next.label}`), el("p", {}, next.missing)),
+    button(started ? `ทำต่อ: ${next.label}` : "เริ่มตั้งค่า", () => goTo(ctx, next), "primary setup-go")) : null;
+  const secondary = el("div", { class: "row setup-actions" }, toggle,
+    !complete && state.mode === "active" ? button("พักการตั้งค่า", () => { patch({ mode: "paused" }); render(root, ctx, status, opts); }, "ghost small") : null,
+    !complete ? button("ซ่อนคู่มือ", () => { patch({ mode: "dismissed" }); render(root, ctx, status, opts); }, "ghost small") : null);
   root.replaceChildren(
     el("div", { class: "setup-head" },
-      el("div", {}, el("h2", { id: "setup-title" }, complete ? "ตั้งค่ากิจการครบแล้ว" : "ตั้งค่ากิจการให้พร้อมรับงาน"),
-        el("p", { class: "setup-count" }, `ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน`)),
-      toggle),
+      el("h2", { id: "setup-title" }, complete ? "ตั้งค่ากิจการครบแล้ว" : "ตั้งค่ากิจการให้พร้อมรับงาน"),
+      el("p", { class: "setup-count" }, `ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน`)),
     el("div", { class: "setup-progress", role: "progressbar", "aria-label": "ความคืบหน้าการตั้งค่า", "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": status.done }, el("span", { class: `w${Math.round(pct / 5) * 5}` })),
-    !complete && next ? el("p", { class: "setup-next" }, el("strong", {}, "ขั้นต่อไป: "), `${next.label} — ${next.missing}`) : null,
-    booking ? el("p", { class: `setup-booking ${booking.ready ? "ok" : "no"}`, "data-booking-ready": String(booking.ready) },
-      el("strong", {}, booking.ready ? "รับจองออนไลน์ได้แล้ว" : "ยังรับจองออนไลน์ไม่ได้"), booking.ready ? " · ลูกค้าเลือกเวลาและจองจากหน้าร้านได้" : ` · ${booking.blockers.join(" · ")}`) : null,
-    actions.some(Boolean) ? el("div", { class: "row setup-actions" }, actions) : null,
-    list);
+    nextBlock, bookingLine(status.booking), secondary, list);
 }
 
+const fmtDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+// Only what the checks above showed: a real free slot, no free slot, blockers, or "depends on the service and time chosen".
+function bookingLine(b) {
+  if (!b) return null;
+  const [ready, title, detail] = {
+    slots: ["true", "พบคิวว่างจริงสำหรับจองออนไลน์", `${b.service} · ${b.date ? fmtDay(b.date) : ""} ${b.start || ""} (ตรวจจากระบบคิวจริง)`],
+    no_slots: ["false", "ตั้งค่าการรับจองครบ แต่ยังไม่พบคิวว่าง", `${b.service} ไม่มีคิวว่างใน ${b.days} วันข้างหน้า ตรวจเวลาทำการ เวลาของช่าง และงานที่จองไว้`],
+    blocked: ["false", "ยังรับจองออนไลน์ไม่ได้", b.blockers.join(" · ")],
+    unknown: ["unknown", "ตั้งค่าการรับจองครบ", "ความพร้อมของคิวขึ้นอยู่กับบริการและวันเวลาที่ลูกค้าเลือก"],
+  }[b.state] || ["unknown", "ตั้งค่าการรับจองครบ", "ความพร้อมของคิวขึ้นอยู่กับบริการและวันเวลาที่ลูกค้าเลือก"];
+  return el("p", { class: `setup-booking ${ready === "true" ? "ok" : ready === "false" ? "no" : ""}`, "data-booking-ready": ready, "data-booking-state": b.state }, el("strong", {}, title), ` · ${detail}`);
+}
 // ---- guide bar on the step's own page
 const tracked = new WeakSet();
 function dirtyForm(main) { return main.querySelector("form[data-dirty], .card[data-dirty]"); }
@@ -186,7 +226,7 @@ export function mountSetupBar(ctx, view, section, main) {
       // A section without a form has its own save button with its own checks (e.g. "ตรวจคิว" before saving hours): the guide does not press it.
       if (form && form.tagName !== "FORM") { message.textContent = "มีการเปลี่ยนแปลงที่ยังไม่บันทึก กดปุ่มบันทึกของส่วนนั้นก่อน แล้วกด “บันทึกและถัดไป” อีกครั้ง"; form.scrollIntoView({ block: "center" }); return; }
       if (form && !(await submitAndWait(form))) { message.textContent = "ยังบันทึกไม่สำเร็จ แก้ไขตามข้อความในฟอร์มแล้วลองอีกครั้ง"; return; }
-      const status = await loadSetupStatus();
+      const status = await loadSetupStatus({ probe: false });
       const row = status.steps[i];
       if (row.status !== true) { message.textContent = `ขั้นนี้ยังไม่ครบตามข้อมูลที่บันทึกไว้: ${row.missing}`; return; }
       const state2 = guideState();

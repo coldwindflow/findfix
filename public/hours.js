@@ -21,7 +21,7 @@ export async function hours(ctx){
    const saved=await post("/scheduling-policy/save",{version,policy:p,receipt});
    version=saved.version;receipt=null;
    impacted.replaceChildren(conflicts(saved.conflicts));
-   result.textContent="บันทึกเวลาทำการแล้ว";paintWeek();paintSpecials();
+   result.textContent="บันทึกเวลาทำการแล้ว";paintWeek();paintSpecials();mark("saved","บันทึกตารางเวลาแล้ว");
    toast("บันทึกนโยบายแล้ว");
    save.dispatchEvent(new CustomEvent("ff:saved",{bubbles:true})); // WP03 setup guide: confirmed by the API
   }catch(e){
@@ -36,7 +36,9 @@ export async function hours(ctx){
     :"บันทึกเวลาทำการไม่สำเร็จ คำขอนี้ไม่ได้เปลี่ยนข้อมูล "+next;
   }finally{root.inert=false;preview.disabled=false;preview.focus()}
  }),"primary");
- function changed(){revision++;receipt=null;save.disabled=true;result.replaceChildren();error.textContent="";saveError.textContent=""}
+ const dirtyNote=el("p",{class:"hours-dirty",role:"status","data-hours-state":"clean"},"ยังไม่มีการเปลี่ยนแปลงตารางเวลา");
+ const mark=(state,text)=>{dirtyNote.dataset.hoursState=state;dirtyNote.textContent=text};
+ function changed(){mark("unsaved","มีการเปลี่ยนแปลงที่ยังไม่บันทึก · กดตรวจคิวก่อนบันทึก");revision++;receipt=null;save.disabled=true;result.replaceChildren();error.textContent="";saveError.textContent=""}
  async function run(fn){try{error.textContent="";await fn()}catch(e){error.textContent=e.message}}
  function ctrl(label,name,opts,val,change){const w=select(label,name,opts,val);w.onchange=e=>change(e.target.value);return w}
  function scopeOptions(){return [option("tenant","ทั้งกิจการ"),...branches.map(x=>option("branch:"+x.id,"สาขา · "+x.name)),...Object.entries(p.teams).map(([id,x])=>option("team:"+id,"ทีม · "+x.name)),...techs.map(x=>option("tech:"+x.id,"ช่าง · "+x.name)),...services.map(x=>option("service:"+x.id,"บริการ · "+x.name))]}
@@ -45,7 +47,7 @@ export async function hours(ctx){
  function scopeNote(){
   if(scope.startsWith("tech:")){const t=techs.find(x=>"tech:"+x.id===scope);if(!t)return el("span");
    return el("p",{class:"hint"},"ตารางพื้นฐานจากโปรไฟล์ช่าง: "+t.work_days.map(d=>days[d]).join(" ")+" "+format(t.work_start)+"–"+format(t.work_end)+" (และวันทำงานรายวันที่ตั้งไว้). วันใดที่ตั้งในหน้านี้จะใช้แทนโปรไฟล์ในวันนั้น วันอื่นใช้โปรไฟล์ตามเดิม และต้องอยู่ในเวลาของกิจการ สาขา ทีม และบริการด้วย")}
-  if(scope==="tenant")return el("p",{class:"hint"},"เวลาทำการของกิจการ วันที่ไม่กำหนดถือว่าเปิดตลอด และจำกัดตามตารางของช่าง");
+  if(scope==="tenant")return el("p",{class:"hint"},"แก้ทีละวัน วันที่ไม่กำหนดใช้เวลาของช่าง แล้วกด “ตรวจคิว” และ “บันทึก” ที่แถบด้านล่าง");
   return el("p",{class:"hint"},"ตารางระดับนี้จำกัดเพิ่มเติมจากเวลาทำการของกิจการ ไม่สามารถขยายเกินระดับอื่นได้");
  }
  const scopeNoteBox=el("div");
@@ -94,7 +96,7 @@ export async function hours(ctx){
    const d=day.querySelector("input").value,s=svc.querySelector("select").value;
    const r=await post("/scheduling-policy/preview",{version,policy:p,...(d&&s?{date:d,service_id:s}:{})});
    if(checking!==revision)return;
-   receipt=r.receipt;save.disabled=false;
+   receipt=r.receipt;save.disabled=false;mark("checked","ตรวจคิวแล้ว พร้อมบันทึก");
    result.replaceChildren(el("p",{},"ตรวจคิวแล้ว สามารถบันทึกเวลาทำการได้"),conflicts(r.conflicts),
     ...(r.slots?[el("p",{},r.slots.length?r.slots.join(" · "):"ไม่มีคิวว่างในวันที่เลือก")]:[]));
   }catch(e){
@@ -111,8 +113,12 @@ export async function hours(ctx){
  // under "ตั้งค่าขั้นสูง". Same engine and same flow: edit -> ตรวจคิว (preview receipt) -> บันทึก (versioned save); nothing here saves on its own.
  const range=(r)=>r.map(([a,b])=>format(a)+"–"+format(b)).join(", ");
  const dayText=(rule)=>!rule?"ไม่กำหนด (ใช้เวลาของช่าง)":rule.regular.length===0?"ปิด":range(rule.regular)+(rule.overtime.length?" · นอกเวลาที่ให้นัดได้ "+range(rule.overtime):"");
- const week=el("ul",{class:"hours-week"});
- function paintWeek(){const t=p.layers.tenant||{};week.replaceChildren(...[1,2,3,4,5,6,0].map(d=>el("li",{"data-day":"w"+d},el("strong",{},weekdays[d]),el("span",{},dayText(t["w"+d])))))}
+ const dayShort=(rule)=>!rule?"ตามช่าง":rule.regular.length===0?"ปิด":range(rule.regular)+(rule.overtime.length?" +OT":"");
+ const week=el("ul",{class:"hours-week compact"});
+ function paintWeek(){const t=p.layers.tenant||{};
+  // one line when the shop has set no day at all, otherwise seven short cells
+  if(![0,1,2,3,4,5,6].some(d=>t["w"+d]))return week.replaceChildren(el("li",{class:"hours-week-none","data-day":"none"},el("span",{},"ร้านยังไม่กำหนดเวลาทำการ ทุกวันใช้เวลาทำงานของช่าง")));
+  week.replaceChildren(...[1,2,3,4,5,6,0].map(d=>el("li",{"data-day":"w"+d,title:dayText(t["w"+d])},el("strong",{},days[d]),el("span",{},dayShort(t["w"+d])))))}
  paintWeek();
  const specials=el("div",{class:"stack"});
  function paintSpecials(){const t=p.layers.tenant||{};const keys=Object.keys(t).filter(k=>!k.startsWith("w")).sort();
@@ -133,12 +139,12 @@ export async function hours(ctx){
    el("p",{class:"hint","data-example-source":rule&&rule.regular.length?"shop":"technician"},`ตัวอย่างจากค่าที่บันทึกไว้ (วันจันทร์${rule&&rule.regular.length?"":" ตามเวลาของช่าง"}): เปิด ${format(open)}–${format(close)} · เริ่มทุก ${step} นาที · ${svcFirst?svcFirst.name:"งาน"} ใช้ ${dur} นาที → ลูกค้าเลือกเวลาเริ่มได้ ${shown.length?shown.join(", "):"ไม่มี (งานยาวกว่าเวลาเปิด)"} งานต้องจบก่อน ${format(close)}`),
    el("p",{class:"hint"},"ตัวอย่างนี้ยังไม่หักงานที่จองแล้วและวันทำงานของช่าง ดูคิวจริงของวันที่เลือกได้ที่ “ตรวจสอบก่อนบันทึก”"));
  }
- const editorCard=card("A. วันและเวลาเปิดร้าน",el("div",{class:"stack"},el("p",{class:"hint"},"สรุปเวลาทำการของทั้งร้านที่บันทึกไว้ แก้ไขทีละวันด้านล่าง แล้วกด “ตรวจคิว” และ “บันทึก” ในส่วนตรวจสอบก่อนบันทึก"),week,scopeNoteBox,editor,
+ const editorCard=card("A. วันและเวลาเปิดร้าน",el("div",{class:"stack"},week,scopeNoteBox,editor,
   el("p",{class:"hint ot-note","data-ot-meaning":""},"“เวลาที่อนุญาต OT” ในหน้านี้หมายถึงช่วงนอกเวลาทำการที่ยอมให้นัดหรือทำงานต่อได้ ไม่ใช่ค่าแรง ค่าแรงล่วงเวลาของช่างบันทึกที่ การเงิน › ค่าตอบแทนช่าง")));
  const techCard=card("C. เวลาทำงานของช่าง",el("div",{class:"stack"},
-  techs.length?el("ul",{class:"hours-week"},...techs.map(x=>el("li",{},el("strong",{},x.name),el("span",{},x.work_days?.length&&x.work_start!==x.work_end?x.work_days.slice().sort().map(d=>days[d]).join(" ")+" · "+format(x.work_start)+"–"+format(x.work_end):"ยังไม่มีวันทำงาน"),x.visible?null:el("span",{class:"hint"},"ไม่แสดงในระบบ")))):el("p",{class:"hint"},"ยังไม่มีช่าง เพิ่มช่างและวันทำงานที่ทีมช่าง"),
+  techs.length?el("details",{class:"hours-techs"},el("summary",{},`ดูเวลาของช่าง (${techs.length} คน)`),el("ul",{class:"hours-week"},...techs.map(x=>el("li",{},el("strong",{},x.name),el("span",{},x.work_days?.length&&x.work_start!==x.work_end?x.work_days.slice().sort().map(d=>days[d]).join(" ")+" · "+format(x.work_start)+"–"+format(x.work_end):"ยังไม่มีวันทำงาน"),x.visible?null:el("span",{class:"hint"},"ไม่แสดงในระบบ"))))):el("p",{class:"hint"},"ยังไม่มีช่าง เพิ่มช่างและวันทำงานที่ทีมช่าง"),
   el("p",{class:"hint"},"คิวที่ลูกค้าเห็นคือช่วงที่ทั้งเวลาทำการของร้านและเวลาของช่างตรงกัน"),button("แก้ไขเวลาของช่างที่ทีมช่าง",()=>ctx.navigate("team"),"small")));
- const queueCard=card("B. เวลาเริ่มงานที่ลูกค้าเลือกได้ และ D. เวลาเดินทางระหว่างงาน",queueForm(ctx,settingsRow,{fromHours:true}));
+ const queueCard=card("B. เวลาเริ่มงานที่ลูกค้าเลือกได้ และ D. เวลาเดินทางระหว่างงาน",el("div",{class:"hours-queue"},queueForm(ctx,settingsRow,{fromHours:true})));
  const after=p.ot;
  const specialCard=card("E. วันหยุดพิเศษและงานนอกเวลา",el("div",{class:"stack"},specials,
   el("p",{class:"hint","data-after-hours":""},"งานนอกเวลาตอนนี้: "+[after.finish?"ให้งานที่เริ่มในเวลาจบช่วงนอกเวลาได้":"งานต้องจบในเวลาทำการ",after.start?"เริ่มงานใหม่นอกเวลาได้":null,after.emergency?"รับงานด่วนนอกเวลาได้":null,after.fee>0?"ค่าบริการนอกเวลา "+(after.fee/100).toLocaleString("th-TH")+" บาทต่องาน":null].filter(Boolean).join(" · ")+" (เปลี่ยนได้ในตั้งค่าขั้นสูง)")));
@@ -147,9 +153,12 @@ export async function hours(ctx){
    card("ทีมช่าง",el("div",{class:"stack"},teamBox,name,button("เพิ่มทีม",()=>{const v=name.querySelector("input").value.trim();if(v){p.teams[crypto.randomUUID()]={name:v,members:[]};name.querySelector("input").value="";teams();scopeSelector();changed()}}))),
    card("นโยบายล่วงเวลาและฉุกเฉิน",el("div",{class:"stack"},el("p",{class:"hint"},"OT ในที่นี้หมายถึงการอนุญาตให้นัดหรือทำงานนอกเวลาทำการ ไม่ใช่การคำนวณค่าแรง"),...controls)),card("อนุมัติล่วงเวลา",approval)));
  advanced.addEventListener("toggle",()=>{advancedOpen=advanced.open});
- root.append(el("h1",{},"เวลาทำงานและการรับจอง"),card("อ่านก่อนตั้งค่า",example()),
+ // SYS02-PX-CLOSURE FIX 04: shorter on phones. The explanation opens on request, technician hours fold, and check/save stay reachable in a
+ // bar pinned to the bottom with the unsaved/checked/saved state. The preview receipt and versioned save are the same buttons as before.
+ const actionBar=el("div",{class:"hours-actions","aria-label":"ตรวจคิวและบันทึก"},dirtyNote,el("div",{class:"row"},preview,save),saveError);
+ root.append(el("h1",{},"เวลาทำงานและการรับจอง"),el("details",{class:"card hours-intro"},el("summary",{},el("strong",{},"เวลาทำการกับช่วงเวลาเริ่มงานต่างกันอย่างไร (มีตัวอย่าง)")),example()),
  editorCard,queueCard,techCard,specialCard,
- card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่ (เวลาเริ่มงานและเวลาเดินทางในส่วน B/D บันทึกด้วยปุ่มของส่วนนั้น)"),svc,day,preview,result,save,saveError)),
- card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),advanced,error);
+ card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่ (เวลาเริ่มงานและเวลาเดินทางในส่วน B/D บันทึกด้วยปุ่มของส่วนนั้น) เลือกบริการและวันที่เพื่อดูคิวจริงของวันนั้น"),svc,day,result)),
+ card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),advanced,error,actionBar);
  return root;
 }

@@ -14,7 +14,9 @@ async function harness(overrides = {}) {
     server.once("listening", resolve);
     server.once("error", reject);
   });
-  const prefix = crypto.randomBytes(6).toString("hex");
+  // Letters only: a random hex prefix holds 9+ digits in a row in ~3% of runs, which the Public Beta guard rightly treats as a real phone/ID
+  // number (REAL_DATA_NOT_APPROVED). Synthetic identifiers must not look like contact numbers.
+  const prefix = [...crypto.randomBytes(12)].map((b) => "abcdefghijklmnopqrstuvwxyz"[b % 26]).join("");
   const commandVersions = new Map();
   async function request(method, path, body, session = {}, headers = {}) {
     const target = path.match(/^\/api\/jobs\/([a-f0-9-]{36})\//i);

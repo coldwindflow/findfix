@@ -4,7 +4,7 @@
 import { el, button, field, select, check, card, toast, empty, help, roleName, datetime, download, modal } from "./ui.js";
 import { tabs } from "./kit.js";
 import { api, post } from "./api.js";
-import { addressPicker, areaData, districtLabel, locationButton } from "./areas.js";
+import { addressPicker, areaData, districtLabel, locationButton, areaLocator } from "./areas.js";
 import { actionLabel, CHANGE_FIELDS } from "./audit-labels.js";
 import { loadSetupStatus, guideState } from "./business-setup.js";
 
@@ -91,7 +91,7 @@ export async function settings(ctx) {
     build: () => { const box = lazy(() => BUILD[id](ctx)); const p = pager(id); return p ? el("div", { class: "stack" }, box, p) : box; } })),
     "profile", undefined, { section });
   page.append(t.node);
-  loadSetupStatus().then((s) => {
+  loadSetupStatus({ probe: false }).then((s) => {
     const next = s.steps.find((r) => r.status !== true);
     progress.dataset.settingsProgress = next ? "incomplete" : "complete";
     progress.replaceChildren(
@@ -255,7 +255,7 @@ async function areasSection(ctx) {
         ...grouped(on).map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov), ...items.map(row))))
       : empty("ยังไม่ได้เลือกพื้นที่ให้บริการ", "เพิ่มจากกลุ่มพื้นที่แนะนำ หรือเลือกจังหวัดและเขต/อำเภอด้านบน"),
       off.length ? el("section", { class: "stack area-removed", "aria-label": "พื้นที่ที่นำออกแล้ว" }, el("strong", {}, `พื้นที่ที่นำออกแล้ว (${off.length})`),
-        el("p", { class: "hint" }, "ไม่รับงานใหม่ในพื้นที่เหล่านี้ งานที่ยืนยันแล้วยังทำต่อได้ เปิดใช้อีกครั้งได้ทุกเมื่อ"),
+        el("p", { class: "hint", "data-removed-effect": "" }, "ไม่แสดงบนหน้าร้าน และไม่ใช้จับคู่ช่างตามพื้นที่ (งานด่วนเมื่อเปิด “จำกัดงานด่วนตามพื้นที่ให้บริการ” และสาขาที่กำหนดพื้นที่ดูแล) ระบบไม่ได้ปฏิเสธงานนัดหมายจากที่อยู่ในพื้นที่นี้ และงานที่ยืนยันแล้วไม่ถูกยกเลิก เปิดใช้อีกครั้งได้ทุกเมื่อ"),
         ...grouped(off).map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov), ...items.map(row)))) : null,
       coords.length ? el("details", { class: "advanced" }, el("summary", {}, `พื้นที่แบบพิกัดที่ตั้งไว้เดิม (${coords.length})`),
         el("p", { class: "hint" }, "ตั้งค่าไว้ก่อนมีการเลือกตามเขต/อำเภอ ยังใช้งานได้ตามเดิม"),
@@ -303,7 +303,8 @@ async function areasSection(ctx) {
         button("ไม่เลือกทั้งหมด", () => { boxes.forEach((b) => { const i = b.querySelector("input"); if (!i.disabled) i.checked = false; }); sync(); }, "small ghost")),
       reopen, el("div", { class: "row" }, go, count));
     sync();
-    return el("details", { class: "area-pick", open: extra.open || undefined, "data-plan-group": extra.key }, el("summary", {}, el("strong", {}, title)), body);
+    const onCount = items.filter((a) => status(a.code) === "on").length;
+    return el("details", { class: "area-pick", "data-plan-group": extra.key }, el("summary", {}, el("strong", {}, title), el("span", { class: "hint", "data-group-count": "" }, ` · ${items.length} พื้นที่ · เปิดอยู่ ${onCount}`)), body);
   }
   function paintPlan() {
     if (!plan) { baseBox.replaceChildren(); planBox.replaceChildren(); return; }
@@ -312,8 +313,8 @@ async function areasSection(ctx) {
       : el("p", { "data-base": "" }, "ยังไม่ได้ระบุเขต/อำเภอของร้านใน “ข้อมูลกิจการ” จึงยังแนะนำพื้นที่ใกล้ร้านไม่ได้ ", button("ไปที่ข้อมูลกิจการ", () => ctx.navigate("settings", { section: "profile" }), "small")));
     const own = plan.presets.filter((g) => g.has_base), others = plan.presets.filter((g) => !g.has_base);
     planBox.replaceChildren(...[
-      plan.nearby.length ? picker(`พื้นที่ใกล้ร้าน (${plan.nearby.length})`, plan.basis, plan.nearby, false, { key: "nearby", open: true }) : null,
-      ...own.map((g) => picker(`กลุ่มพื้นที่ของร้าน: ${g.label}`, "กลุ่มพื้นที่สำหรับจัดงาน ไม่ใช่เขตการปกครอง เลือกออกได้ก่อนยืนยัน", g.areas, true, { key: g.key, open: true })),
+      plan.nearby.length ? picker("พื้นที่ใกล้ร้าน (ระยะโดยประมาณ)", plan.basis, plan.nearby, false, { key: "nearby" }) : null,
+      ...own.map((g) => picker(`กลุ่มพื้นที่ของร้าน: ${g.label}`, "กลุ่มพื้นที่สำหรับจัดงาน ไม่ใช่เขตการปกครอง เลือกออกได้ก่อนยืนยัน", g.areas, true, { key: g.key })),
       others.length ? el("details", { class: "area-pick" }, el("summary", {}, el("strong", {}, `กลุ่มพื้นที่อื่นในกรุงเทพฯ และปริมณฑล (${others.length})`)),
         el("div", { class: "stack" }, el("p", { class: "hint" }, "กลุ่มพื้นที่สำหรับจัดงานที่ใช้ได้จริง ไม่ใช่เขตการปกครอง"), ...others.map((g) => picker(g.label, null, g.areas, false, { key: g.key })))) : null,
     ].filter(Boolean));
@@ -324,16 +325,26 @@ async function areasSection(ctx) {
     async load() { rows = await api("/service-areas"); draw(); return rows; },
     save: selection => saveAll(selection, "merge"),
   });
+  // Layout (Founder review): adding an area comes first — province, district, add, and an on-device location helper — then the areas the
+  // shop serves, removed areas, and the helpers for adding many at once. What areas control is one click away.
+  const pickNear = (d) => { manual.set({ province_code: d.province_code, district_code: d.code }); addBtn.focus(); };
   root.append(card("พื้นที่ให้บริการ", el("div", { class: "stack" },
-    baseBox,
+    el("section", { class: "area-manual area-add", "aria-label": "เพิ่มพื้นที่ให้บริการ" },
+      el("div", { class: "area-add-head" }, el("strong", {}, "เพิ่มพื้นที่ให้บริการ"), baseBox),
+      el("div", { class: "area-add-row" }, manual.node, addBtn),
+      areaLocator(pickNear)),
+    err, list,
+    el("h3", { class: "area-suggest-title" }, "ตัวช่วยเพิ่มหลายพื้นที่"),
+    planBox, suggestBox, bulk,
     el("details", { class: "area-effects" }, el("summary", {}, "พื้นที่ให้บริการมีผลกับอะไร"),
-      el("ul", {}, el("li", {}, "แสดงบนหน้าร้านว่าร้านรับงานพื้นที่ใด"), el("li", {}, "งานด่วนเสนอให้เฉพาะช่างที่ดูแลพื้นที่ เมื่อเปิด “จำกัดงานด่วนตามพื้นที่ให้บริการ”"),
-        el("li", {}, "ใช้กำหนดพื้นที่ของช่างและสาขา และตั้งพื้นที่ Marketplace ระดับจังหวัด (ต้องกดยืนยันเอง)"), el("li", {}, "นำพื้นที่ออกแล้ว งานที่ยืนยันไว้ยังทำต่อได้ตามเดิม"))),
-    planBox,
-    el("p", { class: "hint" }, "เลือกเขต/อำเภอที่ร้านรับงาน ", help("ใช้จ่ายงานด่วนให้ช่างที่ดูแลพื้นที่ (เมื่อเปิด \"จำกัดงานด่วนตามพื้นที่\") ใช้กำหนดพื้นที่ของช่างและสาขา และใช้ตั้งพื้นที่ใน Marketplace ระดับจังหวัด ปิดพื้นที่ได้โดยไม่กระทบงานที่ยืนยันแล้ว", "คำอธิบาย: พื้นที่ให้บริการ")),
-    suggestBox, bulk,
-    el("div", { class: "area-manual" }, el("strong", {}, "เลือกพื้นที่ด้วยตนเอง"), manual.node, addBtn),
-    err, list, market)));
+      el("ul", { "data-area-effects": "" },
+        el("li", {}, "หน้าร้าน: แสดงรายชื่อพื้นที่ที่เปิดอยู่"),
+        el("li", {}, "งานนัดหมายล่วงหน้า: ระบบไม่ปฏิเสธการจองตามพื้นที่ ลูกค้าและร้านยังจองได้ ร้านตรวจที่อยู่เอง"),
+        el("li", {}, "งานด่วน: เมื่อเปิด “จำกัดงานด่วนตามพื้นที่ให้บริการ” เสนองานให้เฉพาะช่างที่ดูแลพื้นที่ของสถานที่ลูกค้า สถานที่นอกพื้นที่ที่เปิดอยู่จะไม่มีช่างได้รับข้อเสนอ"),
+        el("li", {}, "สาขาที่กำหนดพื้นที่ดูแล: ช่างของสาขาได้รับงานที่สถานที่อยู่ในพื้นที่ของสาขา"),
+        el("li", {}, "ช่าง: ใช้กำหนดพื้นที่ที่ช่างดูแลสำหรับงานด่วน · Marketplace: ใช้ตั้งจังหวัดได้เมื่อกดยืนยันเอง"),
+        el("li", {}, "นำพื้นที่ออก: ไม่ลบข้อมูล งานที่ยืนยันแล้วยังทำต่อได้"))),
+    market)));
   draw();
   return root;
 }
@@ -486,7 +497,6 @@ export function queueForm(ctx, s, opts = {}) {
 async function bookingSection(ctx) {
   const s = await api("/settings");
   const err2 = errorBox();
-  const queue = queueForm(ctx, s);
   const save2 = el("button", { type: "submit", class: "btn primary" }, "บันทึกการเปิดรับจอง");
   const controls = el("form", { class: "form switches", novalidate: true },
     ...SWITCHES.map(([key, label, tip]) => el("div", { class: "switch-row", "data-setting": key },
@@ -501,9 +511,12 @@ async function bookingSection(ctx) {
     });
   });
   return el("div", { class: "stack" },
-    card("การจัดคิว", queue),
-    card("เปิด / ปิดการรับจอง", controls),
-    card("เวลาทำการของร้านและช่าง", el("div", { class: "stack" }, el("p", { class: "hint" }, "กำหนดวันและเวลาทำงาน วันหยุด ล่วงเวลา และตรวจคิวก่อนบันทึก"), button("ไปที่เวลาทำงานและการรับจอง", () => ctx.navigate("hours"), "primary"))));
+    // SYS02-PX-CLOSURE FIX 04: one place edits hours and the queue ("เวลาทำงานและการรับจอง"); this tab only summarises them.
+    card("เวลาทำงานและการจัดคิว", el("div", { class: "stack", "data-queue-summary": "" },
+      el("p", {}, `ลูกค้าเลือกเวลาเริ่มงานได้ทุก ${s.step_min} นาที · เผื่อเวลาเดินทางหลังงาน ${s.buffer_min} นาที`),
+      el("p", { class: "hint" }, "เวลาทำการของร้าน เวลาของช่าง วันหยุดพิเศษ และงานนอกเวลา แก้ไขได้ในหน้าเดียว"),
+      button("แก้ไขที่ เวลาทำงานและการรับจอง", () => ctx.navigate("hours"), "primary"))),
+    card("เปิด / ปิดการรับจอง", controls));
 }
 
 // ---------- 4. สาขา ----------

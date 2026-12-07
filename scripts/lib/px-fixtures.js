@@ -20,7 +20,7 @@ async function buildFixtures({ admin, h }) {
     return r.data;
   };
   await admin.query("DELETE FROM auth_limits");
-  const tag = crypto.randomBytes(3).toString("hex");
+  const tag = [...crypto.randomBytes(6)].map((b) => "abcdefghijklmnopqrstuvwxyz"[b % 26]).join(""); // letters: never a digit run for the Beta guard
   // platform operators (synthetic) for the governed catalogue and the paid-plan grant
   const ops = [];
   for (const [i, scopes] of [[1, ["MONETIZATION_EDIT", "ADMIN_SCOPES"]], [2, ["MONETIZATION_APPROVE", "MONETIZATION_ACTIVATE"]]]) {
@@ -109,6 +109,21 @@ async function buildFixtures({ admin, h }) {
   await call("POST", "/api/credit-notes", { invoice_id: i2.id, reason: "ส่วนลดหลังงาน (ทดสอบ)", lines: [{ description: "ส่วนลดหลังงาน", qty: 1, unit_satang: 5000 }] }, accountant);
   // work for today: one unassigned job waiting for a technician
   await job(ops2, o, localDay(0), null, false).catch(() => null);
+  // SYS02-PX-CLOSURE: a Business shop whose money days include a refund larger than that day's payments (negative cash day) and an invoiced
+  // job with no recorded cost (cost data incomplete). Receipt dates are moved in the disposable database only (the API stamps "now").
+  const negShop = await setupShop("neg", "ร้านมีคืนเงิน");
+  await call("POST", `/api/platform/tenants/${negShop.o.tenant_id}/subscription`, { action: "change_plan", plan_code: "business", reason: "synthetic authorized grant (FINDFIX-SYS02-PX-CLOSURE fixtures)" }, ops[1]);
+  const nj = await job(negShop, negShop.o, localDay(1), negShop.tech.user_id);
+  const ninv = await call("POST", "/api/invoices", { job_id: nj.id }, negShop.o);
+  const npay = await call("POST", "/api/payments", { invoice_id: ninv.id, amount_satang: 80000, method: "CASH" }, negShop.o);
+  const nref = await call("POST", `/api/payments/${npay.payment.id}/refund`, { amount_satang: 30000, reason: "คืนเงินลูกค้า (ทดสอบ)" }, negShop.o);
+  await admin.query("UPDATE payments SET received_at=now()-interval '2 days' WHERE id=$1", [npay.payment.id]);
+  await admin.query("UPDATE payments SET received_at=now()-interval '1 day' WHERE id=$1", [nref.id]);
+  // SYS02-PX-CLOSURE FIX 03: a fully set-up Free shop with no job yet (the dashboard keeps the guide and its booking line); the browser test
+  // changes one thing at a time through the real APIs and reads what the guide claims.
+  const rdShop = await setupShop("ready", "ร้านตรวจความพร้อม");
+  await call("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, headline: "ทดสอบความพร้อม", description: "ข้อมูลทดสอบ" }, rdShop.o, 200);
+  await call("PUT", `/api/storefront/services/${rdShop.svc.id}`, { visible: true, description: "", sort_order: 0 }, rdShop.o, 200);
   // one account, two businesses: A stays Free, B gets the Business plan (business-switch checks); the session is in B
   const sw = await register("switch", "ร้านสลับ A");
   const b = await h.request("POST", "/api/session/businesses", { tenant_name: "ร้านสลับ B", password: PW }, sw, { "Idempotency-Key": crypto.randomUUID() });
@@ -116,6 +131,6 @@ async function buildFixtures({ admin, h }) {
   const bId = (await admin.query("SELECT t.id FROM tenants t JOIN memberships m ON m.tenant_id=t.id JOIN users u ON u.id=m.user_id WHERE u.email=$1 AND t.name='ร้านสลับ B'", [sw.email])).rows[0].id;
   await call("POST", `/api/platform/tenants/${bId}/subscription`, { action: "change_plan", plan_code: "business", reason: "synthetic authorized grant (FINDFIX-SYS02-PRODUCT-EXPERIENCE-001 fixtures)" }, ops[1]);
   const switcher = { email: sw.email, password: PW, cookie: b.cookie, csrf: b.data.csrf_token, freeName: "ร้านสลับ A", paidName: "ร้านสลับ B" };
-  return { tag, password: PW, fresh, partial, freebiz: free.o, switcher, platform: ops[1], ops: { ...o, accountant, dispatcher, technician: ops2.tech } };
+  return { tag, password: PW, fresh, partial, freebiz: free.o, switcher, platform: ops[1], platformEditor: ops[0], ready: { ...rdShop.o, service: rdShop.svc, technician: rdShop.tech }, neg: { ...negShop.o, from: localDay(-6), to: localDay(0), paidOn: localDay(-2), refundOn: localDay(-1) }, ops: { ...o, accountant, dispatcher, technician: ops2.tech } };
 }
 module.exports = { buildFixtures, PW };

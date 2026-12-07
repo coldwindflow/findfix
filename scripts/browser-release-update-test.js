@@ -60,7 +60,8 @@ withTestDatabase(async () => {
     const prefix = "/build/" + build.asset_version;
     assert.match(build.asset_version, /^[a-f0-9]{64}$/);
     assert.equal(await page.locator('meta[name="findfix-build"]').getAttribute("content"), build.build_sha);
-    await page.locator(".setup-guide [data-setup-status]").last().waitFor();
+    // SYS02-PX-CLOSURE: the step rows are collapsed by default; their presence (with a status) still proves the new guide rendered.
+    await page.locator(".setup-guide [data-setup-status]").last().waitFor({ state: "attached" });
     await page.getByRole("button", { name: /บัญชีของฉัน|เมนูโปรไฟล์/ }).filter({ visible: true }).click();
     assert.equal(await page.locator(".build-version code").textContent(), build.build_sha);
     await page.keyboard.press("Escape");

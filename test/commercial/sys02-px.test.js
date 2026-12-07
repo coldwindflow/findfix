@@ -129,6 +129,57 @@ test("SYS02-PX: dashboard money, plan rights for profit data, roles, tenant isol
       assert.equal(z.data.income.invoiced_jobs, 0);
       assert.equal((await get("/api/dashboard/money?period=custom&from=2026-02-01&to=2025-01-01", ops)).status, 400);
     });
+
+    // ---------- SYS02-PX-CLOSURE ----------
+    await t.test("FIX 01: a day where refunds exceed payments is negative in the series (not clipped); cost-incomplete is flagged", async () => {
+      const n = f.neg;
+      const d = (await get(`/api/dashboard/money?period=custom&from=${n.from}&to=${n.to}`, n)).data;
+      const day = (x) => d.series.find((p) => p.date === x) || {};
+      assert.equal(day(n.paidOn).cash_received_net_satang, 80000);
+      assert.equal(day(n.refundOn).cash_received_net_satang, -30000, "refund day stays negative");
+      assert.equal(d.income.cash_received_net_satang, 50000);
+      assert.equal(d.series.reduce((a, p) => a + p.cash_received_net_satang, 0), d.income.cash_received_net_satang);
+      assert.equal(d.profit.cost_data_complete, false);
+      assert.equal(d.profit.jobs_without_costs, 1);
+    });
+
+    await t.test("FIX 06: a plan with analytics but without profitability gets no cost or profit anywhere; data is kept across plan changes", async () => {
+      const { PLANS } = require("../../scripts/lib/commercial-catalogue");
+      const business = PLANS.find((p) => p.code === "business");
+      const features = { ...business.features, profitability: false };
+      const call = async (m, p, b, s) => { const r = await h.request(m, p, b, s, { "Idempotency-Key": randomUUID() }); assert.ok(r.status < 300, `${m} ${p} ${r.status} ${JSON.stringify(r.data)}`); return r.data; };
+      await call("POST", "/api/platform/plans", { code: "px-analytics", name: "Synthetic analytics without profitability", description: "test only", billing_period: "MONTHLY", price_satang: business.price_satang, self_service: false, active: true,
+        features, limits: Object.fromEntries(Object.entries(business.limits).filter(([, v]) => Number.isInteger(v))) }, f.platformEditor);
+      const draft = await call("POST", "/api/platform/policies", { kind: "PLAN", policy_key: "px-analytics", body: { features, limits: business.limits, price_satang: business.price_satang, billing_period: "MONTHLY" }, note: "synthetic test plan" }, f.platformEditor);
+      await call("POST", `/api/platform/policies/${draft.id}/approve`, { note: "synthetic test approval" }, f.platform);
+      await call("POST", `/api/platform/policies/${draft.id}/activate`, {}, f.platform);
+      const costRows = async () => (await admin.query("SELECT count(*)::int n FROM job_costs WHERE tenant_id=$1", [ops.tenant_id])).rows[0].n;
+      const before = await costRows();
+      assert.ok(before >= 2);
+      await call("POST", `/api/platform/tenants/${ops.tenant_id}/subscription`, { action: "change_plan", plan_code: "px-analytics", reason: "synthetic entitlement test" }, f.platform);
+      const ent = (await get("/api/entitlements", ops)).data;
+      assert.equal(ent.features.analytics, true);
+      assert.equal(ent.features.profitability, false);
+      const a = await get("/api/analytics", ops);
+      assert.equal(a.status, 200, "analytics stays available");
+      assert.equal(a.data.money.profit_locked, true);
+      assert.ok(a.data.money.revenue.net_revenue_satang > 0 && a.data.money.cash && a.data.money.receivables, "income stays");
+      assert.doesNotMatch(JSON.stringify(a.data), /gross_profit|direct_costs|workforce_cost|provider_payable|margin_bp|expenses|value_satang|marketplace_commission/);
+      for (const who of [ops, ops.accountant]) {
+        assert.equal((await get("/api/dashboard/money", who)).data.profit.locked, true);
+        assert.doesNotMatch(JSON.stringify((await get("/api/finance/summary", who)).data), COST_KEYS);
+        assert.doesNotMatch(JSON.stringify((await get("/api/finance/export", who)).data), COST_KEYS);
+      }
+      const job = (await admin.query("SELECT job_id FROM job_costs WHERE tenant_id=$1 LIMIT 1", [ops.tenant_id])).rows[0].job_id;
+      for (const p of [`/api/job-costs?job_id=${job}`, `/api/finance/jobs/${job}/profit`]) assert.equal((await get(p, ops)).status, 402, p);
+      assert.equal(await costRows(), before, "changing plan deletes nothing");
+      const own = await get("/api/export", ops);
+      assert.equal(own.status, 200, "owner data export is not a paid analytics export");
+      assert.doesNotMatch(JSON.stringify(own.data), /gross_profit|margin_bp/);
+      await call("POST", `/api/platform/tenants/${ops.tenant_id}/subscription`, { action: "change_plan", plan_code: "business", reason: "synthetic entitlement test (restore)" }, f.platform);
+      const back = await get("/api/analytics", ops);
+      assert.ok(back.data.money.profit && back.data.money.expenses.total_satang > 0, "recorded costs are back with the plan that includes them");
+    });
   } finally {
     await h.close();
     await admin.end();

@@ -41,13 +41,14 @@ export async function analyticsView(ctx) {
     root.append(card("การเงิน (แยกรายได้ เงินสดรับ ลูกหนี้ และกำไร)", el("div", { class: "stack" },
       el("div", { class: "stats metrics" },
         tile("รายได้สุทธิ", money(m.revenue.net_revenue_satang), `${m.revenue.invoiced_jobs} งานที่ออกใบแจ้งหนี้ในช่วงนี้`),
-        tile("กำไรขั้นต้น", money(m.profit.gross_profit_satang), `อัตรากำไร ${pct(m.profit.margin_bp)}`),
+        m.profit_locked ? tile("กำไรขั้นต้นและต้นทุน", "🔒", "ไม่รวมในแพ็กเกจปัจจุบัน") : tile("กำไรขั้นต้น", money(m.profit.gross_profit_satang), `อัตรากำไร ${pct(m.profit.margin_bp)}`),
         tile("เงินสดรับสุทธิ", money(m.cash.net_received_satang), "รับชำระหักคืนเงิน"),
         tile("ลูกหนี้ค้างชำระ ณ ปัจจุบัน", money(m.receivables.total_satang), `${m.receivables.invoices} ใบแจ้งหนี้`),
-        tile("ค่าใช้จ่ายงานในช่วงนี้", money(m.expenses.total_satang), `จากคลังสินค้า ${money(m.expenses.from_inventory_satang)}`)),
-      el("details", {}, el("summary", {}, "นิยามของตัวเลข"), el("ul", {}, ...["revenue", "profit", "cash", "receivables", "expenses"].map((k) => el("li", {}, m[k].basis)))),
+        m.profit_locked ? null : tile("ค่าใช้จ่ายงานในช่วงนี้", money(m.expenses.total_satang), `จากคลังสินค้า ${money(m.expenses.from_inventory_satang)}`)),
+      el("details", {}, el("summary", {}, "นิยามของตัวเลข"), el("ul", {}, ...["revenue", "profit", "cash", "receivables", "expenses"].filter((k) => m[k]).map((k) => el("li", {}, m[k].basis)))),
       table(["ลูกหนี้ตามอายุ", "จำนวนเงิน"], [["ยังไม่ถึงกำหนด", money(m.receivables.buckets.not_due_satang)], ["เกินกำหนด 1–30 วัน", money(m.receivables.buckets.days_1_30_satang)], ["เกินกำหนด 31–60 วัน", money(m.receivables.buckets.days_31_60_satang)], ["เกินกำหนดเกิน 60 วัน", money(m.receivables.buckets.over_60_satang)]]),
-      Object.keys(m.expenses.by_category).length
+      m.profit_locked ? el("p", { class: "hint", "data-locked": "profitability" }, "ต้นทุนและกำไรขั้นต้นอยู่ในแพ็กเกจที่มีการวิเคราะห์ต้นทุนและกำไร")
+      : Object.keys(m.expenses.by_category).length
         ? bars(Object.entries(m.expenses.by_category), ([k]) => categoryName[k] || k, ([, v]) => v, money)
         : empty("ยังไม่มีค่าใช้จ่ายงานในช่วงนี้", "บันทึกต้นทุนงานหรือเบิกวัสดุเข้างานเพื่อดูรายงาน"))));
   }
@@ -66,8 +67,8 @@ export async function analyticsView(ctx) {
     tile("ออกใบรับประกัน", String(a.warranty.issued)),
     tile("คำขอรับประกัน", String(requests.reduce((s, [, n]) => s + n, 0)), requests.map(([k, v]) => `${k} ${v}`).join(" · ") || undefined),
     tile("นัดบริการเกินกำหนด", String(a.reminders.overdue)), tile("ครบกำหนดใน 30 วัน", String(a.reminders.next_30_days)))));
-  root.append(card("การใช้วัสดุจากคลัง", a.inventory.items.length ? table(["สินค้า", "จำนวน", ...(fin ? ["มูลค่า"] : [])], a.inventory.items.map((i) => [`${i.sku} ${i.name}`, `${i.qty} ${i.unit}`, ...(fin ? [money(i.value_satang)] : [])])) : empty("ยังไม่มีการเบิกวัสดุเข้างานในช่วงนี้", "")));
-  root.append(card("ผลงานรายสาขา", a.branches.length ? table(["สาขา", "งาน", "เสร็จสิ้น", "ยกเลิก", ...(fin ? ["รายได้สุทธิ", "กำไรขั้นต้น"] : [])], a.branches.map((b) => [b.name, b.jobs, b.completed, b.cancelled, ...(fin ? [money(b.revenue_satang), money(b.gross_profit_satang)] : [])])) : empty("ยังไม่มีสาขา", "เพิ่มสาขาในหน้าสาขาและกำลังคน")));
+  root.append(card("การใช้วัสดุจากคลัง", a.inventory.items.length ? table(["สินค้า", "จำนวน", ...(fin && !a.money?.profit_locked ? ["มูลค่า"] : [])], a.inventory.items.map((i) => [`${i.sku} ${i.name}`, `${i.qty} ${i.unit}`, ...(fin && !a.money?.profit_locked ? [money(i.value_satang)] : [])])) : empty("ยังไม่มีการเบิกวัสดุเข้างานในช่วงนี้", "")));
+  root.append(card("ผลงานรายสาขา", a.branches.length ? table(["สาขา", "งาน", "เสร็จสิ้น", "ยกเลิก", ...(fin ? ["รายได้สุทธิ"] : []), ...(fin && !a.money?.profit_locked ? ["กำไรขั้นต้น"] : [])], a.branches.map((b) => [b.name, b.jobs, b.completed, b.cancelled, ...(fin ? [money(b.revenue_satang)] : []), ...(fin && !a.money?.profit_locked ? [money(b.gross_profit_satang)] : [])])) : empty("ยังไม่มีสาขา", "เพิ่มสาขาในหน้าสาขาและกำลังคน")));
   regroup(root, [{"id":"money","label":"การเงิน","titles":["การเงิน"]},{"id":"ops","label":"งานและช่าง","titles":["งานและการจอง","ภาระงานช่าง","บริการยอดนิยม"]},{"id":"cust","label":"ลูกค้าและหลังการขาย","titles":["ลูกค้าและหลังการขาย"]}]);
   return root;
 }

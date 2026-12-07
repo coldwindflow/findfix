@@ -31,11 +31,14 @@ withTestDatabase(async () => {
       };
       await page.goto(origin);
       const guide = page.locator(".setup-guide");
+      // SYS02-PX-CLOSURE: the guide shows only the next step by default; a person opens the six-step list to reach any step.
+      const openSteps = async () => { const t = guide.locator(".setup-toggle"); await t.waitFor(); if (await t.getAttribute("aria-expanded") === "false") await t.click(); };
+      await openSteps();
       await guide.locator("[data-setup-status]").last().waitFor();
       assert.equal(await guide.locator("[data-setup-status]").count(), 6);
       await shot("dashboard");
       await guide.screenshot({ path: path.join(output, "setup-guide-" + width + ".png") });
-      await guide.getByRole("button", { name: "เปิดข้อมูลกิจการ", exact: true }).click();
+      await openSteps(); await guide.getByRole("button", { name: "เปิดข้อมูลกิจการ", exact: true }).click();
       await page.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน", exact: true }).click();
       await page.getByText(/คลาดเคลื่อนประมาณ 18 เมตร/).waitFor();
       assert.equal(await page.getByText(/บางพลี/).count(), 0);
@@ -62,7 +65,7 @@ withTestDatabase(async () => {
       await page.getByText("บันทึกพื้นที่ให้บริการแล้ว", { exact: true }).waitFor();
       assert.equal(writes, 1);
       assert.equal((await must(owner, "GET", "/api/service-areas")).filter(r => r.active).length, 50);
-      await page.getByRole("tab", { name: "การรับจองและจัดคิว", exact: true }).click();
+      await go(page, "เวลาทำงานและการรับจอง"); // SYS02-PX-CLOSURE FIX 04: the queue preset lives on the one scheduling page
       const before = await must(owner, "GET", "/api/settings");
       await page.getByLabel("รูปแบบการจัดคิวแนะนำ").selectOption("60");
       assert.equal((await must(owner, "GET", "/api/settings")).version, before.version);
@@ -72,8 +75,9 @@ withTestDatabase(async () => {
       const saved = await must(owner, "GET", "/api/settings");
       assert.deepEqual([saved.step_min, saved.buffer_min], [60, 60]);
       await go(page, "ภาพรวม");
+      await openSteps();
       await guide.locator('[data-setup-status="done"]').filter({ hasText: "พื้นที่ให้บริการ" }).waitFor();
-      await guide.getByRole("button", { name: "เปิดตรวจหน้าร้านและเปิดรับจอง", exact: true }).click();
+      await openSteps(); await guide.getByRole("button", { name: "เปิดตรวจหน้าร้านและเปิดรับจอง", exact: true }).click();
       await page.getByText(/หน้าร้านปิดอยู่ ลูกค้า/).waitFor();
       assert.equal(await page.getByRole("link", { name: "ดูมุมมองลูกค้า" }).count(), 0);
       await must(owner, "PUT", "/api/storefront/settings", { enabled: true, signup_enabled: false, show_prices: true });
