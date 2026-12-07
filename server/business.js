@@ -534,7 +534,12 @@ function installBusiness(route) {
     // M05 portability: finance, warranty and migrated history travel with the tenant (its own rows only; no credentials, sessions or other tenants).
     for (const table of ["documents", "payments", "warranties", "migrated_history"])
       result[table] = (await db.query(`SELECT * FROM ${table} WHERE tenant_id=$1`, [ctx.tenant_id])).rows;
-    result.export_note = "Tenant-scoped export: business, customers, sites, assets, services, technicians, jobs, documents, payments, warranties and migrated history. Excluded: credentials, sessions, secrets, platform data and other tenants.";
+    // SYS02-PX independent closure: data the business recorded itself travels with it whatever its plan (also after a downgrade):
+    // job costs and compensation records as stored, reversals included (kind REVERSAL with reverses_id). Raw rows only: no profit,
+    // margin or report is computed here, so this is not a way around the paid profitability reports.
+    for (const table of ["job_costs", "compensation_records"])
+      result[table] = (await db.query(`SELECT * FROM ${table} WHERE tenant_id=$1 ORDER BY created_at,id`, [ctx.tenant_id])).rows;
+    result.export_note = "Tenant-scoped export: business, customers, sites, assets, services, technicians, jobs, documents, payments, warranties, migrated history, job costs and compensation records (with their reversals, as recorded). Excluded: credentials, sessions, secrets, platform data and other tenants.";
     // SYS-02: the business profile (name, time zone, issuer identity and structured address) travels with the copy.
     result.business_profile = { ...(await db.query("SELECT name,slug,timezone FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0], ...((await db.query("SELECT legal_name,tax_id,branch_code,address,phone,email,address_line,province_code,district_code,subdistrict_code,postcode FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || {}) };
     result.evidence_manifest = (

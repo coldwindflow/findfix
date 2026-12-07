@@ -689,6 +689,31 @@ withTestDatabase(async () => {
           const codes = await activeCodes();
           ok(!codes.includes("1007") && !codes.includes("1004"), "nothing from the stale selection was saved: " + codes.join(","));
         });
+        await check(`${width} GPS policy: a Bangkok shop (คลองเตย / พระโขนง / ประเวศ positions) is never offered districts of the next province`, async () => {
+          const box = page.locator(".area-add");
+          for (const [lat, lng] of [[13.708, 100.583], [13.702, 100.601], [13.717, 100.694]]) {
+            await page.evaluate(([la, lo]) => { window.__gpsCalls = 0; navigator.geolocation.getCurrentPosition = (ok) => { window.__gpsCalls++; ok({ coords: { latitude: la, longitude: lo, accuracy: 20 } }); }; }, [lat, lng]);
+            await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+            await box.locator("[data-locate=no-coordinates]").waitFor();
+            ok(await page.evaluate(() => window.__gpsCalls) === 0, "no permission asked when the province has no coordinates");
+            ok(await box.locator(".locate-picks .btn").count() === 0, "no district offered");
+          }
+          ok((await text(page, "[data-locate]")).includes("กรุงเทพมหานคร ยังไม่มีข้อมูลพิกัดเขต"), "says why");
+        });
+        await check(`${width} GPS policy: with a province chosen by the person (สมุทรปราการ) only its districts are ordered; a point far from any is not guessed`, async () => {
+          const box = page.locator(".area-add");
+          await box.locator("select[name=province_code]").selectOption("11");
+          await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 13.599, longitude: 100.597, accuracy: 20 } }); });
+          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.locator("[data-locate=picks]").waitFor();
+          ok((await text(page, "[data-locate]")).includes("ไม่ได้ยืนยันว่าร้านอยู่ในเขตนั้น"), "approximate, not proof of location");
+          await box.locator(".locate-picks .btn").first().click();
+          ok((await box.locator("select[name=district_code]").inputValue()).startsWith("11"), "a Samut Prakan district");
+          await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 13.2, longitude: 100.6, accuracy: 20 } }); });
+          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.locator("[data-locate=none-near]").waitFor();
+          ok(await box.locator(".locate-picks .btn").count() === 0, "nothing guessed far from every district");
+        });
         await shot("fix05-areas");
         await check(`${width} WP06 no script errors`, async () => ok(errors.length === 0, errors.join(" | ")));
         await ctx.close();
@@ -731,6 +756,19 @@ withTestDatabase(async () => {
         });
         await shot("founder-area-add");
         await shot("wp06-other-province");
+        await ctx.close();
+      }
+      {
+        const { ctx, page } = await open(f.fresh);
+        await check(`${width} GPS policy: without a chosen or saved province the position is not used`, async () => {
+          await go(page, "ตั้งค่ากิจการ");
+          await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
+          const box = page.locator(".area-add");
+          await page.evaluate(() => { window.__gpsCalls = 0; navigator.geolocation.getCurrentPosition = () => { window.__gpsCalls++; }; });
+          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.locator("[data-locate=need-province]").waitFor();
+          ok(await page.evaluate(() => window.__gpsCalls) === 0, "no permission asked");
+        });
         await ctx.close();
       }
       {

@@ -58,7 +58,7 @@ async function storefrontCard(refresh) {
   const link = el("input", { readonly: true, value: s.url, "aria-label": "ลิงก์หน้าร้าน", class: "tracking-url" });
   const rows = services.map((v) => {
     const vis = check(`แสดง ${v.name}`, "visible", v.visible), desc = field("คำอธิบายบริการ", "svc_desc", { value: v.description, required: false, maxlength: 1000 });
-    return el("div", { class: "card stack", "data-store-service": v.id }, vis, desc, button("บันทึกบริการ", async () => { try { await send(`/storefront/services/${v.id}`, "PUT", { visible: vis.querySelector("input").checked, description: desc.querySelector("input").value, sort_order: 0 }); toast("บันทึกบริการแล้ว"); } catch (e) { err.textContent = e.message; } }, "small"));
+    return el("div", { class: "card stack", "data-store-service": v.id }, vis, desc, button("บันทึกบริการ", async () => { try { await send(`/storefront/services/${v.id}`, "PUT", { visible: vis.querySelector("input").checked, description: desc.querySelector("input").value, sort_order: 0 }); toast("บันทึกบริการแล้ว"); err.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); } catch (e) { err.textContent = e.message; } }, "small"));
   });
   return card("จัดการหน้าร้าน", el("div", { class: "stack" },
     el("p", { role: "status" }, s.public_available ? "หน้าร้านเปิดอยู่" : s.enabled ? "หน้าร้านยังเปิดให้ลูกค้าดูไม่ได้ ตรวจสอบสิทธิ์แพ็กเกจและสถานะกิจการ" : "หน้าร้านปิดอยู่ ลูกค้าจะยังเปิดลิงก์นี้ไม่ได้"),

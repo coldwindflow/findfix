@@ -153,6 +153,11 @@ test("SYS02-PX: dashboard money, plan rights for profit data, roles, tenant isol
       const draft = await call("POST", "/api/platform/policies", { kind: "PLAN", policy_key: "px-analytics", body: { features, limits: business.limits, price_satang: business.price_satang, billing_period: "MONTHLY" }, note: "synthetic test plan" }, f.platformEditor);
       await call("POST", `/api/platform/policies/${draft.id}/approve`, { note: "synthetic test approval" }, f.platform);
       await call("POST", `/api/platform/policies/${draft.id}/activate`, {}, f.platform);
+      // reversals recorded while the plan still includes profitability (they must travel with the owner export after a downgrade)
+      const cost = (await admin.query("SELECT id FROM job_costs WHERE tenant_id=$1 AND kind='COST' ORDER BY created_at LIMIT 1", [ops.tenant_id])).rows[0];
+      await call("POST", `/api/job-costs/${cost.id}/reverse`, { amount_satang: 1000, reason: "แก้ยอดต้นทุน (ทดสอบ)" }, ops.accountant);
+      const comp = (await admin.query("SELECT id FROM compensation_records WHERE tenant_id=$1 AND kind='RECORD' ORDER BY created_at LIMIT 1", [ops.tenant_id])).rows[0];
+      await call("POST", `/api/compensation-records/${comp.id}/reverse`, { amount_satang: 2000, reason: "แก้ยอดค่าแรง (ทดสอบ)" }, ops.accountant);
       const costRows = async () => (await admin.query("SELECT count(*)::int n FROM job_costs WHERE tenant_id=$1", [ops.tenant_id])).rows[0].n;
       const before = await costRows();
       assert.ok(before >= 2);
@@ -173,9 +178,25 @@ test("SYS02-PX: dashboard money, plan rights for profit data, roles, tenant isol
       const job = (await admin.query("SELECT job_id FROM job_costs WHERE tenant_id=$1 LIMIT 1", [ops.tenant_id])).rows[0].job_id;
       for (const p of [`/api/job-costs?job_id=${job}`, `/api/finance/jobs/${job}/profit`]) assert.equal((await get(p, ops)).status, 402, p);
       assert.equal(await costRows(), before, "changing plan deletes nothing");
-      const own = await get("/api/export", ops);
-      assert.equal(own.status, 200, "owner data export is not a paid analytics export");
-      assert.doesNotMatch(JSON.stringify(own.data), /gross_profit|margin_bp/);
+      // Owner data export: the business's own raw records whatever the plan, never computed profit, never another tenant's rows.
+      const exported = async () => {
+        const own = await get("/api/export", ops);
+        assert.equal(own.status, 200, "owner data export is not a paid analytics export");
+        assert.doesNotMatch(JSON.stringify(own.data), /gross_profit|margin_bp|net_revenue_satang/);
+        const db = (await admin.query("SELECT (SELECT count(*) FROM job_costs WHERE tenant_id=$1)::int c,(SELECT count(*) FROM compensation_records WHERE tenant_id=$1)::int r", [ops.tenant_id])).rows[0];
+        assert.equal(own.data.job_costs.length, db.c);
+        assert.equal(own.data.compensation_records.length, db.r);
+        assert.ok(own.data.job_costs.some((x) => x.kind === "REVERSAL" && x.reverses_id), "cost reversal exported");
+        assert.ok(own.data.compensation_records.some((x) => x.kind === "REVERSAL" && x.reverses_id), "compensation reversal exported");
+        assert.ok([...own.data.job_costs, ...own.data.compensation_records].every((x) => x.tenant_id === ops.tenant_id), "own tenant only");
+        assert.doesNotMatch(JSON.stringify(own.data), /password_hash|token_hash|csrf/);
+      };
+      await exported();
+      for (const who of [ops.accountant, ops.dispatcher, ops.technician]) assert.equal((await get("/api/export", who)).status, 403, "owner/admin only");
+      assert.ok((await admin.query("SELECT count(*)::int n FROM audit_log WHERE tenant_id=$1 AND action='tenant.exported'", [ops.tenant_id])).rows[0].n >= 1, "export audited");
+      await call("POST", `/api/platform/tenants/${ops.tenant_id}/subscription`, { action: "change_plan", plan_code: "free", reason: "synthetic downgrade test" }, f.platform);
+      await exported();
+      assert.equal(await costRows(), before, "Free keeps every recorded row");
       await call("POST", `/api/platform/tenants/${ops.tenant_id}/subscription`, { action: "change_plan", plan_code: "business", reason: "synthetic entitlement test (restore)" }, f.platform);
       const back = await get("/api/analytics", ops);
       assert.ok(back.data.money.profit && back.data.money.expenses.total_satang > 0, "recorded costs are back with the plan that includes them");

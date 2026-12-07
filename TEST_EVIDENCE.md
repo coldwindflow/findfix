@@ -440,3 +440,11 @@ Test adaptations (no assertion removed):
 - Queue form checks moved to the scheduling page (r2, r3, sys02). The help count is kept by summing the booking tab and the queue form.
 - The harness prefix is letters only (Beta guard false positive in ~3.15% of runs).
 Evidence: docs/evidence/sys02-px/closure (changed screens only).
+
+## FINDFIX-SYS02-PX-INDEPENDENT-CLOSURE (2026-12-07) | implementer: Claude Code (not independent)
+| Command | Result |
+|---|---|
+| `npm test` | PASS 50/50 |
+| commercial `sys02-px.test.js` | PASS 10/10. The export assertions check, after downgrades to a plan without profitability and to Free: raw cost and compensation rows with reversals, row counts equal to the DB, own tenant only, no computed profit, accountant/dispatcher/technician 403, audit entry. They fail on e8d6e9d (no job_costs in the export) |
+| `browser-sys02-px-test.js` | PASS 126/126. GPS checks: positions in คลองเตย / พระโขนง / ประเวศ under a Bangkok shop ask no permission and offer no district. A chosen สมุทรปราการ orders only its own districts. A point far from every district is not guessed. No province means no use of the position |
+| `browser-sys02-test`, `-r3-test`, `-final-test` | PASS |

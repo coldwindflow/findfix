@@ -193,3 +193,11 @@ Targeted corrections on c16cd5f (no redesign, no migration):
 - FIX 06: /api/analytics withholds cost, profit, stock value and per-branch profit without "profitability". The job finance panel locks only its profit part.
 - Test stability: the harness/fixture prefix is letters only. The random hex prefix tripped the Beta guard in ~3.15% of runs (9+ digit run). The guard is unchanged.
 Backlog (not this task): Login "แสดงรหัสผ่าน" contrast 4.38:1. Bangkok district coordinates are missing from the geo master, so there are no distances or location picks for Bangkok. Owner data export (/api/export) does not include job_costs or compensation records (portability gap, report to HQ).
+
+## FINDFIX-SYS02-PX-INDEPENDENT-CLOSURE (2026-12-07) | done by the IMPLEMENTER (Claude Code), so this is not an independent verdict; Codex review still owed
+- GPS (R3 kept): a position never decides a province or district.
+  - It only orders the districts of the province the person chose, or of the saved shop province, by centre distance (approximate).
+  - Permission is not asked when that province has no coordinates (Bangkok); the person picks the district and uses the operating groups.
+  - Nothing is saved, set or added.
+- Owner data export (/api/export, every plan state) now includes the business's raw job_costs and compensation_records, reversals included. No profit is computed. Owner/admin only, audited, own tenant only.
+- Booking readiness names the one service it checked. The cached result is cleared on any confirmed save.

@@ -56,6 +56,8 @@ export async function loadSetupStatus(opts = {}) {
   return { steps: rows, done, booking };
 }
 const probeCache = new Map();
+// Any confirmed save may change availability (hours, technicians, services, storefront): the next readiness line checks again.
+if (typeof document !== "undefined") document.addEventListener("ff:saved", () => probeCache.clear());
 async function bookingReadiness(from, opts) {
   const [store, controls, storeServices, techs, members, areas, sched] = await Promise.all(["/storefront/settings", "/settings", "/storefront/services", "/technicians", "/members", "/service-areas", "/scheduling-policy"].map(from));
   const ids = activeTechIds(members);
@@ -165,8 +167,8 @@ const fmtDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("th-TH", { w
 function bookingLine(b) {
   if (!b) return null;
   const [ready, title, detail] = {
-    slots: ["true", "พบคิวว่างจริงสำหรับจองออนไลน์", `${b.service} · ${b.date ? fmtDay(b.date) : ""} ${b.start || ""} (ตรวจจากระบบคิวจริง)`],
-    no_slots: ["false", "ตั้งค่าการรับจองครบ แต่ยังไม่พบคิวว่าง", `${b.service} ไม่มีคิวว่างใน ${b.days} วันข้างหน้า ตรวจเวลาทำการ เวลาของช่าง และงานที่จองไว้`],
+    slots: ["true", `พบคิวว่างจริงของบริการ ${b.service}`, `${b.date ? fmtDay(b.date) : ""} ${b.start || ""} · ตรวจจากระบบคิวจริงเฉพาะบริการนี้ บริการอื่นอาจต่างกัน`],
+    no_slots: ["false", `ตั้งค่าการรับจองครบ แต่ยังไม่พบคิวว่างของบริการ ${b.service}`, `ไม่มีคิวว่างใน ${b.days} วันข้างหน้า (ตรวจบริการนี้บริการเดียว) ตรวจเวลาทำการ เวลาของช่าง และงานที่จองไว้`],
     blocked: ["false", "ยังรับจองออนไลน์ไม่ได้", b.blockers.join(" · ")],
     unknown: ["unknown", "ตั้งค่าการรับจองครบ", "ความพร้อมของคิวขึ้นอยู่กับบริการและวันเวลาที่ลูกค้าเลือก"],
   }[b.state] || ["unknown", "ตั้งค่าการรับจองครบ", "ความพร้อมของคิวขึ้นอยู่กับบริการและวันเวลาที่ลูกค้าเลือก"];

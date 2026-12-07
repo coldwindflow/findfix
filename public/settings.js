@@ -332,7 +332,7 @@ async function areasSection(ctx) {
     el("section", { class: "area-manual area-add", "aria-label": "เพิ่มพื้นที่ให้บริการ" },
       el("div", { class: "area-add-head" }, el("strong", {}, "เพิ่มพื้นที่ให้บริการ"), baseBox),
       el("div", { class: "area-add-row" }, manual.node, addBtn),
-      areaLocator(pickNear)),
+      areaLocator(pickNear, () => manual.value().province_code || plan?.base?.province_code || null)),
     err, list,
     el("h3", { class: "area-suggest-title" }, "ตัวช่วยเพิ่มหลายพื้นที่"),
     planBox, suggestBox, bulk,
