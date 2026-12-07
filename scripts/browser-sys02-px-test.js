@@ -373,6 +373,55 @@ withTestDatabase(async () => {
         });
         await ctx.close();
       }
+
+      // ---------------- WP04 business settings experience ----------------
+      {
+        const { ctx, page, errors, shot } = await open(f.partial);
+        await go(page, "ตั้งค่ากิจการ");
+        const settingsTab = (name) => page.locator(".settings-page").getByRole("tab", { name, exact: true });
+        await check(`${width} WP04 settings top: progress from saved data and the next thing to do`, async () => {
+          await page.locator("[data-settings-progress=incomplete]").waitFor();
+          const t = await text(page, ".settings-progress");
+          ok(t.includes("ตั้งค่าร้านแล้ว 3 จาก 6 ขั้นตอน") && t.includes("ถัดไป: วันและเวลาทำงาน"), t);
+        });
+        await check(`${width} WP04 basic sections first, advanced (branches, history, data) apart`, async () => {
+          const groups = await page.locator(".settings-page .tabbar [role=tab]").evaluateAll((ts) => ts.map((t) => `${t.textContent}:${t.dataset.group}`));
+          ok(groups.join("|") === "ข้อมูลกิจการ:พื้นฐาน|พื้นที่ให้บริการ:พื้นฐาน|การรับจองและจัดคิว:พื้นฐาน|สาขา:ขั้นสูง|ประวัติการเปลี่ยนแปลง:ขั้นสูง|จัดการข้อมูล:ขั้นสูง", groups.join("|"));
+          ok(await page.locator(".settings-page .tab-group", { hasText: "ขั้นสูง" }).count() === 1, "advanced label");
+        });
+        await shot("wp04-settings");
+        await check(`${width} WP04 "next" is not "saved": unsaved edit warns first, and the edit is still there after moving between tabs`, async () => {
+          await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
+          await page.locator(".settings-page [name=legal_name]").fill("บริษัท ทดสอบ จำกัด");
+          const next = page.locator(".settings-pager").getByRole("button", { name: "ไปส่วนถัดไป: พื้นที่ให้บริการ ›" });
+          await next.click();
+          await page.locator(".pager-note", { hasText: "ยังไม่บันทึก" }).waitFor();
+          ok(await settingsTab("ข้อมูลกิจการ").getAttribute("aria-selected") === "true", "stayed on profile");
+          await next.click();
+          await page.waitForFunction(() => document.querySelector(".settings-page [role=tab][aria-selected=true]")?.textContent === "พื้นที่ให้บริการ");
+          await settingsTab("ข้อมูลกิจการ").click();
+          ok(await page.locator(".settings-page [name=legal_name]").inputValue() === "บริษัท ทดสอบ จำกัด", "edit kept");
+          const saved = (await h.request("GET", "/api/business-profile", undefined, f.partial)).data;
+          ok(saved.legal_name !== "บริษัท ทดสอบ จำกัด", "moving did not save");
+        });
+        await check(`${width} WP04 save button reachable without scrolling to the end; help popover fits the screen`, async () => {
+          await page.locator(".settings-page [name=name]").scrollIntoViewIfNeeded();
+          const save = page.locator(".settings-page").getByRole("button", { name: "บันทึกข้อมูลกิจการ" });
+          const box = await save.boundingBox(), vh = page.viewportSize().height;
+          if (width < 720) ok(box && box.y >= 0 && box.y + box.height <= vh, `save visible on phone (${box && Math.round(box.y)})`);
+          const helpBtn = page.locator(".settings-page .help-btn").first();
+          await helpBtn.click();
+          const pop = page.locator(".help-pop").first();
+          await pop.waitFor();
+          const pb = await pop.boundingBox();
+          ok(pb.x >= 0 && pb.x + pb.width <= page.viewportSize().width + 1, "popover inside the screen");
+          const hit = await helpBtn.evaluate((b) => { const r = b.getBoundingClientRect(), s = getComputedStyle(b, "::after"); return r.width - parseFloat(s.left || 0) - parseFloat(s.right || 0); });
+          ok(hit >= 44, `help touch target ${hit}px`);
+          await page.keyboard.press("Escape");
+        });
+        await check(`${width} WP04 no script errors`, async () => ok(errors.length === 0, errors.join(" | ")));
+        await ctx.close();
+      }
     }
     // WP02 subscription inactive is told apart from "not in plan": a suspended Free business reads, sees a banner, and the owner can open plans.
     {

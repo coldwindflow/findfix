@@ -2643,3 +2643,22 @@ body:has(.ff-auth-shell) { background: #041942; }
   .setup-bar { top: 0; padding: 10px 12px; }
   .setup-bar-actions .btn { flex: 1 1 40%; }
 }
+
+/* WP04 Business Settings experience */
+.settings-progress { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--radius-md); background: white; border: 1px solid var(--line); border-left: 4px solid var(--blue); }
+.settings-progress[data-settings-progress="complete"] { border-left-color: var(--green); }
+.settings-progress[data-settings-progress="loading"]:empty { display: none; }
+.settings-progress p { margin: 0; }
+.tabbar .tab-group { flex: 0 0 auto; align-self: center; margin-left: 10px; padding: 2px 10px 2px 14px; border-left: 2px solid var(--line); font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.tabbar button.tab-advanced { color: var(--muted); font-weight: 500; }
+.settings-pager { display: grid; gap: 6px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.settings-pager .btn { min-height: 44px; }
+.settings-pager p { margin: 0; }
+.pager-note:empty { display: none; }
+.pager-note { color: #8a6300; font-weight: 600; }
+/* the section's save button stays reachable above the phone's bottom bar */
+@media (max-width: 720px) {
+  .settings-page form > .btn.primary[type="submit"], .settings-page .form-actions { position: sticky; bottom: 84px; z-index: 4; box-shadow: 0 6px 18px #06234d33; }
+  .settings-page form > .btn.primary[type="submit"] { width: 100%; }
+  .settings-page .help-btn { width: 28px; height: 28px; }
+}

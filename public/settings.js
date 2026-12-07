@@ -6,6 +6,7 @@ import { tabs } from "./kit.js";
 import { api, post } from "./api.js";
 import { addressPicker, areaData, districtLabel, locationButton } from "./areas.js";
 import { actionLabel, CHANGE_FIELDS } from "./audit-labels.js";
+import { loadSetupStatus, guideState } from "./business-setup.js";
 
 const SECTIONS = [
   ["profile", "ข้อมูลกิจการ"], ["areas", "พื้นที่ให้บริการ"], ["booking", "การรับจองและจัดคิว"],
@@ -51,14 +52,55 @@ const busy = async (btn, work) => {
   try { await work(); } finally { btn.disabled = false; btn.removeAttribute("aria-busy"); btn.textContent = label; }
 };
 
+// WP04: the three sections a shop needs to start taking work come first ("พื้นฐาน"); branches, change history and data management are
+// "ขั้นสูง" (used when needed, not onboarding steps). Tabs keep each opened section in memory, so moving between tabs never drops an edit.
+const BASIC = ["profile", "areas", "booking"];
 export async function settings(ctx) {
+  const progress = el("section", { class: "settings-progress", "aria-live": "polite", "data-settings-progress": "loading" });
   const page = el("div", { class: "stack settings-page" },
-    el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "ตั้งค่ากิจการ"), el("p", { class: "muted" }, "ข้อมูลร้าน พื้นที่รับงาน การรับจอง และสาขา ในที่เดียว"))));
+    el("div", { class: "page-head" }, el("div", {}, el("h1", {}, "ตั้งค่ากิจการ"), el("p", { class: "muted" }, "เริ่มจากส่วนพื้นฐาน 3 ส่วน แล้วค่อยใช้ส่วนขั้นสูงเมื่อจำเป็น"))),
+    progress);
   const urlSection = new URLSearchParams(location.search).get("section");
   const section = [ctx.section, urlSection].find(id => SECTIONS.some(([known]) => known === id));
-  const t = tabs(SECTIONS.map(([id, label]) => ({ id, label, build: () => lazy(() => BUILD[id](ctx)) })),
+  // unsaved-change tracking for the pager (a form, or a card holding inputs outside a form); a confirmed save clears it
+  const mark = (e) => (e.target.form || e.target.closest?.(".card"))?.setAttribute("data-unsaved", "");
+  page.addEventListener("input", mark); page.addEventListener("change", mark);
+  page.addEventListener("ff:saved", (e) => { e.target.closest?.("form")?.removeAttribute("data-unsaved"); e.target.closest?.(".card")?.removeAttribute("data-unsaved"); });
+  let t;
+  const pager = (id) => {
+    const i = BASIC.indexOf(id);
+    if (i < 0 || guideState().mode === "active") return null; // the setup guide bar already offers back/next
+    const note = el("p", { class: "pager-note", role: "status" });
+    const move = (to) => {
+      const panel = page.querySelector(".tab-panel");
+      if (panel?.querySelector("[data-unsaved]") && !note.dataset.warned) {
+        note.dataset.warned = "1";
+        note.textContent = "ส่วนนี้มีการเปลี่ยนแปลงที่ยังไม่บันทึก กดบันทึกก่อน หรือกดอีกครั้งเพื่อไปต่อ (ข้อมูลที่แก้ไว้ยังอยู่ในแท็บนี้)";
+        return;
+      }
+      delete note.dataset.warned; note.textContent = "";
+      t.show(to); page.querySelector(".tabbar")?.scrollIntoView({ block: "start" });
+    };
+    return el("nav", { class: "settings-pager", "aria-label": "ส่วนพื้นฐาน" },
+      el("div", { class: "row spread" },
+        i > 0 ? button(`‹ ${SECTIONS.find(([k]) => k === BASIC[i - 1])[1]}`, () => move(BASIC[i - 1]), "small") : el("span"),
+        i < BASIC.length - 1 ? button(`ไปส่วนถัดไป: ${SECTIONS.find(([k]) => k === BASIC[i + 1])[1]} ›`, () => move(BASIC[i + 1]), "small") : el("span")),
+      el("p", { class: "hint" }, "การเปลี่ยนส่วนไม่ได้บันทึกให้อัตโนมัติ ใช้ปุ่มบันทึกของแต่ละส่วน"), note);
+  };
+  t = tabs(SECTIONS.map(([id, label]) => ({ id, label, group: BASIC.includes(id) ? "พื้นฐาน" : "ขั้นสูง",
+    build: () => { const box = lazy(() => BUILD[id](ctx)); const p = pager(id); return p ? el("div", { class: "stack" }, box, p) : box; } })),
     "profile", undefined, { section });
   page.append(t.node);
+  loadSetupStatus().then((s) => {
+    const next = s.steps.find((r) => r.status !== true);
+    progress.dataset.settingsProgress = next ? "incomplete" : "complete";
+    progress.replaceChildren(
+      el("div", { class: "row spread" }, el("strong", {}, next ? `ตั้งค่าร้านแล้ว ${s.done} จาก ${s.steps.length} ขั้นตอน` : "ตั้งค่าร้านครบทุกขั้นตอนแล้ว"),
+        next ? button(`ทำต่อ: ${next.label}`, () => ctx.navigate(next.view, { section: next.section }), "small primary") : null),
+      el("div", { class: "setup-progress", role: "progressbar", "aria-label": "ความคืบหน้าการตั้งค่า", "aria-valuemin": 0, "aria-valuemax": s.steps.length, "aria-valuenow": s.done },
+        el("span", { class: `w${Math.round((s.done * 100) / s.steps.length / 5) * 5}` })),
+      el("p", { class: "hint" }, next ? `ถัดไป: ${next.label} — ${next.missing}` : "แก้ไขข้อมูลได้ทุกเมื่อ การเปลี่ยนแปลงมีผลกับงานใหม่ และบันทึกไว้ในประวัติการเปลี่ยนแปลง"));
+  }).catch(() => progress.remove());
   return page;
 }
 // A section loads its own data when opened; failures stay inside the section.

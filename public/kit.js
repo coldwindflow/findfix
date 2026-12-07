@@ -41,7 +41,7 @@ export function tabs(items, initial = items[0].id, onChange, { section } = {}) {
   async function show(id) {
     const mine = ++token;
     tabMemory.set(memKey, id);
-    [...bar.children].forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+    [...bar.querySelectorAll("[role=tab]")].forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     const item = items.find((i) => i.id === id);
     panel.setAttribute("aria-labelledby", "tab-" + id);
     panel.replaceChildren(el("div", { class: "loading", role: "status" }, "กำลังโหลด…"));
@@ -53,14 +53,19 @@ export function tabs(items, initial = items[0].id, onChange, { section } = {}) {
     }
     if (mine === token) onChange?.(id);
   }
-  for (const i of items)
-    bar.append(el("button", { type: "button", role: "tab", id: "tab-" + i.id, "data-id": i.id, onclick: () => show(i.id),
+  let group;
+  for (const i of items) {
+    // Optional groups (e.g. "พื้นฐาน" / "ขั้นสูง"): a label marks where a new group starts; arrow keys still move tab to tab.
+    if (i.group && i.group !== group && group !== undefined) bar.append(el("span", { class: "tab-group", "aria-hidden": "true" }, i.group));
+    group = i.group;
+    bar.append(el("button", { type: "button", role: "tab", id: "tab-" + i.id, "data-group": i.group, class: i.group && i.group !== items[0].group ? "tab-advanced" : "", "data-id": i.id, onclick: () => show(i.id),
       onkeydown: (e) => {
         const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
         if (!k) return;
         const next = items[(items.findIndex((x) => x.id === i.id) + k + items.length) % items.length];
         show(next.id); bar.querySelector(`[data-id="${next.id}"]`).focus();
       } }, i.label, i.badge !== undefined ? el("span", { class: "chip-count" }, String(i.badge)) : null));
+  }
   show(first);
   const node = el("div", { class: "tabs" }, bar, panel);
   // FF-02-R2-04: when the tab bar is wider than the screen, a fade and an arrow show on the side where more tabs are hidden.
