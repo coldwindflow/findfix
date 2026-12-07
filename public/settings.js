@@ -387,9 +387,9 @@ const SWITCHES = [
   ["zone_filter", "จำกัดงานด่วนตามพื้นที่ให้บริการ", "งานด่วนจะเสนอให้เฉพาะช่างที่ดูแลพื้นที่ของสถานที่ลูกค้า (หรือช่างที่อนุญาตให้รับงานนอกพื้นที่) ถ้าสถานที่ยังไม่ได้ระบุพื้นที่ จะยังไม่มีช่างสำหรับงานด่วน"],
   ["published_days_only", "รับจองเฉพาะวันที่ช่างลงตารางไว้", "ช่างจะว่างเฉพาะวันที่มีตารางทำงานรายวัน หรือวันที่กำหนดไว้ในเวลาทำการ วันอื่นจะไม่มีเวลาให้จอง"],
 ];
-async function bookingSection(ctx) {
-  const s = await api("/settings");
-  const err1 = errorBox(), err2 = errorBox();
+// WP05: one queue form (start interval + travel buffer) used by this tab and by "เวลาทำงานและการรับจอง"; same API, same rules.
+export function queueForm(ctx, s, opts = {}) {
+  const err1 = errorBox();
   const save1 = el("button", { type: "submit", class: "btn primary" }, "บันทึกการจัดคิว");
   const queue = el("form", { class: "form", novalidate: true },
     el("div", { class: "form-grid" },
@@ -406,9 +406,9 @@ async function bookingSection(ctx) {
     const value = event.target.value;
     if (value) queue.elements.step_min.value = queue.elements.buffer_min.value = value;
   });
-  queue.prepend(presets, el("p", { class: "hint" }, "เลือกค่าแนะนำแล้วปรับตัวเลขได้ ระบบจะใช้ค่าที่แสดงเมื่อกดบันทึก"),
+  queue.prepend(...[presets, el("p", { class: "hint" }, "เลือกค่าแนะนำแล้วปรับตัวเลขได้ ระบบจะใช้ค่าที่แสดงเมื่อกดบันทึก"),
     button("กำหนดระยะเวลาต่อบริการ", () => ctx.navigate("catalog"), "small"),
-    button("กำหนดวันทำงานและเวลาของช่าง", () => ctx.navigate("hours"), "small"));
+    opts.fromHours ? null : button("กำหนดวันทำงานและเวลาของช่าง", () => ctx.navigate("hours"), "small")].filter(Boolean));
   for (const name of ["step_min", "buffer_min"]) queue.elements[name].addEventListener("input", () => { presets.querySelector("select").value = ""; });
   const fe1 = fieldErrors(queue);
   queue.addEventListener("submit", (e) => {
@@ -420,6 +420,12 @@ async function bookingSection(ctx) {
       catch (e2) { err1.textContent = e2.message; }
     });
   });
+  return queue;
+}
+async function bookingSection(ctx) {
+  const s = await api("/settings");
+  const err2 = errorBox();
+  const queue = queueForm(ctx, s);
   const save2 = el("button", { type: "submit", class: "btn primary" }, "บันทึกการเปิดรับจอง");
   const controls = el("form", { class: "form switches", novalidate: true },
     ...SWITCHES.map(([key, label, tip]) => el("div", { class: "switch-row", "data-setting": key },
@@ -436,7 +442,7 @@ async function bookingSection(ctx) {
   return el("div", { class: "stack" },
     card("การจัดคิว", queue),
     card("เปิด / ปิดการรับจอง", controls),
-    card("เวลาทำการของร้านและช่าง", el("div", { class: "stack" }, el("p", { class: "hint" }, "กำหนดวันและเวลาทำงาน วันหยุด ล่วงเวลา และตรวจคิวก่อนบันทึก"), button("ไปที่เวลาทำการและการจัดคิว", () => ctx.navigate("hours"), "primary"))));
+    card("เวลาทำการของร้านและช่าง", el("div", { class: "stack" }, el("p", { class: "hint" }, "กำหนดวันและเวลาทำงาน วันหยุด ล่วงเวลา และตรวจคิวก่อนบันทึก"), button("ไปที่เวลาทำงานและการรับจอง", () => ctx.navigate("hours"), "primary"))));
 }
 
 // ---------- 4. สาขา ----------

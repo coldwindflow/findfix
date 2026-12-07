@@ -55,8 +55,10 @@ async function run() {
       await go(page, "ตั้งค่ากิจการ");
       // SYS-02: hours live in the booking section of business settings.
       await page.getByRole("tab", { name: "การรับจองและจัดคิว" }).click();
-      await page.getByRole("button", { name: "ไปที่เวลาทำการและการจัดคิว" }).click();
-      await page.getByRole("heading", { name: "เวลาทำการและการจัดคิว" }).waitFor();
+      await page.getByRole("button", { name: "ไปที่เวลาทำงานและการรับจอง" }).click();
+      await page.getByRole("heading", { name: "เวลาทำงานและการรับจอง" }).waitFor();
+      // SYS02-PX WP05: per-scope schedules, teams, OT policy and OT approval sit under "ตั้งค่าขั้นสูง" (stays open for this session).
+      await page.locator("details.hours-advanced > summary").click();
       if (vp === "desktop") {
         // 1. Tenant weekday hours 09:00-18:00 regular + 18:00-20:00 overtime, copied to every weekday.
         await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
@@ -90,7 +92,7 @@ async function run() {
             page.getByRole("button", { name: "บันทึกนโยบายที่ตรวจแล้ว" }).click(),
           ]);
           assert.equal(response.status(), 201, await response.text());
-          await page.getByRole("heading", { name: "เวลาทำการและการจัดคิว" }).waitFor();
+          await page.getByRole("heading", { name: "เวลาทำงานและการรับจอง" }).waitFor();
         }
         let saved = await must("GET", "/api/scheduling-policy", undefined, owner, 200);
         assert.equal(saved.version, 1);
@@ -131,7 +133,7 @@ async function run() {
             page.getByRole("button", { name: "บันทึกนโยบายที่ตรวจแล้ว" }).click(),
           ]);
           assert.equal(response.status(), 201, await response.text());
-          await page.getByRole("heading", { name: "เวลาทำการและการจัดคิว" }).waitFor();
+          await page.getByRole("heading", { name: "เวลาทำงานและการรับจอง" }).waitFor();
         }
         saved = await must("GET", "/api/scheduling-policy", undefined, owner, 200);
         assert.equal(saved.version, 2);
@@ -145,7 +147,8 @@ async function run() {
         await page.reload();
         await go(page, "ตั้งค่ากิจการ");
         await page.getByRole("tab", { name: "การรับจองและจัดคิว" }).click();
-        await page.getByRole("button", { name: "ไปที่เวลาทำการและการจัดคิว" }).click();
+        await page.getByRole("button", { name: "ไปที่เวลาทำงานและการรับจอง" }).click();
+        await page.locator("details.hours-advanced > summary").click(); // SYS02-PX WP05: advanced section after a reload
         await page.getByLabel("วันหรือข้อยกเว้น").selectOption("w1");
         assert.equal(await page.getByLabel("เวลาปกติ เริ่ม 1").inputValue(), "09:00");
         assert.equal(await page.getByLabel("ค่าบริการนอกเวลา (บาทต่องาน)").inputValue(), "300");
@@ -164,7 +167,7 @@ async function run() {
             page.getByRole("button", { name: "บันทึกนโยบายที่ตรวจแล้ว" }).click(),
           ]);
           assert.equal(response.status(), 201, await response.text());
-          await page.getByRole("heading", { name: "เวลาทำการและการจัดคิว" }).waitFor();
+          await page.getByRole("heading", { name: "เวลาทำงานและการรับจอง" }).waitFor();
           return JSON.parse(await response.text());
         }
         const avail = async (date) => (await must("POST", "/api/availability", { date, items: [{ service_id: svc.id, quantity: 1 }] }, customer, 201)).slots;

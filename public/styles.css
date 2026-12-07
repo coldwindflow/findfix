@@ -2662,3 +2662,12 @@ body:has(.ff-auth-shell) { background: #041942; }
   .settings-page form > .btn.primary[type="submit"] { width: 100%; }
   .settings-page .help-btn { width: 28px; height: 28px; }
 }
+
+/* WP05 เวลาทำงานและการรับจอง */
+.hours-week { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hours-week li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px; border-radius: var(--radius-sm); background: #f7f9fc; }
+.hours-example { display: grid; gap: 6px; }
+.hours-example p { margin: 0; }
+.ot-note { padding: 8px 12px; border-radius: var(--radius-sm); background: var(--gold-soft); color: #5c4300; }
+.hours-advanced > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 560px) { .hours-week li { grid-template-columns: 1fr; gap: 2px; } }

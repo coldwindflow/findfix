@@ -422,6 +422,59 @@ withTestDatabase(async () => {
         await check(`${width} WP04 no script errors`, async () => ok(errors.length === 0, errors.join(" | ")));
         await ctx.close();
       }
+
+      // ---------------- WP05 simplified scheduling ----------------
+      {
+        const { ctx, page, errors, shot } = await open(f.ops);
+        await go(page, "เวลาทำงานและการรับจอง");
+        const heading = (name) => page.locator("#main h2, #main h3").filter({ hasText: name });
+        await check(`${width} WP05 one entry with basic sections A–E; advanced hidden until asked`, async () => {
+          await page.getByRole("heading", { name: "เวลาทำงานและการรับจอง", level: 1 }).waitFor();
+          for (const name of ["A. วันและเวลาเปิดร้าน", "B. เวลาเริ่มงานที่ลูกค้าเลือกได้", "C. เวลาทำงานของช่าง", "E. วันหยุดพิเศษและงานนอกเวลา"]) ok(await heading(name).count() === 1, name);
+          ok((await text(page, "#main")).includes("D. เวลาเดินทางระหว่างงาน"), "D");
+          ok(!(await page.locator("details.hours-advanced").evaluate((d) => d.open)), "advanced closed");
+          ok(!(await page.getByLabel("ตารางของ").isVisible()), "scope selector is advanced");
+          ok(!(await page.getByLabel("ต้องอนุมัติ OT รายช่างและวันที่").isVisible()), "OT approval is advanced");
+        });
+        await check(`${width} WP05 hours vs start interval explained with an example from saved values (technician hours here)`, async () => {
+          const ex = page.locator("[data-schedule-example]");
+          ok((await ex.innerText()).includes("ช่วงเวลาเริ่มงาน"), "explains");
+          ok(await ex.locator("[data-example-source=technician]").count() === 1, "from technician hours");
+          ok((await ex.innerText()).includes("08:00–18:00") && (await ex.innerText()).includes("ล้างแอร์ติดผนัง ใช้ 60 นาที"), await ex.innerText());
+          ok((await text(page, "[data-ot-meaning]")).includes("ไม่ใช่ค่าแรง"), "OT is not wages");
+        });
+        await check(`${width} WP05 technicians listed from their profiles; save still needs a queue check`, async () => {
+          ok((await text(page, ".hours-week")).length > 0, "week summary");
+          ok((await page.locator("#main").innerText()).includes("ช่างพันธมิตรวิชัย"), "partner listed");
+          ok(await page.getByRole("button", { name: "บันทึกนโยบายที่ตรวจแล้ว" }).isDisabled(), "no save before preview");
+        });
+        await check(`${width} WP05 travel buffer saves through the same settings API`, async () => {
+          const before = (await h.request("GET", "/api/settings", undefined, f.ops)).data;
+          const want = before.buffer_min === 45 ? 30 : 45;
+          await page.locator("#main [name=buffer_min]").fill(String(want));
+          await page.getByRole("button", { name: "บันทึกการจัดคิว" }).click();
+          await page.locator(".save-ok", { hasText: "บันทึกการจัดคิวแล้ว" }).waitFor();
+          ok((await h.request("GET", "/api/settings", undefined, f.ops)).data.buffer_min === want, "persisted");
+        });
+        await shot("wp05-basic");
+        await check(`${width} WP05 advanced opens with per-scope schedules, teams, OT policy and approval`, async () => {
+          await page.locator("details.hours-advanced > summary").click();
+          await page.getByLabel("ตารางของ").waitFor();
+          ok(await page.getByLabel("ต้องอนุมัติ OT รายช่างและวันที่").isVisible(), "OT approval visible");
+        });
+        await shot("wp05-advanced");
+        await check(`${width} WP05 no script errors`, async () => ok(errors.length === 0, errors.join(" | ")));
+        await ctx.close();
+      }
+      {
+        const { ctx, page } = await open(f.fresh);
+        await check(`${width} WP05 nothing saved yet: no invented example hours`, async () => {
+          await go(page, "เวลาทำงานและการรับจอง");
+          await page.locator("[data-schedule-example=none]").waitFor();
+          ok(!(await text(page, "[data-schedule-example]")).includes("08:00–17:00"), "no default hours shown");
+        });
+        await ctx.close();
+      }
     }
     // WP02 subscription inactive is told apart from "not in plan": a suspended Free business reads, sees a banner, and the owner can open plans.
     {

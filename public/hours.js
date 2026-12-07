@@ -1,11 +1,13 @@
 import {el,button,field,select,check,card,toast} from "./ui.js";
 import {api,post} from "./api.js";
+import {queueForm} from "./settings.js";
+let advancedOpen=false;
 const weekdays=["อาทิตย์","จันทร์","อังคาร","พุธ","พฤหัสบดี","ศุกร์","เสาร์"];
 const format=m=>String(Math.floor((m%1440)/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 function minutes(s){if(!/^\d\d:\d\d$/.test(s))throw Error("ระบุเวลาให้ครบ");const [h,m]=s.split(":").map(Number);return h*60+m}
 const option=(value,label)=>({value,label});
 export async function hours(ctx){
- const [state,branches,techs,services]=await Promise.all(["/scheduling-policy","/branches","/technicians","/services"].map(p=>api(p)));
+ const [state,branches,techs,services,settingsRow]=await Promise.all(["/scheduling-policy","/branches","/technicians","/services","/settings"].map(p=>api(p)));
  const p=state.policy, root=el("div",{class:"stack"}), editor=el("div",{class:"stack"}), result=el("div",{"aria-live":"polite"}),error=el("p",{role:"alert",class:"error"});
  let scope="tenant",key="w1",receipt=null,version=state.version, revision=0;
  const impacted=el("div",{},conflicts(state.conflicts));
@@ -19,7 +21,7 @@ export async function hours(ctx){
    const saved=await post("/scheduling-policy/save",{version,policy:p,receipt});
    version=saved.version;receipt=null;
    impacted.replaceChildren(conflicts(saved.conflicts));
-   result.textContent="บันทึกเวลาทำการแล้ว";
+   result.textContent="บันทึกเวลาทำการแล้ว";paintWeek();paintSpecials();
    toast("บันทึกนโยบายแล้ว");
    save.dispatchEvent(new CustomEvent("ff:saved",{bubbles:true})); // WP03 setup guide: confirmed by the API
   }catch(e){
@@ -46,7 +48,8 @@ export async function hours(ctx){
   if(scope==="tenant")return el("p",{class:"hint"},"เวลาทำการของกิจการ วันที่ไม่กำหนดถือว่าเปิดตลอด และจำกัดตามตารางของช่าง");
   return el("p",{class:"hint"},"ตารางระดับนี้จำกัดเพิ่มเติมจากเวลาทำการของกิจการ ไม่สามารถขยายเกินระดับอื่นได้");
  }
- function scopeSelector(){scopeBox.replaceChildren(ctrl("ตารางของ","scope",scopeOptions(),scope,v=>{scope=v;scopeSelector();draw()}),scopeNote())}
+ const scopeNoteBox=el("div");
+ function scopeSelector(){scopeBox.replaceChildren(ctrl("ตารางของ","scope",scopeOptions(),scope,v=>{scope=v;scopeSelector();draw()}));scopeNoteBox.replaceChildren(scopeNote())}
  function draw(){
  const layer=p.layers[scope]??={},rule=layer[key],special=!key.startsWith("w");
  const mode=rule?(rule.regular.length===0&&rule.overtime.length===0?"closed":JSON.stringify(rule.regular)==="[[0,1440]]"?"all":"ranges"):"inherit";
@@ -104,8 +107,49 @@ export async function hours(ctx){
  approval.append(who,date,why,button("อนุมัติ OT ตามนโยบายที่บันทึกแล้ว",()=>run(async()=>{await post("/scheduling-policy/approve",{version,technician_id:who.querySelector("select").value,date:date.querySelector("input").value,reason:why.querySelector("input").value});changed();toast("บันทึกการอนุมัติแล้ว")})));
  }
  scopeSelector();draw();teams();save.disabled=true;
- root.append(el("h1",{},"เวลาทำการและการจัดคิว"),el("p",{},"ลูกค้าส่งคำขอจองได้ตลอดวัน เวลาปฏิบัติงานต้องตรงกันทุกตารางที่เกี่ยวข้อง เวลาสิ้นสุดที่น้อยกว่าหรือเท่ากับเวลาเริ่มหมายถึงวันถัดไป"),
- card("ตารางทำงาน",el("div",{class:"stack"},scopeBox,editor)),card("ทีมช่าง",el("div",{class:"stack"},teamBox,name,button("เพิ่มทีม",()=>{const v=name.querySelector("input").value.trim();if(v){p.teams[crypto.randomUUID()]={name:v,members:[]};name.querySelector("input").value="";teams();scopeSelector();changed()}}))),
- card("นโยบายล่วงเวลาและฉุกเฉิน",el("div",{class:"stack"},...controls)),card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่"),svc,day,preview,result,save,saveError)),card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),card("อนุมัติล่วงเวลา",approval),error);
+ // WP05 one entry "เวลาทำงานและการรับจอง": basic sections A–E first, everything per branch/team/service/technician, OT policy and OT approval
+ // under "ตั้งค่าขั้นสูง". Same engine and same flow: edit -> ตรวจคิว (preview receipt) -> บันทึก (versioned save); nothing here saves on its own.
+ const range=(r)=>r.map(([a,b])=>format(a)+"–"+format(b)).join(", ");
+ const dayText=(rule)=>!rule?"ไม่กำหนด (ใช้เวลาของช่าง)":rule.regular.length===0?"ปิด":range(rule.regular)+(rule.overtime.length?" · นอกเวลาที่ให้นัดได้ "+range(rule.overtime):"");
+ const week=el("ul",{class:"hours-week"});
+ function paintWeek(){const t=p.layers.tenant||{};week.replaceChildren(...[1,2,3,4,5,6,0].map(d=>el("li",{"data-day":"w"+d},el("strong",{},weekdays[d]),el("span",{},dayText(t["w"+d])))))}
+ paintWeek();
+ const specials=el("div",{class:"stack"});
+ function paintSpecials(){const t=p.layers.tenant||{};const keys=Object.keys(t).filter(k=>!k.startsWith("w")).sort();
+  specials.replaceChildren(keys.length?el("ul",{class:"hours-week"},...keys.map(k=>el("li",{},el("strong",{},new Date(k+"T12:00:00Z").toLocaleDateString("th-TH",{dateStyle:"medium",timeZone:"UTC"})),el("span",{},dayText(t[k])),button("แก้ไขวันนี้",()=>{scope="tenant";key=k;scopeSelector();draw();editorCard.scrollIntoView({block:"start"})},"small")))):el("p",{class:"hint"},"ยังไม่มีวันหยุดพิเศษ เลือกวันที่ในตาราง A ที่ช่อง “วันที่พิเศษ / วันลา” แล้วตั้งเป็น “ปิด / ลา”"))}
+ paintSpecials();
+ const svcFirst=services.find(x=>x.active&&x.first_min>0);
+ function example(){
+  const rule=(p.layers.tenant||{}).w1, t=techs.find(x=>x.visible&&x.work_days?.includes(1));
+  // only saved values: no shop hours and no technician hours means no example (never an invented 08:00–17:00)
+  const base=rule&&rule.regular.length?rule.regular[0]:t?[t.work_start,t.work_end]:null;
+  if(!base)return el("div",{class:"hours-example","data-schedule-example":"none"},el("p",{},el("strong",{},"เวลาทำการ")," คือช่วงที่ร้านรับงาน ส่วน ",el("strong",{},"ช่วงเวลาเริ่มงาน")," คือระยะห่างของเวลาเริ่มที่ลูกค้าเลือกได้ ระยะเวลางานมาจากบริการที่เลือก"),el("p",{class:"hint"},"ยังไม่มีเวลาทำการของร้านหรือเวลาทำงานของช่างวันจันทร์ จึงยังแสดงตัวอย่างคิวไม่ได้ ตั้งค่าในส่วน A หรือ C ก่อน"));
+  const [open,close]=base;
+  const step=Number(settingsRow.step_min)||30, dur=svcFirst?svcFirst.first_min:60, last=close-dur, starts=[];
+  for(let m=open;m<=last;m+=step)starts.push(format(m));
+  const shown=starts.length>4?[...starts.slice(0,3),"…",starts.at(-1)]:starts;
+  return el("div",{class:"hours-example","data-schedule-example":""},
+   el("p",{},el("strong",{},"เวลาทำการ")," คือช่วงที่ร้านรับงาน ส่วน ",el("strong",{},"ช่วงเวลาเริ่มงาน")," คือระยะห่างของเวลาเริ่มที่ลูกค้าเลือกได้ ระยะเวลางานมาจากบริการที่เลือก"),
+   el("p",{class:"hint","data-example-source":rule&&rule.regular.length?"shop":"technician"},`ตัวอย่างจากค่าที่บันทึกไว้ (วันจันทร์${rule&&rule.regular.length?"":" ตามเวลาของช่าง"}): เปิด ${format(open)}–${format(close)} · เริ่มทุก ${step} นาที · ${svcFirst?svcFirst.name:"งาน"} ใช้ ${dur} นาที → ลูกค้าเลือกเวลาเริ่มได้ ${shown.length?shown.join(", "):"ไม่มี (งานยาวกว่าเวลาเปิด)"} งานต้องจบก่อน ${format(close)}`),
+   el("p",{class:"hint"},"ตัวอย่างนี้ยังไม่หักงานที่จองแล้วและวันทำงานของช่าง ดูคิวจริงของวันที่เลือกได้ที่ “ตรวจสอบก่อนบันทึก”"));
+ }
+ const editorCard=card("A. วันและเวลาเปิดร้าน",el("div",{class:"stack"},el("p",{class:"hint"},"สรุปเวลาทำการของทั้งร้านที่บันทึกไว้ แก้ไขทีละวันด้านล่าง แล้วกด “ตรวจคิว” และ “บันทึก” ในส่วนตรวจสอบก่อนบันทึก"),week,scopeNoteBox,editor,
+  el("p",{class:"hint ot-note","data-ot-meaning":""},"“เวลาที่อนุญาต OT” ในหน้านี้หมายถึงช่วงนอกเวลาทำการที่ยอมให้นัดหรือทำงานต่อได้ ไม่ใช่ค่าแรง ค่าแรงล่วงเวลาของช่างบันทึกที่ การเงิน › ค่าตอบแทนช่าง")));
+ const techCard=card("C. เวลาทำงานของช่าง",el("div",{class:"stack"},
+  techs.length?el("ul",{class:"hours-week"},...techs.map(x=>el("li",{},el("strong",{},x.name),el("span",{},x.work_days?.length&&x.work_start!==x.work_end?x.work_days.slice().sort().map(d=>days[d]).join(" ")+" · "+format(x.work_start)+"–"+format(x.work_end):"ยังไม่มีวันทำงาน"),x.visible?null:el("span",{class:"hint"},"ไม่แสดงในระบบ")))):el("p",{class:"hint"},"ยังไม่มีช่าง เพิ่มช่างและวันทำงานที่ทีมช่าง"),
+  el("p",{class:"hint"},"คิวที่ลูกค้าเห็นคือช่วงที่ทั้งเวลาทำการของร้านและเวลาของช่างตรงกัน"),button("แก้ไขเวลาของช่างที่ทีมช่าง",()=>ctx.navigate("team"),"small")));
+ const queueCard=card("B. เวลาเริ่มงานที่ลูกค้าเลือกได้ และ D. เวลาเดินทางระหว่างงาน",queueForm(ctx,settingsRow,{fromHours:true}));
+ const after=p.ot;
+ const specialCard=card("E. วันหยุดพิเศษและงานนอกเวลา",el("div",{class:"stack"},specials,
+  el("p",{class:"hint","data-after-hours":""},"งานนอกเวลาตอนนี้: "+[after.finish?"ให้งานที่เริ่มในเวลาจบช่วงนอกเวลาได้":"งานต้องจบในเวลาทำการ",after.start?"เริ่มงานใหม่นอกเวลาได้":null,after.emergency?"รับงานด่วนนอกเวลาได้":null,after.fee>0?"ค่าบริการนอกเวลา "+(after.fee/100).toLocaleString("th-TH")+" บาทต่องาน":null].filter(Boolean).join(" · ")+" (เปลี่ยนได้ในตั้งค่าขั้นสูง)")));
+ const advanced=el("details",{class:"card hours-advanced",open:advancedOpen||undefined},el("summary",{},el("strong",{},"ตั้งค่าขั้นสูง"),el("span",{class:"hint"}," · ตารางรายสาขา ทีม บริการ ช่างรายคน นโยบายนอกเวลา และการอนุมัติ OT")),
+  el("div",{class:"stack"},card("ตารางของระดับอื่น",el("div",{class:"stack"},el("p",{class:"hint"},"เลือกสาขา ทีม ช่าง หรือบริการ แล้วแก้ตารางในส่วน A ระดับเหล่านี้จำกัดเพิ่มจากเวลาของร้าน ขยายเกินไม่ได้"),scopeBox)),
+   card("ทีมช่าง",el("div",{class:"stack"},teamBox,name,button("เพิ่มทีม",()=>{const v=name.querySelector("input").value.trim();if(v){p.teams[crypto.randomUUID()]={name:v,members:[]};name.querySelector("input").value="";teams();scopeSelector();changed()}}))),
+   card("นโยบายล่วงเวลาและฉุกเฉิน",el("div",{class:"stack"},el("p",{class:"hint"},"OT ในที่นี้หมายถึงการอนุญาตให้นัดหรือทำงานนอกเวลาทำการ ไม่ใช่การคำนวณค่าแรง"),...controls)),card("อนุมัติล่วงเวลา",approval)));
+ advanced.addEventListener("toggle",()=>{advancedOpen=advanced.open});
+ root.append(el("h1",{},"เวลาทำงานและการรับจอง"),card("อ่านก่อนตั้งค่า",example()),
+ editorCard,queueCard,techCard,specialCard,
+ card("ตรวจสอบก่อนบันทึก",el("div",{class:"stack"},el("p",{class:"hint"},"การเปลี่ยนเวลาทำการอาจกระทบงานที่ยืนยันไว้แล้ว ตรวจคิวก่อนบันทึกเพื่อดูว่างานใดต้องจัดการ หากแก้เวลาอีก ระบบจะให้ตรวจคิวใหม่ (เวลาเริ่มงานและเวลาเดินทางในส่วน B/D บันทึกด้วยปุ่มของส่วนนั้น)"),svc,day,preview,result,save,saveError)),
+ card("งานที่ต้องจัดการ",impacted,button("เปิดงานบริการ",()=>ctx.navigate("jobs"))),advanced,error);
  return root;
 }
