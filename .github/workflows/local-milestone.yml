@@ -75,6 +75,9 @@ jobs:
       - run: node scripts/browser-sys02-final-test.js
         env:
           FF_EVIDENCE_DIR: docs/evidence/sys02-final
+      - run: node scripts/browser-sys02-px-test.js
+        env:
+          FF_EVIDENCE_DIR: docs/evidence/sys02-px
       - name: Backup and restore verification
         run: node scripts/backup.js --keep=2
       - name: Local load and concurrency invariants

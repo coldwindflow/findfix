@@ -147,3 +147,17 @@ Candidate branch `fix/founder-uat-02-r3` from `0bbb6d8`. Runtime logic remains o
 ## FINDFIX-SYS02-FINAL-PATCH
 
 Base `5dd3b22`. Standard CI and isolated Public Synthetic Beta tests cover the three fixes and onboarding steps 4–6. The Beta Guard exception is exact route, POST, top-level string and lowercase SHA-256 format. Scheduling still rejects mismatched receipt, policy/version and unauthorized roles. The area review sends expected row versions, or null for absent rows, to the existing merge API. Its calendar lock rejects any stale selected row before writes. No migration. Do not deploy without separate authorization. After deployment, Browser AI needs only the A/B/C public smoke checks. Founder acceptance stays focused on the real iPhone experience.
+
+## FINDFIX-SYS02-PRODUCT-EXPERIENCE-001 (2026-12-07)
+Worktree C:/Projects/FindFix-SYS02PX, branch feat/sys02-product-experience (base fcd40a6), six WP commits plus docs. Not deployed; live stays 0bbb6d8. No migration.
+New:
+- server/dashboard.js (GET /api/dashboard/money);
+- server/service-area-groups.js (GET /api/service-areas/plan);
+- PAGE_FEATURES in /api/entitlements;
+- public/command-center.js, public/plan-access.js and a rewritten public/business-setup.js.
+Changed contract: /api/finance/summary and /export return income only without "profitability" (profit_locked: true).
+Fixtures: scripts/lib/px-fixtures.js. Suites: test/commercial/sys02-px.test.js, test/sys02-px-pages.test.js, test/sys02-px-areas.test.js and scripts/browser-sys02-px-test.js (added to CI).
+Evidence: docs/evidence/sys02-px/{before,after,flows}; regenerate with scripts/sys02-px-shots.js.
+Before deploying (after HQ acceptance):
+- the usual no-migration release runbook;
+- a private tab for checks (Cloudflare asset cache).

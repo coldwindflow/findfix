@@ -167,3 +167,14 @@ Local candidate from `0bbb6d8`. Reorganized Owner/Admin navigation, simplified t
 Candidate from `5dd3b22` for HQ acceptance. FF-02-01 restricts the Beta Guard receipt format exception to scheduling save. FF-02-02 gives valid requested tabs precedence over remembered tabs. FF-02-03 requires a reviewed, version-checked merge for bulk areas. Engineering owns isolated API/browser evidence. Public verification awaits separately authorized deployment.
 
 Deferred: Help Popover styling, touch targets, select styling, working-hours layout, GPS persistence, administrative boundaries, private storefront preview, storefront profile and cover image, added assets/motion and tutorial video. FAST TRACK 01 and SYS-03 are outside this patch.
+
+## FINDFIX-SYS02-PRODUCT-EXPERIENCE-001 (2026-12-07) | CANDIDATE FOR HQ, NOT DEPLOYED, SYS-02 NOT CLOSED
+Base fcd40a6, branch feat/sys02-product-experience, one commit per work package:
+- WP01 9fc34dd: Business Command Center and API-enforced profit split. The finance summary/export are reachable on Free, but cost and profit now need "profitability".
+- WP02 bcced90: plan-aware navigation A–F. Locks come from backend PAGE_FEATURES, the plan name from the catalogue, no upsell for non-buyers. Mixed pages lock only their paid part.
+- WP03 fc8a852: guided setup wizard. Completion comes from saved data only. Skip, pause and hide are only the guide's position.
+- WP04 fd91a5c: settings progress, Basic/Advanced tabs, back/next that does not save, phone save button.
+- WP05 44ba83a: one "เวลาทำงานและการรับจอง" entry with A–E basic sections. Advanced holds scopes, teams, OT policy and approval. The engine is unchanged.
+- WP06 89a48c8: service area base, operating group presets from the CWF 8 zones (names resolved to DOPA codes), approximate neighbours, remove/restore.
+Policy note for HQ: Free basic finance vs paid profitability is enforced in the API (finance summary/export carried cost/profit on Free before). Prices, plans and Free rights are unchanged.
+Open: pre-existing login contrast on "แสดงรหัสผ่าน" (4.38:1, ui001 only, Login out of scope). Pre-existing harness flake: a random registration prefix can trip the Beta guard. Bangkok districts have no coordinates in the geo master, so nearby distances are offered only where coordinates exist.

@@ -406,3 +406,21 @@ Synthetic Chromium captures and command logs use the isolated workspace under `C
 ## FINDFIX-SYS02-FINAL-PATCH
 
 Isolated baseline reproductions and logs: `C:/Projects/FindFix-Review-Evidence/SYS02-Final-Patch`. Run `node scripts/test-files.js test/integration/sys02-final.test.js test/integration/sys02-settings.test.js` and `node scripts/browser-sys02-final-test.js` with the synthetic test database settings. The browser suite covers explicit tab precedence, invalid URL fallback, save and stale-version feedback, onboarding 6/6 then 5/6, and reviewed area merge/cancel/conflict at 390 and 1440 px. CI publishes the browser screenshots. The isolated API run passed 18/18; the browser run passed at both widths. The base reproduced 403 REAL_DATA_NOT_APPROVED on a genuine receipt, opened the remembered tab instead of an explicit tab, and reactivated a closed district without a status breakdown. Receipt values and session credentials are excluded from evidence.
+
+## FINDFIX-SYS02-PRODUCT-EXPERIENCE-001 (2026-12-07) | implementer: Claude Code | candidate on base fcd40a6, NOT deployed
+Environment: local PostgreSQL 18 test cluster. Every run uses a disposable findfix_test_* database, synthetic data only, Chromium at 390/1440. Run on 89a48c8 (WP06) before the docs commit.
+| Command | Result |
+|---|---|
+| `npm test` | PASS 50/50 (incl. sys02-px-pages 4, sys02-px-areas 6) |
+| `scripts/test-integration.js` | PASS shared 410, isolated 38, commercial 22 (incl. sys02-px 8: totals = finance summary, chart sums, refund, credit note, negative profit, cost incomplete, roles, Free withholding, isolation, periods) |
+| `scripts/browser-sys02-px-test.js` | PASS 101/101: WP01 20, WP02 19+1, WP03 26, WP04 10, WP05 14, WP06 12 |
+| CI browser suites | PASS: browser, scheduling, m02, m03, m04, m05, public-beta 40/40, sys01 52/52, sys02 62/62, auth-motion 50/50, sys02-r2 43/43, sys02-r3, sys02-closure, sys02-final |
+| `browser-release-update-test.js` (from deployed R3 8d0c20e) | PASS |
+| `browser-ui001-test.js` (not in CI) | FAIL at login contrast "แสดงรหัสผ่าน" 4.38:1, pre-existing and out of scope. All other steps PASS with only that audit skipped |
+Tests adapted, no assertion removed:
+- browser-test: the dashboard no longer shows the job value ฿650 as money; it now asserts the explained empty money state and that ฿650 is not shown.
+- sys02-r2: syncs on the dashboard marker.
+- closure: opens the setup step list through the card toggle.
+- scheduling: follows the new title and opens "ตั้งค่าขั้นสูง".
+- nav helper: opens the collapsed "higher plan" row.
+Remote CI: see the push result in the HQ report.
