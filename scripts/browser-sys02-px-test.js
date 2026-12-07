@@ -466,6 +466,88 @@ withTestDatabase(async () => {
         await check(`${width} WP05 no script errors`, async () => ok(errors.length === 0, errors.join(" | ")));
         await ctx.close();
       }
+      // ---------------- WP06 smart service areas ----------------
+      const shopAt = async (key, district, sub) => {
+        await admin.query("DELETE FROM auth_limits");
+        const r = await h.request("POST", "/api/register", { email: `px-area-${key}-${width}-${f.tag}@example.test`, password: f.password, name: "เจ้าของร้าน", tenant_name: `ร้านพื้นที่ ${key} ${width}` }, undefined, { "Idempotency-Key": require("node:crypto").randomUUID() });
+        const s = { cookie: r.cookie, csrf: r.data.csrf_token };
+        const p = (await h.request("GET", "/api/business-profile", undefined, s)).data;
+        const put = await h.request("PUT", "/api/business-profile", { version: p.version, name: p.name, timezone: "Asia/Bangkok", legal_name: "", branch_code: "00000", tax_id: "", address_line: "1 ถนนทดสอบ", province_code: district.slice(0, 2), district_code: district, subdistrict_code: sub, phone: "000-000-4004", email: "", public: { phone: false, email: false, address: false } }, s, { "Idempotency-Key": require("node:crypto").randomUUID() });
+        if (put.status !== 200) throw new Error("profile " + JSON.stringify(put.data));
+        return s;
+      };
+      {
+        const owner = await shopAt("kt", "1033", "103301");
+        const activeCodes = async () => (await h.request("GET", "/api/service-areas", undefined, owner)).data.filter((r) => r.active).map((r) => r.area_code).sort();
+        const { ctx, page, errors, shot } = await open(owner);
+        await go(page, "ตั้งค่ากิจการ");
+        await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
+        const own = page.locator("[data-plan-group=bkk-inner]");
+        await check(`${width} WP06 คลองเตย: base shown, its own operating group first, ดอนเมือง not suggested, no invented distances`, async () => {
+          await page.locator("[data-base='1033']").waitFor();
+          ok((await text(page, "[data-base]")).includes("เขตคลองเตย"), "base");
+          ok(await own.evaluate((d) => d.open), "own group open");
+          ok((await own.innerText()).includes("ไม่ใช่เขตการปกครอง"), "labelled as an operating group, not a boundary");
+          ok(await own.locator("[data-pick='1036']").count() === 0, "ดอนเมือง not in the คลองเตย group");
+          ok(await page.locator("[data-plan-group=nearby]").count() === 0, "no distance list where the master has no coordinates");
+          ok((await page.locator(".area-effects").innerText()).includes("พื้นที่ให้บริการมีผลกับอะไร"), "explains effects");
+        });
+        await shot("wp06-groups");
+        await check(`${width} WP06 multi-select: unselect before confirming; only the chosen areas are added`, async () => {
+          await own.locator("[data-pick='1007'] input").uncheck();
+          await own.locator("[data-pick='1004'] input").uncheck();
+          await own.getByRole("button", { name: "เพิ่มพื้นที่ที่เลือก" }).click();
+          await page.locator(".area-active [data-area='1033']").waitFor();
+          const codes = await activeCodes();
+          ok(codes.length === 13 && !codes.includes("1007") && !codes.includes("1004") && codes.includes("1033"), codes.join(","));
+        });
+        await check(`${width} WP06 remove = switch off: hidden from the active list, listed under removed, restorable`, async () => {
+          await page.locator(".area-active [data-area='1039']").getByRole("button", { name: "นำออก" }).click();
+          await page.locator(".area-removed [data-area='1039'].is-off").waitFor();
+          ok(await page.locator(".area-active [data-area='1039']").count() === 0, "not in active list");
+          ok(!(await activeCodes()).includes("1039"), "inactive on the server");
+          const row = (await h.request("GET", "/api/service-areas", undefined, owner)).data.find((r) => r.area_code === "1039");
+          ok(row && row.active === false, "kept, not deleted");
+          await shot("wp06-removed");
+          await page.locator(".area-removed [data-area='1039']").getByRole("button", { name: "เปิดใช้อีกครั้ง" }).click();
+          await page.locator(".area-active [data-area='1039']").waitFor();
+          ok((await activeCodes()).includes("1039"), "restored");
+        });
+        await check(`${width} WP06 re-adding a removed area from a group needs an explicit confirmation`, async () => {
+          await page.locator(".area-active [data-area='1039']").getByRole("button", { name: "นำออก" }).click();
+          await page.locator(".area-removed [data-area='1039']").waitFor();
+          const pick = own.locator("[data-pick='1039']");
+          ok((await pick.innerText()).includes("เคยนำออก"), "marked");
+          await pick.locator("input").check();
+          for (const c of ["1007", "1004"]) await own.locator(`[data-pick='${c}'] input`).uncheck();
+          await own.getByRole("button", { name: "เพิ่มพื้นที่ที่เลือก" }).click();
+          await own.locator(".pick-reopen:not([hidden])").waitFor();
+          ok(!(await activeCodes()).includes("1039"), "not reopened before confirming");
+          await own.locator(".pick-reopen input").check();
+          await own.getByRole("button", { name: "เพิ่มพื้นที่ที่เลือก" }).click();
+          await page.locator(".area-active [data-area='1039']").waitFor();
+          ok((await activeCodes()).includes("1039"), "reopened after confirming");
+        });
+        await check(`${width} WP06 no script errors`, async () => ok(errors.length === 0, errors.join(" | ")));
+        await ctx.close();
+      }
+      {
+        const owner = await shopAt("cm", "5001", "500101");
+        const { ctx, page, shot } = await open(owner);
+        await go(page, "ตั้งค่ากิจการ");
+        await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
+        await check(`${width} WP06 a province outside the presets (เชียงใหม่): approximate nearby districts, none preselected, no group`, async () => {
+          const near = page.locator("[data-plan-group=nearby]");
+          await near.waitFor();
+          ok((await near.innerText()).includes("โดยประมาณ") && (await near.innerText()).includes("กม."), "approximate with km");
+          ok(await near.locator("input:checked").count() === 0, "nothing preselected");
+          ok((await near.innerText()).includes("สันทราย"), "neighbour listed");
+          ok(await page.locator("[data-plan-group]:not([data-plan-group=nearby])[open]").count() === 0, "no own group");
+          ok((await h.request("GET", "/api/service-areas", undefined, owner)).data.length === 0, "nothing added automatically");
+        });
+        await shot("wp06-other-province");
+        await ctx.close();
+      }
       {
         const { ctx, page } = await open(f.fresh);
         await check(`${width} WP05 nothing saved yet: no invented example hours`, async () => {

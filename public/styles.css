@@ -2671,3 +2671,19 @@ body:has(.ff-auth-shell) { background: #041942; }
 .ot-note { padding: 8px 12px; border-radius: var(--radius-sm); background: var(--gold-soft); color: #5c4300; }
 .hours-advanced > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 @media (max-width: 560px) { .hours-week li { grid-template-columns: 1fr; gap: 2px; } }
+
+/* WP06 service areas */
+.area-base p { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--blue-soft); color: var(--navy); }
+.area-effects > summary, .area-pick > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--navy); }
+.area-effects ul { margin: 4px 0 0; padding-left: 20px; color: var(--text-2); }
+.area-pick { border: 1px solid var(--line); border-radius: var(--radius-md); padding: 4px 14px 12px; background: white; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.pick-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 44px; padding: 6px 10px; border-radius: var(--radius-sm); background: #f7f9fc; cursor: pointer; }
+.pick-row.is-on { opacity: .7; cursor: default; }
+.pick-row.is-off .hint { color: #8a6300; }
+.pick-row input { width: 20px; height: 20px; }
+.pick-reopen { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--gold-soft); }
+.area-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+.area-row .area-name { display: flex; flex: 1 1 220px; justify-content: space-between; align-items: center; gap: 10px; }
+.area-row .btn { min-height: 44px; }
+.area-removed { padding: 12px; border-radius: var(--radius-md); border: 1px dashed #b9c8dc; background: #fafbfd; }

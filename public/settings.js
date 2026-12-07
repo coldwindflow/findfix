@@ -205,7 +205,7 @@ async function profileSection(ctx) {
 // ---------- 2. พื้นที่ให้บริการ ----------
 const SOURCE_TEXT = { business_address: "จากที่อยู่กิจการ", business_address_text: "จากข้อความที่อยู่กิจการ", branch_address_text: "จากที่อยู่สาขา", location: "ใกล้ตำแหน่งปัจจุบัน (โดยประมาณ)" };
 async function areasSection(ctx) {
-  const [areas, suggestions, provider] = await Promise.all([api("/service-areas"), api("/service-areas/suggestions"), api("/network/provider").catch(() => null)]);
+  const [areas, suggestions, provider, plan] = await Promise.all([api("/service-areas"), api("/service-areas/suggestions"), api("/network/provider").catch(() => null), api("/service-areas/plan").catch(() => null)]);
   const geo = await areaData();
   let rows = areas;
   const root = el("div", { class: "stack" });
@@ -237,15 +237,26 @@ async function areasSection(ctx) {
   const market = el("div");
   function draw() {
     const area = rows.filter((r) => r.area_code), coords = rows.filter((r) => r.coordinate_zone);
-    const byProvince = new Map();
-    for (const r of area) (byProvince.get(r.province) || byProvince.set(r.province, []).get(r.province)).push(r);
     // DOM replaceChildren() prints null as text: pass only nodes.
-    list.replaceChildren(...[area.length ? el("div", { class: "stack" }, ...[...byProvince].map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov),
-      ...items.map((r) => {
-        const sw = el("input", { type: "checkbox", checked: r.active, "aria-label": `เปิดรับงานใน${districtLabel({ prefix: r.prefix, th: r.name })}` });
-        sw.addEventListener("change", () => saveAll([{ area_code: r.area_code, active: sw.checked }], "merge").then(saved => { if (!saved) sw.checked = r.active; }));
-        return el("label", { class: `area-row${r.active ? "" : " is-off"}`, "data-area": r.area_code }, el("span", {}, districtLabel({ prefix: r.prefix, th: r.name })), el("span", { class: "switch" }, sw, el("span", {}, r.active ? "เปิดรับงาน" : "ปิดอยู่")));
-      })))) : empty("ยังไม่ได้เลือกพื้นที่ให้บริการ", "เพิ่มจากพื้นที่แนะนำ หรือเลือกจังหวัดและเขต/อำเภอด้านบน"),
+    // WP06: active areas and removed areas are separate blocks. "นำออก" switches an area off (never deletes it: technicians, branches and
+    // customer locations may still refer to it); removed areas stay listed below and can be opened again.
+    const row = (r) => {
+      const label = districtLabel({ prefix: r.prefix, th: r.name });
+      const sw = el("input", { type: "checkbox", checked: r.active, "aria-label": `เปิดรับงานใน${label}` });
+      sw.addEventListener("change", () => saveAll([{ area_code: r.area_code, active: sw.checked }], "merge").then(saved => { if (!saved) sw.checked = r.active; }));
+      return el("div", { class: `area-row${r.active ? "" : " is-off"}`, "data-area": r.area_code },
+        el("label", { class: "area-name" }, el("span", {}, label), el("span", { class: "switch" }, sw, el("span", {}, r.active ? "เปิดรับงาน" : "ปิดอยู่"))),
+        r.active ? button("นำออก", () => saveAll([{ area_code: r.area_code, active: false }], "merge"), "small ghost area-remove")
+          : button("เปิดใช้อีกครั้ง", () => saveAll([{ area_code: r.area_code, active: true }], "merge"), "small area-restore"));
+    };
+    const grouped = (items) => { const m = new Map(); for (const r of items) (m.get(r.province) || m.set(r.province, []).get(r.province)).push(r); return [...m]; };
+    const on = area.filter((r) => r.active), off = area.filter((r) => !r.active);
+    list.replaceChildren(...[on.length ? el("section", { class: "stack area-active", "aria-label": "พื้นที่ที่เปิดรับงาน" }, el("strong", {}, `พื้นที่ที่เปิดรับงาน (${on.length})`),
+        ...grouped(on).map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov), ...items.map(row))))
+      : empty("ยังไม่ได้เลือกพื้นที่ให้บริการ", "เพิ่มจากกลุ่มพื้นที่แนะนำ หรือเลือกจังหวัดและเขต/อำเภอด้านบน"),
+      off.length ? el("section", { class: "stack area-removed", "aria-label": "พื้นที่ที่นำออกแล้ว" }, el("strong", {}, `พื้นที่ที่นำออกแล้ว (${off.length})`),
+        el("p", { class: "hint" }, "ไม่รับงานใหม่ในพื้นที่เหล่านี้ งานที่ยืนยันแล้วยังทำต่อได้ เปิดใช้อีกครั้งได้ทุกเมื่อ"),
+        ...grouped(off).map(([prov, items]) => el("div", { class: "area-group" }, el("h3", {}, prov), ...items.map(row)))) : null,
       coords.length ? el("details", { class: "advanced" }, el("summary", {}, `พื้นที่แบบพิกัดที่ตั้งไว้เดิม (${coords.length})`),
         el("p", { class: "hint" }, "ตั้งค่าไว้ก่อนมีการเลือกตามเขต/อำเภอ ยังใช้งานได้ตามเดิม"),
         ...coords.map((r) => el("div", { class: "area-row" }, el("span", {}, r.name), el("span", { class: "muted" }, r.active ? "เปิดใช้" : "ปิดใช้")))) : null].filter(Boolean));
@@ -261,6 +272,51 @@ async function areasSection(ctx) {
         }, "small") : same ? el("p", { class: "hint ok-text" }, "ตรงกับพื้นที่ให้บริการแล้ว") : null));
     }
     showSuggestions(suggestions);
+    paintPlan();
+  }
+  // WP06 business base, operational groups and approximate neighbours (GET /api/service-areas/plan). Nothing is added until confirmed.
+  const baseBox = el("div", { class: "area-base" }), planBox = el("div", { class: "stack" });
+  const status = (code) => { const r = rows.find((x) => x.area_code === code); return r ? (r.active ? "on" : "off") : "new"; };
+  function picker(title, note, items, preselect, extra = {}) {
+    const boxes = items.map((a) => {
+      const st = status(a.code), label = districtLabel({ prefix: a.prefix, th: a.name });
+      const cb = el("input", { type: "checkbox", value: a.code, checked: st === "on" || (st === "new" && preselect), disabled: st === "on" });
+      return el("label", { class: `pick-row is-${st}`, "data-pick": a.code }, cb, el("span", {}, label, a.province_code && plan.base && a.province_code !== plan.base.province_code ? ` · ${a.province}` : ""),
+        el("span", { class: "hint" }, st === "on" ? "เปิดอยู่แล้ว" : st === "off" ? "เคยนำออก" : a.km !== undefined ? `ประมาณ ${a.km} กม.` : ""));
+    });
+    const reopen = el("label", { class: "check pick-reopen", hidden: true }, el("input", { type: "checkbox", name: "confirm_reopen" }), el("span", {}, "ยืนยันเปิดพื้นที่ที่เคยนำออกอีกครั้ง"));
+    const count = el("span", { class: "hint", role: "status" });
+    const chosen = () => boxes.map((b) => b.querySelector("input")).filter((i) => i.checked && !i.disabled).map((i) => i.value);
+    const go = button("เพิ่มพื้นที่ที่เลือก", async () => {
+      const codes = chosen();
+      if (!codes.length) { count.textContent = "ยังไม่ได้เลือกพื้นที่"; return; }
+      const reopening = codes.filter((c) => status(c) === "off");
+      if (reopening.length && !reopen.querySelector("input").checked) { reopen.hidden = false; count.textContent = `มี ${reopening.length} พื้นที่ที่เคยนำออก ติ๊กยืนยันก่อน`; return; }
+      const before = new Map(rows.filter((r) => r.area_code).map((r) => [r.area_code, r.version ?? null]));
+      try { await saveAll(codes.map((c) => ({ area_code: c, active: true, expected_version: before.has(c) ? before.get(c) : null })), "merge"); }
+      catch (e) { if (e.code === "AREA_REVIEW_CHANGED") { err.textContent = "พื้นที่บางส่วนเพิ่งถูกเปลี่ยนจากหน้าจออื่น ตรวจรายการอีกครั้งแล้วยืนยันใหม่"; rows = await api("/service-areas"); draw(); } }
+    }, "small primary");
+    const sync = () => { const n = chosen(); count.textContent = n.length ? `เลือก ${n.length} พื้นที่` : ""; reopen.hidden = !n.some((c) => status(c) === "off"); };
+    boxes.forEach((b) => b.querySelector("input").addEventListener("change", sync));
+    const body = el("div", { class: "stack" }, note ? el("p", { class: "hint" }, note) : null, el("div", { class: "pick-grid" }, boxes),
+      el("div", { class: "row" }, button("เลือกทั้งหมด", () => { boxes.forEach((b) => { const i = b.querySelector("input"); if (!i.disabled) i.checked = true; }); sync(); }, "small ghost"),
+        button("ไม่เลือกทั้งหมด", () => { boxes.forEach((b) => { const i = b.querySelector("input"); if (!i.disabled) i.checked = false; }); sync(); }, "small ghost")),
+      reopen, el("div", { class: "row" }, go, count));
+    sync();
+    return el("details", { class: "area-pick", open: extra.open || undefined, "data-plan-group": extra.key }, el("summary", {}, el("strong", {}, title)), body);
+  }
+  function paintPlan() {
+    if (!plan) { baseBox.replaceChildren(); planBox.replaceChildren(); return; }
+    baseBox.replaceChildren(plan.base
+      ? el("p", { "data-base": plan.base.code }, el("strong", {}, "ที่ตั้งหลักของร้าน: "), `${districtLabel({ prefix: plan.base.prefix, th: plan.base.name })} ${plan.base.province}`)
+      : el("p", { "data-base": "" }, "ยังไม่ได้ระบุเขต/อำเภอของร้านใน “ข้อมูลกิจการ” จึงยังแนะนำพื้นที่ใกล้ร้านไม่ได้ ", button("ไปที่ข้อมูลกิจการ", () => ctx.navigate("settings", { section: "profile" }), "small")));
+    const own = plan.presets.filter((g) => g.has_base), others = plan.presets.filter((g) => !g.has_base);
+    planBox.replaceChildren(...[
+      plan.nearby.length ? picker(`พื้นที่ใกล้ร้าน (${plan.nearby.length})`, plan.basis, plan.nearby, false, { key: "nearby", open: true }) : null,
+      ...own.map((g) => picker(`กลุ่มพื้นที่ของร้าน: ${g.label}`, "กลุ่มพื้นที่สำหรับจัดงาน ไม่ใช่เขตการปกครอง เลือกออกได้ก่อนยืนยัน", g.areas, true, { key: g.key, open: true })),
+      others.length ? el("details", { class: "area-pick" }, el("summary", {}, el("strong", {}, `กลุ่มพื้นที่อื่นในกรุงเทพฯ และปริมณฑล (${others.length})`)),
+        el("div", { class: "stack" }, el("p", { class: "hint" }, "กลุ่มพื้นที่สำหรับจัดงานที่ใช้ได้จริง ไม่ใช่เขตการปกครอง"), ...others.map((g) => picker(g.label, null, g.areas, false, { key: g.key })))) : null,
+    ].filter(Boolean));
   }
   const provinces = new Map((await areaData()).provinces.map((p) => [p.slug, p.th]));
   const provinceName = (slug) => provinces.get(slug) || slug;
@@ -269,6 +325,11 @@ async function areasSection(ctx) {
     save: selection => saveAll(selection, "merge"),
   });
   root.append(card("พื้นที่ให้บริการ", el("div", { class: "stack" },
+    baseBox,
+    el("details", { class: "area-effects" }, el("summary", {}, "พื้นที่ให้บริการมีผลกับอะไร"),
+      el("ul", {}, el("li", {}, "แสดงบนหน้าร้านว่าร้านรับงานพื้นที่ใด"), el("li", {}, "งานด่วนเสนอให้เฉพาะช่างที่ดูแลพื้นที่ เมื่อเปิด “จำกัดงานด่วนตามพื้นที่ให้บริการ”"),
+        el("li", {}, "ใช้กำหนดพื้นที่ของช่างและสาขา และตั้งพื้นที่ Marketplace ระดับจังหวัด (ต้องกดยืนยันเอง)"), el("li", {}, "นำพื้นที่ออกแล้ว งานที่ยืนยันไว้ยังทำต่อได้ตามเดิม"))),
+    planBox,
     el("p", { class: "hint" }, "เลือกเขต/อำเภอที่ร้านรับงาน ", help("ใช้จ่ายงานด่วนให้ช่างที่ดูแลพื้นที่ (เมื่อเปิด \"จำกัดงานด่วนตามพื้นที่\") ใช้กำหนดพื้นที่ของช่างและสาขา และใช้ตั้งพื้นที่ใน Marketplace ระดับจังหวัด ปิดพื้นที่ได้โดยไม่กระทบงานที่ยืนยันแล้ว", "คำอธิบาย: พื้นที่ให้บริการ")),
     suggestBox, bulk,
     el("div", { class: "area-manual" }, el("strong", {}, "เลือกพื้นที่ด้วยตนเอง"), manual.node, addBtn),
