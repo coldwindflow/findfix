@@ -115,11 +115,12 @@ withTestDatabase(async () => {
       await put("/storefront/services/" + service.id, { visible: true, description: "", sort_order: 0 });
       await must(owner, "PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false });
       await dashboard();
-      await guide.getByText(/ตั้งค่าแล้ว 6 จาก 6 ขั้นตอน/).waitFor();
+      await page.locator("[data-kpi=net_revenue]").waitFor();
+      await page.waitForFunction(() => !document.querySelector(".setup-guide"), null, { timeout: 15000 }); // 6/6: no guide card left (PX-V2)
       await shot("onboarding-6-of-6");
       await put("/storefront/settings", { enabled: true, signup_enabled: false, show_prices: true });
       await page.reload();
-      await guide.getByText(/ตั้งค่าแล้ว 5 จาก 6 ขั้นตอน/).waitFor();
+      await guide.locator('.setup-count[aria-label="ตั้งค่าแล้ว 5 จาก 6 ขั้นตอน"]').waitFor();
 
       await step("พื้นที่ให้บริการ");
       await page.getByText("เพิ่มหลายพื้นที่พร้อมกัน", { exact: true }).click();

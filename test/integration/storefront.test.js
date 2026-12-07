@@ -91,14 +91,18 @@ test("branding assets and the public storefront", async (t) => {
       const pdf = async (doc, s) => (await fetch(`${origin}/api/documents/${doc}/pdf`, { headers: { Cookie: s.cookie } })).arrayBuffer().then((b) => Buffer.from(b));
       const quote = (s) => ok("POST", "/api/quotations", { customer_id: t.cust.id, lines: [{ description: "ทดสอบ", qty: 1, unit_satang: 1000 }] }, s);
       t.cust = await ok("POST", "/api/customers", { user_id: customer.user_id, name: "ลูกค้า" }, A);
-      const withLogo = await pdf((await quote(A)).id, A);
+      const issued = await quote(A);
+      const withLogo = await pdf(issued.id, A);
       await ok("DELETE", "/api/branding", {}, A, 200);
-      assert.equal((await admin.query("SELECT count(*)::int n FROM tenant_assets WHERE tenant_id=$1", [A.tenant_id])).rows[0].n, 0);
+      // FINDFIX-SYS02-FOUNDER-PX-V2: the logo version printed on an issued document is kept for that document; nothing else remains
+      const kept = (await h.tenantTx(A, (c) => c.query("SELECT id FROM tenant_assets"))).rows.map((r) => r.id);
+      assert.deepEqual(kept, [(await admin.query("SELECT seller->>'logo_asset_id' AS id FROM documents WHERE id=$1", [issued.id])).rows[0].id], "only the issued document's logo version is kept");
       const reset = await ok("GET", "/api/branding", undefined, A, 200);
       assert.deepEqual([reset.display_name, reset.accent_color, reset.has_logo], ["", null, false], "reset returns the approved defaults");
       const without = await pdf((await quote(A)).id, A);
       const images = (b) => b.toString("latin1").split("/Subtype /Image").length - 1;
       assert.equal(images(withLogo), images(without) + 1, "documents embed the tenant logo");
+      assert.equal(images(await pdf(issued.id, A)), images(withLogo), "an issued document keeps its logo after the branding reset");
       await ok("PUT", "/api/branding", { display_name: "ร้านทดสอบแอร์", accent_color: "#C2410C", contact_phone: "0200000000", contact_email: "hello@example.test", address: "1 ถนนทดสอบ", tagline: "ล้างแอร์ถึงบ้าน" }, A, 200);
       await ok("POST", "/api/branding/logo", { content_type: "image/png", data_base64: png(64, 48).toString("base64") }, A);
     });

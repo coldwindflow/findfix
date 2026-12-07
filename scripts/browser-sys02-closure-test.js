@@ -53,9 +53,9 @@ withTestDatabase(async () => {
         await page.locator(`[data-setup-status="${expected}"]`).filter({ hasText: label }).waitFor({ state: "attached" });
         assert.equal(await item.getAttribute("data-setup-status"), expected);
       };
-      await guide.getByText(/ตั้งค่าแล้ว 3 จาก 6 ขั้นตอน/).waitFor();
+      await guide.locator('.setup-count[aria-label="ตั้งค่าแล้ว 3 จาก 6 ขั้นตอน"]').waitFor();
       await shot(page, "dashboard-" + width);
-      await page.locator("#main").getByRole("button", { name: "ตั้งค่ากิจการ", exact: true }).click();
+      await go(page, "ตั้งค่ากิจการ");
       const tabs = page.locator(".settings-page .tabbar");
       await tabs.waitFor();
       const overflows = await tabs.evaluate(bar => bar.scrollWidth > bar.clientWidth + 2);
@@ -137,12 +137,11 @@ withTestDatabase(async () => {
       const online = await publicPage();
       assert.ok(online.includes('id="store-signup"') && !online.includes("ร้านนี้ยังไม่เปิดรับจองออนไลน์"));
       await page.reload();
-      await guide.getByText(/ตั้งค่าแล้ว 6 จาก 6 ขั้นตอน/).waitFor();
-      assert.equal(await guide.getAttribute("open"), null);
-      // SYS02-PX WP03: the guide is a card, not a <details>; when complete its step list is collapsed behind "ดูทุกขั้นตอน".
-      assert.equal(await guide.locator(".setup-toggle").getAttribute("aria-expanded"), "false");
-      await guide.locator(".setup-toggle").click();
-      assert.equal(await guide.locator('[data-setup-status="done"]').count(), 6);
+      // FINDFIX-SYS02-FOUNDER-PX-V2: a finished setup leaves no guide card on the overview; completion is read from the backend
+      await page.locator("[data-kpi=net_revenue]").waitFor();
+      await page.waitForFunction(() => !document.querySelector(".setup-guide"), null, { timeout: 15000 });
+      const done = await page.evaluate(async () => (await import(new URL("./business-setup.js", document.querySelector("script[type=module]").src).href)).loadSetupStatus({ probe: false }));
+      assert.equal(done.done, 6);
       await shot(page, "onboarding-complete-" + width);
     }
 

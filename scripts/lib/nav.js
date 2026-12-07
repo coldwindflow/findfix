@@ -6,11 +6,27 @@ async function go(page, label) {
   await nav.first().waitFor({ state: "visible", timeout: 20000 });
   const menu = nav.getByRole("button", { name: label, exact: true }).first();
   if (await menu.isVisible()) return menu.click();
+  // Pages the plan does not include are offered in Upgrade Discovery (sidebar card on wider screens), under the same name.
+  const card = page.locator(".sidebar .upgrade-card");
+  if (await card.isVisible().catch(() => false)) {
+    const offer = card.getByRole("button", { name: label, exact: true }).first();
+    if (await offer.isVisible()) return offer.click();
+    const all = card.getByRole("button", { name: /ดูทั้งหมด/ });
+    if (await all.count()) {
+      const before = await page.locator("dialog[open]").count();
+      await all.click();
+      const item = page.locator("dialog[open]").getByRole("button", { name: label, exact: true }).first();
+      if (await item.count()) return item.click();
+      if (await page.locator("dialog[open]").count() > before) await page.keyboard.press("Escape");
+    }
+  }
   const more = nav.getByRole("button", { name: "เพิ่มเติม", exact: true });
   if (await more.isVisible()) {
     await more.click();
     const dialog = page.getByRole("dialog");
     await dialog.locator(".more-sheet").waitFor();
+    const rest = dialog.locator(".upgrade-section .upgrade-more[aria-expanded=false]");
+    if (await rest.count()) await rest.click();
     const item = dialog.getByRole("button", { name: label, exact: true }).first();
     // Pages that need a higher plan sit behind one collapsed row in the sheet; a person opens it to reach them.
     const locked = dialog.locator("details.more-locked:not([open]) > summary").first();

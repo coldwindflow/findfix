@@ -2943,7 +2943,7 @@ body:has(.ff-auth-shell) { background: #041942; }
 .cc-tile.premium .lock-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--gold); color: var(--navy); font-size: 12px; }
 .cc-lock-benefit { color: var(--navy); font-weight: 600; font-size: 14px; line-height: 1.4; }
 .cc-tile.premium .premium-go { justify-self: start; min-height: 36px; border-color: #e9c45a; }
-@media (max-width: 720px) { .dash > .page-head > .btn.primary { display: none; } }
+@media (max-width: 720px) { .dash .dash-actions > .btn.primary { display: none; } .dash .page-head { align-items: center; } }
 .hours-editor { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 16px; align-items: end; }
 .hours-editor > h3, .hours-editor > .row { grid-column: 1 / -1; }
 .hours-editor > .btn { justify-self: start; }

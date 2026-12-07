@@ -21,6 +21,16 @@ async function check(name, fn) {
   }
 }
 const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
+// A generated pattern image for the signature upload (synthetic: never a real person's signature).
+function syntheticPng(w, h) {
+  const zlib = require("node:zlib");
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = table[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 0;
+  const raw = Buffer.alloc((w + 1) * h, 255); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.abs(y - h / 2 - 12 * Math.sin(x / 9)) < 2) raw[y * (w + 1) + 1 + x] = 20;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
 
 withTestDatabase(async () => {
   const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
@@ -45,6 +55,8 @@ withTestDatabase(async () => {
         return { ctx, page, errors, shot: (name) => page.screenshot({ path: path.join(out, `${name}-${width}.png`), fullPage: true }) };
       };
       const text = async (page, sel) => (await page.locator(sel).first().innerText()).replace(/\s+/g, " ");
+      // PX-V2: removed areas fold away under their count; a person opens the fold to see or restore them
+      const openRemoved = async (page) => { const d = page.locator("details.area-removed"); await d.waitFor({ state: "attached" }); if (!(await d.evaluate((n) => n.open))) await d.locator("summary").click(); };
 
       // ---------------- WP01 Business Command Center ----------------
       {
@@ -67,10 +79,12 @@ withTestDatabase(async () => {
           ok((await text(page, ".cc-table")).includes("2,350.00"), "table view lists the day");
         });
         await shot("wp01-operating-owner");
-        await check(`${width} WP01 period selector: last month has no activity and says so (no unexplained zeros)`, async () => {
+        await check(`${width} PX-V2 period selector: last month has no activity: the figures are the backend zeros and the chart says why it is empty`, async () => {
           await page.locator("[data-period=last_month]").click();
           await page.locator("[data-money-empty]").waitFor();
-          ok(await page.locator("[data-kpi=net_revenue]").count() === 0, "no zero tiles");
+          ok((await text(page, "[data-kpi=net_revenue]")).includes("0.00"), "zero revenue shown as returned");
+          ok(await page.locator("svg.cc-chart").count() === 0, "no chart that suggests income");
+          ok((await text(page, "[data-money-empty]")).includes("ยังไม่มีรายการในช่วงนี้"), "one short empty state");
           await page.locator("[data-period=this_month]").click();
           await page.locator("[data-kpi=net_revenue]").waitFor();
         });
@@ -101,7 +115,9 @@ withTestDatabase(async () => {
           ok((await text(page, "[data-kpi=cash]")).includes("500.00"), "free cash");
           ok(await page.locator("[data-kpi=gross_profit], [data-kpi=direct_costs], .cc-donut").count() === 0, "no profit figures on Free");
           const lock = page.locator(".cc [data-locked=profitability]");
-          await lock.getByText("มีในแพ็กเกจ FindFix Business ขึ้นไป").waitFor();
+          await lock.getByText("มีในแพ็กเกจ Business ขึ้นไป").waitFor();
+          ok(await lock.evaluate((n) => n.closest(".cc-tiles") !== null), "premium entry sits in the figure row");
+          ok(!/[0-9],[0-9]{3}.[0-9]{2}|฿/.test(await lock.innerText()), "no locked figure shown or hinted");
           ok(await lock.getByRole("button", { name: "ดูแพ็กเกจ" }).count() === 1, "owner can open plans");
         });
         await shot("wp01-free-owner");
@@ -127,11 +143,17 @@ withTestDatabase(async () => {
       }
       {
         const { ctx, page, shot } = await open(f.fresh);
-        await check(`${width} WP01 new business: guided setup leads, no wall of zeros or empty boards`, async () => {
+        await check(`${width} PX-V2 new business: the same dashboard as an operating one; figures first, the guide below them`, async () => {
           await page.locator("[data-dashboard=new]").waitFor();
-          ok(await page.locator(".setup-guide").count() === 1, "setup guide");
-          ok(await page.locator(".kpi-row, .cc, .board").count() === 0, "no zero KPIs, money or day-board");
-          ok(await page.locator(".empty").count() === 0, "no stacked empty states");
+          await page.locator("[data-kpi=net_revenue]").waitFor();
+          await page.locator(".setup-guide[data-setup-state=incomplete]").waitFor();
+          ok(await page.locator(".kpi-row").count() === 1, "operations row");
+          const order = await page.evaluate(() => { const y = (s) => document.querySelector(s)?.getBoundingClientRect().top ?? -1; return [y(".cc"), y(".setup-guide")]; });
+          ok(order[0] >= 0 && order[0] < order[1], `figures above the guide ${order}`);
+          const first = await page.locator(".cc").boundingBox();
+          ok(first && first.y < 900, "figures start in the first screen");
+          ok(await page.locator(".setup-guide .setup-items").evaluate((n) => n.closest("[hidden]") !== null), "six steps folded by default");
+          ok(await page.locator("[data-guide-close]").isVisible(), "visible close");
         });
         await shot("wp01-new");
         await ctx.close();
@@ -409,6 +431,7 @@ withTestDatabase(async () => {
           await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
           const row = page.locator(".area-active [data-area='1009']");
           await row.locator("input[type=checkbox]").uncheck();
+          await openRemoved(page);
           await page.locator(".area-removed [data-area='1009']").waitFor();
           await page.locator(".area-removed [data-area='1009']").getByRole("button", { name: "เปิดใช้อีกครั้ง" }).click();
           await page.locator(".area-active [data-area='1009']").waitFor();
@@ -633,7 +656,7 @@ withTestDatabase(async () => {
           await page.locator(".setup-bar[data-setup-bar=profile]").waitFor();
           await page.waitForTimeout(600);
           ok(await page.locator(".settings-progress").count() === 0, "settings progress card hidden under the guide bar");
-          ok((await text(page, ".setup-bar")).includes("ขั้นตอนที่ 1 จาก 6"), "guide bar keeps the step");
+          ok((await text(page, ".setup-bar")).includes("ขั้นตอนที่ 1/6"), "guide bar keeps the step");
         });
         await ctx.close();
       }
@@ -644,40 +667,51 @@ withTestDatabase(async () => {
         const { ctx, page, shot } = await open(f.freebiz);
         await navReady(page);
         if (width >= 1024) {
-          await check(`${width} WP02 Free owner: paid pages are locked before a click, with the plan name from the catalogue`, async () => {
+          await check(`${width} PX-V2 Free owner: Upgrade Discovery always in view (icon, function, real plan); paid pages are not mixed into daily groups`, async () => {
             const nav = page.locator(".sidebar nav.nav");
-            const inv = nav.locator("[data-nav=inventory]");
-            ok(await inv.getAttribute("data-locked") === "inventory", "inventory locked");
-            ok((await inv.locator(".nav-lock").innerText()).includes("Business"), "inventory needs Business");
-            ok((await nav.locator("[data-nav=branches] .nav-lock").innerText()).includes("Team"), "branches needs Team");
-            ok((await nav.locator("[data-nav=b2b] .nav-lock").innerText()).includes("ไม่มีในแพ็กเกจ"), "b2b is not in a self-service plan");
-            ok(await nav.getByRole("button", { name: "คลังและจัดซื้อ", exact: true }).count() === 1, "accessible name stays the page name");
-            ok((await described(inv)).includes("ต้องใช้แพ็กเกจ Business"), "lock is the description");
-            const upgrade = nav.locator(".nav-group", { has: page.locator(".nav-caption", { hasText: "เครื่องมือเพิ่มเติมและการอัปเกรด" }) });
-            ok(await upgrade.locator("[data-nav=inventory], [data-nav=analytics], [data-nav=growth]").count() === 3, "locked pages are grouped under F");
-            for (const k of ["storefront", "claims", "network", "finance", "service"]) ok(await nav.locator(`[data-nav=${k}]`).getAttribute("data-locked") === null, `${k} is in Free`);
-            for (const [cap, keys] of [["งานประจำวัน", ["dashboard"]], ["ลูกค้าและการขาย", ["catalog", "storefront"]], ["การเงิน", ["finance"]], ["ตั้งค่า", ["settings", "hours"]]])
+            for (const k of ["inventory", "analytics", "growth", "branches", "b2b"]) ok(await nav.locator(`[data-nav=${k}]`).count() === 0, `${k} not in the daily groups`);
+            for (const k of ["storefront", "claims", "network", "finance", "service"]) ok(await nav.locator(`[data-nav=${k}]`).count() === 1, `${k} is in Free`);
+            for (const [cap, keys] of [["งานประจำวัน", ["dashboard", "booking"]], ["งานและลูกค้า", ["catalog", "storefront"]], ["การเงินและเอกสาร", ["finance"]], ["การบริหารกิจการ", ["settings", "hours"]], ["หลังการขาย", ["service"]]])
               for (const k of keys) ok(await nav.locator(".nav-group", { has: page.locator(".nav-caption", { hasText: cap }) }).locator(`[data-nav=${k}]`).count() === 1, `${k} in ${cap}`);
+            ok((await nav.locator("[data-nav=booking]").innerText()).includes("สร้างงาน"), "create job is a daily entry");
+            const card = page.locator(".sidebar .upgrade-card");
+            ok(await card.isVisible(), "upgrade card visible");
+            const box = await card.boundingBox();
+            ok(box && box.y + box.height <= 900, "in the first screen without scrolling the menu");
+            const items = await card.locator("[data-upgrade]").evaluateAll((n) => n.map((b) => b.dataset.upgrade));
+            ok(JSON.stringify(items) === JSON.stringify(["profitability", "inventory", "retention"]), `most useful first: ${items}`);
+            ok(await card.getByRole("button", { name: "คลังและจัดซื้อ", exact: true }).count() === 1, "named like its page");
+            ok((await described(card.locator("[data-upgrade=inventory]"))).includes("ต้องใช้แพ็กเกจ Business"), "plan is named");
+            await card.getByRole("button", { name: /ดูทั้งหมด/ }).click();
+            const dialog = page.getByRole("dialog");
+            ok(await dialog.locator("[data-upgrade=multi_branch]").count() === 1 && (await dialog.locator("[data-upgrade=multi_branch] .upgrade-plan").innerText()).includes("Team"), "Team feature with its plan");
+            ok(await dialog.locator("[data-upgrade=b2b_contracts]").count() === 0, "nothing offered that no self-service plan includes");
+            ok((await dialog.locator("[data-upgrade=inventory] small").innerText()).length > 10, "one-line business benefit");
+            await page.screenshot({ path: path.join(out, `v2-upgrade-dialog-${width}.png`) });
+            await dialog.getByRole("button", { name: "ปิด" }).first().click().catch(() => page.keyboard.press("Escape"));
           });
           await page.locator(".sidebar").screenshot({ path: path.join(out, `wp02-menu-free-top-${width}.png`) });
-          await page.locator(".sidebar nav.nav").evaluate((n) => { n.scrollTop = n.scrollHeight; n.closest(".sidebar").scrollTop = 1e6; });
-          await page.locator(".sidebar").screenshot({ path: path.join(out, `wp02-menu-free-upgrade-${width}.png`) });
         } else {
-          await check(`${width} WP02 Free owner (phone): locked pages sit behind one collapsed row with the plan name`, async () => {
+          await check(`${width} PX-V2 Free owner (phone): Upgrade Discovery opens the sheet, not folded away; benefit and plan on every item`, async () => {
             await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "เพิ่มเติม", exact: true }).click();
             const sheet = page.getByRole("dialog");
-            const locked = sheet.locator("details.more-locked");
-            ok(await locked.count() === 1, "one collapsed upgrade row");
-            ok(!(await locked.evaluate((d) => d.open)), "collapsed by default");
-            ok(await sheet.locator("[data-more=inventory]").isVisible() === false, "locked items hidden until opened");
-            await locked.locator("summary").click();
-            ok((await sheet.locator("[data-more=inventory] .lock-plan").innerText()).includes("ต้องใช้แพ็กเกจ Business"), "plan shown");
+            ok(await sheet.locator("details.more-locked").count() === 0, "no collapsed upgrade row");
+            const section = sheet.locator(".upgrade-section");
+            ok(await section.isVisible(), "upgrade section visible at once");
+            const first = await section.boundingBox(), group = await sheet.locator(".more-sheet section").nth(1).boundingBox();
+            ok(first.y < group.y, "upgrade section comes first");
+            ok(await section.locator("[data-upgrade]").count() === 4, "four most useful");
+            ok((await section.locator("[data-upgrade=profitability] .upgrade-plan").innerText()).includes("Business"), "plan badge");
+            ok((await section.locator("[data-upgrade=profitability] small").innerText()).length > 10, "benefit");
+            await section.getByRole("button", { name: /ดูอีก/ }).click();
+            ok(await section.locator("[data-upgrade]").count() > 4, "the rest one tap away");
+            ok(await sheet.locator("[data-more=inventory]").count() === 0, "locked pages not mixed into the groups");
             await page.screenshot({ path: path.join(out, `wp02-menu-free-${width}.png`) });
-            await sheet.locator("[data-more=inventory]").click();
+            await section.locator("[data-upgrade=inventory]").click();
           });
         }
         await check(`${width} WP02 a locked page explains the plan (enforced by the API, not only hidden)`, async () => {
-          if (width >= 1024) await page.locator(".sidebar [data-nav=inventory]").click();
+          if (width >= 1024) await page.locator(".sidebar .upgrade-card [data-upgrade=inventory]").click();
           await page.locator("[data-access-state=plan]").waitFor();
           ok((await text(page, "[data-access-state=plan]")).includes("FindFix Business"), "names the plan");
         });
@@ -702,14 +736,16 @@ withTestDatabase(async () => {
         await check(`${width} WP02 Business owner: Business features open, Team features locked`, async () => {
           const nav = page.locator(width >= 1024 ? ".sidebar nav.nav" : "nav.nav");
           if (width >= 1024) {
-            for (const k of ["inventory", "analytics", "growth", "insights"]) ok(await nav.locator(`[data-nav=${k}]`).getAttribute("data-locked") === null, `${k} open`);
-            ok((await nav.locator("[data-nav=branches] .nav-lock").innerText()).includes("Team"), "branches needs Team");
+            for (const k of ["inventory", "analytics", "growth", "insights"]) ok(await nav.locator(`[data-nav=${k}]`).count() === 1, `${k} open`);
+            ok(await nav.locator("[data-nav=branches]").count() === 0, "branches not in the daily groups");
+            ok((await described(page.locator(".sidebar .upgrade-card [data-upgrade=multi_branch]"))).includes("Team"), "branches offered with Team");
+            ok(await page.locator(".sidebar .upgrade-card [data-upgrade=profitability], .sidebar .upgrade-card [data-upgrade=inventory]").count() === 0, "features the plan has are never offered");
           } else {
             await nav.getByRole("button", { name: "เพิ่มเติม", exact: true }).click();
             const sheet = page.getByRole("dialog");
-            ok(await sheet.locator("[data-more=inventory]:not(.locked)").count() === 1, "inventory open");
-            await sheet.locator("details.more-locked summary").click();
-            ok((await sheet.locator("[data-more=workforce] .lock-plan").innerText()).includes("Team"), "workforce needs Team");
+            ok(await sheet.locator("[data-more=inventory]").count() === 1, "inventory open");
+            ok((await sheet.locator(".upgrade-section [data-upgrade=workforce_skills] .upgrade-plan").innerText()).includes("Team"), "workforce needs Team");
+            ok(await sheet.locator("[data-upgrade=inventory]").count() === 0, "inventory not offered");
           }
         });
         await ctx.close();
@@ -719,6 +755,7 @@ withTestDatabase(async () => {
         await navReady(page);
         await check(`${width} WP02 ${role}: no upsell (locked pages are not offered to a role that cannot buy)`, async () => {
           ok(await page.locator("nav.nav [data-locked]").count() === 0, "no locked items in the menu");
+          ok(await page.locator("[data-upgrade]").count() === 0, "no Upgrade Discovery for a role that cannot buy");
           if (role === "dispatcher") ok(await page.locator("nav.nav [data-nav=branches], nav.nav [data-nav=workforce]").count() === 0, "Team pages not listed");
           if (role === "accountant") ok(await page.locator("nav.nav [data-nav=inventory]").count() === 1, "paid page included in the plan stays");
         });
@@ -734,18 +771,17 @@ withTestDatabase(async () => {
         await navReady(page);
         await check(`${width} WP02 business switch re-reads plan rights (Business -> Free)`, async () => {
           const sidebar = width >= 1024;
-          if (sidebar) ok(await page.locator(".sidebar [data-nav=inventory]").getAttribute("data-locked") === null, "B (Business) has inventory");
+          if (sidebar) ok(await page.locator(".sidebar [data-nav=inventory]").count() === 1, "B (Business) has inventory");
           await page.locator(sidebar ? ".profile-btn:visible" : ".account-btn:visible").first().click();
           await page.locator("dialog[open] .biz-item", { hasText: f.switcher.freeName }).click();
           await page.locator("dialog[open] .biz-step [name=password]").fill(f.switcher.password);
           await page.locator("dialog[open] .biz-step").getByRole("button", { name: "สลับไปกิจการนี้" }).click();
           await page.waitForFunction((name) => !document.querySelector("dialog[open]") && document.querySelector(".tenant-name")?.textContent === name, f.switcher.freeName); // the shell of business A, not the closing B
           await navReady(page);
-          if (sidebar) ok(await page.locator(".sidebar [data-nav=inventory]").getAttribute("data-locked") === "inventory", "A (Free) locks inventory");
+          if (sidebar) ok(await page.locator(".sidebar [data-nav=inventory]").count() === 0 && await page.locator(".sidebar .upgrade-card [data-upgrade=inventory]").count() === 1, "A (Free): inventory offered as an upgrade");
           else {
             await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "เพิ่มเติม", exact: true }).click();
-            await page.getByRole("dialog").locator("details.more-locked summary").click();
-            ok(await page.getByRole("dialog").locator("[data-more=inventory][data-locked=inventory]").count() === 1, "A (Free) locks inventory");
+            ok(await page.getByRole("dialog").locator(".upgrade-section [data-upgrade=inventory]").count() === 1, "A (Free) offers inventory as an upgrade");
           }
         });
         await ctx.close();
@@ -758,7 +794,7 @@ withTestDatabase(async () => {
         await page.goto(origin);
         await check(`${width} WP02 entitlements unavailable: no guessed locks, the API still refuses the paid page`, async () => {
           await page.locator("nav.nav[data-plan-access=failed]").first().waitFor({ timeout: 15000 });
-          ok(await page.locator("nav.nav [data-locked]").count() === 0, "no locks guessed");
+          ok(await page.locator("nav.nav [data-locked], [data-upgrade]").count() === 0, "no locks or offers guessed");
           await page.evaluate(async () => (await import(document.querySelector("script[type=module]").src)).navigate("inventory"));
           await page.locator("[data-access-state=plan]").waitFor();
         });
@@ -772,21 +808,22 @@ withTestDatabase(async () => {
         const { ctx, page, errors, shot } = await open({ cookie: reg.cookie });
         const wizard = page.locator(".setup-wizard");
         const bar = (key) => page.locator(`.setup-bar[data-setup-bar=${key}]`);
-        const barButton = (name) => page.locator(".setup-bar").getByRole("button", { name, exact: true });
+        const barButton = (name) => page.locator(".setup-bar, .setup-foot").getByRole("button", { name, exact: true });
         const dashboard = async () => { await go(page, "ภาพรวม"); await wizard.locator(".setup-count").waitFor(); };
         await check(`${width} WP03 new business: prominent guide (not a details element), progress 0/6, next step highlighted, booking readiness separate`, async () => {
           await wizard.locator(".setup-count").waitFor();
           ok(await page.locator("details.setup-guide").count() === 0, "not a <details>");
-          ok((await text(page, ".setup-count")).includes("ตั้งค่าแล้ว 0 จาก 6 ขั้นตอน"), "0/6");
+          ok((await text(page, ".setup-count")).trim() === "0/6" && (await wizard.locator(".setup-count").getAttribute("aria-label")) === "ตั้งค่าแล้ว 0 จาก 6 ขั้นตอน", "0/6");
           ok(await page.locator(".setup-progress[aria-valuenow='0']").count() === 1, "progressbar");
           ok(await wizard.locator("li.is-next[data-step=profile][aria-current=step]").count() === 1, "profile is next");
-          ok(await wizard.locator("[data-booking-ready=false]").count() === 1, "booking readiness shown on its own");
+          ok(await wizard.locator("[data-booking-ready=false]").count() === 1, "booking readiness kept apart, in the detail");
           ok(await wizard.getByRole("button", { name: "เริ่มตั้งค่า" }).count() === 1, "start button");
         });
         await check(`${width} FIX 02 compact guide: progress, only the next step, one primary action; all six on request (remembered)`, async () => {
           ok(await page.locator("#setup-steps").evaluate((n) => n.hidden), "step list collapsed by default");
           ok(await wizard.locator(".btn.primary").count() === 1, "one primary action");
-          ok((await text(page, ".setup-next")).includes("ขั้นต่อไป (1/6): ข้อมูลกิจการ"), "next step");
+          ok((await text(page, ".setup-next")).includes("ขั้นต่อไป · 1/6") && (await text(page, ".setup-next")).includes("ข้อมูลกิจการ"), "next step");
+          ok(await page.evaluate(() => !document.querySelector(".setup-wizard").innerHTML.includes("gradient") && !getComputedStyle(document.querySelector(".setup-progress > span")).backgroundImage.includes("gradient")), "solid progress bar");
           await wizard.locator(".setup-toggle").click();
           ok(await wizard.locator(".setup-items li:visible").count() === 6, "six steps on request");
           await page.reload();
@@ -801,7 +838,10 @@ withTestDatabase(async () => {
         await check(`${width} WP03 "บันทึกและถัดไป" never advances on unsaved or incomplete data`, async () => {
           await wizard.getByRole("button", { name: "เริ่มตั้งค่า" }).click();
           await bar("profile").waitFor();
-          ok((await text(page, ".setup-bar")).includes("ขั้นตอนที่ 1 จาก 6"), "step 1 of 6");
+          ok((await text(page, ".setup-bar")).includes("ขั้นตอนที่ 1/6"), "step 1 of 6");
+          ok(await page.locator(".setup-bar").evaluate((n) => getComputedStyle(n).position) === "static", "not sticky over the form");
+          const foot = await page.locator(".setup-foot").boundingBox(), form = await page.locator(".settings-page form").first().boundingBox();
+          ok(foot.y > form.y, "back / skip / save-and-next at the end of the page");
           await barButton("บันทึกและถัดไป").click();
           await page.locator(".setup-bar-msg", { hasText: "ขั้นนี้ยังไม่ครบตามข้อมูลที่บันทึกไว้" }).waitFor();
           ok(await bar("profile").count() === 1, "still on profile");
@@ -846,7 +886,7 @@ withTestDatabase(async () => {
         await check(`${width} WP03 resume after reload: progress 1/6 from the backend and "ทำต่อ"`, async () => {
           await page.reload();
           await wizard.locator(".setup-count").waitFor();
-          ok((await text(page, ".setup-count")).includes("ตั้งค่าแล้ว 1 จาก 6"), "1/6");
+          ok((await text(page, ".setup-count")).trim() === "1/6", "1/6");
           const resume = wizard.locator(".setup-go");
           ok((await resume.innerText()).startsWith("ทำต่อ"), "resume");
           await resume.click();
@@ -857,18 +897,41 @@ withTestDatabase(async () => {
           await bar("services").waitFor();
           await barButton("พักการตั้งค่า").click();
           await wizard.locator(".setup-count").waitFor();
-          ok((await text(page, ".setup-count")).includes("ตั้งค่าแล้ว 1 จาก 6"), "skip did not count");
+          ok((await text(page, ".setup-count")).trim() === "1/6", "skip did not count");
           const areas = wizard.locator("li[data-step=areas]");
           ok(await areas.getAttribute("data-setup-status") === "pending", "areas still pending");
-          ok((await areas.innerText()).includes("ข้ามไว้ก่อน"), "marked skipped");
+          ok((await areas.evaluate((n) => n.textContent)).includes("ข้ามไว้"), "marked skipped");
           ok(await wizard.locator("li.is-next[data-step=services]").count() === 1, "next is the step after the skipped one");
         });
-        await check(`${width} WP03 dismiss hides the guide across reloads and can be restored`, async () => {
-          await wizard.getByRole("button", { name: "ซ่อนคู่มือ" }).click();
-          await page.locator(".setup-wizard.is-dismissed").waitFor();
+        await check(`${width} PX-V2 close (X) removes the guide (no leftover card), stays closed after reload, reopens from the account menu, completion unchanged`, async () => {
+          await wizard.locator("[data-guide-close]").click();
+          ok(await page.locator(".setup-wizard, .setup-guide").count() === 0, "gone from the page at once");
+          ok(await page.locator("[data-kpi=net_revenue]").count() === 1, "dashboard keeps working");
           await page.reload();
-          await page.locator(".setup-wizard.is-dismissed", { hasText: "ตั้งค่าแล้ว 1 จาก 6" }).waitFor();
-          await page.getByRole("button", { name: "แสดงคู่มือตั้งค่า" }).click();
+          await page.locator("[data-dashboard]").waitFor();
+          await page.waitForTimeout(800);
+          ok(await page.locator(".setup-wizard, .setup-guide").count() === 0, "does not come back by itself");
+          await page.locator(width >= 1024 ? ".profile-btn:visible" : ".account-btn:visible").first().click();
+          await page.locator("dialog[open] [data-reopen-guide]").click();
+          await wizard.locator(".setup-count").waitFor();
+          ok((await text(page, ".setup-count")).trim() === "1/6", "completion read from the backend, unchanged");
+        });
+        await check(`${width} PX-V2 close on a guided step: the strip and its buttons disappear, the page and its draft stay`, async () => {
+          await wizard.locator(".setup-go").click();
+          await page.locator(".setup-bar").waitFor();
+          await page.waitForTimeout(600);
+          const view = await page.locator("#main").getAttribute("data-view");
+          const content = await page.locator("#main h1").first().innerText();
+          await page.locator(".setup-bar [data-guide-close]").click();
+          ok(await page.locator(".setup-bar, .setup-foot").count() === 0, "strip and footer removed");
+          ok(await page.locator("#main").getAttribute("data-view") === view && (await page.locator("#main h1").first().innerText()) === content, "no page change, content intact");
+          ok(await page.getByRole("dialog").count() === 0, "no question asked");
+          await go(page, "ภาพรวม");
+          await page.locator("[data-dashboard]").waitFor();
+          await page.waitForTimeout(800);
+          ok(await page.locator(".setup-wizard").count() === 0, "closed everywhere");
+          await page.locator(width >= 1024 ? ".profile-btn:visible" : ".account-btn:visible").first().click();
+          await page.locator("dialog[open] [data-reopen-guide]").click();
           await wizard.locator(".setup-count").waitFor();
         });
         await check(`${width} WP03 the guide never opens the public storefront or a booking by itself`, async () => {
@@ -893,30 +956,30 @@ withTestDatabase(async () => {
         const { ctx, page, errors, shot } = await open(f.partial);
         await go(page, "ตั้งค่ากิจการ");
         const settingsTab = (name) => page.locator(".settings-page").getByRole("tab", { name, exact: true });
-        await check(`${width} WP04 settings top: progress from saved data and the next thing to do`, async () => {
-          await page.locator("[data-settings-progress=incomplete]").waitFor();
-          const t = await text(page, ".settings-progress");
-          ok(t.includes("ตั้งค่าร้านแล้ว 3 จาก 6 ขั้นตอน") && t.includes("ถัดไป: วันและเวลาทำงาน"), t);
+        await check(`${width} PX-V2 settings top: no second progress card (setup progress lives in the dashboard guide)`, async () => {
+          await page.locator(".settings-page .tabbar").waitFor();
+          await page.waitForTimeout(600);
+          ok(await page.locator(".settings-progress, .settings-page .setup-progress").count() === 0, "one progress display in the product");
         });
         await check(`${width} WP04 basic sections first, advanced (branches, history, data) apart`, async () => {
           const groups = await page.locator(".settings-page .tabbar [role=tab]").evaluateAll((ts) => ts.map((t) => `${t.textContent}:${t.dataset.group}`));
-          ok(groups.join("|") === "ข้อมูลกิจการ:พื้นฐาน|พื้นที่ให้บริการ:พื้นฐาน|การรับจองและจัดคิว:พื้นฐาน|สาขา:ขั้นสูง|ประวัติการเปลี่ยนแปลง:ขั้นสูง|จัดการข้อมูล:ขั้นสูง", groups.join("|"));
+          ok(groups.join("|") === "ข้อมูลกิจการ:พื้นฐาน|ข้อมูลเอกสาร:พื้นฐาน|พื้นที่ให้บริการ:พื้นฐาน|การรับจองและจัดคิว:พื้นฐาน|สาขา:ขั้นสูง|ประวัติการเปลี่ยนแปลง:ขั้นสูง|จัดการข้อมูล:ขั้นสูง", groups.join("|"));
           ok(await page.locator(".settings-page .tab-group", { hasText: "ขั้นสูง" }).count() === 1, "advanced label");
         });
         await shot("wp04-settings");
         await check(`${width} WP04 "next" is not "saved": unsaved edit warns first, and the edit is still there after moving between tabs`, async () => {
           await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
-          await page.locator(".settings-page [name=legal_name]").fill("บริษัท ทดสอบ จำกัด");
-          const next = page.locator(".settings-pager").getByRole("button", { name: "ไปส่วนถัดไป: พื้นที่ให้บริการ ›" });
+          await page.locator(".settings-page [name=email]").fill("draft@example.test");
+          const next = page.locator(".settings-pager").getByRole("button", { name: "ไปส่วนถัดไป: ข้อมูลเอกสาร ›" });
           await next.click();
           await page.locator(".pager-note", { hasText: "ยังไม่บันทึก" }).waitFor();
           ok(await settingsTab("ข้อมูลกิจการ").getAttribute("aria-selected") === "true", "stayed on profile");
           await next.click();
-          await page.waitForFunction(() => document.querySelector(".settings-page [role=tab][aria-selected=true]")?.textContent === "พื้นที่ให้บริการ");
+          await page.waitForFunction(() => document.querySelector(".settings-page [role=tab][aria-selected=true]")?.textContent === "ข้อมูลเอกสาร");
           await settingsTab("ข้อมูลกิจการ").click();
-          ok(await page.locator(".settings-page [name=legal_name]").inputValue() === "บริษัท ทดสอบ จำกัด", "edit kept");
+          ok(await page.locator(".settings-page [name=email]").inputValue() === "draft@example.test", "edit kept");
           const saved = (await h.request("GET", "/api/business-profile", undefined, f.partial)).data;
-          ok(saved.legal_name !== "บริษัท ทดสอบ จำกัด", "moving did not save");
+          ok(saved.email !== "draft@example.test", "moving did not save");
         });
         await check(`${width} WP04 save button reachable without scrolling to the end; help popover fits the screen`, async () => {
           await page.locator(".settings-page [name=name]").scrollIntoViewIfNeeded();
@@ -937,15 +1000,72 @@ withTestDatabase(async () => {
         await ctx.close();
       }
 
+      // ---------------- PX-V2 WP07–WP09 one business identity for documents ----------------
+      {
+        const { ctx, page, errors, shot } = await open(f.ops);
+        await go(page, "ตั้งค่ากิจการ");
+        await page.locator(".settings-page").getByRole("tab", { name: "ข้อมูลเอกสาร", exact: true }).click();
+        const issuer = page.locator("[data-doc-issuer] form");
+        await check(`${width} PX-V2 document identity: issuer fields once, address and contact shown from the business details (no second copy)`, async () => {
+          await issuer.waitFor();
+          ok(await issuer.locator("[name=legal_name], [name=tax_id], [name=branch_code]").count() === 3, "issuer fields here");
+          ok(await issuer.locator("[name=address_line], [name=phone], [name=email]").count() === 0, "address and contact are not edited twice");
+          ok((await text(page, ".doc-inherit")).includes("99 ถนนทดสอบ"), "printed address from the saved profile");
+          ok(await page.locator(".settings-page .tab-panel .help-btn").count() >= 4, "explanations behind ?");
+        });
+        await check(`${width} PX-V2 issuer save keeps document settings; the header sample reads saved data and is marked as a sample`, async () => {
+          const before = (await h.request("GET", "/api/finance-settings", undefined, f.ops)).data;
+          await issuer.locator("[name=legal_name]").fill(`บริษัท ร้านแอร์ทดสอบ ${width} จำกัด`);
+          await issuer.getByRole("button", { name: "บันทึกข้อมูลผู้ออกเอกสาร" }).click();
+          await page.locator("[data-doc-preview]").filter({ hasText: `บริษัท ร้านแอร์ทดสอบ ${width} จำกัด` }).waitFor();
+          const after = (await h.request("GET", "/api/finance-settings", undefined, f.ops)).data;
+          for (const k of ["vat_registered", "prices_include_vat", "footer_note", "quote_follow_up_days", "tax_documents_approved"]) ok(JSON.stringify(after[k]) === JSON.stringify(before[k]), `${k} unchanged`);
+          ok(JSON.stringify(after.prefixes) === JSON.stringify(before.prefixes), "prefixes unchanged");
+          ok((await text(page, ".doc-sample-tag")).includes("ตัวอย่าง"), "marked as a sample");
+          ok((await page.getByRole("link", { name: "ดูตัวอย่าง PDF" }).getAttribute("href")).startsWith("/api/document-preview"), "PDF sample from the server renderer");
+        });
+        await check(`${width} PX-V2 signatory: a synthetic signature upload is private and not printed until the owner allows it`, async () => {
+          const card = page.locator("[data-signatory-card]");
+          await card.locator("[name=signatory_name]").fill("ผู้ลงนาม ทดสอบ");
+          await card.locator("[name=signatory_title]").fill("เจ้าของกิจการ");
+          await card.locator("[data-image=signature]").locator("..").locator("input[type=file]").setInputFiles({ name: "synthetic-signature.png", mimeType: "image/png", buffer: syntheticPng(160, 50) });
+          await page.locator("[data-signatory-card] [data-image=signature] img").waitFor();
+          const s1 = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.signatory;
+          ok(s1.has_signature && s1.sign_documents === false, "uploaded, not allowed to print yet");
+          const card2 = page.locator("[data-signatory-card]");
+          await card2.locator("[name=signatory_name]").fill("ผู้ลงนาม ทดสอบ");
+          await card2.locator("[name=sign_documents]").check();
+          await card2.getByRole("button", { name: "บันทึกผู้ลงนาม" }).click();
+          await page.locator("[data-doc-preview]").filter({ hasText: "ผู้ลงนาม ทดสอบ" }).waitFor();
+          const s2 = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.signatory;
+          ok(s2.sign_documents === true && s2.name === "ผู้ลงนาม ทดสอบ", "allowed explicitly");
+          const pub = await page.request.get(`${origin}/s/${(await h.request("GET", "/api/session", undefined, f.ops)).data.slug}`);
+          ok(!(await pub.text()).includes("business-profile/images"), "no signature on the public storefront");
+        });
+        await shot("v2-document-identity");
+        await check(`${width} PX-V2 finance page: issuer shown read-only with a way back; only document and tax settings are edited there`, async () => {
+          await go(page, "การเงินและเอกสาร");
+          await page.getByRole("tab", { name: "ตั้งค่าเอกสาร" }).click();
+          await page.locator("[data-issuer-summary]").waitFor();
+          ok(await page.locator("#main [name=legal_name], #main [name=tax_id], #main [name=address]").count() === 0, "no duplicate issuer form");
+          ok((await text(page, "[data-issuer-summary]")).includes(`บริษัท ร้านแอร์ทดสอบ ${width} จำกัด`), "shows the saved issuer");
+          await page.getByRole("button", { name: "แก้ไขข้อมูลกิจการ" }).click();
+          await page.locator("[data-doc-issuer]").waitFor();
+        });
+        await check(`${width} PX-V2 no script errors (document identity)`, async () => ok(errors.length === 0, errors.join(" | ")));
+        await ctx.close();
+      }
+
       // ---------------- WP05 simplified scheduling ----------------
       {
         const { ctx, page, errors, shot } = await open(f.ops);
         await go(page, "เวลาทำงานและการรับจอง");
         const heading = (name) => page.locator("#main h2, #main h3").filter({ hasText: name });
-        await check(`${width} WP05 one entry with basic sections A–E; advanced hidden until asked`, async () => {
+        await check(`${width} PX-V2 one entry with short sections (week, queue, technicians, special days); advanced hidden until asked`, async () => {
           await page.getByRole("heading", { name: "เวลาทำงานและการรับจอง", level: 1 }).waitFor();
-          for (const name of ["A. วันและเวลาเปิดร้าน", "B. เวลาเริ่มงานที่ลูกค้าเลือกได้", "C. เวลาทำงานของช่าง", "E. วันหยุดพิเศษและงานนอกเวลา"]) ok(await heading(name).count() === 1, name);
-          ok((await text(page, "#main")).includes("D. เวลาเดินทางระหว่างงาน"), "D");
+          for (const name of ["เวลาทำการประจำสัปดาห์", "การจัดคิว", "เวลาของช่าง", "วันหยุดพิเศษและงานนอกเวลา"]) ok(await heading(name).count() >= 1, name);
+          ok(!/(^|s)[A-E]. /.test(await text(page, "#main")), "no A–E letters");
+          ok((await page.locator("#main").evaluate((n) => n.textContent)).includes("เวลาเดินทางหลังงาน"), "travel buffer field");
           ok(!(await page.locator("details.hours-advanced").evaluate((d) => d.open)), "advanced closed");
           ok(!(await page.getByLabel("ตารางของ").isVisible()), "scope selector is advanced");
           ok(!(await page.getByLabel("ต้องอนุมัติ OT รายช่างและวันที่").isVisible()), "OT approval is advanced");
@@ -956,7 +1076,7 @@ withTestDatabase(async () => {
           ok(exText.includes("ช่วงเวลาเริ่มงาน"), "explains (folded until asked)");
           ok(await ex.locator("[data-example-source=technician]").count() === 1, "from technician hours");
           ok(exText.includes("08:00–18:00") && exText.includes("ล้างแอร์ติดผนัง ใช้ 60 นาที"), exText);
-          ok((await text(page, "[data-ot-meaning]")).includes("ไม่ใช่ค่าแรง"), "OT is not wages");
+          ok((await page.locator("[data-ot-meaning]").evaluate((n) => n.textContent)).includes("ไม่ใช่ค่าแรง"), "OT is not wages (behind ?)");
         });
         await check(`${width} WP05 technicians listed from their profiles; save still needs a queue check`, async () => {
           ok((await text(page, ".hours-week")).length > 0, "week summary");
@@ -991,7 +1111,7 @@ withTestDatabase(async () => {
           await page.locator(".settings-page").getByRole("tab", { name: "การรับจองและจัดคิว", exact: true }).click();
           await page.locator("[data-queue-summary]").waitFor();
           ok(await page.locator(".settings-page [name=buffer_min], .settings-page [name=step_min]").count() === 0, "no second editing form");
-          await page.getByRole("button", { name: "แก้ไขที่ เวลาทำงานและการรับจอง" }).click();
+          await page.getByRole("button", { name: "แก้ไขเวลาทำงาน" }).click();
           await page.getByRole("heading", { name: "เวลาทำงานและการรับจอง", level: 1 }).waitFor();
         });
         await shot("wp05-basic");
@@ -1031,7 +1151,7 @@ withTestDatabase(async () => {
           ok((await own.innerText()).includes("ไม่ใช่เขตการปกครอง"), "labelled as an operating group, not a boundary");
           ok(await own.locator("[data-pick='1036']").count() === 0, "ดอนเมือง not in the คลองเตย group");
           ok(await page.locator("[data-plan-group=nearby]").count() === 0, "no distance list where the master has no coordinates");
-          ok((await page.locator(".area-effects").innerText()).includes("พื้นที่ให้บริการมีผลกับอะไร"), "explains effects");
+          ok((await page.locator(".area-effects .help-btn").getAttribute("aria-label")) === "พื้นที่ให้บริการมีผลกับอะไร", "effects behind ?");
           const effects = await page.locator("[data-area-effects]").evaluate((n) => n.textContent);
           ok(effects.includes("ระบบไม่ปฏิเสธการจองตามพื้นที่") && effects.includes("จำกัดงานด่วนตามพื้นที่ให้บริการ") && effects.includes("สาขาที่กำหนดพื้นที่ดูแล"), "scheduled / urgent / branch effects as enforced");
         });
@@ -1062,7 +1182,9 @@ withTestDatabase(async () => {
         });
         await check(`${width} WP06 remove = switch off: hidden from the active list, listed under removed, restorable`, async () => {
           await page.locator(".area-active [data-area='1039']").getByRole("button", { name: "นำออก" }).click();
+          await openRemoved(page);
           await page.locator(".area-removed [data-area='1039'].is-off").waitFor();
+          ok((await text(page, "details.area-removed > summary")).includes("(1)"), "removed count shown");
           ok(await page.locator(".area-active [data-area='1039']").count() === 0, "not in active list");
           const removedText = await text(page, "[data-removed-effect]");
           ok(removedText.includes("ไม่ได้ปฏิเสธงานนัดหมาย") && !removedText.includes("ไม่รับงานใหม่"), "removed wording matches the backend");
@@ -1076,7 +1198,7 @@ withTestDatabase(async () => {
         });
         await check(`${width} WP06 re-adding a removed area from a group needs an explicit confirmation`, async () => {
           await page.locator(".area-active [data-area='1039']").getByRole("button", { name: "นำออก" }).click();
-          await page.locator(".area-removed [data-area='1039']").waitFor();
+          await page.locator(".area-removed [data-area='1039']").waitFor({ state: "attached" });
           if (!(await own.evaluate((d) => d.open))) await own.locator("summary").click();
           const pick = own.locator("[data-pick='1039']");
           ok((await pick.innerText()).includes("เคยนำออก"), "marked");

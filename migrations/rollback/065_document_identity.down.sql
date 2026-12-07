@@ -20,7 +20,11 @@ ALTER TABLE finance_settings DROP CONSTRAINT IF EXISTS finance_settings_signatur
  DROP COLUMN IF EXISTS sign_documents, DROP COLUMN IF EXISTS seal_asset_id, DROP COLUMN IF EXISTS signature_asset_id,
  DROP COLUMN IF EXISTS signatory_title, DROP COLUMN IF EXISTS signatory_name;
 -- Retained logo versions that are no longer current are removed; SIGNATURE/SEAL rows cannot exist under the old kind check.
+-- (the table forces row security even for its owner: lifted only for this cleanup, then restored)
+ALTER TABLE tenant_assets NO FORCE ROW LEVEL SECURITY;
 DELETE FROM tenant_assets a WHERE kind<>'LOGO' OR NOT EXISTS(SELECT 1 FROM tenant_branding b WHERE b.tenant_id=a.tenant_id AND b.logo_asset_id=a.id);
+ALTER TABLE tenant_assets FORCE ROW LEVEL SECURITY;
 ALTER TABLE tenant_assets DROP CONSTRAINT IF EXISTS tenant_assets_private_raster, DROP COLUMN IF EXISTS revoked_by, DROP COLUMN IF EXISTS revoked_at,
  DROP CONSTRAINT IF EXISTS tenant_assets_kind_check;
 ALTER TABLE tenant_assets ADD CONSTRAINT tenant_assets_kind_check CHECK(kind IN ('LOGO'));
+DELETE FROM schema_migrations WHERE name='065_document_identity.sql';

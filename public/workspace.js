@@ -154,7 +154,9 @@ export async function dashboard(ctx) {
   return el(
     "div",
     { class: "stack dash", "data-dashboard": isNew ? "new" : "operating" },
-    head("ภาพรวมกิจการ", identity, button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary")),
+    head("ภาพรวมกิจการ", identity, el("div", { class: "row dash-actions" },
+      manager ? button("ตั้งค่ากิจการ", () => ctx.navigate("settings"), "ghost small") : null,
+      button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"))),
     manager ? moneyCenter(ctx) : null,
     el("section", { class: "kpi-row", "aria-label": "งานวันนี้โดยสรุป" },
       kpi("▤", "", "งานวันนี้", todays.length, `เสร็จแล้ว ${todays.filter((j) => j.state === "ACCEPTED").length} · กำลังทำ ${todays.filter((j) => runningStates.includes(j.state)).length}`, () => ctx.navigate("jobs")),

@@ -40,9 +40,9 @@ const rank = (f) => (ORDER.includes(f) ? ORDER.indexOf(f) : ORDER.length);
 // One plain sentence per feature: what it does for the business (no promise about results). [icon, name, benefit]
 export const FEATURE_COPY = {
   profitability: ["฿", "วิเคราะห์ต้นทุนและกำไร", "เห็นกำไรขั้นต้นของแต่ละงานจากต้นทุน ค่าแรง และค่าตอบแทนที่บันทึก"],
-  inventory: ["▤", "วัสดุ อะไหล่ และจัดซื้อ", "ติดตามสต็อกและวัสดุที่ใช้ในแต่ละงาน"],
+  inventory: ["▤", "คลังและจัดซื้อ", "ติดตามสต็อก วัสดุ และอะไหล่ที่ใช้ในแต่ละงาน"],
   retention: ["⟳", "รอบบริการและติดตามลูกค้า", "เตือนรอบบริการครั้งถัดไปให้ลูกค้ากลับมาใช้บริการ"],
-  multi_branch: ["⌘", "หลายสาขาและกำลังคน", "แยกทีม งาน และพื้นที่ดูแลของแต่ละสาขา"],
+  multi_branch: ["⌘", "สาขาและกำลังคน", "แยกทีม งาน และพื้นที่ดูแลของแต่ละสาขา"],
   analytics: ["▥", "รายงานและวิเคราะห์", "สรุปงาน รายได้ และคุณภาพบริการตามช่วงเวลา"],
   growth: ["↗", "การเติบโตและลูกค้าสัมพันธ์", "จัดกลุ่มลูกค้าและติดตามโอกาสกลับมาใช้บริการ"],
   workforce_skills: ["✦", "ทักษะและทีมช่าง", "จับคู่งานกับช่างตามทักษะและใบรับรอง"],
@@ -55,13 +55,16 @@ export const FEATURE_COPY = {
 };
 // Upgrade Discovery: icon, function, one-line benefit, the real plan name, locked state, and the way to the page (which explains the
 // lock and links to plans). Gold marks premium items only. "compact" is the short sidebar card; the full list is the same component.
+let upgradeSeq = 0;
+// The button is named by the function (the same name as its page in the menu); the benefit and the plan are its description.
 export function upgradeList(items, open, opts = {}) {
   return el("ul", { class: `upgrade-list${opts.compact ? " compact" : ""}` }, items.map((u) => {
     const [ic, name, benefit] = FEATURE_COPY[u.feature] || ["★", u.feature, ""];
-    return el("li", {}, el("button", { type: "button", class: "upgrade-item", "data-upgrade": u.feature, "aria-label": `${name} ต้องใช้แพ็กเกจ ${u.plan}`, onclick: () => open(u) },
+    const id = `upg-${++upgradeSeq}`;
+    return el("li", {}, el("button", { type: "button", class: "upgrade-item", "data-upgrade": u.feature, "data-page": u.page, "aria-labelledby": `${id}-n`, "aria-describedby": `${id}-p${opts.compact ? "" : ` ${id}-b`}`, onclick: () => open(u) },
       el("span", { class: "upgrade-icon", "aria-hidden": "true" }, ic),
-      el("span", { class: "upgrade-text" }, el("strong", {}, name), opts.compact ? null : el("small", {}, benefit)),
-      el("span", { class: "upgrade-plan", "aria-hidden": "true" }, el("span", { class: "upgrade-lock" }, "🔒"), u.plan)));
+      el("span", { class: "upgrade-text" }, el("strong", { id: `${id}-n` }, name), opts.compact ? null : el("small", { id: `${id}-b` }, benefit)),
+      el("span", { class: "upgrade-plan", id: `${id}-p` }, el("span", { class: "upgrade-lock", "aria-hidden": "true" }, "🔒"), el("span", { class: "sr-only" }, "ต้องใช้แพ็กเกจ "), u.plan)));
   }));
 }
 

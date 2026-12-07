@@ -70,12 +70,20 @@ async function run() {
     // --- Owner configures finance documents, warranty and recurrence through the UI ---
     step = "owner configuration";
     const ownerPage = await sessionPage(owner, { width: 1280, height: 900 }, "owner");
+    // FINDFIX-SYS02-FOUNDER-PX-V2: the issuer is entered once in business settings; the finance page shows it and links there
+    await nav(ownerPage, "ตั้งค่ากิจการ");
+    await ownerPage.getByLabel("ที่อยู่ (บ้านเลขที่ อาคาร ซอย ถนน)").fill("1 ถนนทดสอบ กรุงเทพฯ");
+    await ownerPage.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
+    await ownerPage.getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
+    await ownerPage.getByText("บันทึกข้อมูลกิจการแล้ว").waitFor();
+    await ownerPage.getByRole("tab", { name: "ข้อมูลเอกสาร" }).click();
+    await ownerPage.getByLabel("ชื่อผู้ออกเอกสาร").fill("ร้านทดสอบแอร์ สังเคราะห์");
+    await ownerPage.getByRole("button", { name: "บันทึกข้อมูลผู้ออกเอกสาร" }).click();
+    await ownerPage.getByText("บันทึกข้อมูลผู้ออกเอกสารแล้ว").waitFor();
     await nav(ownerPage, "การเงินและเอกสาร");
     await ownerPage.getByRole("tab", { name: "ตั้งค่าเอกสาร" }).click();
-    await ownerPage.getByLabel("ชื่อนิติบุคคล / ชื่อที่ใช้ออกเอกสาร").fill("ร้านทดสอบแอร์ สังเคราะห์");
-    await ownerPage.getByLabel("ที่อยู่", { exact: true }).fill("1 ถนนทดสอบ กรุงเทพฯ");
-    await ownerPage.getByRole("button", { name: "บันทึก", exact: true }).click();
-    await ownerPage.getByText("บันทึกการตั้งค่าเอกสารแล้ว").waitFor();
+    await ownerPage.locator("[data-issuer-summary]").getByText("ร้านทดสอบแอร์ สังเคราะห์").waitFor();
+    if (await ownerPage.getByLabel("ชื่อนิติบุคคล / ชื่อที่ใช้ออกเอกสาร").count()) throw new Error("issuer form must not be duplicated on the finance page");
     await ownerPage.getByLabel("จดทะเบียนภาษีมูลค่าเพิ่ม (ออกใบกำกับภาษี)").check();
     await ownerPage.getByRole("button", { name: "บันทึก", exact: true }).click();
     await ownerPage.getByText("ต้องกรอกชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษีให้ครบก่อนเปิดใช้ VAT").waitFor();

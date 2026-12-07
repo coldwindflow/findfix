@@ -80,19 +80,28 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       const puts = []; pg.on("request", (r) => { if (["PUT", "PATCH", "POST"].includes(r.method()) && /\/api\/(business-profile|settings|branches)/.test(r.url())) puts.push(r.method() + " " + r.url()); });
       const f = pg.locator(".settings-page form").first();
       await pg.waitForFunction(() => document.querySelector(".settings-page select[name=province_code]") && !document.querySelector(".settings-page select[name=province_code]").disabled);
-      await f.locator("[name=tax_id]").fill("123"); await f.locator("[name=email]").fill("ไม่ใช่อีเมล"); await f.locator("[name=phone]").fill("12");
+      // FINDFIX-SYS02-FOUNDER-PX-V2: contact details stay in "ข้อมูลกิจการ"; the tax id moved to "ข้อมูลเอกสาร" (same record, same rules)
+      await f.locator("[name=email]").fill("ไม่ใช่อีเมล"); await f.locator("[name=phone]").fill("12");
       await f.getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
       const errs = await f.locator(".field-err").allInnerTexts();
       const under = await f.locator("[aria-invalid=true]").evaluateAll((xs) => xs.map((i) => [i.name, !!i.closest(".field")?.querySelector(":scope > .field-err")]));
-      check(`${label} R2-05: Thai messages under the wrong fields (tax id, phone, e-mail), fields marked, nothing sent`, errs.length === 3 && under.length === 3 && under.every(([, ok]) => ok) && puts.length === 0 && (await pg.evaluate(() => document.activeElement.name)) === "tax_id", errs.join(" | "));
+      check(`${label} R2-05: Thai messages under the wrong fields (phone, e-mail), fields marked, nothing sent`, errs.length === 2 && under.length === 2 && under.every(([, ok]) => ok) && puts.length === 0 && (await pg.evaluate(() => document.activeElement.name)) === "phone", JSON.stringify({ errs, under, puts }));
       await pg.screenshot({ path: path.join(out, `r2-05-validation-${label}.png`), fullPage: true });
       await f.locator("[name=email]").fill("shop@example.test");
-      check(`${label} R2-05: the message disappears when the field is corrected`, (await f.locator("[name=email]").getAttribute("aria-invalid")) === null && (await f.locator(".field-err").count()) === 2);
-      await f.locator("[name=tax_id]").fill("1234567890123"); await f.locator("[name=phone]").fill("000-000-0001");
-      await f.getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
+      check(`${label} R2-05: the message disappears when the field is corrected`, (await f.locator("[name=email]").getAttribute("aria-invalid")) === null && (await f.locator(".field-err").count()) === 1);
+      await f.locator("[name=phone]").fill("000-000-0001");
+      await pg.getByRole("tab", { name: "ข้อมูลเอกสาร" }).click();
+      const d = pg.locator(".settings-page [data-doc-issuer] form");
+      await d.waitFor();
+      await d.locator("[name=tax_id]").fill("123");
+      await d.getByRole("button", { name: "บันทึกข้อมูลผู้ออกเอกสาร" }).click();
+      check(`${label} R2-05: a short tax id is marked under its field, nothing sent`, (await d.locator("[name=tax_id]").getAttribute("aria-invalid")) === "true" && puts.length === 0);
+      await d.locator("[name=tax_id]").fill("1234567890123");
+      await d.getByRole("button", { name: "บันทึกข้อมูลผู้ออกเอกสาร" }).click();
       await pg.waitForSelector(".settings-page [name=tax_id][aria-invalid=true]");
-      check(`${label} R2-05: a rule only the server knows (tax-id check digit) is shown under the tax-id field too`, (await f.locator("[name=tax_id]").evaluate((i) => i.closest(".field").querySelector(":scope > .field-err")?.textContent || "")).includes("เลขประจำตัวผู้เสียภาษี"));
-      await f.locator("[name=tax_id]").fill("");
+      check(`${label} R2-05: a rule only the server knows (tax-id check digit) is shown under the tax-id field too`, (await d.locator("[name=tax_id]").evaluate((i) => i.closest(".field").querySelector(":scope > .field-err")?.textContent || "")).includes("เลขประจำตัวผู้เสียภาษี"));
+      const f2 = d;
+      await f2.locator("[name=tax_id]").fill("");
       // ---- R2-02 help on the booking tab + R2-05 buffer
       // SYS02-PX-CLOSURE FIX 04: start interval and travel time are edited only on "เวลาทำงานและการรับจอง"; the booking tab keeps the switches and
       // a summary. The same help checks run on both places and their counts add up (4 switch helps + 2 queue helps).
