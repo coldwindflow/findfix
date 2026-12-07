@@ -67,7 +67,7 @@ withTestDatabase(async () => {
         await both(pg, `09-finance-document-settings-${w}`); await ctx.close(); });
       await step(`identity-${w}`, async () => { const { ctx, pg } = await open(f.ops, w); await go(pg, "ตั้งค่ากิจการ"); await pg.waitForTimeout(1500);
         const t = pg.getByRole("tab", { name: "ข้อมูลเอกสาร" }); if (!(await t.count())) throw new Error("no document identity tab in this release");
-        await t.click(); await pg.waitForTimeout(2200); await both(pg, `10-document-identity-signatory-${w}`);
+        await t.click(); await pg.waitForTimeout(2200); await pg.locator("[data-image=signature] img").waitFor({ timeout: 8000 }).catch(() => {}); await pg.waitForTimeout(300); await both(pg, `10-document-identity-signatory-${w}`);
         const p = pg.locator("[data-doc-preview]").first(); if (await p.count()) { await p.scrollIntoViewIfNeeded(); await pg.waitForTimeout(400); await shot(pg, `11-document-header-preview-${w}-view`); }
         await ctx.close(); });
     }

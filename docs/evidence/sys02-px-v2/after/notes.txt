@@ -1,0 +1,5 @@
+LOCAL test environment · commit 61fd2f1 · synthetic data · 2026-12-07T22:10:45.626Z
+11-document-preview-sample.pdf: 200 application/pdf
+12-issued-quotation-with-signature.pdf: 200 application/pdf
+390: guide visible after close+reload = 0
+1440: guide visible after close+reload = 0

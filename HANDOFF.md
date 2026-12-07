@@ -178,3 +178,10 @@ Worktree C:/Projects/FindFix-SYS02-UAT, branch fix/sys02-px-uat-closure, from 8e
   - A confirmed save dispatches "ff:saved" from inside its section.
 - New helpers in plan-access.js: lockedPart and paidPart.
 Evidence: docs/evidence/sys02-px-uat (LOCAL environment); regenerate with scripts/sys02-px-uat-shots.js.
+
+## FINDFIX-SYS02-FOUNDER-PX-V2 (2026-12-08) — Claude Code
+- Branch feat/sys02-founder-px-v2 from 1c62b23. Candidate only; nothing deployed; production DB untouched.
+- Schema: migrations/065_document_identity.sql (+ rollback). Additive: finance_settings signatory columns; tenant_assets kinds SIGNATURE/SEAL with revoked_at; RLS restrictive policies (signature/seal: owner, or readers of a document that references that exact version; owner-only writes; no delete; printed logo versions kept); trigger: only the owner changes signatory columns and pointers name live versions only. Needs HQ approval before production.
+- API: PUT /api/finance-settings and PUT /api/business-profile are field-owned partial updates (missing field = stored value; optional version → 409). New: PUT /api/business-profile/signatory, POST|GET|DELETE /api/business-profile/images/:kind (owner), GET /api/document-preview (finance roles, read-only).
+- Behaviour change: new documents no longer fall back to the public storefront phone/address/display name for the issuer (legal name → business name). Old documents unchanged. Documents issued before 065 keep the old PDF rule (current logo, no signatory box).
+- Remaining: Founder visual acceptance; HQ decision on 065 and the admin signatory permission (owner-only now).

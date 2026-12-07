@@ -469,3 +469,13 @@ Test adaptation: one earlier hours check now chooses "ออกจากหน�
 | `npm test` | PASS 50/50 |
 | `scripts/browser-sys02-px-test.js` | PASS 169/169. B1: cancelled password step, wrong password, failed switch request, failed sign-out all keep the draft guarded; a successful switch asks once. These fail on fa19c68, which cleared the marks at the question. C1: a cause is named only when proven (owner: no technician shown / none takes the service; tenant schedule closed with no overtime); Sunday and a really full day give the agreed neutral message |
 | sys01 52/52, public-beta 40/40, auth-motion 50/50, browser-test, m02 | PASS |
+
+## FINDFIX-SYS02-FOUNDER-PX-V2 (2026-12-08) | implementer: Claude Code | LOCAL, synthetic data
+| Command | Result |
+|---|---|
+| `npm test` | PASS 50/50 |
+| `npm run test:integration` | PASS 421/0, 38/0, 25/0 (incl. new test/integration/sys02-document-identity.test.js 11/11, rollback 065→020) |
+| `scripts/browser-sys02-px-test.js` | PASS 181/181 (390/1440) |
+| other browser suites (browser, scheduling, m02–m05, public-beta, sys01, sys02, auth-motion, r2, r3, closure, final, release-update) | PASS |
+| `scripts/sys02-px-v2-shots.js` | before (1c62b23) / after screenshots and PDFs in docs/evidence/sys02-px-v2 |
+Test changes follow the V2 requirements (no assertion removed without its replacement): zero figures now shown from the backend; guide count is "n/6"; locked pages appear in Upgrade Discovery, not the menu groups; tax id and issuer name moved to "ข้อมูลเอกสาร"; removed areas fold under their count; a branding reset keeps the logo version printed on issued documents.

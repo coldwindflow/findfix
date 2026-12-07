@@ -1,0 +1,5 @@
+LOCAL test environment · commit 1c62b23 · synthetic data · 2026-12-07T20:25:31.165Z
+390: guide visible after close+reload = 0
+identity-390: NOT CAPTURED (no document identity tab in this release)
+1440: guide visible after close+reload = 0
+identity-1440: NOT CAPTURED (no document identity tab in this release)
