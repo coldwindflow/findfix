@@ -123,7 +123,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       n += count;
       };
       await helpPass(".settings-page", "บันทึกการเปิดรับจอง", true);
-      await pg.getByRole("button", { name: "แก้ไขที่ เวลาทำงานและการรับจอง" }).click();
+      await pg.getByRole("button", { name: "แก้ไขเวลาทำงาน" }).click();
       await pg.getByRole("heading", { name: "เวลาทำงานและการรับจอง", level: 1 }).waitFor();
       await helpPass("#main form", "บันทึกการจัดคิว", false);
       check(`${label} R2-02: all ${n} explanations open fully inside the screen, never cover the save button, no horizontal overflow, close on a tap elsewhere`, n >= 6 && allIn && noCover && noClip, `${n}`);

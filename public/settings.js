@@ -237,41 +237,54 @@ async function signatoryPanel(ctx, p, owner) {
     el("dl", { class: "status-list", "data-signatory": "readonly" }, el("dt", {}, "ผู้ลงนาม"), el("dd", {}, s.name ? `${s.name}${s.title ? ` · ${s.title}` : ""}` : "ยังไม่ได้ระบุ"),
       el("dt", {}, "ลายเซ็นบนเอกสาร"), el("dd", {}, s.sign_documents ? "พิมพ์บนเอกสารที่ออกใหม่" : "ไม่พิมพ์ (มีช่องลงนาม)")), { "data-signatory-card": "" });
   const err = errorBox();
-  const image = (kind, has, label) => {
-    const box = el("div", { class: "sig-box", "data-image": kind }, el("span", { class: "muted" }, has ? "กำลังโหลด…" : `ยังไม่มี${label}`));
-    if (has) fetch(`/api/business-profile/images/${kind}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) box.replaceChildren(el("img", { src: URL.createObjectURL(b), alt: `${label}ที่บันทึกไว้` })); }).catch(() => {});
+  // The sign switch follows the signature on file: no signature, nothing to print; a new or removed signature turns printing off
+  // (the server does the same), so it must be allowed again explicitly.
+  const signInput = el("input", { type: "checkbox", name: "sign_documents", checked: s.sign_documents, disabled: !s.has_signature });
+  const needHint = el("p", { class: "hint", hidden: s.has_signature || undefined }, "อัปโหลดลายเซ็นก่อนจึงเลือกพิมพ์บนเอกสารได้ ถ้าไม่มี เอกสารจะมีช่องว่างสำหรับลงนาม");
+  const onSignature = (has) => { signInput.disabled = !has; signInput.checked = false; needHint.hidden = has; };
+  // Upload and removal save at once and update this card in place: a name or title typed above stays as typed (no reload, no prompt).
+  const image = (kind, initial, label) => {
+    const box = el("div", { class: "sig-box", "data-image": kind });
+    const actions = el("div", { class: "row" });
     const input = el("input", { type: "file", accept: "image/png,image/jpeg", class: "sr-only", "data-no-dirty": "", "aria-label": `เลือกไฟล์${label}` });
+    const remove = button("นำออก", () => {
+      const dialog = modal(`นำ${label}ออก`, el("div", { class: "stack" }, el("p", {}, `เอกสารที่ออกใหม่จะไม่มี${label}นี้ เอกสารที่ออกไปแล้วยังแสดงตามเดิม`),
+        el("div", { class: "row" }, button("ยกเลิก", () => dialog.close()), button(`นำ${label}ออก`, async () => {
+          try { await api(`/business-profile/images/${kind}`, { method: "DELETE", body: {} }); dialog.close(); show(false); if (kind === "signature") onSignature(false); toast(`นำ${label}ออกแล้ว`); } catch (e) { err.textContent = e.message; dialog.close(); }
+        }, "danger"))));
+    }, "ghost small");
+    const show = (has, file) => {
+      box.replaceChildren(has ? el("span", { class: "muted" }, "กำลังโหลด…") : el("span", { class: "muted" }, `ยังไม่มี${label}`));
+      if (has && file) box.replaceChildren(el("img", { src: URL.createObjectURL(file), alt: `${label}ที่บันทึกไว้` }));
+      else if (has) fetch(`/api/business-profile/images/${kind}`, { credentials: "same-origin" }).then((r) => (r.ok ? r.blob() : null)).then((bl) => { if (bl) box.replaceChildren(el("img", { src: URL.createObjectURL(bl), alt: `${label}ที่บันทึกไว้` })); }).catch(() => {});
+      actions.replaceChildren(...[el("label", { class: "btn small file-btn" }, has ? `เปลี่ยน${label}` : `อัปโหลด${label}`, input), has ? remove : null].filter(Boolean));
+    };
     input.addEventListener("change", () => {
       const file = input.files?.[0]; if (!file) return;
       err.textContent = "";
-      if (!["image/png", "image/jpeg"].includes(file.type)) { err.textContent = "รองรับเฉพาะไฟล์ PNG หรือ JPEG"; return; }
-      if (file.size > 512 * 1024) { err.textContent = "ไฟล์ต้องไม่เกิน 512 KB"; return; }
+      if (!["image/png", "image/jpeg"].includes(file.type)) { err.textContent = "รองรับเฉพาะไฟล์ PNG หรือ JPEG"; input.value = ""; return; }
+      if (file.size > 512 * 1024) { err.textContent = "ไฟล์ต้องไม่เกิน 512 KB"; input.value = ""; return; }
       const reader = new FileReader();
       reader.onload = async () => {
-        try { await post(`/business-profile/images/${kind}`, { content_type: file.type, data_base64: String(reader.result).split(",")[1] }); toast(`บันทึก${label}แล้ว`); ctx.navigate("settings", { section: "documents" }); }
+        try { await post(`/business-profile/images/${kind}`, { content_type: file.type, data_base64: String(reader.result).split(",")[1] }); show(true, file); if (kind === "signature") onSignature(true); toast(`บันทึก${label}แล้ว`); }
         catch (e) { err.textContent = { IMAGE_DIMENSIONS_INVALID: "ขนาดภาพต้องอยู่ระหว่าง 16–2000 พิกเซล", IMAGE_SIZE_INVALID: "ไฟล์ต้องไม่เกิน 512 KB", UNSUPPORTED_IMAGE_TYPE: "รองรับเฉพาะไฟล์ PNG หรือ JPEG", IMAGE_TYPE_MISMATCH: "ไฟล์ไม่ตรงกับชนิดที่ระบุ" }[e.code] || e.message; }
+        finally { input.value = ""; }
       };
       reader.readAsDataURL(file);
     });
-    const remove = has ? button("นำออก", () => {
-      const dialog = modal(`นำ${label}ออก`, el("div", { class: "stack" }, el("p", {}, `เอกสารที่ออกใหม่จะไม่มี${label}นี้ เอกสารที่ออกไปแล้วยังแสดงตามเดิม`),
-        el("div", { class: "row" }, button("ยกเลิก", () => dialog.close()), button(`นำ${label}ออก`, async () => {
-          try { await api(`/business-profile/images/${kind}`, { method: "DELETE", body: {} }); dialog.close(); toast(`นำ${label}ออกแล้ว`); ctx.navigate("settings", { section: "documents" }); } catch (e) { err.textContent = e.message; dialog.close(); }
-        }, "danger"))));
-    }, "ghost small") : null;
-    return el("div", { class: "sig-item" }, el("span", { class: "field-label" }, label), box,
-      el("div", { class: "row" }, el("label", { class: "btn small file-btn" }, has ? `เปลี่ยน${label}` : `อัปโหลด${label}`, input), remove));
+    show(initial);
+    return el("div", { class: "sig-item" }, el("span", { class: "field-label" }, label), box, actions);
   };
   const name = field("ชื่อ–นามสกุลผู้ลงนาม", "signatory_name", { value: s.name, required: false, maxlength: 200 });
   const title = field("ตำแหน่ง", "signatory_title", { value: s.title, required: false, maxlength: 120, placeholder: "เช่น เจ้าของกิจการ" });
-  const sign = el("label", { class: "check sign-toggle" }, el("input", { type: "checkbox", name: "sign_documents", checked: s.sign_documents, disabled: !s.has_signature }),
+  const sign = el("label", { class: "check sign-toggle" }, signInput,
     el("span", {}, "พิมพ์ลายเซ็นบนเอกสารที่ออกใหม่"),
     help("การอัปโหลดลายเซ็นไม่ได้หมายถึงการอนุมัติเอกสาร ระบบจะพิมพ์ลายเซ็นเฉพาะเมื่อเปิดตัวเลือกนี้ และเฉพาะเอกสารที่ออกหลังจากนี้ เปลี่ยนลายเซ็นใหม่แล้วต้องเปิดตัวเลือกนี้อีกครั้ง ภาพลายเซ็นไม่ใช่ลายมือชื่ออิเล็กทรอนิกส์ที่รับรองโดยผู้ให้บริการออกใบรับรอง", "คำอธิบาย: การพิมพ์ลายเซ็น"));
   const save = el("button", { type: "submit", class: "btn primary" }, "บันทึกผู้ลงนาม");
   const form = el("form", { class: "form set-form", novalidate: true, "data-dirty-scope": "" },
     el("div", { class: "form-grid" }, name, title),
     el("div", { class: "sig-grid" }, image("signature", s.has_signature, "ลายเซ็น"), image("seal", s.has_seal, "ตราประทับ")),
-    sign, s.has_signature ? null : el("p", { class: "hint" }, "อัปโหลดลายเซ็นก่อนจึงเลือกพิมพ์บนเอกสารได้ ถ้าไม่มี เอกสารจะมีช่องว่างสำหรับลงนาม"),
+    sign, needHint,
     err, el("div", { class: "form-actions" }, save));
   form.addEventListener("submit", (e) => {
     e.preventDefault(); err.textContent = "";

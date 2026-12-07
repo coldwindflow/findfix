@@ -163,7 +163,7 @@ export async function dashboard(ctx) {
       kpi("◷", awaiting.length ? "gold" : "green", "รอจัดช่าง", awaiting.length, awaiting.length ? "งานที่ยังไม่มีช่างรับ" : "ทุกงานมีช่างรับแล้ว", () => ctx.navigate("calendar")),
       kpi("▥", "", "งานที่ยังไม่ปิด", active.length, "ยืนยันคิวแล้ว ยังไม่ปิดงาน", () => ctx.navigate("jobs")),
       kpi("♧", ready.length ? "green" : techs.length ? "red" : "", "ทีมพร้อมรับงาน", `${ready.length}/${techs.length}`, techs.length ? "แสดงในระบบและมีวันทำงาน" : "ยังไม่มีช่างในทีม", () => ctx.navigate("team"))),
-    manager ? businessSetupGuide(ctx) : null,
+    manager ? businessSetupGuide(ctx, { operating: !isNew }) : null,
     el("div", { class: "grid two-col" },
       card(`งานวันนี้ (${todays.length})`, el("div", { class: "stack" }, seg, listBox), button("ดูงานทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
       card("ความพร้อมทีมช่าง", teamRows.length ? el("ul", { class: "next-list" }, teamRows) : empty("ยังไม่มีช่างในทีม", "เชิญช่างเพื่อเริ่มรับและจัดงาน"), button("จัดการทีมช่าง", () => ctx.navigate("team"), "ghost small"))),

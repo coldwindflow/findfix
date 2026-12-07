@@ -39,6 +39,7 @@ withTestDatabase(async () => {
       await shot("dashboard");
       await guide.screenshot({ path: path.join(output, "setup-guide-" + width + ".png") });
       await openSteps(); await guide.getByRole("button", { name: "เปิดข้อมูลกิจการ", exact: true }).click();
+      await page.locator(".settings-page details.set-more > summary").click(); // PX-V2: time zone and location sit under "เขตเวลาและตำแหน่งที่ตั้ง"
       await page.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน", exact: true }).click();
       await page.getByText(/คลาดเคลื่อนประมาณ 18 เมตร/).waitFor();
       assert.equal(await page.getByText(/บางพลี/).count(), 0);

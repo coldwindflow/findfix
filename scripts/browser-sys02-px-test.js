@@ -224,7 +224,7 @@ withTestDatabase(async () => {
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
         await ctx.addCookies([{ name: "ff_session", value: rd.cookie.split("=")[1], url: origin }]);
         const page = await ctx.newPage();
-        const line = async () => { await page.goto(origin); const l = page.locator("[data-booking-state]"); await l.waitFor({ timeout: 20000 }); return [await l.getAttribute("data-booking-state"), await l.getAttribute("data-booking-ready"), (await l.innerText()).replace(/\s+/g, " ")]; };
+        const line = async () => { await page.goto(origin); const tg = page.locator(".setup-toggle"); await tg.waitFor({ timeout: 20000 }); if (await tg.getAttribute("aria-expanded") === "false") await tg.click(); const l = page.locator("[data-booking-state]"); await l.waitFor({ timeout: 20000 }); return [await l.getAttribute("data-booking-state"), await l.getAttribute("data-booking-ready"), (await l.innerText()).replace(/\s+/g, " ")]; };
         await check(`${width} FIX 03 complete and bookable: a real free slot from the existing availability engine`, async () => {
           const [state, ready, t] = await line();
           ok(state === "slots" && ready === "true" && t.includes("พบคิวว่างจริง") && t.includes("ล้างแอร์ติดผนัง"), t);
@@ -357,31 +357,31 @@ withTestDatabase(async () => {
       // ---- Fix B: unsaved changes
       {
         const { ctx, page, shot } = await open(f.ops);
-        const profileField = () => page.locator(".settings-page [name=legal_name]");
+        const profileField = () => page.locator(".settings-page [name=email]");
         const toSettings = async () => { await go(page, "ตั้งค่ากิจการ"); await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled); };
         await toSettings();
-        const saved = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.legal_name;
+        const saved = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.email;
         await check(`${width} Fix B leaving settings with an edit asks first; staying keeps the draft`, async () => {
-          await profileField().fill("ร่างข้อมูลกิจการ");
+          await profileField().fill("draft@example.test");
           await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click();
           await unsavedDialog(page).waitFor();
           ok((await unsavedDialog(page).innerText()).includes("คุณมีข้อมูลที่ยังไม่ได้บันทึก"), "plain question");
           await shot("uat-B-unsaved-dialog");
           await unsavedDialog(page).getByRole("button", { name: "กลับไปแก้ไขต่อ" }).click();
-          ok(await profileField().inputValue() === "ร่างข้อมูลกิจการ", "draft kept");
+          ok(await profileField().inputValue() === "draft@example.test", "draft kept");
           ok(await page.locator(".settings-page").count() === 1, "still on settings");
         });
         await check(`${width} Fix B tab switch keeps the draft and does not ask`, async () => {
           await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
           ok(await unsavedDialog(page).count() === 0, "no question on tab switch");
           await page.locator(".settings-page").getByRole("tab", { name: "ข้อมูลกิจการ", exact: true }).click();
-          ok(await profileField().inputValue() === "ร่างข้อมูลกิจการ", "draft kept across tabs");
+          ok(await profileField().inputValue() === "draft@example.test", "draft kept across tabs");
         });
         await check(`${width} Fix B failed save keeps the draft, shows the error, still guarded`, async () => {
           await page.route("**/api/business-profile", (r) => (r.request().method() === "PUT" ? r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"INTERNAL_ERROR"}' }) : r.continue()));
           await page.locator(".settings-page").getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
           await page.locator(".settings-page form [role=alert]").filter({ hasText: /./ }).first().waitFor();
-          ok(await profileField().inputValue() === "ร่างข้อมูลกิจการ", "draft kept");
+          ok(await profileField().inputValue() === "draft@example.test", "draft kept");
           ok(await page.getByText("บันทึกข้อมูลกิจการแล้ว").count() === 0, "no success shown");
           await page.unroute("**/api/business-profile");
           await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click();
@@ -393,19 +393,19 @@ withTestDatabase(async () => {
           page.once("dialog", async (d) => { kind = d.type(); await d.dismiss(); });
           await page.reload({ timeout: 3000 }).catch(() => {});
           ok(kind === "beforeunload", "beforeunload prompt: " + kind);
-          ok(await profileField().inputValue() === "ร่างข้อมูลกิจการ", "draft still on screen");
+          ok(await profileField().inputValue() === "draft@example.test", "draft still on screen");
         });
         await check(`${width} Fix B leaving without saving discards on request; the server value is unchanged`, async () => {
           await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click();
           await unsavedDialog(page).getByRole("button", { name: "ออกจากหน้าโดยไม่บันทึก" }).click();
           await page.locator("[data-dashboard]").waitFor();
           ok(await unsavedDialog(page).count() === 0, "one question only");
-          ok((await h.request("GET", "/api/business-profile", undefined, f.ops)).data.legal_name === saved, "nothing auto-saved");
+          ok((await h.request("GET", "/api/business-profile", undefined, f.ops)).data.email === saved, "nothing auto-saved");
           await toSettings();
           ok(await profileField().inputValue() === saved, "draft gone after discarding");
         });
         await check(`${width} Fix B after a confirmed save, leaving does not ask`, async () => {
-          await profileField().fill("บริษัท ร้านแอร์ทดสอบ จำกัด");
+          await profileField().fill("saved@example.test");
           await page.locator(".settings-page").getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
           await page.getByText("บันทึกข้อมูลกิจการแล้ว").first().waitFor();
           await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click();
@@ -455,7 +455,7 @@ withTestDatabase(async () => {
         await check(`${width} Fix B switching business with a draft asks first; staying keeps business and draft`, async () => {
           await go(page, "ตั้งค่ากิจการ");
           await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
-          await page.locator(".settings-page [name=legal_name]").fill("ร่างของร้าน B");
+          await page.locator(".settings-page [name=email]").fill("draft-b@example.test");
           await page.locator(".profile-btn:visible").first().click();
           await page.locator("dialog[open] .biz-item", { hasText: f.switcher.freeName }).click();
           await unsavedDialog(page).waitFor();
@@ -463,7 +463,7 @@ withTestDatabase(async () => {
           ok(await page.locator("dialog[open] .biz-step").count() === 0, "no password step after staying");
           await page.keyboard.press("Escape");
           ok((await page.locator(".tenant-name").innerText()) === f.switcher.paidName, "still business B");
-          ok(await page.locator(".settings-page [name=legal_name]").inputValue() === "ร่างของร้าน B", "draft kept");
+          ok(await page.locator(".settings-page [name=email]").inputValue() === "draft-b@example.test", "draft kept");
         });
         await ctx.close();
       }
@@ -474,7 +474,7 @@ withTestDatabase(async () => {
         const slugB = pick.data.tenants.find((t) => t.name === f.switcher.paidName).slug;
         const inB = await h.request("POST", "/api/login", { email: f.switcher.email, password: f.switcher.password, slug: slugB });
         const { ctx, page } = await open({ cookie: inB.cookie });
-        const field = () => page.locator(".settings-page [name=legal_name]");
+        const field = () => page.locator(".settings-page [name=email]");
         const menuLeave = async () => { await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "ภาพรวม", exact: true }).click(); await unsavedDialog(page).waitFor(); await unsavedDialog(page).getByRole("button", { name: "กลับไปแก้ไขต่อ" }).click(); };
         const startSwitch = async () => {
           await page.locator(".profile-btn:visible").first().click();
@@ -486,13 +486,13 @@ withTestDatabase(async () => {
         const closeAccount = async () => { await page.keyboard.press("Escape"); await page.waitForFunction(() => !document.querySelector("dialog[open]")); };
         await go(page, "ตั้งค่ากิจการ");
         await page.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
-        await field().fill("ร่างที่ต้องยังปลอดภัย");
+        await field().fill("draft-safe@example.test");
         await check(`${width} B1 cancelling the password step keeps the draft protected`, async () => {
           await startSwitch();
           await page.locator("dialog[open] .biz-step").getByRole("button", { name: "ยกเลิก" }).click();
           await closeAccount();
           await menuLeave();
-          ok(await field().inputValue() === "ร่างที่ต้องยังปลอดภัย", "draft kept and still guarded");
+          ok(await field().inputValue() === "draft-safe@example.test", "draft kept and still guarded");
         });
         await check(`${width} B1 a wrong password keeps the draft protected`, async () => {
           await admin.query("DELETE FROM auth_limits");
@@ -524,7 +524,7 @@ withTestDatabase(async () => {
           await page.unroute("**/api/logout");
           ok(await page.locator(".settings-page").count() === 1, "still signed in on the page");
           await menuLeave();
-          ok(await field().inputValue() === "ร่างที่ต้องยังปลอดภัย", "draft kept");
+          ok(await field().inputValue() === "draft-safe@example.test", "draft kept");
         });
         await check(`${width} B1 a successful switch asks once and lands in the other business`, async () => {
           await admin.query("DELETE FROM auth_limits");
@@ -541,7 +541,7 @@ withTestDatabase(async () => {
       {
         const { ctx, page, shot } = await open(f.notech);
         await check(`${width} Fix C first job without a technician says what to do and opens the right page`, async () => {
-          await page.getByRole("button", { name: "＋ สร้างงาน" }).first().click();
+          await page.getByRole("button", { name: /สร้างงาน$/ }).filter({ visible: true }).first().click();
           await page.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
           await page.locator(".date-chip").nth(1).click();
           const help = page.locator("[data-noslot=no-technician]");
@@ -554,7 +554,7 @@ withTestDatabase(async () => {
         });
         await check(`${width} Fix C coming back keeps the job draft; one search checks the queue again`, async () => {
           await go(page, "ภาพรวม");
-          await page.getByRole("button", { name: "＋ สร้างงาน" }).first().click();
+          await page.getByRole("button", { name: /สร้างงาน$/ }).filter({ visible: true }).first().click();
           await page.locator("[data-draft-resumed]").waitFor();
           ok(await page.locator("[data-noslot]").count() === 0, "no stale result is shown before a new search");
           await page.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
@@ -580,7 +580,7 @@ withTestDatabase(async () => {
           const dayIndex = (wd) => [...Array(14).keys()].find((i) => i > 0 && new Date(Date.now() + i * 86400000).toLocaleDateString("en-US", { timeZone: "Asia/Bangkok", weekday: "short" }) === wd);
           const cause = async (serviceName, chip) => {
             await go(page, "ภาพรวม");
-            await page.getByRole("button", { name: "＋ สร้างงาน" }).first().click();
+            await page.getByRole("button", { name: /สร้างงาน$/ }).filter({ visible: true }).first().click();
             await page.locator("#main .form-actions").first().waitFor();
             const back = page.locator("#main .form-actions").getByRole("button", { name: "ย้อนกลับ", exact: true });
             if (await back.count()) await back.click(); // a restored draft starts on step 2: go back to choose the service
@@ -700,11 +700,11 @@ withTestDatabase(async () => {
             ok(await section.isVisible(), "upgrade section visible at once");
             const first = await section.boundingBox(), group = await sheet.locator(".more-sheet section").nth(1).boundingBox();
             ok(first.y < group.y, "upgrade section comes first");
-            ok(await section.locator("[data-upgrade]").count() === 4, "four most useful");
+            ok(await section.locator("[data-upgrade]:visible").count() === 4, "four most useful");
             ok((await section.locator("[data-upgrade=profitability] .upgrade-plan").innerText()).includes("Business"), "plan badge");
             ok((await section.locator("[data-upgrade=profitability] small").innerText()).length > 10, "benefit");
             await section.getByRole("button", { name: /ดูอีก/ }).click();
-            ok(await section.locator("[data-upgrade]").count() > 4, "the rest one tap away");
+            ok(await section.locator("[data-upgrade]:visible").count() > 4, "the rest one tap away");
             ok(await sheet.locator("[data-more=inventory]").count() === 0, "locked pages not mixed into the groups");
             await page.screenshot({ path: path.join(out, `wp02-menu-free-${width}.png`) });
             await section.locator("[data-upgrade=inventory]").click();
@@ -1029,13 +1029,16 @@ withTestDatabase(async () => {
           await card.locator("[name=signatory_name]").fill("ผู้ลงนาม ทดสอบ");
           await card.locator("[name=signatory_title]").fill("เจ้าของกิจการ");
           await card.locator("[data-image=signature]").locator("..").locator("input[type=file]").setInputFiles({ name: "synthetic-signature.png", mimeType: "image/png", buffer: syntheticPng(160, 50) });
+          await page.getByText("บันทึกลายเซ็นแล้ว").first().waitFor();
           await page.locator("[data-signatory-card] [data-image=signature] img").waitFor();
           const s1 = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.signatory;
           ok(s1.has_signature && s1.sign_documents === false, "uploaded, not allowed to print yet");
           const card2 = page.locator("[data-signatory-card]");
-          await card2.locator("[name=signatory_name]").fill("ผู้ลงนาม ทดสอบ");
+          ok(await card2.locator("[name=signatory_name]").inputValue() === "ผู้ลงนาม ทดสอบ", "typed name kept through the upload (no reload, no prompt)");
+          ok(await page.getByRole("dialog").count() === 0, "no unsaved prompt");
           await card2.locator("[name=sign_documents]").check();
           await card2.getByRole("button", { name: "บันทึกผู้ลงนาม" }).click();
+          await page.getByText("บันทึกผู้ลงนามแล้ว").first().waitFor();
           await page.locator("[data-doc-preview]").filter({ hasText: "ผู้ลงนาม ทดสอบ" }).waitFor();
           const s2 = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.signatory;
           ok(s2.sign_documents === true && s2.name === "ผู้ลงนาม ทดสอบ", "allowed explicitly");

@@ -130,24 +130,25 @@ const goTo = (ctx, step) => { patch({ mode: "active", step: step.key }); ctx.nav
 // Closing hides the guide everywhere (this browser, this business and user) until it is opened again from the account menu; it never
 // changes what is complete (completion is always read from the backend) and never leaves a "guide hidden" card behind.
 export const reopenGuide = () => patch({ mode: "paused" });
-export function businessSetupGuide(ctx) {
+export function businessSetupGuide(ctx, opts = {}) {
   if (guideState().mode === "dismissed") return null;
   const root = el("section", { class: "card setup-guide setup-wizard", "aria-labelledby": "setup-title", "data-setup-state": "loading" },
     el("p", { role: "status", class: "hint" }, "กำลังตรวจการตั้งค่าที่บันทึกไว้…"));
-  loadSetupStatus().then((status) => render(root, ctx, status)).catch(() => root.replaceChildren(el("p", { class: "error", role: "alert" }, "ตรวจการตั้งค่าไม่สำเร็จ")));
+  loadSetupStatus().then((status) => render(root, ctx, status, opts)).catch(() => root.replaceChildren(el("p", { class: "error", role: "alert" }, "ตรวจการตั้งค่าไม่สำเร็จ")));
   return root;
 }
 const closeButton = (onclick) => el("button", { type: "button", class: "icon-btn guide-close", "data-guide-close": "", "aria-label": "ปิดคู่มือตั้งค่า", title: "ปิดคู่มือ (เปิดใหม่ได้จากเมนูบัญชี)", onclick }, "✕");
 const bar = (done, total, label = "ความคืบหน้าการตั้งค่า") => el("div", { class: "setup-progress", role: "progressbar", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": done },
   el("span", { class: `w${Math.round((done * 100) / total / 5) * 5}` }));
-function render(root, ctx, status) {
+function render(root, ctx, status, opts = {}) {
   const state = guideState(), total = STEPS.length, complete = status.done === total;
   const next = nextStep(status, state);
   root.dataset.setupState = complete ? "complete" : "incomplete";
-  // A finished setup needs no guide on the overview; a closed guide leaves nothing behind.
-  if (complete || state.mode === "dismissed") { root.remove(); return; }
+  // A closed guide leaves nothing behind. An operating business that finished setup needs no guide. A business that finished setup but has
+  // no job yet keeps a short "done" card whose only content is whether customers can book online now (SYS02-PX-CLOSURE FIX 03).
+  if (state.mode === "dismissed" || (complete && opts.operating)) { root.remove(); return; }
   const listId = "setup-steps";
-  const expanded = Boolean(state.expanded);
+  const expanded = !complete && Boolean(state.expanded); // a finished guide always starts collapsed
   const toggle = el("button", { type: "button", class: "link-btn setup-toggle", "aria-expanded": String(expanded), "aria-controls": listId }, expanded ? "ซ่อนรายละเอียด" : `ดูทั้ง ${total} ขั้นตอน`);
   const list = el("div", { class: "setup-detail", id: listId, hidden: expanded ? undefined : true },
     el("ol", { class: "setup-items" }, status.steps.map((row, i) => {
@@ -158,15 +159,17 @@ function render(root, ctx, status) {
         el("span", { class: "setup-label" }, row.label),
         el("span", { class: "setup-status" }, row.status === null ? "ตรวจไม่ได้" : row.status ? "เสร็จแล้ว" : skipped ? "ข้ามไว้" : "ยังไม่เสร็จ"),
         button("เปิด", () => goTo(ctx, row), "ghost small", { "aria-label": `เปิด${row.label}` }));
-    })),
-    bookingLine(status.booking));
+    })));
   toggle.addEventListener("click", () => { const open = list.hidden; list.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "ซ่อนรายละเอียด" : `ดูทั้ง ${total} ขั้นตอน`; patch({ expanded: open }); });
   const started = state.mode !== "idle" || status.done > 0;
+  const readiness = bookingLine(status.booking);
+  if (!complete) list.append(readiness); // the detail behind "ดูทั้ง 6 ขั้นตอน"; when complete it is the card's own line
   root.replaceChildren(
     el("div", { class: "setup-head" },
-      el("div", { class: "setup-title" }, el("h2", { id: "setup-title" }, "คู่มือตั้งค่ากิจการ"), el("span", { class: "setup-count", "aria-label": `ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน` }, `${status.done}/${total}`)),
+      el("div", { class: "setup-title" }, el("h2", { id: "setup-title" }, complete ? "ตั้งค่ากิจการครบแล้ว" : "คู่มือตั้งค่ากิจการ"), el("span", { class: "setup-count", "aria-label": `ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน` }, `${status.done}/${total}`)),
       closeButton(() => { patch({ mode: "dismissed" }); root.remove(); })),
     bar(status.done, total),
+    complete ? readiness : null,
     next ? el("div", { class: "setup-next", "data-next-step": next.key },
       el("div", { class: "setup-next-text" }, el("span", { class: "hint" }, `ขั้นต่อไป · ${at(next.key) + 1}/${total}`), el("strong", {}, next.label), el("small", { class: "hint" }, next.missing)),
       button(started ? "ทำต่อ" : "เริ่มตั้งค่า", () => goTo(ctx, next), "primary setup-go", { "aria-label": `${started ? "ทำต่อ" : "เริ่มตั้งค่า"}: ${next.label}` })) : null,

@@ -2924,6 +2924,7 @@ body:has(.ff-auth-shell) { background: #041942; }
   .status-list dd { margin-bottom: 8px; }
 }
 /* V2 review round 1 */
+.setup-wizard[data-setup-state="complete"] .setup-progress > span { background: var(--green); }
 .setup-bar-head { flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; }
 .setup-bar-text { display: grid; gap: 0; min-width: 0; }
 .setup-bar-title { display: inline-flex; align-items: center; gap: 6px; }

@@ -72,12 +72,12 @@ async function run() {
     const ownerPage = await sessionPage(owner, { width: 1280, height: 900 }, "owner");
     // FINDFIX-SYS02-FOUNDER-PX-V2: the issuer is entered once in business settings; the finance page shows it and links there
     await nav(ownerPage, "ตั้งค่ากิจการ");
-    await ownerPage.getByLabel("ที่อยู่ (บ้านเลขที่ อาคาร ซอย ถนน)").fill("1 ถนนทดสอบ กรุงเทพฯ");
+    await ownerPage.locator(".settings-page [name=address_line]").fill("1 ถนนทดสอบ กรุงเทพฯ");
     await ownerPage.waitForFunction(() => !document.querySelector(".settings-page select[name=province_code]")?.disabled);
     await ownerPage.getByRole("button", { name: "บันทึกข้อมูลกิจการ" }).click();
     await ownerPage.getByText("บันทึกข้อมูลกิจการแล้ว").waitFor();
     await ownerPage.getByRole("tab", { name: "ข้อมูลเอกสาร" }).click();
-    await ownerPage.getByLabel("ชื่อผู้ออกเอกสาร").fill("ร้านทดสอบแอร์ สังเคราะห์");
+    await ownerPage.locator("[data-doc-issuer] [name=legal_name]").fill("ร้านทดสอบแอร์ สังเคราะห์");
     await ownerPage.getByRole("button", { name: "บันทึกข้อมูลผู้ออกเอกสาร" }).click();
     await ownerPage.getByText("บันทึกข้อมูลผู้ออกเอกสารแล้ว").waitFor();
     await nav(ownerPage, "การเงินและเอกสาร");

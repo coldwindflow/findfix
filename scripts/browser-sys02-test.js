@@ -60,19 +60,18 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await go(pg, "ตั้งค่ากิจการ");
       await pg.waitForSelector(".settings-page form");
       const tabs = await pg.getByRole("tab").allInnerTexts();
-      check(`${label}: six sections in the agreed order`, tabs.join("|") === "ข้อมูลกิจการ|พื้นที่ให้บริการ|การรับจองและจัดคิว|สาขา|ประวัติการเปลี่ยนแปลง|จัดการข้อมูล", tabs.join("|"));
+      check(`${label}: seven sections in the agreed order (PX-V2 adds ข้อมูลเอกสาร)`, tabs.join("|") === "ข้อมูลกิจการ|ข้อมูลเอกสาร|พื้นที่ให้บริการ|การรับจองและจัดคิว|สาขา|ประวัติการเปลี่ยนแปลง|จัดการข้อมูล", tabs.join("|"));
       // 1. profile
       const form = pg.locator(".settings-page form").first();
       await form.getByLabel("ชื่อกิจการ").fill("ร้านแอร์บ้านสุข ปากเกร็ด");
-      await form.locator("[name=legal_name]").fill("บริษัท บ้านสุข จำกัด");
       await form.locator("[name=address_line]").fill("99/1 ถนนติวานนท์");
       await form.locator("select[name=province_code]").selectOption("12");
       await form.locator("select[name=district_code]").selectOption("1206");
       await form.locator("select[name=subdistrict_code]").selectOption("120601");
       check(`${label}: postcode filled from the sub-district`, (await form.locator("[name=postcode]").inputValue()) === "11120");
-      check(`${label}: branch number hidden for head office`, !(await form.locator("[name=branch_code]").isVisible()));
       await form.locator("[name=phone]").fill("000-000-0001"); await form.locator("[name=email]").fill(`shop-${label}@example.test`);
       await form.locator("[name=pub_phone]").check();
+      await form.locator("details.set-more > summary").click(); // PX-V2: time zone and location under "เขตเวลาและตำแหน่งที่ตั้ง"
       check(`${label}: time zone defaults to Bangkok (UTC+7)`, (await form.locator("select[name=timezone]").inputValue()) === "Asia/Bangkok" && (await form.locator("select[name=timezone] option:checked").innerText()).includes("กรุงเทพฯ (UTC+7)"));
       await form.locator(".tz-picker input[type=search]").fill("tokyo");
       check(`${label}: time zone list is searchable`, (await form.locator("select[name=timezone] option").count()) >= 1 && (await form.locator("select[name=timezone] option").first().innerText()).includes("โตเกียว"));
@@ -93,6 +92,16 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       const f2 = pg.locator(".settings-page form").first();
       await pg.waitForFunction(() => document.querySelector(".settings-page select[name=subdistrict_code]")?.value === "120601");
       check(`${label}: profile saved and reloaded`, (await f2.getByLabel("ชื่อกิจการ").inputValue()) === "ร้านแอร์บ้านสุข ปากเกร็ด" && (await f2.locator("select[name=district_code]").inputValue()) === "1206" && (await f2.locator("[name=pub_phone]").isChecked()));
+      // 1b. PX-V2 document identity: the issuer name and office are saved in "ข้อมูลเอกสาร" (same record), the address comes from 1.
+      await tab("ข้อมูลเอกสาร");
+      const doc = pg.locator("[data-doc-issuer] form");
+      await doc.waitFor();
+      check(`${label}: branch number hidden for head office`, !(await doc.locator("[name=branch_code]").isVisible()));
+      check(`${label}: document address comes from the business details`, (await pg.locator(".doc-inherit").innerText()).includes("99/1 ถนนติวานนท์"));
+      await doc.locator("[name=legal_name]").fill("บริษัท บ้านสุข จำกัด");
+      await doc.getByRole("button", { name: "บันทึกข้อมูลผู้ออกเอกสาร" }).click();
+      await pg.waitForFunction(() => /บันทึกข้อมูลผู้ออกเอกสารแล้ว/.test(document.querySelector("#toast")?.textContent || ""));
+      check(`${label}: issuer saved without touching the business details`, (await api("GET", "/business-profile", undefined, accounts[label].reg.cookie, accounts[label].reg.data.csrf_token)).data.legal_name === "บริษัท บ้านสุข จำกัด");
       // 2. areas: suggestions from saved addresses, manual add, and independent on-device location
       await tab("พื้นที่ให้บริการ");
       await pg.waitForSelector("[data-suggest]");
@@ -107,6 +116,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await pg.waitForSelector('[data-area="1035"]');
       check(`${label}: areas listed by province with names, no internal codes shown`, (await pg.locator("[data-area]").count()) === 2 && (await pg.locator('[data-area="1206"]').innerText()).includes("อำเภอปากเกร็ด") && (await pg.locator('[data-area="1035"]').innerText()).includes("เขตจอมทอง") && !/undefined|null/.test(await pg.locator(".settings-page").innerText()) && !/D1206|D1035|priority|ละติจูด/.test(await pg.locator(".settings-page").innerText()));
       await pg.locator('[data-area="1035"] input[type=checkbox]').uncheck();
+      await pg.locator("details.area-removed > summary").click(); // PX-V2: removed areas fold under their count
       await pg.waitForSelector('[data-area="1035"].is-off');
       check(`${label}: an area can be switched off`, (await pg.locator('[data-area="1035"]').innerText()).includes("ปิดอยู่"));
       await pg.screenshot({ path: path.join(out, `sys02-areas-${label}.png`), fullPage: true });
@@ -117,6 +127,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await ctx.setGeolocation({ latitude: 13.9121, longitude: 100.4983, accuracy: 24 });
       check(`${label}: no location request before the button is pressed`, (await pg.evaluate(() => window.__geo)).get === 0);
       const sentBefore = requests.length;
+      const more = pg.locator(".settings-page details.set-more"); if (!(await more.evaluate((d) => d.open))) await more.locator("summary").click();
       const locate = pg.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน", exact: true });
       const status = pg.locator(".area-locate [role=status]");
       await locate.click();
@@ -135,9 +146,10 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       // 3. booking
       await tab("การรับจองและจัดคิว");
       const book = await pg.locator(".settings-page").innerText();
-      check(`${label}: booking switches say which channels they affect`, /มีผลกับ: หน้าร้านออนไลน์ · แอปลูกค้า · Marketplace/.test(book) && /งานด่วนทุกช่องทาง รวมงานที่เจ้าหน้าที่สร้าง/.test(book));
+      const effects = await pg.locator(".settings-page .switches").evaluate((n) => n.textContent); // PX-V2: what each switch affects sits behind its "?"
+      check(`${label}: booking switches say which channels they affect`, /มีผลกับ: หน้าร้านออนไลน์ · แอปลูกค้า · Marketplace/.test(effects) && /งานด่วนทุกช่องทาง รวมงานที่เจ้าหน้าที่สร้าง/.test(effects));
       // SYS02-PX-CLOSURE FIX 04: the booking tab summarises start interval and travel time; they are edited on the one scheduling page.
-      await pg.getByRole("button", { name: "แก้ไขที่ เวลาทำงานและการรับจอง" }).click();
+      await pg.getByRole("button", { name: "แก้ไขเวลาทำงาน" }).click();
       await pg.getByRole("heading", { name: "เวลาทำงานและการรับจอง", level: 1 }).waitFor();
       const stepHelp = pg.locator("#main form .help-btn").first();
       await stepHelp.click();

@@ -116,7 +116,7 @@ async function upgradeHint(ctx) {
     const sub = await api("/subscription");
     const plan = (sub.self_service_plans || []).filter((p) => p.available_features?.includes("profitability")).sort((a, b) => a.price_satang - b.price_satang)[0];
     const note = box.querySelector("[data-lock-plan]");
-    note.textContent = plan ? `มีในแพ็กเกจ ${String(plan.name).replace(/^FindFixs+/i, "")} ขึ้นไป` : "ยังไม่มีแพ็กเกจที่เปิดให้เลือกได้เอง";
+    note.textContent = plan ? `มีในแพ็กเกจ ${String(plan.name).replace(/^FindFix\s+/i, "")} ขึ้นไป` : "ยังไม่มีแพ็กเกจที่เปิดให้เลือกได้เอง";
     if (["owner", "admin"].includes(ctx.session.role) && plan) box.append(button("ดูแพ็กเกจ", () => ctx.navigate("subscription"), "small premium-go"));
     else if (plan) note.textContent += " · ติดต่อเจ้าของกิจการเพื่อเปลี่ยนแพ็กเกจ";
   } catch { /* the lock itself stays: the API already withheld the figures */ }

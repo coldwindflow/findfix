@@ -115,8 +115,7 @@ withTestDatabase(async () => {
       await put("/storefront/services/" + service.id, { visible: true, description: "", sort_order: 0 });
       await must(owner, "PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false });
       await dashboard();
-      await page.locator("[data-kpi=net_revenue]").waitFor();
-      await page.waitForFunction(() => !document.querySelector(".setup-guide"), null, { timeout: 15000 }); // 6/6: no guide card left (PX-V2)
+      await guide.locator('.setup-count[aria-label="ตั้งค่าแล้ว 6 จาก 6 ขั้นตอน"]').waitFor();
       await shot("onboarding-6-of-6");
       await put("/storefront/settings", { enabled: true, signup_enabled: false, show_prices: true });
       await page.reload();
@@ -162,6 +161,7 @@ withTestDatabase(async () => {
       assert.equal(writes, 2, "one request per confirmed attempt including one conflict");
       await page.reload();
       await step("พื้นที่ให้บริการ");
+      await page.locator("details.area-removed > summary").click(); // PX-V2: removed areas fold under their count
       await page.locator('[data-area="1002"].is-off').waitFor();
       const rows = await get("/service-areas");
       assert.equal(rows.filter(r => r.active).length, 48);
