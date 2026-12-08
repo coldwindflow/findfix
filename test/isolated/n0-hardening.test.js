@@ -105,7 +105,15 @@ test("N0 hardening", async (t) => {
       assert.deepEqual((await cli(op.admin, "collection", "on", "--confirm-founder-approval", "D-2026-12-02")), { waitlist_collection_active: true });
       const log = await audits();
       for (const x of ["unknown:stats:DENIED", "ops-viewer:stats:DENIED", "ops-viewer:export:DENIED", "ops-admin:collection_on:FAILED", "ops-admin:collection_off:OK", "ops-admin:notice-activate:OK", "ops-admin:collection_open:OK"]) assert.ok(log.includes(x), x);
-      assert.equal(JSON.stringify((await o.query("SELECT detail FROM n0_admin_audit")).rows).match(/@|\d{9,}/), null, "no personal data in the audit trail");
+      const trail = (await o.query("SELECT detail FROM n0_admin_audit")).rows;
+      const scannable = trail.map(({ detail }) => {
+        if (!Object.hasOwn(detail, "notice")) return detail;
+        // The audit includes a reference to the notice it changed. An all-digit UUID segment is not a phone number.
+        const { notice, ...rest } = detail;
+        assert.equal(notice, d.id, "audit references the notice operated on");
+        return rest;
+      });
+      assert.equal(JSON.stringify(scannable).match(/@|\d{9,}/), null, "no personal data in the audit trail");
       await assert.rejects(() => o.query("UPDATE n0_admin_audit SET outcome='OK'"), /append|guard|not allowed|immutable/i); await assert.rejects(() => o.query("DELETE FROM n0_admin_audit"));
     });
 

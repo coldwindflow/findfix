@@ -35,9 +35,12 @@ async function withTestDatabase(work) {
       else process.env[key] = value;
     // PostgreSQL waits for the test pool's sockets to drain. Forcing termination races pg.Pool.end()
     // and can emit an idle-client error after the browser assertions already passed.
-    if (created && /^findfix_test_[0-9a-f]{16}$/.test(name))
-      await admin.query(`DROP DATABASE "${name}"`);
-    await admin.end();
+    try {
+      if (created && /^findfix_test_[0-9a-f]{16}$/.test(name))
+        await admin.query(`DROP DATABASE "${name}"`);
+    } finally {
+      await admin.end();
+    }
   }
 }
 module.exports = { withTestDatabase };
