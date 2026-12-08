@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Operator CLI wrapper for the synthetic N0 UAT host (run with sudo): n0ctl [--viewer] <n0-admin command and arguments>
+# Runs scripts/n0-admin.js as the service user (the ledger is owner-only) with the operator token read from the root-only credentials file. Output files go to /var/lib/findfix-n0-uat/exports.
+set -euo pipefail
+ROLE=ADMIN; [ "${1:-}" = "--viewer" ] && { ROLE=VIEWER; shift; }
+O=/opt/findfix-n0-uat; E=/etc/findfix-n0-uat
+TOKEN=$(sed -n "s/^operator uat-[a-z]* role=$ROLE token=//p" $E/uat-credentials.txt)
+set -a; . $E/ops.base.env; set +a
+export N0_ADMIN_TOKEN=$TOKEN PATH=$O/runtime/node/bin:/usr/bin:/bin
+cd $O/current && exec runuser -u findfix-n0 -- env "PATH=$PATH" "N0_ADMIN_TOKEN=$N0_ADMIN_TOKEN" node scripts/n0-admin.js "$@"
