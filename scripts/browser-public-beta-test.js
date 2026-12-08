@@ -76,6 +76,19 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
         await pg.screenshot({ path: path.join(out, `public-beta-${label}${p.replace(/[/.#]/g, "-")}.png`), fullPage: true });
         await pg.close();
       }
+    // FF-PUBLIC-TRUST-001: the registration page of a test-data deployment never requests or shows the provider directory, and the sandbox
+    // Marketplace says on every screen that everything in it is test data and not an opening of real services.
+    for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+      const pg = await browser.newPage({ viewport });
+      const asked = []; pg.on("request", (r) => { if (r.url().includes("/api/public/providers") || r.url().includes("/api/public/categories")) asked.push(r.url()); });
+      await pg.goto(`http://127.0.0.1:${betaPort}/join.html`); await pg.waitForTimeout(1500);
+      check(`${label} /join.html: no directory request, section and link hidden, no provider card`, asked.length === 0 && !(await pg.locator("#directory").isVisible()) && !(await pg.locator('a[href="#directory"]').isVisible()) && (await pg.locator("#directory-list .lp-card").count()) === 0, JSON.stringify(asked));
+      check(`${label} /join.html: no "verified provider" wording anywhere`, !/ยืนยันแล้วโดยการตรวจสอบจริง/.test(await pg.locator("body").innerText()));
+      await pg.goto(`http://127.0.0.1:${betaPort}/marketplace.html`); await pg.waitForTimeout(1500);
+      const note = pg.locator("[data-test-environment]");
+      check(`${label} /marketplace.html: test-environment notice visible and honest`, (await note.first().isVisible()) && (await note.first().innerText()).includes("ข้อมูลทดสอบ") && (await note.first().innerText()).includes("ไม่ใช่การเปิดรับบริการจริง"));
+      await pg.close();
+    }
     // Development workflow unchanged on the other public pages.
     for (const [p, want] of [["/portal.html", "สมัครใช้งาน"], ["/marketplace.html#/account", "สมัครใช้งาน"]]) {
       const pg = await browser.newPage();

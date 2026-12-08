@@ -57,13 +57,16 @@ const sheet = (title, body) => {
 };
 
 // ---------- shared pieces
+// FF-PUBLIC-TRUST-001: a test-data deployment says so on every Marketplace screen; it is a sandbox, not an opening of real services.
+// The server reports test_data_only; an unknown channel counts as test data (fail closed).
+const testEnvironmentNotice = () => el("div", { class: "mp-closed", role: "note", "data-test-environment": "true" }, el("strong", {}, "สภาพแวดล้อมทดสอบ"), el("p", {}, "ผู้ให้บริการ ราคา และคำขอทั้งหมดในหน้านี้เป็นข้อมูลทดสอบ ไม่ใช่การเปิดรับบริการจริง"));
 function shell(active, content) {
   const nav = [["#/", "home", "หน้าแรก"], ["#/compare", "grid", "เปรียบเทียบ"], ["#/requests", "list", "คำขอ"], ["#/mine", "calendar", "งานของฉัน"], ["#/account", "user", "บัญชี"]];
   root.replaceChildren(el("div", { class: "mp-shell" },
     el("header", { class: "mp-top" },
       el("a", { href: "#/", class: "mp-brand", "aria-label": "FindFix Marketplace หน้าแรก" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("span", { class: "mp-pill" }, "Marketplace")),
       el("nav", { class: "mp-links", "aria-label": "เมนูหลัก" }, nav.map(([h, , l]) => el("a", { href: h, "aria-current": String(active === h) }, l)))),
-    el("main", { id: "main", class: "mp-main", tabindex: -1 }, content),
+    el("main", { id: "main", class: "mp-main", tabindex: -1 }, release.test_data_only !== false ? testEnvironmentNotice() : null, content),
     el("nav", { class: "mp-bottom", "aria-label": "เมนูล่าง" }, nav.map(([h, i, l]) => el("a", { href: h, "aria-current": String(active === h) }, el("span", { "aria-hidden": true }, icon(i)), l)))));
 }
 const verifiedBadge = () => el("span", { class: "mp-verified", title: "ผ่านการตรวจสอบโดยเจ้าหน้าที่ FindFix" }, icon("shield"), "ตรวจสอบแล้ว");

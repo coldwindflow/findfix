@@ -48,3 +48,28 @@ Stop active rotation commands and protect both the installed configuration and i
 Provision webhook aliases under `FF_WEBHOOK_<TENANT_UUID_WITHOUT_HYPHENS_UPPERCASE>_<ALIAS>` with at least 32 bytes of independently generated secret material. Provision a replacement alias, switch the endpoint, verify delivery and retire the previous alias. The disabled integration needs separate provider approval before external use.
 
 Notification gateways use their operator-provisioned per-channel default. A custom tenant alias resolves only under `FF_NOTIFY_<TENANT_UUID_WITHOUT_HYPHENS_UPPERCASE>_<CHANNEL>_<ALIAS>`. Until the operator provisions that alias the channel reports unconfigured.
+
+## Real-data activation gate (FF-PUBLIC-TRUST-001)
+
+No deployable mode holds real data today: `server/config.js` refuses every mode except local development/test and synthetic staging, and every staging
+deployment is reported to the public as **test data** (`server/public-trust.js`) whether or not `FINDFIX_PUBLIC_BETA` is set. Turning the Beta flag off
+therefore never turns a synthetic database into a real one, and fixture providers can never come back as "verified" or as real providers.
+
+A future real-production mode (separate, Founder-authorized change) must call `checkRealDataGate()` (`server/real-data-gate.js`) at start-up and refuse to
+start unless it passes. Mandatory conditions, all checked by `node --env-file=.env scripts/real-data-gate.js check` (read-only, owner credentials, loopback
+`findfix_*` database; exit 0 only on PASS):
+
+| Id | Condition | Why |
+|---|---|---|
+| G1 | `platform_settings.data_environment` = `"REAL"` (written only by `scripts/real-data-gate.js mark-real`, which first requires G2–G5) | a missing marker means synthetic or unknown |
+| G2 | no user with an `@example.test` address | the Beta guard and staging admit only such addresses, so any of them proves synthetic data (this also catches Beta fixture providers verified with `MANUAL_REVIEW` by synthetic admins, which carry no marker of their own) |
+| G3 | no provider verification or qualification review with method `SYNTHETIC_FIXTURE` | synthetic verification |
+| G4 | `synthetic_verification_allowed` = false | the eligibility rule accepts synthetic verification only while this is true |
+| G5 | neither `FINDFIX_PUBLIC_BETA=true` nor `FINDFIX_STAGING_SYNTHETIC_ONLY=true` in the process environment | environment flags |
+
+A database that fails G2 is **never cleaned in place**: real data starts in a new empty database (N0 plan A1). The gate is necessary, not sufficient: privacy
+notice, OTP provider, anti-abuse keys, Cloudflare route and the real-data approval remain separate Founder gates (SYS-03).
+
+`bookable` on public provider items is a display of `public.provider_eligible` (ACTIVE, VERIFIED, and manual review or allowed synthetic verification),
+recomputed on every request. Every booking and quotation entry point (`marketplace_booking_target`, `marketplace_request_target`) re-checks it, so the field
+opens nothing and bypasses no gate.

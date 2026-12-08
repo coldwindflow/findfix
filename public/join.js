@@ -181,5 +181,13 @@ async function showDetail(slug, opener) {
   } catch (e) { $("#directory-status").textContent = e.message; }
 }
 $("#directory-filters").addEventListener("submit", (e) => { e.preventDefault(); const d = new FormData(e.target), p = new URLSearchParams(); if (d.get("q")) p.set("q", d.get("q")); if (d.get("region")) p.set("region", d.get("region")); if (d.get("verified")) p.set("verified", "true"); loadDirectory(p.toString() ? "?" + p : ""); });
-loadDirectory();
+// FF-PUBLIC-TRUST-001: the registration page never requests or shows the provider directory of a test-data deployment (fail closed: an unknown
+// channel counts as test data). The directory API keeps serving the sandbox Marketplace, where every item is labelled as test data.
+async function showDirectoryOnlyForRealData() {
+  let real = false;
+  try { real = (await call("/api/public/release")).test_data_only === false; } catch { real = false; }
+  if (!real) { $("#directory").hidden = true; const link = document.querySelector('a[href="#directory"]'); if (link) link.hidden = true; return; }
+  loadDirectory();
+}
+showDirectoryOnlyForRealData();
 init();

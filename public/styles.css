@@ -2828,7 +2828,7 @@ body:has(.ff-auth-shell) { background: #041942; }
 .upgrade-card-title { margin: 0; color: var(--gold); font-size: 13px; font-weight: 700; }
 .upgrade-card .upgrade-item { grid-template-columns: 28px minmax(0, 1fr); min-height: 44px; padding: 6px 2px; border-top-color: #1f4475; color: white; gap: 8px; }
 .upgrade-card .upgrade-item:hover { background: #143764; }
-.upgrade-card .upgrade-icon { width: 28px; height: 28px; font-size: 14px; background: #ffc10726; color: var(--gold); }
+.upgrade-card .upgrade-icon { width: 28px; height: 28px; font-size: 14px; background: #2b3b43; color: var(--gold); } /* solid (not translucent) so the contrast is real and measurable: gold on #2b3b43 is above 7:1 */
 .upgrade-card .upgrade-text strong { color: white; font-size: 13px; font-weight: 600; }
 .upgrade-card .upgrade-plan { grid-column: 2; justify-self: start; padding: 0 8px; font-size: 11px; }
 .upgrade-card .upgrade-item { grid-template-rows: auto auto; }

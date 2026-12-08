@@ -168,7 +168,7 @@ function createApp(db, config, dependencies = {}) {
   app.get("/api/public/release", (req, res) =>
     res.json({ ...(config.publicBeta
       ? { channel: "public-beta", signup_open: config.betaSignup === "synthetic", test_data_only: true }
-      : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true }),
+      : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true, test_data_only: trust.testData }),
       build_sha: releaseAssets.sha, asset_version: releaseAssets.version }));
   app.get("/api/health", async (req, res, next) => {
     try {

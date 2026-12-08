@@ -93,9 +93,15 @@ test("public trust: test data never appears as a real or verified provider; clos
 
     await t.test("policy module: items outside a test-data deployment keep verified; null/odd input is passed through", async () => {
       const real = publicTrust({ publicBeta: false }), test_ = publicTrust(beta);
-      assert.deepEqual(real.item({ verified: true, qualifications: [{ name: "q" }], reviews: { count: 1 } }), { verified: true, qualifications: [{ name: "q" }], reviews: { count: 1 }, bookable: true, test_data: false });
-      assert.deepEqual(test_.item({ verified: true, qualifications: [{ name: "q" }], reviews: { count: 1 } }), { verified: false, qualifications: [], reviews: null, bookable: true, test_data: true });
-      assert.deepEqual(test_.item({ verified: false }), { verified: false, bookable: false, test_data: true });
+      assert.deepEqual(real.item({ verified: true, qualifications: [{ name: "q" }], reviews: { count: 1 } }, true), { verified: true, qualifications: [{ name: "q" }], reviews: { count: 1 }, bookable: true, test_data: false });
+      assert.deepEqual(test_.item({ verified: true, qualifications: [{ name: "q" }], reviews: { count: 1 } }, true), { verified: false, qualifications: [], reviews: null, bookable: true, test_data: true });
+      assert.deepEqual(test_.item({ verified: false }, false), { verified: false, bookable: false, test_data: true });
+      assert.equal(test_.item({ verified: true }).bookable, false, "bookable is never assumed: no eligibility answer means false");
+      assert.equal(real.item({ verified: true }, undefined).bookable, false);
+      // every synthetic deployment counts as test data, not only the one with the Beta flag: switching the flag off changes nothing
+      assert.equal(publicTrust({ mode: "staging", publicBeta: false }).testData, true);
+      assert.equal(publicTrust({ mode: "staging" }).testData, true);
+      assert.equal(publicTrust({ mode: "test" }).testData, false, "local development/test databases are the only place real-looking output is exercised");
       assert.equal(test_.item(null), null);
       assert.deepEqual(test_.items(undefined), undefined);
       assert.equal(publicTrust().testData, false, "no configuration means no test-data claim");
@@ -127,6 +133,70 @@ test("public trust: test data never appears as a real or verified provider; clos
         assert.deepEqual([s.effective.waitlist.open, s.test_environment], [false, true]);
         assert.deepEqual(s.effective.directory, { open: true, reason: null, test_data: true });
       } finally { await setting("founding_applications_open", before.founding_applications_open); }
+    });
+
+    // ---------------- FF-PUBLIC-TRUST-001 final correction ----------------
+    await t.test("bookable is only a display of the database eligibility (provider_eligible); it cannot be set or influenced from outside", async () => {
+      const synthetic = async (n) => admin.query("SELECT value FROM platform_settings WHERE key='synthetic_verification_allowed'").then((r) => r.rows[0]?.value);
+      const mk = async (label, set) => {
+        const reg = await h.request("POST", "/api/network/register", { email: `${sfx}-${label}@example.test`, password: "Synthetic-password-123", name: "ช่าง " + label, role: "provider" });
+        const sess = { cookie: reg.cookie, csrf: reg.data.csrf_token };
+        const pr = await h.request("POST", "/api/network/provider", { display_name: "ช่างตรวจสิทธิ์ " + label, description: "ทดสอบ", contact_phone: "0000000002" }, sess, { ...NET, "Idempotency-Key": randomUUID() });
+        const pid = pr.data.id, slug = `elig-${label}-${sfx}`;
+        await admin.query("ALTER TABLE provider_profiles DISABLE TRIGGER provider_profiles_guard");
+        await admin.query(`UPDATE provider_profiles SET participation='ACTIVE',${set} WHERE id=$1`, [pid]);
+        await admin.query("ALTER TABLE provider_profiles ENABLE TRIGGER provider_profiles_guard");
+        await admin.query("INSERT INTO public_profiles(provider_id,slug,headline,about,status,reviewed_by,reviewed_at,published_at) VALUES($1,$2,'ทดสอบสิทธิ์','x','PUBLISHED',gen_random_uuid(),now(),now())", [pid, slug]);
+        return { pid, slug };
+      };
+      const S = await mk("syn", "verification='VERIFIED',verification_method='SYNTHETIC_FIXTURE',verified_by=gen_random_uuid(),verified_at=now()");
+      const U = await mk("unv", "verification='UNVERIFIED',verification_method=NULL");
+      const eligibleSql = async (id) => (await admin.query("SELECT public.provider_eligible($1) AS ok", [id])).rows[0].ok;
+      const publicBy = async () => Object.fromEntries((await get("/api/public/providers?limit=50")).data.items.map((i) => [i.slug, i]));
+      const target = (slugX) => admin.query("SELECT count(*)::int n FROM public.marketplace_request_target($1,NULL)", [slugX]).then((r) => r.rows[0].n);
+      const prev = await synthetic();
+      try {
+        for (const allowed of [true, false]) {
+          await admin.query("UPDATE platform_settings SET value=$1::jsonb WHERE key='synthetic_verification_allowed'", [JSON.stringify(allowed)]);
+          const by = await publicBy();
+          for (const x of [S, U, { pid: id, slug }]) {
+            assert.equal(by[x.slug].bookable, await eligibleSql(x.pid), `bookable equals provider_eligible for ${x.slug} (synthetic allowed: ${allowed})`);
+            assert.equal(by[x.slug].verified, false, "never verified publicly in a test-data deployment");
+            assert.equal(by[x.slug].test_data, true);
+          }
+          assert.equal(by[S.slug].bookable, allowed, "a synthetic verification is bookable only while the database allows it");
+          assert.equal(by[U.slug].bookable, false, "an unverified provider is never bookable");
+          // the entry point enforces eligibility itself, independent of what any screen shows
+          assert.equal(await target(S.slug), allowed ? 1 : 0, "the booking/quotation target exists exactly while the database says eligible");
+          assert.equal(await target(U.slug), 0);
+          assert.equal((await get(`/api/public/providers/${S.slug}`)).data.bookable, allowed, "detail agrees with the directory");
+        }
+        // nothing a caller sends changes it
+        const forged = (await get(`/api/public/providers?limit=50&bookable=true&verified=false&test_data=false`)).data.items.find((i) => i.slug === U.slug);
+        assert.deepEqual([forged.bookable, forged.test_data], [false, true]);
+      } finally { await admin.query("UPDATE platform_settings SET value=$1::jsonb WHERE key='synthetic_verification_allowed'", [JSON.stringify(prev ?? false)]); }
+      // and the booking/quotation entry points do their own check: an ineligible provider has no booking target whatever the interface shows
+      assert.equal(await target(U.slug), 0, "the quotation target function returns nothing for an unverified provider");
+      await admin.query("ALTER TABLE provider_profiles DISABLE TRIGGER provider_profiles_guard");
+      await admin.query("UPDATE provider_profiles SET participation='WITHDRAWN' WHERE id=ANY($1)", [[S.pid, U.pid]]);
+      await admin.query("ALTER TABLE provider_profiles ENABLE TRIGGER provider_profiles_guard");
+    });
+
+    await t.test("synthetic to real: this synthetic database fails the real-data gate and the marker is not written", async () => {
+      const { checkRealDataGate, markReal } = require("../../server/real-data-gate");
+      const q = (sql, a) => admin.query(sql, a);
+      const r = await checkRealDataGate(q, {});
+      const got = r.failures.map((f) => f.id);
+      assert.equal(r.ok, false);
+      assert.ok(got.includes("G1") && got.includes("G2"), "no REAL marker and synthetic (example.test) accounts present: " + got);
+      const before = (await admin.query("SELECT count(*)::int n FROM platform_settings WHERE key='data_environment'")).rows[0].n;
+      const m = await markReal(q, {});
+      assert.deepEqual([m.ok, m.written], [false, false]);
+      assert.equal((await admin.query("SELECT count(*)::int n FROM platform_settings WHERE key='data_environment'")).rows[0].n, before, "nothing was written");
+      // the interface follows the server: with the Beta flag turned OFF but the staging mode kept, the same data is still reported as test data
+      const policy = publicTrust({ mode: "staging", publicBeta: false });
+      assert.equal(policy.item({ verified: true }, true).verified, false);
+      assert.equal(policy.item({ verified: true }, true).test_data, true);
     });
   } finally {
     for (const k of KEYS) if (before[k] !== undefined) await setting(k, before[k]).catch(() => {});

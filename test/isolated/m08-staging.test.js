@@ -105,7 +105,7 @@ test("staging app: Access required, Secure session cookie, noindex, HSTS, robots
     assert.equal((await raw("GET", "/api/session", undefined, { "Cf-Ray": "abc" })).status, 403);
     // With a valid assertion the application behaves normally.
     assert.equal((await tunnel("GET", "/api/session")).status, 401, "reaches application authentication");
-    assert.deepEqual(withoutBuild(JSON.parse((await tunnel("GET", "/api/public/release")).text)), { channel: "restricted-uat", signup_open: true });
+    assert.deepEqual(withoutBuild(JSON.parse((await tunnel("GET", "/api/public/release")).text)), { channel: "restricted-uat", signup_open: true, test_data_only: true }); // FF-PUBLIC-TRUST-001: a synthetic staging deployment says so explicitly
     assert.equal((await tunnel("GET", "/api/public/release", undefined, {}, null)).status, 403, "restricted UAT: even the release channel needs Access");
     const slug = `m08-stg-${crypto.randomBytes(4).toString("hex")}`;
     const reg = await tunnel("POST", "/api/register", { email: `${slug}@example.test`, password: "Synthetic-password-123", name: "Synthetic owner", tenant_name: "Staging synthetic", slug }, { Origin: "https://staging.example.test" });

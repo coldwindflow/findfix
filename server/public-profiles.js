@@ -31,7 +31,8 @@ function installPublicDirectory(app, db, trust = require("./public-trust").publi
       // FF-PUBLIC-TRUST-001: in a test-data-only deployment nothing can be publicly verified, so the "verified only" filter has no results
       if (trust.testData && q.verified === "true") return { open: true, items: [], limit: lim, offset: off, test_data: true };
       const rows = (await c.query("SELECT public.public_provider_directory($1,$2,$3,$4,$5,$6) AS card", [q.category ? String(q.category).slice(0, 40) : null, q.region ? String(q.region).slice(0, 40) : null, q.verified === "true", q.q ? String(q.q).slice(0, 80) : null, lim, off])).rows;
-      return { open: true, items: trust.items(rows.map((r) => r.card)), limit: lim, offset: off, test_data: trust.testData };
+      const cards = rows.map((r) => r.card);
+      return { open: true, items: trust.items(cards, await trust.eligibility((sql, a) => c.query(sql, a), cards.map((x) => x.slug))), limit: lim, offset: off, test_data: trust.testData };
     });
     res.json(out);
   }));
@@ -48,7 +49,7 @@ function installPublicDirectory(app, db, trust = require("./public-trust").publi
     await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
     const d = await asPublic(async (c) => (await c.query("SELECT public.public_provider_detail($1) AS d", [String(req.params.slug).slice(0, 60)])).rows[0].d);
     if (!d) return res.status(404).json({ error: "NOT_FOUND" });
-    res.json(trust.item(d));
+    res.json(trust.item(d, (await trust.eligibility((sql, a) => db.pool.query(sql, a), [d.slug])).get(d.slug)));
   }));
   app.get("/api/public/providers/:slug/images/:id", wrap(async (req, res) => {
     await rateLimit(db.pool, `directory:${req.ip}`, 600, 60, "TOO_MANY_REQUESTS");

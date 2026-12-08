@@ -1,7 +1,9 @@
-GET /api/public/providers → {"open":true,"items":[{"kind":"INDEPENDENT","name":"ทีมช่างโปรแอร์","slug":"shot-b-608813","regions":["bangkok"],"reviews":null,"headline":"ติดตั้งและย้ายแอร์ทุกยี่ห้อ","verified":false,"categories":["ล้างและซ่อมแอร์"],"published_at":"2026-12-08T21:10:29.4162+07:00","bookable":true,"test_data":true},{"kind":"INDEPENDENT","name":"ช่างไฟมืออาชีพ","slug":"shot-a-608813","regions":["bangkok"],"reviews":null,"headline":"งานไฟฟ้าในบ้านและเดินสายไฟ","verified":false,"categories":["ไฟฟ้าในบ้าน"],"published_at":"2026-12-08T21:10:29.327679+07:00","bookable":true,"test_data":true}],"limit":20,"offset":0,"test_data":true}
+GET /api/public/providers → {"open":true,"items":[{"kind":"INDEPENDENT","name":"ทีมช่างโปรแอร์","slug":"shot-b-1a3a54","regions":["bangkok"],"reviews":null,"headline":"ติดตั้งและย้ายแอร์ทุกยี่ห้อ","verified":false,"categories":["ล้างและซ่อมแอร์"],"published_at":"2026-12-08T21:48:57.929174+07:00","bookable":true,"test_data":true},{"kind":"INDEPENDENT","name":"ช่างไฟมืออาชีพ","slug":"shot-a-1a3a54","regions":["bangkok"],"reviews":null,"headline":"งานไฟฟ้าในบ้านและเดินสายไฟ","verified":false,"categories":["ไฟฟ้าในบ้าน"],"published_at":"2026-12-08T21:48:57.716204+07:00","bookable":true,"test_data":true}],"limit":20,"offset":0,"test_data":true}
 GET /api/public/waitlist/config → {"open":false,"reason":"TEST_ENVIRONMENT"}
 GET /api/public/founding → {"open":false}
+390 join: directory section visible=false cards=0 requests=[]
 390 marketplace home: {"verifiedBadges":0,"testChips":2,"cards":2}
 390 marketplace profile: {"verifiedBadges":0,"testChips":1,"cards":0} cta=ขอใบเสนอราคา
+1440 join: directory section visible=false cards=0 requests=[]
 1440 marketplace home: {"verifiedBadges":0,"testChips":2,"cards":2}
 1440 marketplace profile: {"verifiedBadges":0,"testChips":1,"cards":0} cta=ขอใบเสนอราคา

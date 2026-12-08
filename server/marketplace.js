@@ -87,7 +87,8 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
   pub("/api/public/marketplace/compare", async (req) => {
     const group = String(req.query.group || "").slice(0, 60);
     if (!group) fail(400, "GROUP_REQUIRED");
-    return { group, test_data: trust.testData, rows: trust.items(await q1("SELECT public.marketplace_compare($1,$2) AS v", [group, req.query.region ? String(req.query.region).slice(0, 40) : null])),
+    const rows = await q1("SELECT public.marketplace_compare($1,$2) AS v", [group, req.query.region ? String(req.query.region).slice(0, 40) : null]);
+    return { group, test_data: trust.testData, rows: trust.items(rows, await trust.eligibility((sql, a) => db.pool.query(sql, a), (rows || []).map((r) => r.provider_slug))),
       note: "เปรียบเทียบเฉพาะบริการที่ผู้ให้บริการระบุว่าเป็นรูปแบบเดียวกัน ราคาที่แสดงเป็นราคาที่ผู้ให้บริการแจ้งเอง บริการที่ต้องขอใบเสนอราคาจะไม่แสดงราคา" };
   });
   pub("/api/public/providers/:slug/reviews", async (req) => ({ reviews: trust.testData ? [] : await q1("SELECT public.marketplace_public_reviews($1,20) AS v", [String(req.params.slug).slice(0, 60)]), test_data: trust.testData }));
