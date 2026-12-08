@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="#06234D" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+  <defs><linearGradient id="tint" x1="0" y1="1" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#EAF5FC" stop-opacity="0.42"/><stop offset="1" stop-color="#E1F4ED"/></linearGradient></defs>
+  <g id="background-shape"><path d="M7 45 C15 32 29 20 44 12 Q52 8 58 11 Q62 14 58 23 C50 38 36 53 19 55 Q8 57 5 52 Q3 49 7 45 Z" fill="url(#tint)" stroke="none"/></g>
+  <g id="main-icon"><rect x="11" y="11" width="42" height="42" rx="7" fill="#F9FCFF"/><circle cx="32" cy="32" r="16" fill="none"/><path d="M32 29 Q23 15 20 27 Q18 34 29 33 M35 32 Q49 23 37 20 Q30 18 31 29 M32 35 Q41 49 44 37 Q46 30 35 31 M29 32 Q15 41 27 44 Q34 46 33 35" fill="#F9FFFC"/></g>
+  <g id="accent"><circle cx="32" cy="32" r="3.5" fill="#169C46" stroke="none"/></g>
+  <g id="effect"></g>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1850 500" width="1850" height="500" preserveAspectRatio="xMidYMid meet">
+<defs><linearGradient id="geo007-blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06234D" stop-opacity="1"/><stop offset="1" stop-color="#005BC5" stop-opacity="1"/></linearGradient></defs>
+<g id="geometry-gold"><path fill="#FFC107" d="M1850 256V500H1540Q1720 375 1850 256Z"/></g>
+<g id="geometry-green"><path fill="#169C46" d="M1850 330V500H1385Q1640 438 1850 330Z"/></g>
+<g id="geometry-blue"><path fill="url(#geo007-blue)" d="M1850 398V500H1550Q1730 465 1850 398Z"/></g>
+</svg>

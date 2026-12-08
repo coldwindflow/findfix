@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" width="240" height="160" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+  <g id="background-shape" opacity="0.82">
+    <g id="diagonal" data-layer="diagonal">
+      <svg viewBox="0 0 64 64" width="160" height="160" preserveAspectRatio="xMidYMid meet" x="38" y="0">
+<defs><linearGradient id="diagonal-geo006-tint" x1="0" y1="1" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#EAF5FC" stop-opacity="0.42"/><stop offset="1" stop-color="#E1F4ED" stop-opacity="1"/></linearGradient></defs>
+<g id="diagonal-geometry-base"><path d="M7 45 C15 32 29 20 44 12 Q52 8 58 11 Q62 14 58 23 C50 38 36 53 19 55 Q8 57 5 52 Q3 49 7 45 Z" fill="url(#diagonal-geo006-tint)" stroke="none"/></g>
+</svg>
+    </g>
+  </g>
+  <g id="visual-content">
+    <g id="primary-icon" data-layer="primary-icon">
+      <svg width="92" height="92" viewBox="0 0 24 24" color="#06234D" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" x="74" y="34" preserveAspectRatio="xMidYMid meet">
+<g id="primary-icon-main-icon"><g id="primary-icon-bell"><path d="M6 9a6 6 0 0 1 12 0v4l2 3H4l2-3ZM10 20h4M12 3V2.5"/></g><g id="primary-icon-unread-anchor" opacity="0"><circle cx="19.5" cy="4.5" r="2" fill="currentColor" stroke="none"/></g></g>
+</svg>
+    </g>
+  </g>
+</svg>

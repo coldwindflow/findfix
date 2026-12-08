@@ -149,6 +149,7 @@ function createApp(db, config, dependencies = {}) {
   require("./cdp").installCdp(route, app, db);
   require("./automation").installAutomation(route);
   require("./growth").installGrowth(route);
+  require("./campaigns").installCampaigns(route);
   require("./migration").installMigration(route);
   require("./acquisition").installPublicWaitlist(app, db, { trust });
   // SYS-03: in a synthetic-only deployment the registration page works end to end with a synthetic OTP channel (nothing is sent; @example.test only). Never installed elsewhere.

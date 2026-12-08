@@ -264,7 +264,8 @@ function installStorefront(app, db, route, config) {
     const e = await sub.entitlements(db2, ctx);
     if (!sub.featureOnPublic(e, "branding")) return { display_name: "", accent_color: null, has_logo: false };
     const b = await themeOf(db2, ctx);
-    return { display_name: b.display_name, accent_color: b.accent_color, has_logo: b.has_logo };
+    // FF-V2-B12: the business's own published contact (the same details its storefront shows) for the customer app's contact control.
+    return { display_name: b.display_name, accent_color: b.accent_color, has_logo: b.has_logo, contact_phone: b.contact_phone || "", contact_email: b.contact_email || "" };
   });
   route("get", "/api/branding", owner, async (db2, req, ctx) => themeOf(db2, ctx));
   route("put", "/api/branding", owner, async (db2, req, ctx) => {

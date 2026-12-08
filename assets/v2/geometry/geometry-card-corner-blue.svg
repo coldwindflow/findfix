@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" preserveAspectRatio="xMidYMid meet">
+<defs><linearGradient id="geo003-face" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#034C9D" stop-opacity="1"/><stop offset="0.55" stop-color="#005BC5" stop-opacity="1"/><stop offset="1" stop-color="#1677D8" stop-opacity="1"/></linearGradient></defs>
+<g id="geometry-blue"><path d="M300 0H400V78L314 14Q305 7 300 0Z" fill="url(#geo003-face)"/></g>
+<g id="geometry-highlight"><path d="M300 0H324L400 60V78L314 14Q305 7 300 0Z" fill="#034C9D" opacity=".27"/></g>
+</svg>

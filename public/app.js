@@ -31,14 +31,15 @@ import {b2bView} from "./b2b.js";
 import {workforceView} from "./workforce.js";
 import {claimsView} from "./claims.js";
 import {networkView} from "./network.js";
-import { customerHomeView, providerView } from "./customerhome.js";
+import { providerView } from "./customerhome.js";
+import { customerHomeView, customerSearchView, customerAccountView } from "./customer-v2.js";
 import {techHomeView, techCalendarView, techProfileView} from "./techhome.js";
 if ("serviceWorker" in navigator) navigator.serviceWorker.register(new URL("./sw.js", import.meta.url), { scope: "/", updateViaCache: "none" }).catch(() => {}); // installable shell; no offline writes
 import {automationView, integrationsView} from "./automation.js";
 import {growthView} from "./growth.js";
 import {insightsView} from "./insights.js";
 import {repHomeView, repJobsView, repAssetsView, repBillingView, repActivityView, corporateView} from "./rep.js";
-const views = {custhome:customerHomeView,provider:providerView,techhome:techHomeView,techcalendar:techCalendarView,techprofile:techProfileView,automation:automationView,integrations:integrationsView,growth:growthView,insights:insightsView,rep:repHomeView,repjobs:repJobsView,repassets:repAssetsView,repbilling:repBillingView,repactivity:repActivityView,corporate:corporateView,b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
+const views = {custhome:customerHomeView,custsearch:customerSearchView,custaccount:customerAccountView,provider:providerView,techhome:techHomeView,techcalendar:techCalendarView,techprofile:techProfileView,automation:automationView,integrations:integrationsView,growth:growthView,insights:insightsView,rep:repHomeView,repjobs:repJobsView,repassets:repAssetsView,repbilling:repBillingView,repactivity:repActivityView,corporate:corporateView,b2b:b2bView,workforce:workforceView,claims:claimsView,network:networkView,analytics:analyticsView,inventory:inventoryView,branches:branchesView,leave:leaveView,storefront:storefrontView,subscription:subscriptionView,hours,notifications,finance:financeView,documents:documentsView,service:serviceView,
   dashboard,
   calendar,
   jobs,
@@ -76,7 +77,9 @@ const labels = {
   workforce: ["✦", "ทักษะและทีมช่าง"],
   claims: ["⚑", "เคลมและข้อร้องเรียน"],
   network: ["⛓", "เครือข่ายผู้ให้บริการ"],
-  custhome: ["⌂", "หน้าหลัก"],
+  custhome: ["⌂", "หน้าแรก"],
+  custsearch: ["⌕", "ค้นหา"],
+  custaccount: ["☺", "บัญชี"],
   techhome: ["⌂", "หน้าแรกช่าง"],
   techcalendar: ["▦", "ปฏิทิน"],
   techprofile: ["☺", "โปรไฟล์"],
@@ -153,7 +156,7 @@ const menus = {
   ],
   dispatcher: ["dashboard", "calendar", "jobs", "booking", "business", "team", "finance", "service", "branches", "inventory", "analytics", "b2b", "workforce", "claims", "network", "insights", "automation", "growth", "corporate", "notifications"],
   technician: ["techhome", "jobs", "techcalendar", "techprofile", "offers", "leave", "inventory", "workforce", "notifications"],
-  customer: ["custhome", "booking", "jobs", "locations", "documents", "service", "claims", "notifications"],
+  customer: ["custhome", "custsearch", "jobs", "custaccount", "booking", "locations", "documents", "service", "claims", "notifications"],
   accountant: ["dashboard", "finance", "inventory", "analytics", "subscription", "automation", "notifications"],
   representative: ["rep", "repjobs", "repassets", "repbilling", "documents", "claims", "repactivity"],
 };
@@ -174,7 +177,8 @@ export async function navigate(view = current, options = {}) {
     el("div", { class: "loading", role: "status" }, "กำลังโหลดข้อมูล…"),
   );
   try {
-    const viewCtx = { navigate, session, section: options.section, from: view, plan: planAccess, isCurrent: () => version === renderVersion };
+    window.dispatchEvent(new Event("ffv2:route")); // FF-V2-B12: decorative motion never survives a route change
+    const viewCtx = { navigate, session, section: options.section, params: options.params, from: view, plan: planAccess, isCurrent: () => version === renderVersion };
     const content = await views[view](viewCtx);
     if (version === renderVersion) { main.replaceChildren(content); mountSetupBar(viewCtx, view, options.section, main); }
   } catch (error) {
@@ -213,7 +217,7 @@ const lockedKey = (key) => Boolean(planAccess.locked[key]);
 const menuGroups = (menu) => navigationGroups.map(([title, keys]) => [title, keys.filter((key) => menu.includes(key) && !lockedKey(key))]);
 const personalNavigation = {
   technician: { primary: ["techhome", "jobs", "techcalendar", "techprofile"], label: "Partner" },
-  customer: { primary: ["custhome", "booking", "jobs", "locations"], label: "ลูกค้า" },
+  customer: { primary: ["custhome", "custsearch", "jobs", "custaccount"], label: "ลูกค้า" },
 };
 // Mobile app shell: overview, calendar, create a job and jobs stay in the bottom bar; everything else opens from "เพิ่มเติม".
 function pinnedKeys(menu) {
@@ -263,6 +267,20 @@ function moreSheet(menu) {
 }
 // Phone-app tab icons for the Partner and customer apps (line icons that look the same on every device).
 const navIcons = { custhome: "home", booking: "plus-circle", jobs: "list", locations: "user", techhome: "home", techcalendar: "calendar", techprofile: "user" };
+// FF-V2-B12: the customer app tab bar uses the approved functional icons (home / search / calendar / account; filled variant for the active tab).
+const v2NavIcons = { custhome: "home", custsearch: "search", jobs: "calendar", custaccount: "account" };
+function v2Tabs(nav) {
+  if (session.role !== "customer") return;
+  import("./ff-v2.js").then(({ Icon }) => {
+    for (const b of nav.querySelectorAll("[data-nav]")) {
+      const name = v2NavIcons[b.dataset.nav], slot = b.querySelector(".nav-icon");
+      if (name && slot) slot.replaceChildren(Icon(name, { size: 24 }), Icon(name, { size: 24, filled: true }));
+      if (name && slot) slot.classList.add("ffv2-tab-icon");
+      const text = { custhome: "หน้าแรก", custsearch: "ค้นหา", jobs: "การจอง", custaccount: "บัญชี" }[b.dataset.nav];
+      if (text && b.querySelector(".nav-label")) b.querySelector(".nav-label").textContent = text;
+    }
+  }).catch(() => {});
+}
 function appNavigation(menu, personal) {
   const pinned = personal ? [] : pinnedKeys(menu);
   const pick = key => el("button", { "data-nav": key, class: pinned.includes(key) ? "nav-pin" : undefined, "aria-current": key === current ? "page" : "false", onclick: () => navigate(key) },
@@ -277,7 +295,9 @@ function appNavigation(menu, personal) {
     : [group(menu.filter(key => !lockedKey(key)))];
   const more = personal ? null : el("button", { class: "nav-more", "aria-haspopup": "dialog", onclick: () => moreSheet(menu) },
     el("span", { class: "nav-icon", "aria-hidden": true }, "☰"), "เพิ่มเติม");
-  return el("nav", { class: "nav", "aria-label": "เมนูหลัก", "data-plan-access": personal ? undefined : planAccess.status, "data-pins": personal ? undefined : pinned.length }, sections.filter(Boolean), more);
+  const nav = el("nav", { class: "nav", "aria-label": "เมนูหลัก", "data-plan-access": personal ? undefined : planAccess.status, "data-pins": personal ? undefined : pinned.length }, sections.filter(Boolean), more);
+  v2Tabs(nav);
+  return nav;
 }
 async function signOut() {
   if (!(await confirmLeave())) return;
@@ -430,7 +450,7 @@ function shell() {
         "aside",
         { class: "sidebar" },
         el("div", { class: "brand-wrap" },
-          el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix", class: "brand" }),
+          el("img", { src: "/assets/v2/brand/findfix-logo-horizontal.webp", alt: "FindFix", class: "brand ffv2-brand", width: 160, height: 56 }),
           el("span", { class: "workspace-tag" }, personal?.label || "กิจการ"),
         ),
         appNavigation(menu, personal),
@@ -445,7 +465,7 @@ function shell() {
           el(
             "div",
             {},
-            el("div", { class: "mobile-title" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("span", {}, personal?.label || "กิจการ")),
+            el("div", { class: "mobile-title" }, el("img", { src: "/assets/v2/brand/findfix-logo-horizontal.webp", alt: "FindFix", width: 92, height: 32 }), el("span", {}, personal?.label || "กิจการ")),
             el("div", { class: "tenant-name" }, session.tenant_name),
             el("div", { class: "role workspace-slug" }, session.slug),
           ),

@@ -41,7 +41,8 @@ hashDirectory(hash, assetsRoot);
 const version = hash.digest("hex");
 const prefix = "/build/" + version;
 const publicFile = /^\/(?:[\w.-]+\.(?:js|css|webmanifest)|geo\/[\w.-]+\.(?:js|json))$/;
-const assetFile = /^\/[\w.-]+\.(?:png|jpeg|jpg|webp|svg)$/;
+// assets/v2/<group>[/<size>]/<file>: the runtime subset of the approved visual library (scripts/import-visual-assets.js), immutable under the build prefix.
+const assetFile = /^\/(?:v2\/(?:[a-z0-9-]+\/){1,2})?[\w.-]+\.(?:png|jpeg|jpg|webp|svg)$/;
 const immutable = "public, max-age=31536000, immutable";
 
 function document(name) {
