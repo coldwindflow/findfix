@@ -4,7 +4,7 @@
 // Commands: readiness | ledger-verify                                     (VIEWER or ADMIN)
 //           stats | export --out <file> [--kind K] | audit-export --out <file> [--after SEQ] | notice-draft <PURPOSE> <file> | notice-activate <id> |
 //           collection off | collection on --confirm-founder-approval <decision reference> | purge --days N --statuses A,B | maintenance | reconcile |
-//           erase (--ref REFCODE | --contact <e-mail or phone>) --reason <REASON CODE> [--case <ticket id>] | ledger-rotate <ACTIVE KID> --confirm-key-rotation   (ADMIN)
+//           withdraw-marketing --ref REFCODE | erase (--ref REFCODE | --contact <e-mail or phone>) --reason <REASON CODE> [--case <ticket id>] | ledger-rotate <ACTIVE KID> --confirm-key-rotation   (ADMIN)
 // Authentication happens IN THE DATABASE: the CLI connects with the restricted role findfix_n0_admin (N0_ADMIN_DATABASE_URL) and opens an operator session with
 // n0_admin_login(token). Without that session every row policy of the role denies access, so the database credential alone reads and changes nothing (n0_003).
 // The database writes the audit identity itself (operator from the session, database user, backend, client address); its own triggers audit every row the role changes.
@@ -17,7 +17,8 @@ const wa = require("../server/waitlist-admin");
 const { Client } = require("pg");
 const { createLedger } = require("../server/n0-ledger");
 const { ledgerFromEnv, n0Config } = require("../server/n0-config");
-const { reconcile, checkBinding, ledgeredAppend } = require("../server/n0-reconcile");
+const { reconcile, checkBinding, ledgeredAppend, preparePrivacy } = require("../server/n0-reconcile");
+const { verifierClient } = require("../server/n0-verifier");
 const { runMaintenance } = require("../server/n0-maintenance");
 const { isolationProblems, CORE_SAMPLE, ADMIN, ADMIN_FUNCTIONS } = require("../server/n0-privileges");
 const { describe } = require("../server/otp-email");
@@ -46,8 +47,9 @@ async function checkRole(c, env) {
   if (problems.length) refuse("ADMIN_ROLE_OVER_PRIVILEGED", "refused: administration role has privileges beyond the N0 set: " + problems.join("; "));
 }
 async function run(argv, env = process.env) {
+  if (env.N0_VERIFIER_DATABASE_URL) refuse("N0_VERIFIER_CREDENTIALS_NOT_ISOLATED", "the verifier database credential belongs only to the verifier service");
   const [cmd, sub] = argv;
-  if (!cmd) refuse("USAGE", "usage: n0-admin <stats|readiness|ledger-verify|export|audit-export|notice-draft|notice-activate|collection|purge|maintenance|reconcile|erase|ledger-rotate>");
+  if (!cmd) refuse("USAGE", "usage: n0-admin <stats|readiness|ledger-verify|export|audit-export|notice-draft|notice-activate|collection|purge|maintenance|reconcile|erase|withdraw-marketing|ledger-rotate>");
   let url; try { url = new URL(env.N0_ADMIN_DATABASE_URL || ""); } catch { refuse("WRONG_DATABASE", "N0_ADMIN_DATABASE_URL is required (restricted administration role)"); }
   if (!/^findfix_n0[a-z0-9_]*$/.test(url.pathname.slice(1))) refuse("WRONG_DATABASE", "N0_ADMIN_DATABASE_URL must name the dedicated N0 database");
   const c = new Client({ connectionString: url.href });
@@ -77,14 +79,21 @@ function writePrivate(out, content) {
   return sha(content);
 }
 async function execute(c, cmd, sub, argv, env, op) {
-  const ledgerOf = (sign = true) => createLedger(ledgerFromEnv(env, { sign }));
+  const ledgerOf = (sign = true) => {
+    const ledger = createLedger(ledgerFromEnv(env, { sign }));
+    if (sign) ledger.attest = verifierClient(env);
+    return ledger;
+  };
   const tx = async (work) => { await c.query("BEGIN"); try { const r = await work(); await c.query("COMMIT"); return r; } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } };
   const one = { tx: (_ctx, work) => tx(() => work(c)) }; // the operator session belongs to THIS connection: every step runs on it
-  if (cmd === "stats") { const r = await wa.analytics(c); return { result: r, audit: { entries: r.totals.entries } }; }
+  if (cmd === "stats") { const r = await tx(async () => { await preparePrivacy(c, ledgerOf(false)); return wa.analytics(c); }); return { result: r, audit: { entries: r.totals.entries } }; }
   if (cmd === "readiness") return { result: await readiness(c, env), audit: {} };
   if (cmd === "ledger-verify") { const l = ledgerOf(false), st = l.verify(); await checkBinding(c, st, l); return { result: { ok: true, seq: st.seq, records: st.records.length, kid: st.kid }, audit: { seq: st.seq } }; }
   if (cmd === "export") {
-    const rows = await wa.exportEntries(c, arg(argv, "--kind"), APPLICANT_KINDS);
+    const rows = await tx(async () => {
+      await preparePrivacy(c, ledgerOf(false));
+      return wa.exportEntries(c, arg(argv, "--kind"), APPLICANT_KINDS);
+    });
     const digest = writePrivate(arg(argv, "--out"), JSON.stringify({ exported_at: new Date().toISOString(), count: rows.length, rows }, null, 1));
     return { result: { exported: rows.length, file: arg(argv, "--out"), sha256: digest }, audit: { count: rows.length, kind: arg(argv, "--kind") || null, sha256: digest } };
   }
@@ -117,12 +126,31 @@ async function execute(c, cmd, sub, argv, env, op) {
     wa.setLedger(ledgerOf());
     try {
       const r = await tx(async () => {
-        const e = (await c.query(`SELECT id,ref_code FROM waitlist_entries WHERE ${where} AND erased_at IS NULL FOR UPDATE`, [value])).rows[0];
-        if (!e) refuse("NOT_FOUND", "no matching, non-erased entry");
-        await wa.eraseEntry(c, e, "PLATFORM", { kind: "PLATFORM", id: op.id }, { reason, case: caseId || null, operator: op.name, via: "n0-admin" });
-        return e.ref_code;
+        await wa.preparePrivacy(c, { recover: true });
+        const { rows: [entry] } = await c.query(`SELECT id,ref_code,erased_at FROM waitlist_entries WHERE ${where} FOR UPDATE`, [value]);
+        if (!entry) return null;
+        if (!entry.erased_at) await wa.eraseEntry(c, entry, "PLATFORM", { kind: "PLATFORM", id: op.id }, { reason, case: caseId || null, operator: op.name, via: "n0-admin" });
+        return entry.ref_code;
       });
+      if (!r) refuse("NOT_FOUND", "no matching entry"); // the recovery transaction has committed
       return { result: { erased: true, ref_code: r }, audit: { ref_code: r, reason, case: caseId || null } };
+    } finally { wa.setLedger(null); }
+  }
+  if (cmd === "withdraw-marketing") {
+    const ref = arg(argv, "--ref");
+    if (!/^[A-Z0-9]{8}$/.test(ref || "")) refuse("USAGE", "withdraw-marketing --ref REFCODE");
+    wa.setLedger(ledgerOf());
+    try {
+      const result = await tx(async () => {
+        await wa.preparePrivacy(c, { recover: true });
+        const { rows: [entry] } = await c.query("SELECT id,ref_code FROM waitlist_entries WHERE ref_code=$1 AND erased_at IS NULL FOR UPDATE", [ref]);
+        if (!entry) return null;
+        if (await wa.withdrawMarketing(c, entry, "ADMIN", "PLATFORM"))
+          await c.query("INSERT INTO waitlist_events(entry_id,action,actor,actor_id) VALUES($1,'marketing_withdrawn','PLATFORM',$2)", [entry.id, op.id]);
+        return { ref_code: ref, marketing_consent: false };
+      });
+      if (!result) refuse("NOT_FOUND", "no matching, non-erased entry");
+      return { result, audit: { ref_code: ref } };
     } finally { wa.setLedger(null); }
   }
   if (cmd === "ledger-rotate") {

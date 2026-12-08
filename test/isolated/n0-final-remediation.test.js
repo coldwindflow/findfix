@@ -24,7 +24,7 @@ const { aclProblems } = require("../../server/fs-secure");
 const { idHash } = require("../../server/cdp");
 const wa = require("../../server/waitlist-admin");
 const { otp } = require("../../server/integrations");
-const { hex, urlFor, makeN0Db, dropDb, ledgerSetup, initLedger, appendAtHead, keyPairs, keyOpts } = require("./n0-support");
+const { fixtureVerifier, hex, urlFor, makeN0Db, dropDb, ledgerSetup, initLedger, appendAtHead, keyPairs, keyOpts } = require("./n0-support");
 
 const BIN = process.env.PG_BIN || "C:/Program Files/PostgreSQL/18/bin";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -63,6 +63,7 @@ test("REGRESSION: delete registration -> lose ledger -> restore older database b
     fs.rmSync(ledger.file);                                                                               // the ledger is LOST
     const a = await owner(urlFor(n0.ownerUrl, "postgres")); await a.query(`CREATE DATABASE ${restored}`); await a.end();
     execFileSync(path.join(BIN, "pg_restore"), [...args, "--exit-on-error", "-d", restored, dump], { env: penv }); // the older backup is restored
+    ls.env.N0_VERIFIER_URL = await fixtureVerifier(n0, ls, restored);
     const ro = await owner(urlFor(n0.ownerUrl, restored));
     try {
       assert.equal(await pii(ro, "VICTIM01"), true, "the restored backup holds the deleted person (the risk)");
@@ -215,6 +216,7 @@ test("restricted administration role: no superuser, no other role, no extra priv
     // ledger rotation through the CLI keeps the database anchor in step
     const p2 = generateKeyPair(), ls2 = { ...ls.env, N0_LEDGER_VERIFY_KEYS: `${ls.env.N0_LEDGER_VERIFY_KEYS},LEDGER02=${p2.pub}`, N0_LEDGER_SIGNING_KEYS: `${ls.env.N0_LEDGER_SIGNING_KEYS},LEDGER02=${p2.seed}` };
     await assert.rejects(() => adminRun(["ledger-rotate", "LEDGER02"], { ...env(op.admin), ...ls2 }), { code: "CONFIRMATION_REQUIRED" });
+    ls2.N0_VERIFIER_URL = await fixtureVerifier(n0, { ...ls, opts: { ...ls.opts, verifyKeys: ls2.N0_LEDGER_VERIFY_KEYS } });
     assert.equal((await adminRun(["ledger-rotate", "LEDGER02", "--confirm-key-rotation"], { ...env(op.admin), ...ls2 })).rotated_to, "LEDGER02");
     assert.equal((await adminRun(["reconcile"], { ...env(op.admin), ...ls2 })).ledger_seq, 4);
     assert.equal((await adminRun(["ledger-verify"], { ...env(op.viewer), ...ls2, N0_LEDGER_SIGNING_KEYS: "" })).kid, "LEDGER02", "a VIEWER host needs only the public keys");

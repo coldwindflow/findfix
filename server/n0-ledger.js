@@ -52,7 +52,7 @@ function keyring(verifyKeys, signingKeys) {
   }
   return { ring, active: v.at(-1)[0] };
 }
-function createLedger({ dir, checkpointDir, mirrorDir = null, identity = null, verifyKeys, signingKeys = null }) {
+function createLedger({ dir, checkpointDir, mirrorDir = null, identity = null, verifyKeys, signingKeys = null, attest }) {
   if (!dir || !checkpointDir) throw err("LEDGER_CONFIG_INVALID");
   if (path.resolve(dir) === path.resolve(checkpointDir) || (mirrorDir && [dir, checkpointDir].map((x) => path.resolve(x)).includes(path.resolve(mirrorDir)))) throw err("LEDGER_LOCATIONS_NOT_INDEPENDENT");
   const { ring, active } = keyring(verifyKeys, signingKeys);
@@ -109,7 +109,8 @@ function createLedger({ dir, checkpointDir, mirrorDir = null, identity = null, v
     if (!allowRotation || st.kid === active) {
       const c = readCheckpoint();
       if (c.identity !== st.identity) throw err("LEDGER_IDENTITY_MISMATCH");
-      if (st.seq < c.seq || st.all[c.seq - 1]?.sig !== c.head) throw err("LEDGER_STALE"); // an older or substituted copy of the ledger
+      if (st.seq < c.seq || st.all[c.seq - 1]?.sig !== c.head) throw err("LEDGER_STALE");
+      // An older signed checkpoint is safe if it matches the exact chain prefix.
     }
     if (mirror) { if (!fs.existsSync(mirror)) throw err("LEDGER_MIRROR_MISSING"); if (fs.readFileSync(mirror, "utf8") !== text) throw err("LEDGER_MIRROR_MISMATCH"); }
     return st;
@@ -152,6 +153,7 @@ function createLedger({ dir, checkpointDir, mirrorDir = null, identity = null, v
   }
   return {
     file, checkpoint: ckpt, mirrored: !!mirror, activeKid: active,
+    attest: attest && (c => attest(c, { dir, checkpointDir, mirrorDir, identity, verifyKeys })),
     // Explicit, authorized provisioning operation (n0-provision.js ledger-init). Refuses if any ledger or checkpoint already exists.
     init(identityId) {
       if (!/^[0-9a-f-]{36}$/.test(identityId || "")) throw err("LEDGER_INIT_INVALID");
@@ -162,7 +164,11 @@ function createLedger({ dir, checkpointDir, mirrorDir = null, identity = null, v
         return { ...write(st, r), genesisSig: r.sig };
       }, { write: true });
     },
-    verify(opts = {}) { const st = locked(() => verifyState(opts)); return { ...st, records: st.all.filter((r) => !["genesis", "rotate"].includes(r.op)) }; },
+    verify(opts = {}) {
+      // An independent verifier uses read-only mounts. A mixed generation fails verification and can be retried.
+      const st = opts.readOnly ? verifyState() : locked(() => verifyState(opts));
+      return { ...st, records: st.all.filter((r) => !["genesis", "rotate"].includes(r.op)) };
+    },
     append(op, ref, how, expect) {
       if (!["erase", "mk_withdraw", "mk_grant"].includes(op) || !HOW.includes(how) || !REF.test(ref)) throw err("LEDGER_INVALID_RECORD");
       return locked(() => { const st = verifyState(); expectAt(st, expect); return write(st, { v: 3, seq: st.seq + 1, t: new Date().toISOString(), op, ref, how, kid: st.kid, prev: st.head }); }, { write: true });

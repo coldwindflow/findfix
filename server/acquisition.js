@@ -60,6 +60,7 @@ function installPublicWaitlist(app, db, { humanCheck = null } = {}) {
   app.get("/api/public/waitlist/config", wrap(async (req, res) => {
     const out = await db.tx(null, async (c) => {
       await system(c);
+      await wa.preparePrivacy(c);
       const open = await flag(c, "waitlist_collection_active"), n = await activeNotices(c);
       const reason = collectionBlocker(open, n);
       return !reason
@@ -83,6 +84,7 @@ function installPublicWaitlist(app, db, { humanCheck = null } = {}) {
     if (!b.challenge_id && humanCheck) await humanCheck(b.turnstile_token, ipOf(req));
     const out = await db.tx(null, async (c) => {
       await system(c);
+      await wa.preparePrivacy(c);
       await c.query("SELECT pg_advisory_xact_lock_shared(548001)");
       const n = await activeNotices(c);
       const reason = collectionBlocker(await flag(c, "waitlist_collection_active"), n);
@@ -142,8 +144,9 @@ function installPublicWaitlist(app, db, { humanCheck = null } = {}) {
     if (!/^[A-Za-z0-9_-]{20,80}$/.test(code) || !["export", "withdraw_marketing", "grant_marketing", "delete"].includes(action)) fail(400, "INVALID_REQUEST");
     const out = await db.tx(null, async (c) => {
       await system(c);
+      await wa.preparePrivacy(c, { recover: action !== "export" });
       const e = (await c.query("SELECT * FROM waitlist_entries WHERE manage_token_hash=$1 AND erased_at IS NULL FOR UPDATE", [hash(code)])).rows[0];
-      if (!e) fail(404, "NOT_FOUND");
+      if (!e) return null; // commit any recovered erasure before returning 404
       const consents = async () => (await c.query("SELECT purpose,status,via,at,(SELECT version FROM privacy_notices n WHERE n.id=k.notice_id) AS notice_version FROM waitlist_consents k WHERE entry_id=$1 ORDER BY seq", [e.id])).rows;
       const current = (rows, purpose) => rows.filter((r) => r.purpose === purpose).at(-1)?.status === "GRANTED";
       if (action === "export") {
@@ -165,15 +168,18 @@ function installPublicWaitlist(app, db, { humanCheck = null } = {}) {
         const n = (await activeNotices(c)).WAITLIST_MARKETING;
         if (!n) fail(409, "PRIVACY_NOTICE_NOT_ACTIVE");
         if (Number(req.body.notice_version) !== n.version) fail(409, "NOTICE_OUTDATED");
-        if (!current(await consents(), "WAITLIST_MARKETING")) await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,notice_id,via) VALUES($1,'WAITLIST_MARKETING','GRANTED',$2,'MANAGE')", [e.id, n.id]);
-        await recordPrivacyOp(c, "mk_grant", e.ref_code, "SUBJECT");
+        if (!current(await consents(), "WAITLIST_MARKETING")) {
+          await recordPrivacyOp(c, "mk_grant", e.ref_code, "SUBJECT");
+          await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,notice_id,via) VALUES($1,'WAITLIST_MARKETING','GRANTED',$2,'MANAGE')", [e.id, n.id]);
+        }
         return { marketing_consent: true };
       }
-      if (current(await consents(), "WAITLIST_MARKETING")) await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_MARKETING','WITHDRAWN','MANAGE')", [e.id]);
-      await c.query("INSERT INTO waitlist_events(entry_id,action,actor) VALUES($1,'marketing_withdrawn','SUBJECT')", [e.id]);
-      await recordPrivacyOp(c, "mk_withdraw", e.ref_code, "SUBJECT");
+      if (await wa.withdrawMarketing(c, e, "MANAGE", "SUBJECT")) {
+        await c.query("INSERT INTO waitlist_events(entry_id,action,actor) VALUES($1,'marketing_withdrawn','SUBJECT')", [e.id]);
+      }
       return { marketing_consent: false };
     });
+    if (!out) fail(404, "NOT_FOUND");
     res.set("Cache-Control", "no-store").json(out);
   }));
 }

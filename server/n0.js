@@ -48,7 +48,7 @@ function createN0App(db, cfg, log = () => {}, deps = {}) {
     let code = status < 500 ? err.code || "BAD_REQUEST" : "INTERNAL_ERROR";
     if (err.type === "entity.parse.failed") { status = 400; code = "INVALID_JSON"; }
     if (err.type === "entity.too.large") { status = 413; code = "PAYLOAD_TOO_LARGE"; }
-    if (status === 500 && err.status === 503) { status = 503; code = err.code; }
+    if (status === 500 && (err.status === 503 || /^(N0_LEDGER_VERIFIER_UNAVAILABLE|N0_PRIVACY_RECOVERY_REQUIRED|LEDGER_|CHECKPOINT_)/.test(err.code || ""))) { status = 503; code = err.code; }
     if (status === 500 && err.code === "23514") { status = 400; code = "INVALID_WAITLIST_ENTRY"; }
     if (status === 429 && Number.isInteger(err.retryAfter)) res.set("Retry-After", String(err.retryAfter));
     // Redacted: never the body, the contact, the OTP or the message of the underlying error.

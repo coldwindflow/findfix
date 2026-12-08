@@ -12,6 +12,7 @@ const ADMIN = {
   platform_settings: "SELECT", waitlist_switch_history: "SELECT", n0_identity: "SELECT", n0_state: "SELECT", n0_admin_audit: "SELECT,INSERT",
 };
 const ADMIN_COLUMNS = [];
+const VERIFIER = { n0_identity: "SELECT", n0_state: "SELECT", n0_verified_ledger: "SELECT,INSERT" };
 // SECURITY DEFINER functions each role may execute: the policy helpers, and the ledger anchor (which only advances by one chained record).
 const FUNCTIONS = ["request_context()", "platform_role()", "platform_actor()", "has_platform_scope(text)", "n0_advance_anchor(bigint,text,text,text,text)", "n0_mark_reconciled()"];
 const ADMIN_FUNCTIONS = ["n0_admin_session()", "n0_admin_login(text,text)", "n0_advance_anchor(bigint,text,text,text,text)", "n0_mark_reconciled()", "n0_admin_set_collection(boolean,text)"];
@@ -38,4 +39,4 @@ async function isolationProblems(client, role = "findfix_app", allowed = RUNTIME
   if (extraFns.length) problems.push(`executes SECURITY DEFINER functions outside the N0 set: ${extraFns.slice(0, 6).join(",")}${extraFns.length > 6 ? ",…" : ""} (${extraFns.length})`);
   return problems;
 }
-module.exports = { RUNTIME, ADMIN, ADMIN_COLUMNS, FUNCTIONS, ADMIN_FUNCTIONS, CORE_SAMPLE, isolationProblems };
+module.exports = { RUNTIME, ADMIN, VERIFIER, ADMIN_COLUMNS, FUNCTIONS, ADMIN_FUNCTIONS, CORE_SAMPLE, isolationProblems };

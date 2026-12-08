@@ -9,6 +9,7 @@ const { log } = require("./ops");
 const { createLedger } = require("./n0-ledger");
 const { setLedger } = require("./waitlist-admin");
 const { reconcile } = require("./n0-reconcile");
+const { verifierClient } = require("./n0-verifier");
 const { startMaintenance } = require("./n0-maintenance");
 const { isolationProblems } = require("./n0-privileges");
 const { aclProblems, secureDir, secureFile } = require("./fs-secure");
@@ -39,7 +40,9 @@ async function main() {
   const db = database(cfg.databaseUrl);
   try {
     await preflight(db, cfg);
+    if (process.env.N0_VERIFIER_DATABASE_URL) throw new Error("N0_VERIFIER_CREDENTIALS_NOT_ISOLATED");
     const ledger = createLedger(cfg.ledger);
+    ledger.attest = verifierClient(process.env);
     ledger.verify(); // missing / empty / foreign / stale / tampered ledger => refused (never treated as a fresh installation)
     const acl = ledgerAclProblems(cfg.ledger, { enforce: true });
     if (acl.length) throw Object.assign(new Error("LEDGER_ACL"), { code: "LEDGER_ACL: " + acl.join("; ") });

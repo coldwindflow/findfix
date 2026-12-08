@@ -42,6 +42,19 @@ async function restrictAdmin(c, db) {
   await c.query("GRANT USAGE ON SCHEMA public TO findfix_n0_admin");
   if (db) await c.query(`GRANT CONNECT ON DATABASE ${db} TO findfix_n0_admin`);
 }
+async function verifierLogin(c, env, db) {
+  await c.query("GRANT USAGE ON SCHEMA public TO findfix_n0_verifier");
+  await c.query(`GRANT CONNECT ON DATABASE ${db} TO findfix_n0_verifier`);
+  if (!env.N0_VERIFIER_DATABASE_URL) return false;
+  const u = new URL(env.N0_VERIFIER_DATABASE_URL);
+  const runtime = new URL(env.DATABASE_URL), owner = new URL(env.N0_OWNER_DATABASE_URL);
+  const pw = decodeURIComponent(u.password);
+  const otherPasswords = [runtime, owner, ...(env.N0_ADMIN_DATABASE_URL ? [new URL(env.N0_ADMIN_DATABASE_URL)] : [])].map(role => decodeURIComponent(role.password));
+  if (u.username !== "findfix_n0_verifier" || u.pathname !== owner.pathname || u.host !== owner.host || pw.length < 24 || otherPasswords.includes(pw))
+    throw new Error("N0_VERIFIER_DATABASE_URL must name the same N0 instance with a dedicated verifier password of at least 24 characters");
+  await c.query(`ALTER ROLE findfix_n0_verifier LOGIN CONNECTION LIMIT 4 PASSWORD ${c.escapeLiteral(pw)}`);
+  return true;
+}
 async function adminLogin(c, env) {
   if (!env.N0_ADMIN_DATABASE_URL) return false;
   const u = new URL(env.N0_ADMIN_DATABASE_URL);
@@ -86,6 +99,7 @@ async function provision(env = process.env) {
     await restrictRuntime(c);
     await restrictAdmin(c, db);
     const adminLoginSet = await adminLogin(c, env);
+    const verifierLoginSet = await verifierLogin(c, env, db);
     const id = (await c.query("SELECT id::text FROM n0_identity")).rows[0];
     if (id && id.id !== env.N0_IDENTITY_ID) throw new Error("this database already belongs to another N0 identity");
     if (!id) await c.query("INSERT INTO n0_identity(id,db_name) VALUES($1,$2)", [env.N0_IDENTITY_ID, db]);
@@ -93,7 +107,7 @@ async function provision(env = process.env) {
     await c.query(`GRANT CONNECT ON DATABASE ${db} TO findfix_app`);
     await c.query("COMMIT");
     const left = (await c.query("SELECT count(*)::int n FROM information_schema.role_table_grants WHERE grantee='findfix_app' AND table_schema='public'")).rows[0].n;
-    return { database: db, runtime_table_grants: left, allowed_tables: Object.keys(RUNTIME).length, admin_role_login: adminLoginSet };
+    return { database: db, runtime_table_grants: left, allowed_tables: Object.keys(RUNTIME).length, admin_role_login: adminLoginSet, verifier_role_login: verifierLoginSet };
   } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { await c.end(); }
 }
 async function createOperator(env, name, role) {
@@ -113,7 +127,7 @@ function ledgerKeygen(kid, out) {
   fs.writeFileSync(out, `N0_LEDGER_SIGNING_KEYS=${kid}=${k.seed}\n# public key, add to N0_LEDGER_VERIFY_KEYS on every host: ${kid}=${k.pub}\n`, { flag: "r+" });
   return { kid, public_key: k.pub, private_key_file: out };
 }
-module.exports = { provision, restrictRuntime, restrictAdmin, ledgerInit, ledgerKeygen, createOperator, RUNTIME };
+module.exports = { provision, restrictRuntime, restrictAdmin, verifierLogin, ledgerInit, ledgerKeygen, createOperator, RUNTIME };
 if (require.main === module) (async () => {
   if (process.argv[2] === "ledger-keygen") { const i = process.argv.indexOf("--out"); console.log(JSON.stringify(ledgerKeygen(process.argv[3], i > 0 ? process.argv[i + 1] : null), null, 1)); return; }
   if (process.argv[2] === "ledger-init") { console.log(JSON.stringify(await ledgerInit(process.env, process.argv.includes("--confirm-new-ledger")), null, 1)); return; }

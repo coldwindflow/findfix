@@ -7,6 +7,7 @@ const wa = require("./waitlist-admin");
 async function runMaintenance(db, { retention = null, operator = "scheduler", context = true } = {}) {
   return db.tx(null, async (c) => {
     if (context) await signedContext(c, {}, { kind: "system", scope: "waitlist" }); // the administration role uses its own policies instead
+    if (retention) await wa.preparePrivacy(c, { recover: true }); // acquire the privacy lock before challenge rows
     const challenges = (await c.query("DELETE FROM waitlist_challenges WHERE expires_at<=now()")).rowCount;
     const limits = context ? (await c.query("DELETE FROM auth_limits WHERE expires_at<now()")).rowCount : 0; // rate-limit counters belong to the service, not to operators
     const out = { expired_challenges_removed: challenges, expired_rate_limits_removed: limits, retention: "not configured" };

@@ -15,6 +15,7 @@
 const { signedContext } = require("./security-context");
 const wa = require("./waitlist-admin");
 const LOCK = 548002;
+const privacyLock = c => c.query("SELECT pg_advisory_xact_lock($1)", [LOCK]);
 const fail = (code) => { throw Object.assign(new Error(code), { code }); };
 async function checkBinding(c, st, ledger) {
   const rows = Object.fromEntries((await c.query("SELECT key,value FROM n0_state WHERE key IN ('ledger_genesis','ledger_anchor')")).rows.map((r) => [r.key, r.value]));
@@ -29,16 +30,16 @@ const expectOf = (bound, anchor) => ({ genesis: bound.genesis, seq: anchor.seq, 
 // Applies the ledger records after the anchor, one by one: advance the anchor (proves the record to the database), then apply it.
 async function applyPending(c, st, anchor, out) {
   const pending = st.all.slice(anchor.seq);
-  for (const [i, r] of pending.entries()) {
+  for (const r of pending) {
     await c.query("SELECT n0_advance_anchor($1,$2,$3,$4,$5)", [r.seq, r.prev, r.sig, r.op === "rotate" ? "rotate" : r.op, r.ref]);
     if (r.op === "erase") {
       const e = (await c.query("SELECT id,ref_code,erased_at FROM waitlist_entries WHERE ref_code=$1 FOR UPDATE", [r.ref])).rows[0];
       if (e && !e.erased_at) { await wa.eraseEntry(c, e, "RECONCILE", { kind: "SYSTEM", id: null }); out.erased_reapplied++; }
-    } else if (r.op === "mk_withdraw" && !pending.slice(i + 1).some((x) => x.ref === r.ref && x.op === "mk_grant")) {
+    } else if (r.op === "mk_withdraw") {
       const e = (await c.query("SELECT id FROM waitlist_entries WHERE ref_code=$1 AND erased_at IS NULL FOR UPDATE", [r.ref])).rows[0];
       const cur = e && (await c.query("SELECT status FROM waitlist_consents WHERE entry_id=$1 AND purpose='WAITLIST_MARKETING' ORDER BY seq DESC LIMIT 1", [e.id])).rows[0];
       if (cur?.status === "GRANTED") {
-        await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_MARKETING','WITHDRAWN','ADMIN')", [e.id]);
+        await wa.markMarketingWithdrawn(c, e.id, "ADMIN");
         await c.query("INSERT INTO waitlist_events(entry_id,action,actor,detail) VALUES($1,'marketing_withdrawn_reconciled','SYSTEM','{}')", [e.id]);
         out.marketing_withdrawn_reapplied++;
       }
@@ -50,29 +51,41 @@ async function applyPending(c, st, anchor, out) {
 // the guarded paths: refuse rather than guess.
 async function checkApplied(c, st, anchor) {
   const refs = st.all.slice(0, anchor.seq).filter((r) => r.op === "erase").map((r) => r.ref);
-  if (!refs.length) return;
   const live = (await c.query("SELECT count(*)::int n FROM waitlist_entries WHERE ref_code=ANY($1::text[]) AND erased_at IS NULL", [refs])).rows[0].n;
   if (live) fail("LEDGER_DB_DIVERGED");
+  const lastMarketing = new Map();
+  for (const r of st.all.slice(0, anchor.seq)) if (r.op === "mk_withdraw" || r.op === "mk_grant") lastMarketing.set(r.ref, r.op);
+  const withdrawn = [...lastMarketing].filter(([, op]) => op === "mk_withdraw").map(([ref]) => ref);
+  const result = await c.query(`SELECT 1 FROM waitlist_entries e WHERE e.erased_at IS NULL AND e.ref_code=ANY($1::text[])
+    AND (SELECT status FROM waitlist_consents WHERE entry_id=e.id AND purpose='WAITLIST_MARKETING' ORDER BY seq DESC LIMIT 1)='GRANTED' LIMIT 1`, [withdrawn]);
+  if (result.rowCount) fail("LEDGER_DB_DIVERGED");
 }
 // The only way a privacy operation reaches the ledger (waitlist-admin.recordPrivacyOp, CLI rotation). Must run inside the caller's database transaction.
-async function ledgeredAppend(c, ledger, op, ref, how, { rotate = false } = {}) {
-  await c.query("SELECT pg_advisory_xact_lock($1)", [LOCK]);
+async function ledgeredAppend(c, ledger, op, ref, how, { rotate = false, attest = ledger.attest } = {}) {
+  if (!attest) fail("N0_LEDGER_VERIFIER_UNAVAILABLE");
+  await privacyLock(c);
   const st = ledger.verify({ allowRotation: rotate });
   const { bound, anchor } = await checkBinding(c, st, ledger);
   const out = { erased_reapplied: 0, marketing_withdrawn_reapplied: 0 };
-  await applyPending(c, st, anchor, out); // records written by an earlier transaction that then failed
+  if (st.seq > anchor.seq) {
+    await attest(c);
+    await applyPending(c, st, anchor, out);
+  }
   const expect = { genesis: bound.genesis, seq: st.seq, head: st.head };
   const r = rotate ? ledger.rotate(expect) : ledger.append(op, ref, how, expect);
+  await attest(c); // after the signed record, mirror and checkpoint have been synced
   await c.query("SELECT n0_advance_anchor($1,$2,$3,$4,$5)", [r.seq, r.prev, r.head, rotate ? "rotate" : op, rotate ? r.kid : ref]);
   return r;
 }
-async function reconcile(db, ledger, { context = true, operator = "system" } = {}) {
+async function reconcile(db, ledger, { context = true, operator = "system", attest = ledger.attest } = {}) {
+  if (!attest) fail("N0_LEDGER_VERIFIER_UNAVAILABLE");
   return db.tx(null, async (c) => {
     if (context) await signedContext(c, {}, { kind: "system", scope: "waitlist" });
-    await c.query("SELECT pg_advisory_xact_lock($1)", [LOCK]); // the ledger is read only after the lock: no erasure can commit in between
+    await privacyLock(c); // read the ledger after serializing with all privacy mutations
     const st = ledger.verify();
     const { anchor } = await checkBinding(c, st, ledger);
     await checkApplied(c, st, anchor);
+    await attest(c);
     const out = { ledger_records: st.records.length, ledger_seq: st.seq, erased_reapplied: 0, marketing_withdrawn_reapplied: 0 };
     out.records_applied = await applyPending(c, st, anchor, out);
     await c.query("SELECT n0_mark_reconciled()");
@@ -87,4 +100,13 @@ async function bindLedger(c, init, { mirror = false } = {}) {
   if ((await c.query("SELECT 1 FROM n0_state WHERE key IN ('ledger_anchor','reconciled')")).rowCount) fail("LEDGER_BINDING_MISMATCH"); // the database already recorded an earlier ledger
   await c.query("INSERT INTO n0_state(key,value) VALUES('ledger_genesis',$1),('ledger_anchor',$2)", [{ identity: init.identity, genesis: init.genesisSig, mirror: !!mirror }, { seq: 1, head: init.genesisSig, op: "genesis" }]);
 }
-module.exports = { reconcile, bindLedger, checkBinding, ledgeredAppend, expectOf };
+async function preparePrivacy(c, ledger, { recover = false, attest = ledger.attest } = {}) {
+  await privacyLock(c);
+  const st = ledger.verify();
+  const { anchor } = await checkBinding(c, st, ledger);
+  if (anchor.seq === st.seq) return;
+  if (!recover || !attest) fail("N0_PRIVACY_RECOVERY_REQUIRED");
+  await attest(c);
+  await applyPending(c, st, anchor, { erased_reapplied: 0, marketing_withdrawn_reapplied: 0 });
+}
+module.exports = { reconcile, bindLedger, checkBinding, ledgeredAppend, expectOf, preparePrivacy };

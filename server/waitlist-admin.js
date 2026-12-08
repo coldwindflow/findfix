@@ -8,6 +8,9 @@ const { fail, text, uuid } = require("./lib");
 
 let ledger = null;
 const setLedger = (l) => { ledger = l; };
+async function preparePrivacy(c, options) {
+  if (ledger) await require("./n0-reconcile").preparePrivacy(c, ledger, options);
+}
 const getLedger = () => ledger;
 async function recordPrivacyOp(c, op, ref, how) {
   if (!ledger) return;
@@ -16,6 +19,18 @@ async function recordPrivacyOp(c, op, ref, how) {
 const PII_NULLS = "display_name=NULL,contact_value=NULL,contact_hash=NULL,manage_token_hash=NULL,province=NULL,trade=NULL,source='{}',erased_at=now()";
 async function withdrawAdminConsents(client, entryId, via = "ADMIN") {
   await client.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) SELECT $1,purpose,'WITHDRAWN',$2 FROM (SELECT DISTINCT ON (purpose) purpose,status FROM waitlist_consents WHERE entry_id=$1 ORDER BY purpose,seq DESC) current_consent WHERE status='GRANTED'", [entryId, via]);
+}
+async function markMarketingWithdrawn(c, id, via) {
+  await c.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) VALUES($1,'WAITLIST_MARKETING','WITHDRAWN',$2)", [id, via]);
+}
+async function withdrawMarketing(c, entry, via, how) {
+  const { rows: [consent] } = await c.query(
+    "SELECT status FROM waitlist_consents WHERE entry_id=$1 AND purpose='WAITLIST_MARKETING' ORDER BY seq DESC LIMIT 1", [entry.id],
+  );
+  if (consent?.status !== "GRANTED") return false;
+  await recordPrivacyOp(c, "mk_withdraw", entry.ref_code, how);
+  await markMarketingWithdrawn(c, entry.id, via);
+  return true;
 }
 // actor = { kind: 'PLATFORM' | 'SYSTEM', id: uuid | null }
 async function eraseEntry(client, entry, how, actor, detail = {}) {
@@ -28,6 +43,7 @@ async function purge(client, { days, statuses }, actor) {
   if (!Number.isInteger(days) || days < 1 || days > 3650) fail(400, "RETENTION_PERIOD_REQUIRED"); // no default: the Founder sets the retention period
   statuses = Array.isArray(statuses) && statuses.length ? statuses : ["CLOSED"];
   if (statuses.some((s) => !["NEW", "CONTACTED", "INVITED", "CLOSED"].includes(s))) fail(400, "INVALID_STATUS");
+  await preparePrivacy(client, { recover: true });
   await client.query("DELETE FROM waitlist_challenges WHERE expires_at<=now()");
   const rows = (await client.query("SELECT id,ref_code FROM waitlist_entries WHERE erased_at IS NULL AND status=ANY($1::text[]) AND created_at<now()-$2::int*interval '1 day' FOR UPDATE", [statuses, days])).rows;
   for (const e of rows) await eraseEntry(client, e, "RETENTION", actor, { older_than_days: days });
@@ -70,4 +86,4 @@ async function activateNotice(client, id, activatedBy) {
   await client.query("UPDATE privacy_notices SET status='ACTIVE',activated_by=$2,activated_at=now() WHERE id=$1", [n.id, activatedBy]);
   return { id: n.id, purpose: n.purpose, version: n.version, status: "ACTIVE" };
 }
-module.exports = { setLedger, getLedger, recordPrivacyOp, withdrawAdminConsents, eraseEntry, purge, analytics, exportEntries, draftNotice, activateNotice, PII_NULLS };
+module.exports = { setLedger, getLedger, recordPrivacyOp, preparePrivacy, markMarketingWithdrawn, withdrawMarketing, withdrawAdminConsents, eraseEntry, purge, analytics, exportEntries, draftNotice, activateNotice, PII_NULLS };

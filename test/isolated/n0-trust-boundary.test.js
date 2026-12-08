@@ -79,7 +79,9 @@ test("R9 / R9b: after ledger loss and an older restore, neither the administrati
       assert.equal(await sqlErr(app, "UPDATE n0_state SET value=value WHERE key='ledger_genesis'"), "42501");
       await app.query("BEGIN"); await signedContext(app, {}, { kind: "system", scope: "waitlist" });
       assert.equal(await sqlErr(app, "UPDATE n0_state SET value=value WHERE key='ledger_anchor'"), "42501"); await app.query("ROLLBACK");
+      await app.query("BEGIN"); await signedContext(app, {}, { kind: "system", scope: "waitlist" });
       assert.equal(await sqlErr(app, "SELECT n0_advance_anchor(1,$1,$2,'erase','VICTIM01')", ["0".repeat(128), g.genesisSig]), "N0_ANCHOR_CONFLICT", "the anchor only advances by one chained record");
+      await app.query("ROLLBACK");
       // even the owner cannot rewrite or delete the binding through SQL (the database owner remains the root of trust)
       assert.equal(await sqlErr(ro, "UPDATE n0_state SET value=$1 WHERE key='ledger_genesis'", [binding]), "N0_LEDGER_BINDING_IMMUTABLE");
       assert.equal(await sqlErr(ro, "DELETE FROM n0_state WHERE key='ledger_genesis'"), "N0_LEDGER_BINDING_IMMUTABLE");
@@ -87,7 +89,7 @@ test("R9 / R9b: after ledger loss and an older restore, neither the administrati
       assert.equal(await sqlErr(ro, "UPDATE n0_state SET value=jsonb_build_object('seq',1,'head',value->>'head') WHERE key='ledger_anchor'"), "N0_ANCHOR_NOT_ADVANCING");
     } finally { await ad.end(); await app.end(); }
     try {
-      const p = startN0(n0, restored, fresh.env); await refusedWith(p, "LEDGER_BINDING_MISMATCH");
+      const p = startN0(n0, restored, { ...fresh.env, N0_VERIFIER_URL: ls.env.N0_VERIFIER_URL }); await refusedWith(p, "LEDGER_BINDING_MISMATCH");
       assert.equal(await pii(ro, "VICTIM01"), true, "nothing was served or changed: the older backup still waits for its own ledger");
       // a write privilege on the binding, granted by mistake, stops the service (isolation check)
       await ro.query("GRANT UPDATE ON n0_state TO findfix_app");
