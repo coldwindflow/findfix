@@ -5,7 +5,7 @@ import { el, button, toast, icon, money, empty } from "./ui.js";
 import { tabs } from "./kit.js";
 import { setSession } from "./api.js";
 import { requirementFields, collectAnswers, quantityAttr } from "./requirements-form.js";
-import { customerHomeView } from "./customerhome.js";
+import { customerHomeView } from "./customer-v2.js";
 import { jobs } from "./jobs.js";
 import { booking } from "./booking.js";
 import { documentsView } from "./finance.js";
@@ -130,7 +130,7 @@ export function createExt(h) {
     const name = providers.find((p) => p.slug === slug).name;
     const session = await open(slug);
     let t;
-    const ctx = { session, from: "jobs", isCurrent: () => true, navigate: (view) => { const map = { custhome: "home", jobs: "jobs", booking: "book", locations: "book", documents: "docs", service: "service", claims: "claims", notifications: "notes" }; if (map[view]) { t.invalidate(); t.show(map[view]); } } };
+    const ctx = { session, from: "jobs", isCurrent: () => true, navigate: (view) => { const map = { custhome: "home", custsearch: "book", custaccount: "book", provider: "home", jobs: "jobs", booking: "book", locations: "book", documents: "docs", service: "service", claims: "claims", notifications: "notes" }; if (map[view]) { t.invalidate(); t.show(map[view]); } } };
     const mount = (view) => async () => el("div", { class: "mp-embed", "data-embed": "" }, await view(ctx));
     t = tabs([
       { id: "home", label: "ภาพรวม", build: mount(customerHomeView) },

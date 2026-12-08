@@ -162,3 +162,10 @@
 .au-eye { color: #52627a; } /* password visibility control: 5.6:1 on white (was 4.38:1) */
 .ffv2-state-card { justify-items: center; text-align: center; }
 .ffv2-state-card .ffv2-support { width: min(220px, 60%); }
+
+/* Phase G (customer app): the same White Premium surfaces on the customer's existing pages. Tenant colours still drive actions (--blue). */
+.app-shell[data-role="customer"] .content .card { border-radius: var(--ffv2-r-lg); border-color: var(--ffv2-line); box-shadow: var(--ffv2-shadow-1); }
+.app-shell[data-role="customer"] .content h1 { color: var(--ffv2-navy); }
+.app-shell[data-role="customer"] .content .btn { border-radius: 999px; }
+.app-shell[data-role="customer"] .content .field input, .app-shell[data-role="customer"] .content .field select, .app-shell[data-role="customer"] .content .field textarea { border-radius: 12px; }
+.empty .ffv2-support { width: min(220px, 60%); margin: 0 auto 4px; display: block; }

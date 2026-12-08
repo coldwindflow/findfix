@@ -1,3 +1,4 @@
+import { supportVisual } from "./app-visuals.js";
 import { el, button, card, empty, toast, select, check, table, datetime, area, field, form, modal, money, kpiTile, icon } from "./ui.js";
 import { api, post, command } from "./api.js";
 import { chips } from "./kit.js";
@@ -343,7 +344,7 @@ export async function documentsView(ctx) {
   const rows = await api("/documents");
   const refresh = () => ctx.navigate("documents");
   const root = el("div", { class: "stack" }, el("h1", {}, "เอกสารของฉัน"));
-  if (!rows.length) { root.append(card("ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จ", empty("ยังไม่มีเอกสาร", "ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จที่ร้านออกให้คุณจะแสดงที่นี่"))); return root; }
+  if (!rows.length) { root.append(card("ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จ", empty("ยังไม่มีเอกสาร", "ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จที่ร้านออกให้คุณจะแสดงที่นี่", null, supportVisual("empty-documents")))); return root; }
   let kind = "all";
   const bar = el("div"), out = el("div");
   const paint = () => {

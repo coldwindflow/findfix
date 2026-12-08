@@ -19,7 +19,7 @@ import {
   channelLabel,
 } from "./ui.js";
 import { api, post, command } from "./api.js";
-import { visual } from "./app-visuals.js";
+import { visual, supportVisual } from "./app-visuals.js";
 import { financeActions } from "./finance.js";
 import { head, satang } from "./workspace.js";
 import { bookingCard } from "./customerhome.js";
@@ -41,6 +41,7 @@ export async function jobs(ctx) {
             "ยังไม่มีงานบริการ",
             "เพิ่มข้อมูลติดต่อเพื่อเริ่มจองบริการ",
             button("เพิ่มข้อมูล", () => ctx.navigate("locations"), "primary"),
+            supportVisual("empty-bookings"),
           ),
         ),
       );

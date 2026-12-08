@@ -1,3 +1,4 @@
+import { supportVisual } from "./app-visuals.js";
 import { chips } from "./kit.js";
 import { el, button, card, empty, toast, select, check, table, datetime, area, field, icon } from "./ui.js";
 import { api } from "./api.js";
@@ -29,7 +30,7 @@ const eventNames = {
 const send = (path, method, body) => api(path, { method, body });
 
 function inbox(rows, refresh) {
-  if (!rows.length) return empty("ยังไม่มีการแจ้งเตือน", "เมื่อมีการจอง นัดหมาย หรือความคืบหน้า ข้อความจะแสดงที่นี่");
+  if (!rows.length) return empty("ยังไม่มีการแจ้งเตือน", "เมื่อมีการจอง นัดหมาย หรือความคืบหน้า ข้อความจะแสดงที่นี่", null, supportVisual("empty-notifications"));
   let filter = "all";
   const wrap = el("div", { class: "stack" }), bar = el("div"), list = el("div");
   const unread = rows.filter((r) => !r.read_at).length;
