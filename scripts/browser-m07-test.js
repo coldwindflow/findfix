@@ -71,22 +71,22 @@ async function run() {
 
     // ---------------------------------------------------------------- 1. N0 landing page, keyboard only
     step = "landing keyboard";
-    const lp = await open([], { width: 1280, height: 900 }, "landing", "/join.html");
-    await lp.getByText("เปิดรับลงทะเบียนความสนใจแล้ว").waitFor();
+    const lp = await open([], { width: 1280, height: 900 }, "landing", "/join.html?type=technician");
+    await lp.getByText("เปิดรับลงทะเบียนล่วงหน้าแล้ว").waitFor();
     await lp.keyboard.press("Tab");
     assert.equal(await lp.evaluate(() => document.activeElement.className), "skip", "the first Tab stop is the skip link");
     await lp.keyboard.press("Enter");
     assert.equal(await lp.evaluate(() => document.activeElement.id), "main", "the skip link moves focus to the main content");
     const seen = [];
     for (let i = 0; i < 60 && !seen.includes("join-submit"); i++) { await lp.keyboard.press("Tab"); seen.push(await lp.evaluate(() => document.activeElement.name || document.activeElement.id || document.activeElement.tagName)); }
-    const order = ["kind", "name", "contact", "province", "trade", "consent_processing", "consent_marketing", "join-submit"].map((k) => seen.indexOf(k));
+    const order = ["segment", "name", "contact", "province", "trade", "consent_processing", "consent_marketing", "join-submit"].map((k) => seen.indexOf(k));
     assert.ok(order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1])), `form fields are reachable by keyboard in reading order: ${seen.join(",")}`);
     assert.ok(!seen.includes("website"), "the honeypot is not reachable by keyboard");
     await lp.getByLabel("ชื่อที่ใช้เรียก").fill("ช่างทดสอบ");
-    await lp.getByLabel("อีเมลหรือเบอร์โทร").fill("keyboard@example.test");
+    await lp.getByLabel("อีเมล", { exact: true }).fill("keyboard@example.test");
     await lp.getByLabel(/ฉันยอมรับให้เก็บชื่อและช่องทางติดต่อ/).focus();
     await lp.keyboard.press("Space");
-    await lp.getByRole("button", { name: "ส่งข้อมูล" }).focus();
+    await lp.getByRole("button", { name: "ลงทะเบียนล่วงหน้า" }).focus();
     await lp.keyboard.press("Enter");
     await mailbox.confirmPage(lp);
     await lp.locator("#join-done").waitFor({ state: "visible" });
@@ -94,8 +94,8 @@ async function run() {
     assert.equal((await admin.query("SELECT count(*)::int n FROM waitlist_consents WHERE purpose='WAITLIST_MARKETING'")).rows[0].n, 0, "marketing consent stays off unless chosen");
     await a11y(lp, "n0-landing-after-submit");
     await shot(lp, "m07-n0-landing-desktop.png");
-    const lpm = await open([], { width: 390, height: 844 }, "landing-mobile", "/join.html");
-    await lpm.getByText("เปิดรับลงทะเบียนความสนใจแล้ว").waitFor();
+    const lpm = await open([], { width: 390, height: 844 }, "landing-mobile", "/join.html?type=technician");
+    await lpm.getByText("เปิดรับลงทะเบียนล่วงหน้าแล้ว").waitFor();
     await noOverflow(lpm, "landing mobile"); await a11y(lpm, "n0-landing-mobile"); await shot(lpm, "m07-n0-landing-mobile.png");
 
     // ---------------------------------------------------------------- 2. activation kill switch
@@ -157,13 +157,13 @@ async function run() {
     await toastText(ped, "อนุมัติรูปแล้ว");
     await a11y(ped, "platform-image-moderation");
     await shot(ped, "m07-platform-image-moderation.png");
-    const pub = await open([], { width: 1280, height: 900 }, "directory", "/join.html");
-    await pub.getByRole("button", { name: "ดูรายละเอียดและรายงาน" }).click();
-    const shown = pub.getByRole("dialog").locator("img");
-    await shown.waitFor();
-    assert.ok(await shown.evaluate((i) => i.complete && i.naturalWidth === 48), "the approved image is public");
-    await a11y(pub, "directory-detail-with-image");
-    await shot(pub, "m07-directory-image.png");
+    // FF-PUBLIC-TRUST-001 / SYS-03: the registration page no longer shows a directory; the approved image is public through the directory API and its image route
+    const list = await (await fetch(`${origin}/api/public/providers`)).json();
+    const detail = await (await fetch(`${origin}/api/public/providers/${list.items[0].slug}`)).json();
+    const imageId = detail.portfolio.flatMap((w) => w.images || [])[0];
+    assert.ok(imageId, "the approved image is listed publicly");
+    const image = await fetch(`${origin}/api/public/providers/${list.items[0].slug}/images/${imageId}`);
+    assert.equal(image.status, 200); assert.match(image.headers.get("content-type"), /image/png/);
 
     // ---------------------------------------------------------------- 4. dialogs: focus, Escape, destructive confirmation
     step = "dialogs";

@@ -230,6 +230,12 @@ async function readiness(c, env) {
   add("profile", "service configuration is the production profile", prof.startsWith("production,"), prof);
   const otp = describe(env); add("approval", "OTP provider configured and confirmed (Founder approval)", otp.ready, otp.ready ? otp.mode : otp.problems.join("; "));
   add("approval", "human verification (Turnstile) configured (Founder decision D13)", !!env.N0_TURNSTILE_SECRET && !env.N0_TURNSTILE_VERIFY_URL, env.N0_TURNSTILE_SECRET ? (env.N0_TURNSTILE_VERIFY_URL ? "synthetic test endpoint" : "configured") : "not configured");
+  add("approval", "Turnstile site key configured for the registration page", /^[A-Za-z0-9_-]{8,100}$/.test(env.N0_TURNSTILE_SITE_KEY || ""), env.N0_TURNSTILE_SITE_KEY ? "configured" : "not configured");
+  { // the independent verifier (separate process and credential) must answer before any privacy operation can complete
+    let reachable = false, detail = "N0_VERIFIER_URL not configured";
+    if (env.N0_VERIFIER_URL) { try { await verifierClient(env)(); reachable = true; detail = "verified the ledger and published it"; } catch (e) { detail = e.code || "unreachable"; } }
+    add("ledger", "independent ledger verifier reachable (separate process and credential)", reachable, detail);
+  }
   add("approval", "edge authentication key configured (trusted ingress)", /^[a-f0-9]{64}$/.test(env.N0_EDGE_KEY || ""), env.N0_EDGE_KEY ? "configured" : "not configured");
   add("approval", "independent ledger mirror configured (Founder decision D14)", !!env.N0_LEDGER_MIRROR_DIR, env.N0_LEDGER_MIRROR_DIR ? "configured" : "not configured");
   const notices = (await c.query("SELECT purpose,version FROM privacy_notices WHERE status='ACTIVE'")).rows;

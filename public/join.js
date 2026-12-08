@@ -170,6 +170,17 @@ async function init() {
   }
   await startHumanCheck();
 }
+// The Founding Technician programme is a Core-application feature: its public status exists only where /api/public/founding does (the N0 edge has no such route, so the
+// section stays hidden there). Shown with the server's effective state; never inferred.
+async function showFounding() {
+  try {
+    const f = await call("/api/public/founding");
+    $("#founding-status").textContent = f.open
+      ? `เปิดรับสมัครแล้ว${f.capacity ? ` · สมาชิกปัจจุบัน ${f.members} จาก ${f.capacity} ที่นั่ง` : ` · สมาชิกปัจจุบัน ${f.members}`}`
+      : "ยังไม่เปิดรับสมัคร ลงทะเบียนความสนใจไว้เพื่อรับแจ้งเมื่อเปิด";
+    $("#founding").hidden = false;
+  } catch { $("#founding").hidden = true; }
+}
 
 // ---------- validation ----------
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -304,3 +315,4 @@ $("#manage-form").addEventListener("submit", (e) => e.preventDefault());
 const initial = TYPE_PARAM[(params.get("type") || "").toLowerCase()];
 if (initial) pick(initial);
 init();
+showFounding();

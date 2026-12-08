@@ -19,7 +19,7 @@ module.exports = function waitlistMailbox() {
       return h.request("POST", path, { ...body, challenge_id: id, code: codes.get(id) });
     },
     async confirmPage(page) {
-      const input = page.getByLabel("รหัสยืนยันช่องทางติดต่อ");
+      const input = page.getByLabel("รหัสยืนยันจากอีเมล");
       await input.waitFor();
       await input.fill(latest);
       await input.press("Enter");

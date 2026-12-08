@@ -1,0 +1,20 @@
+[Unit]
+Description=FindFix N0 pre-registration edge
+After=network.target postgresql.service findfix-n0-verifier.service
+Wants=findfix-n0-verifier.service
+
+[Service]
+User=findfix-n0
+EnvironmentFile=/etc/findfix-n0/n0.env
+WorkingDirectory=/opt/findfix-n0/current
+ExecStart=/usr/bin/node server/n0-main.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/findfix-n0/ledger /mnt/n0-checkpoint/checkpoint /mnt/n0-worm/mirror
+
+[Install]
+WantedBy=multi-user.target

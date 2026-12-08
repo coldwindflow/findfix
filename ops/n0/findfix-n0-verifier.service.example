@@ -1,0 +1,19 @@
+[Unit]
+Description=FindFix N0 independent ledger verifier (read-only)
+After=network.target postgresql.service
+
+[Service]
+User=findfix-n0-ver
+EnvironmentFile=/etc/findfix-n0/verifier.env
+WorkingDirectory=/opt/findfix-n0/current
+ExecStart=/usr/bin/node server/n0-verifier.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/var/lib/findfix-n0/ledger /mnt/n0-checkpoint/checkpoint /mnt/n0-worm/mirror
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+# Proposal only (the Founder performs Cloudflare steps). Outbound tunnel; no inbound port on the N0 host.
+# The Worker calls the tunnel hostname (n0-origin.findfix.net); httpHostHeader makes the origin see the PUBLIC host, which n0 enforces (HOST_REJECTED otherwise).
+tunnel: <tunnel id>
+credentials-file: /etc/cloudflared/<tunnel id>.json
+ingress:
+  - hostname: n0-origin.findfix.net
+    service: http://127.0.0.1:3300
+    originRequest:
+      httpHostHeader: register.findfix.net
+  - service: http_status:404

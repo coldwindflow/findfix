@@ -87,6 +87,10 @@ jobs:
       - run: node scripts/browser-m04-test.js
       - run: node scripts/browser-m05-test.js
       - run: node scripts/browser-public-beta-test.js
+      - name: SYS-03 pre-registration journeys on the N0 edge (synthetic, local stand-ins for e-mail and Turnstile)
+        run: node scripts/browser-prereg-test.js
+        env:
+          FF_EVIDENCE_DIR: docs/evidence/sys03
       - run: node scripts/browser-sys01-test.js
       - run: node scripts/browser-sys02-test.js
       - run: node scripts/browser-auth-motion-test.js
@@ -126,3 +130,4 @@ jobs:
             docs/evidence/sys02-r3/*.png
             docs/evidence/sys02-closure/*.png
             docs/evidence/sys02-final/*.png
+            docs/evidence/sys03/*.png
