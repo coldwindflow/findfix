@@ -281,6 +281,7 @@ function installStorefront(app, db, route, config) {
   });
   route("post", "/api/branding/logo", owner, async (db2, req, ctx) => {
     const img = parseLogo(req.body);
+    await require("./finance").identityLock(db2, ctx); // ordered against document issue (see finance.js)
     const old = (await db2.query("SELECT logo_asset_id FROM tenant_branding WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0]?.logo_asset_id;
     const asset = (await db2.query("INSERT INTO tenant_assets(tenant_id,kind,mime,size_bytes,width,height,sha256,data,created_by) VALUES($1,'LOGO',$2,$3,$4,$5,$6,$7,$8) RETURNING id", [ctx.tenant_id, img.mime, img.data.length, img.width, img.height, img.sha256, img.data, ctx.user_id])).rows[0];
     await db2.query("INSERT INTO tenant_branding(tenant_id,logo_asset_id,updated_by) VALUES($1,$2,$3) ON CONFLICT(tenant_id) DO UPDATE SET logo_asset_id=EXCLUDED.logo_asset_id,updated_by=EXCLUDED.updated_by,version=tenant_branding.version+1,updated_at=now()", [ctx.tenant_id, asset.id, ctx.user_id]);
@@ -296,6 +297,7 @@ function installStorefront(app, db, route, config) {
   });
   // Reset to the approved defaults (platform look): removes colours, texts and the uploaded logo.
   route("delete", "/api/branding", owner, async (db2, req, ctx) => {
+    await require("./finance").identityLock(db2, ctx);
     await db2.query("DELETE FROM tenant_branding WHERE tenant_id=$1", [ctx.tenant_id]);
     // logos only: signature/seal versions are revoked, never deleted; logo versions printed on issued documents are kept by row security
     await db2.query("DELETE FROM tenant_assets WHERE tenant_id=$1 AND kind='LOGO'", [ctx.tenant_id]);

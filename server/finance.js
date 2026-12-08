@@ -23,7 +23,15 @@ function validTaxId(id) {
 const vatAddedOn = (base, rateBp) => Math.floor((2 * base * rateBp + 10000) / 20000);
 const vatOf = (total, rateBp) => Math.floor((2 * total * rateBp + (10000 + rateBp)) / (2 * (10000 + rateBp)));
 const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", vat_registered: false, vat_rate_bp: 700, accent_color: "#06234D", footer_note: "", prefixes: { QUOTATION: "QT", INVOICE: "INV", TAX_INVOICE: "TAX", RECEIPT: "RC", CREDIT_NOTE: "CN" }, quote_follow_up_days: 3, prices_include_vat: true, tax_documents_approved: false, version: 0 };
-async function settingsOf(db, ctx) {
+// FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE: one per-tenant lock orders document issue against changes of the issuer images. Issuing takes
+// it shared before reading the settings; replacing or revoking a signature, seal or logo takes it exclusive before reading them. So a
+// document is either issued before the change (and keeps the version it printed) or after it commits (and reads the new state): a
+// document issued after a revocation succeeded can never print the revoked version, and a logo version cannot be removed between the
+// read and the insert of a document that prints it. Always taken before any row lock of finance_settings/tenant_branding.
+const identityLock = (db, ctx, shared) =>
+  db.query(`SELECT pg_advisory_xact_lock${shared ? "_shared" : ""}(hashtextextended('document-identity:'||$1::text,0))`, [ctx.tenant_id]);
+async function settingsOf(db, ctx, { issue = false } = {}) {
+  if (issue) await identityLock(db, ctx, true);
   const row = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || { ...DEFAULTS, tenant_id: ctx.tenant_id };
   // FINDFIX-SYS02-FOUNDER-PX-V2: the issuer identity comes only from the business profile (finance_settings). Tenant branding supplies the
   // document colour and the CURRENT logo version; the public storefront contact copy is never used in place of the issuer's own data.
@@ -186,7 +194,7 @@ function installFinance(route) {
   // Quotation (optionally a revision of an earlier one).
   route("post", "/api/quotations", finance, async (db, req, ctx) => {
     return idempotent(db, req, ctx, async () => {
-      const b = req.body, settings = await settingsOf(db, ctx);
+      const b = req.body, settings = await settingsOf(db, ctx, { issue: true });
       if (settings.vat_registered && !taxReady(settings)) fail(409, "TAX_PROFILE_INCOMPLETE");
       let parent = null;
       if (b.supersedes) {
@@ -247,7 +255,7 @@ function installFinance(route) {
   // Invoice from the job's approved price snapshot.
   route("post", "/api/invoices", finance, async (db, req, ctx) => {
     return idempotent(db, req, ctx, async () => {
-      const b = req.body, settings = await settingsOf(db, ctx);
+      const b = req.body, settings = await settingsOf(db, ctx, { issue: true });
       const job = (await db.query("SELECT * FROM jobs WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(b.job_id)])).rows[0];
       if (!job) fail(404, "NOT_FOUND");
       if (!["COMPLETION_SUBMITTED", "ACCEPTED"].includes(job.state)) fail(409, "JOB_NOT_BILLABLE");
@@ -306,7 +314,7 @@ function installFinance(route) {
   // Manual payments: a record of money received outside the system. A receipt is issued for each payment.
   route("post", "/api/payments", finance, async (db, req, ctx) => {
     return idempotent(db, req, ctx, async () => {
-      const b = req.body, settings = await settingsOf(db, ctx);
+      const b = req.body, settings = await settingsOf(db, ctx, { issue: true });
       const invoice = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 AND kind IN ('INVOICE','TAX_INVOICE') FOR UPDATE", [ctx.tenant_id, uuid(b.invoice_id)])).rows[0];
       if (!invoice) fail(404, "NOT_FOUND");
       const amount = integer(b.amount_satang, 1, MAX_SATANG);
@@ -349,7 +357,7 @@ function installFinance(route) {
   // Credit note: reduces what the customer owes on an invoice; never edits the invoice. Money already received is returned through a refund.
   route("post", "/api/credit-notes", finance, async (db, req, ctx) =>
     idempotent(db, req, ctx, async () => {
-      const b = req.body, settings = await settingsOf(db, ctx);
+      const b = req.body, settings = await settingsOf(db, ctx, { issue: true });
       const invoice = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 AND kind IN ('INVOICE','TAX_INVOICE') FOR UPDATE", [ctx.tenant_id, uuid(b.invoice_id)])).rows[0];
       if (!invoice) fail(404, "NOT_FOUND");
       if (invoice.status === "VOID") fail(409, "CREDIT_NOTE_INVOICE_INVALID");
@@ -382,8 +390,10 @@ function installFinance(route) {
     const invoice = ["INVOICE", "TAX_INVOICE"].includes(doc.kind);
     const related = doc.related_document_id ? (await db.query("SELECT number FROM documents WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, doc.related_document_id])).rows[0]?.number : null;
     const buffer = await require("./pdf").renderDocumentPdf({ ...doc, balance_satang: invoice ? doc.total_satang - doc.credited_satang - doc.paid_satang : null }, { ...(await documentImages(db, ctx, doc.seller)), relatedNumber: related });
-    await audit(db, ctx, "document.downloaded", doc.id, { kind: doc.kind, number: doc.number });
-    return { __raw: { buffer, type: "application/pdf", filename: `${doc.number}.pdf` } };
+    // view=print opens the same issued PDF in the browser for printing (FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE): one output for print and download
+    const print = req.query?.view === "print";
+    await audit(db, ctx, "document.downloaded", doc.id, { kind: doc.kind, number: doc.number, ...(print ? { purpose: "print" } : {}) });
+    return { __raw: { buffer, type: "application/pdf", filename: `${doc.number}.pdf`, inline: print } };
   });
   // WP09 sample of the document header from the SAVED business profile. Read-only: no number is taken from the sequence, no document,
   // event or accounting row is written. The page is marked as a sample and the signature area shows a note instead of the image, so the
@@ -418,4 +428,4 @@ function installFinance(route) {
     return { invoices: open, customers: Object.values(byCustomer), total_outstanding_satang: open.reduce((s, r) => s + r.balance_satang, 0) };
   });
 }
-module.exports = { documentImages, sellerOf, creditedSql, balanceSql, vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };
+module.exports = { identityLock, documentImages, sellerOf, creditedSql, balanceSql, vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };

@@ -1,10 +1,15 @@
 -- Rolls back 065 (document identity). NOT a recovery path for a database in use: recovery is a restore of the pre-deployment backup.
--- Refuses to run while signatory data, signature/seal images or documents that reference an image version exist, unless the operator
--- sets findfix.rollback_confirm_data_loss='yes' in the same session.
+--  * Never runs once any document was issued under 065 (its seller snapshot names a logo, signature or seal version): removing the
+--    versions those documents print would change issued documents. There is no override; such a database is recovered by a forward
+--    fix (keep 065, correct the code) or, before any new document exists, by restoring the pre-deployment backup.
+--  * Otherwise refuses while signatory data or signature/seal images exist, unless the operator sets
+--    findfix.rollback_confirm_data_loss='yes' in the same session.
 DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM documents WHERE seller ? 'logo_asset_id' OR seller ? 'signature_asset_id' OR seller ? 'seal_asset_id') THEN
+  RAISE EXCEPTION 'ROLLBACK_BLOCKED_ISSUED_DOCUMENTS: documents issued under 065 reference image versions; use a forward fix';
+ END IF;
  IF (EXISTS(SELECT 1 FROM tenant_assets WHERE kind<>'LOGO' OR revoked_at IS NOT NULL)
-     OR EXISTS(SELECT 1 FROM finance_settings WHERE signatory_name<>'' OR signatory_title<>'' OR sign_documents)
-     OR EXISTS(SELECT 1 FROM documents WHERE seller ? 'logo_asset_id' OR seller ? 'signature_asset_id'))
+     OR EXISTS(SELECT 1 FROM finance_settings WHERE signatory_name<>'' OR signatory_title<>'' OR sign_documents))
     AND current_setting('findfix.rollback_confirm_data_loss', true) IS DISTINCT FROM 'yes' THEN
   RAISE EXCEPTION 'ROLLBACK_WOULD_DELETE_DATA: restore the pre-deployment backup instead';
  END IF;
@@ -15,6 +20,9 @@ DROP POLICY IF EXISTS private_kinds_read ON tenant_assets;
 DROP POLICY IF EXISTS private_kinds_insert ON tenant_assets;
 DROP POLICY IF EXISTS private_kinds_update ON tenant_assets;
 DROP POLICY IF EXISTS issued_assets_kept ON tenant_assets;
+DROP FUNCTION IF EXISTS public.asset_on_issued_document(uuid,uuid);
+DROP POLICY IF EXISTS authz_issued_assets ON documents;
+REVOKE SELECT(tenant_id,seller) ON documents FROM findfix_authz;
 DROP INDEX IF EXISTS documents_seller_assets;
 ALTER TABLE finance_settings DROP CONSTRAINT IF EXISTS finance_settings_signature_fk, DROP CONSTRAINT IF EXISTS finance_settings_seal_fk,
  DROP COLUMN IF EXISTS sign_documents, DROP COLUMN IF EXISTS seal_asset_id, DROP COLUMN IF EXISTS signature_asset_id,

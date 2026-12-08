@@ -40,10 +40,11 @@ function sheet(d) {
     d.due_date ? el("p", {}, "ครบกำหนดชำระ " + dayOf(d.due_date)) : null,
     d.notes ? el("p", {}, d.notes) : null,
     seller.footer_note ? el("footer", {}, seller.footer_note) : null,
-    // Documents issued with a signatory box (from FINDFIX-SYS02-FOUNDER-PX-V2): the same box as the PDF. The image itself is printed in the
-    // PDF only; here the screen says whether the issued document carries it. Older documents have no box (nothing is invented).
+    // Documents issued with a signatory box (from FINDFIX-SYS02-FOUNDER-PX-V2). This screen is a summary, not the printable document: the
+    // signature/seal images exist only in the server PDF (same authorization as the document), which is also what "พิมพ์" opens, and this
+    // sheet is hidden when the browser prints (FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE), so no print can differ from the issued PDF.
     seller.signatory ? el("section", { class: "doc-sign", "data-doc-signatory": seller.signature_asset_id ? "signed" : "blank" },
-      el("span", { class: "doc-sign-line" }, seller.signature_asset_id ? "ลงนามด้วยภาพลายเซ็นที่บันทึกไว้ (ดูในไฟล์ PDF)" : ""),
+      el("span", { class: "doc-sign-line" }, seller.signature_asset_id ? "ภาพลายเซ็นอยู่ในไฟล์ PDF ที่ออกจริง" : ""),
       el("span", {}, seller.signatory.name ? `(${seller.signatory.name})` : "(                    )"), el("small", {}, seller.signatory.title || "ผู้มีอำนาจลงนาม")) : null,
   );
   // Style attributes are blocked by the CSP; CSSOM updates are allowed. The colour is validated server-side (#RRGGBB).
@@ -56,7 +57,7 @@ export async function showDocument(id, ctx, onChange = () => {}) {
   const body = el("div", { class: "stack" });
   const dialog = modal(`${kindName[d.kind]} ${d.number}`, body);
   const reload = async () => { dialog.close(); await onChange(); await showDocument(id, ctx, onChange); };
-  const actions = el("div", { class: "row no-print" }, button("ดาวน์โหลด PDF", async () => { try { await downloadPdf(d); } catch (e) { toast(e.message); } }, "primary small"), button("พิมพ์", () => window.print(), "small"));
+  const actions = el("div", { class: "row no-print" }, button("ดาวน์โหลด PDF", async () => { try { await downloadPdf(d); } catch (e) { toast(e.message); } }, "primary small"), el("a", { class: "btn small", href: `/api/documents/${d.id}/pdf?view=print`, target: "_blank", rel: "noopener", "data-print-pdf": "" }, "พิมพ์ (PDF)"));
   const invoice = ["INVOICE", "TAX_INVOICE"].includes(d.kind) && d.status !== "VOID";
   if (customer && d.kind === "QUOTATION" && d.status === "ISSUED") {
     actions.append(
@@ -80,7 +81,7 @@ export async function showDocument(id, ctx, onChange = () => {}) {
       }, "ghost small"));
     }
   }
-  body.append(sheet(d), actions);
+  body.append(el("p", { class: "doc-print-note print-only" }, "ฉบับพิมพ์ของเอกสารนี้คือไฟล์ PDF ที่ออกจริง ใช้ปุ่ม “พิมพ์ (PDF)” หรือ “ดาวน์โหลด PDF”"), sheet(d), actions);
   if (invoice || d.kind === "RECEIPT") {
     if (d.payments.length)
       body.append(el("section", { class: "card" }, el("h3", {}, "การชำระเงิน"), table(["วันที่", "ประเภท", "วิธี", "จำนวน", ""], d.payments.map((p) => [dateOf(p.received_at), p.kind === "PAYMENT" ? "ชำระ" : "คืนเงิน", methodName[p.method], money(p.amount_satang), canFinance && p.kind === "PAYMENT" ? button("คืนเงิน", () => refundForm(p, reload), "ghost small") : ""]))));

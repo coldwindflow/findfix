@@ -12,12 +12,20 @@
 // internal zone code is generated here and never shown. Coordinate zones created earlier keep working unchanged.
 const { fail, text, audit } = require("./lib");
 const geo = require("./geo");
-const { validTaxId, taxReady } = require("./finance");
+const { validTaxId, taxReady, identityLock } = require("./finance");
 const { calendarLock } = require("./scheduling/core");
 const sub = require("./subscription");
 
 const admins = ["owner", "admin"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Locks the issuer row (creating it when missing) and returns its version AS EVERY SCREEN SAW IT: a business without the row is shown
+// version 0 (profileOf), so creating it here counts as 0; a row created meanwhile by another editor returns its real version (>= 1).
+async function lockFinance(db, ctx) {
+  const row = (await db.query("SELECT version FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0];
+  if (row) return row.version;
+  const made = await db.query("INSERT INTO finance_settings(tenant_id,updated_by) VALUES($1,$2) ON CONFLICT(tenant_id) DO NOTHING RETURNING version", [ctx.tenant_id, ctx.user_id]);
+  return made.rowCount ? 0 : (await db.query("SELECT version FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0].version;
+}
 const opt = (v, max) => {
   if (v === undefined || v === null) return "";
   if (typeof v !== "string" || v.length > max) fail(400, "INVALID_TEXT");
@@ -59,7 +67,14 @@ function installBusinessSettings(route) {
     // FINDFIX-SYS02-FOUNDER-PX-V2: field-owned partial update. The settings page saves the business details and the document details
     // separately; a field (or the whole address, or a public flag) missing from the body keeps its saved value. Older clients that send
     // every field behave as before. The tenant version still refuses a save made from a stale screen.
+    // FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE: both rows this save writes are locked FIRST and both versions are checked under those locks,
+    // before the stored values are read: "version" (business: tenants) and "finance_version" (issuer identity: finance_settings, which
+    // the finance and signatory editors also change). A screen loaded before another editor saved is refused with 409, never merged.
     const raw = req.body || {};
+    const tv = (await db.query("SELECT version FROM tenants WHERE id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0]?.version;
+    if (!Number.isInteger(raw.version) || raw.version !== tv) fail(409, "VERSION_CONFLICT");
+    const fv = await lockFinance(db, ctx);
+    if (raw.finance_version !== undefined && raw.finance_version !== fv) fail(409, "VERSION_CONFLICT");
     const before = await profileOf(db, ctx);
     const has = (k) => Object.prototype.hasOwnProperty.call(raw, k);
     const addressKeys = ["address_line", "province_code", "district_code", "subdistrict_code", "postcode"];
@@ -128,53 +143,65 @@ function installBusinessSettings(route) {
   // Images live in the existing private tenant asset store (tenant_assets, row security per tenant). They are never served by a public
   // or storefront endpoint and never by the logo route. Each upload is a new immutable version; the previous one is revoked, not deleted,
   // so documents issued with it keep rendering it, and a revoked version can never be printed on a new document (only the current
-  // pointer in finance_settings is used at issue). Uploading or replacing a signature does NOT allow printing it: the owner turns
-  // "sign_documents" on explicitly, and a replacement turns it off again until confirmed.
+  // pointer in finance_settings is used at issue).
+  // Consent (FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE): "sign_documents" is the owner's permission for ONE exact set — signatory name, title,
+  // signature version and seal version. Any change to the set (here or by upload/removal) turns it off in the same write (the database
+  // refuses otherwise), and turning it on is a separate request that names the finance version the owner was shown, so it can only
+  // confirm the set on the owner's screen. Every write here requires that version, takes the document-identity lock (ordered against
+  // document issue) and then the row lock, and checks the version under the lock.
   const owner = ["owner"];
   const IMAGE = { signature: ["SIGNATURE", "signature_asset_id"], seal: ["SEAL", "seal_asset_id"] };
   const imageKind = (k) => IMAGE[k] || fail(404, "NOT_FOUND");
-  const signatoryOf = async (db, ctx) => (await db.query("SELECT signatory_name,signatory_title,signature_asset_id,seal_asset_id,sign_documents,version FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0];
-  const ensureRow = (db, ctx) => db.query("INSERT INTO finance_settings(tenant_id,updated_by) VALUES($1,$2) ON CONFLICT(tenant_id) DO NOTHING", [ctx.tenant_id, ctx.user_id]);
+  const lockedSignatory = async (db, ctx, version) => {
+    await identityLock(db, ctx);
+    const seen = await lockFinance(db, ctx);
+    if (!Number.isInteger(version) || version !== seen) fail(409, "VERSION_CONFLICT");
+    return (await db.query("SELECT signatory_name,signatory_title,signature_asset_id,seal_asset_id,sign_documents,version FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
+  };
+  const consentSet = (r) => ({ name: r.signatory_name, title: r.signatory_title, signature_asset_id: r.signature_asset_id, seal_asset_id: r.seal_asset_id });
+  const result = async (db, ctx, extra = {}) => ({ ...(await profileOf(db, ctx)).signatory, finance_version: (await db.query("SELECT version FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0].version, ...extra });
   route("put", "/api/business-profile/signatory", owner, async (db, req, ctx) => {
     const b = req.body || {};
-    await ensureRow(db, ctx);
-    const cur = await signatoryOf(db, ctx);
-    if (b.version !== undefined && b.version !== cur.version) fail(409, "VERSION_CONFLICT");
     if (b.sign_documents !== undefined && typeof b.sign_documents !== "boolean") fail(400, "INVALID_SIGNATORY");
-    const next = { name: b.name === undefined ? cur.signatory_name : opt(b.name, 200), title: b.title === undefined ? cur.signatory_title : opt(b.title, 120), sign: b.sign_documents === undefined ? cur.sign_documents : b.sign_documents };
-    if (next.sign && !cur.signature_asset_id) fail(409, "SIGNATURE_REQUIRED");
-    if (next.sign && !next.name) fail(409, "SIGNATORY_NAME_REQUIRED");
-    const r = await db.query("UPDATE finance_settings SET signatory_name=$2,signatory_title=$3,sign_documents=$4,updated_by=$5,updated_at=now(),version=version+1 WHERE tenant_id=$1 RETURNING version", [ctx.tenant_id, next.name, next.title, next.sign, ctx.user_id]);
+    const cur = await lockedSignatory(db, ctx, b.version);
+    const name = b.name === undefined ? cur.signatory_name : opt(b.name, 200), title = b.title === undefined ? cur.signatory_title : opt(b.title, 120);
+    const changed = name !== cur.signatory_name || title !== cur.signatory_title;
+    // permission is never given together with a change: the owner confirms the saved set, which the screen shows
+    if (changed && b.sign_documents === true) fail(409, "SIGNATORY_CONSENT_REQUIRED");
+    const sign = changed ? false : b.sign_documents === undefined ? cur.sign_documents : b.sign_documents;
+    if (sign && !cur.signature_asset_id) fail(409, "SIGNATURE_REQUIRED");
+    if (sign && !name) fail(409, "SIGNATORY_NAME_REQUIRED");
+    await db.query("UPDATE finance_settings SET signatory_name=$2,signatory_title=$3,sign_documents=$4,updated_by=$5,updated_at=now(),version=version+1 WHERE tenant_id=$1", [ctx.tenant_id, name, title, sign, ctx.user_id]);
     const changes = {};
-    if (next.name !== cur.signatory_name) changes.signatory_name = [cur.signatory_name, next.name];
-    if (next.title !== cur.signatory_title) changes.signatory_title = [cur.signatory_title, next.title];
-    if (next.sign !== cur.sign_documents) changes.sign_documents = [cur.sign_documents, next.sign];
-    await audit(db, ctx, "business.signatory_saved", ctx.tenant_id, { changes, signature_asset_id: cur.signature_asset_id });
-    return { ...(await profileOf(db, ctx)).signatory, finance_version: r.rows[0].version };
+    if (name !== cur.signatory_name) changes.signatory_name = [cur.signatory_name, name];
+    if (title !== cur.signatory_title) changes.signatory_title = [cur.signatory_title, title];
+    if (sign !== cur.sign_documents) changes.sign_documents = [cur.sign_documents, sign];
+    // the audit names the exact set the permission covers (versions only, never image data)
+    await audit(db, ctx, "business.signatory_saved", ctx.tenant_id, { changes, consent: sign ? consentSet({ ...cur, signatory_name: name, signatory_title: title }) : null, consent_reset: cur.sign_documents && !sign && changed });
+    return result(db, ctx, { consent_reset: cur.sign_documents && !sign && changed });
   });
   route("post", "/api/business-profile/images/:kind", owner, async (db, req, ctx) => {
     const [kind, column] = imageKind(req.params.kind);
     const img = require("./storefront").parseLogo(req.body || {});
     if (!["image/png", "image/jpeg"].includes(img.mime)) fail(400, "UNSUPPORTED_IMAGE_TYPE"); // documents embed PNG/JPEG only; never SVG
     if (img.width > 2000 || img.height > 2000) fail(400, "IMAGE_DIMENSIONS_INVALID");
-    await ensureRow(db, ctx);
-    const cur = await signatoryOf(db, ctx);
+    const cur = await lockedSignatory(db, ctx, (req.body || {}).version);
     const asset = (await db.query("INSERT INTO tenant_assets(tenant_id,kind,mime,size_bytes,width,height,sha256,data,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id", [ctx.tenant_id, kind, img.mime, img.data.length, img.width, img.height, img.sha256, img.data, ctx.user_id])).rows[0];
     if (cur[column]) await db.query("UPDATE tenant_assets SET revoked_at=now(),revoked_by=$3 WHERE tenant_id=$1 AND id=$2 AND revoked_at IS NULL", [ctx.tenant_id, cur[column], ctx.user_id]);
-    await db.query(`UPDATE finance_settings SET ${column}=$2${kind === "SIGNATURE" ? ",sign_documents=false" : ""},updated_by=$3,updated_at=now(),version=version+1 WHERE tenant_id=$1`, [ctx.tenant_id, asset.id, ctx.user_id]);
+    // a new signature OR seal changes the consented set: the permission to print is withdrawn until the owner confirms the new set
+    await db.query(`UPDATE finance_settings SET ${column}=$2,sign_documents=false,updated_by=$3,updated_at=now(),version=version+1 WHERE tenant_id=$1`, [ctx.tenant_id, asset.id, ctx.user_id]);
     // the audit names the versions only; the image itself is never written to logs or audit
-    await audit(db, ctx, `business.${req.params.kind}_uploaded`, asset.id, { previous: cur[column], mime: img.mime, size: img.data.length, width: img.width, height: img.height, sign_documents_reset: kind === "SIGNATURE" && cur.sign_documents });
-    return (await profileOf(db, ctx)).signatory;
+    await audit(db, ctx, `business.${req.params.kind}_uploaded`, asset.id, { previous: cur[column], mime: img.mime, size: img.data.length, width: img.width, height: img.height, sign_documents_reset: cur.sign_documents });
+    return result(db, ctx, { consent_reset: cur.sign_documents });
   });
   route("delete", "/api/business-profile/images/:kind", owner, async (db, req, ctx) => {
     const [kind, column] = imageKind(req.params.kind);
-    await ensureRow(db, ctx);
-    const cur = await signatoryOf(db, ctx);
+    const cur = await lockedSignatory(db, ctx, (req.body || {}).version);
     if (!cur[column]) fail(404, "NOT_FOUND");
-    await db.query(`UPDATE finance_settings SET ${column}=NULL${kind === "SIGNATURE" ? ",sign_documents=false" : ""},updated_by=$2,updated_at=now(),version=version+1 WHERE tenant_id=$1`, [ctx.tenant_id, ctx.user_id]);
+    await db.query(`UPDATE finance_settings SET ${column}=NULL,sign_documents=false,updated_by=$2,updated_at=now(),version=version+1 WHERE tenant_id=$1`, [ctx.tenant_id, ctx.user_id]);
     await db.query("UPDATE tenant_assets SET revoked_at=now(),revoked_by=$3 WHERE tenant_id=$1 AND id=$2 AND revoked_at IS NULL", [ctx.tenant_id, cur[column], ctx.user_id]);
-    await audit(db, ctx, `business.${req.params.kind}_removed`, cur[column], { kind });
-    return (await profileOf(db, ctx)).signatory;
+    await audit(db, ctx, `business.${req.params.kind}_removed`, cur[column], { kind, sign_documents_reset: cur.sign_documents });
+    return result(db, ctx, { consent_reset: cur.sign_documents });
   });
   // The current image for the owner's own settings screen (no id in the URL: nothing to enumerate). Never cached.
   route("get", "/api/business-profile/images/:kind", owner, async (db, req, ctx) => {

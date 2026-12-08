@@ -48,6 +48,13 @@ jobs:
           node scripts/preflight.js
       - run: npm test
       - run: node scripts/test-integration.js
+      - name: Verify migration 065 upgrade from the deployed release (064 data preserved, rollback guard, verified backup)
+        run: |
+          base=1c62b23b23410231bd77696678d058fd3e9885ad
+          git fetch --no-tags --depth=1 origin "$base"
+          git worktree add --detach "$RUNNER_TEMP/release-064" "$base"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/release-064/node_modules"
+          FF_064_RELEASE_DIR="$RUNNER_TEMP/release-064" node scripts/migration-065-upgrade-test.js
       - run: node scripts/browser-test.js
       - run: node scripts/browser-scheduling-test.js
       - run: node scripts/browser-m02-test.js

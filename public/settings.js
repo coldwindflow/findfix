@@ -159,7 +159,7 @@ async function profileSection(ctx) {
       try {
         // field-owned save: only this section's fields (the document identity is saved in its own section)
         const saved = await api("/business-profile", { method: "PUT", body: {
-          version: p.version, name: v.name.trim(), timezone: tz.get(), address_line: v.address_line, ...addr.value(), phone: v.phone, email: v.email,
+          version: p.version, finance_version: p.finance_version, name: v.name.trim(), timezone: tz.get(), address_line: v.address_line, ...addr.value(), phone: v.phone, email: v.email,
           public: { phone: form.elements.pub_phone.checked, email: form.elements.pub_email.checked, address: form.elements.pub_address.checked },
           public_replace: Object.fromEntries(["phone", "email", "address"].filter((k) => form.elements[`replace_${k}`]).map((k) => [k, form.elements[`replace_${k}`].checked])),
         } });
@@ -212,7 +212,7 @@ async function documentsSection(ctx) {
     if (problems.length) { fe.apply(problems); return; }
     busy(save, async () => {
       try {
-        await api("/business-profile", { method: "PUT", body: { version: p.version, legal_name: v.legal_name, branch_code: branch, tax_id: v.tax_id } });
+        await api("/business-profile", { method: "PUT", body: { version: p.version, finance_version: p.finance_version, legal_name: v.legal_name, branch_code: branch, tax_id: v.tax_id } });
         form.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true }));
         await ctx.navigate("settings", { section: "documents" });
         toast("บันทึกข้อมูลผู้ออกเอกสารแล้ว");
@@ -231,26 +231,32 @@ async function documentsSection(ctx) {
     await signatoryPanel(ctx, p, owner), taxCard, previewPanel(p));
 }
 // The signatory box and the private images. Owner only (the API refuses anyone else); others see the status.
+// FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE: every write sends the finance version this screen was loaded with (a change made in another tab is
+// refused, never overwritten), and the permission to print is a separate confirmation of the exact SAVED set shown to the owner (name,
+// title, signature version, seal). Changing any of them withdraws the permission (the server does the same), so it is confirmed again.
 async function signatoryPanel(ctx, p, owner) {
   const s = p.signatory;
   if (!owner) return panel("ผู้มีอำนาจลงนาม", "เฉพาะเจ้าของกิจการตั้งค่าผู้ลงนามและลายเซ็นได้",
     el("dl", { class: "status-list", "data-signatory": "readonly" }, el("dt", {}, "ผู้ลงนาม"), el("dd", {}, s.name ? `${s.name}${s.title ? ` · ${s.title}` : ""}` : "ยังไม่ได้ระบุ"),
       el("dt", {}, "ลายเซ็นบนเอกสาร"), el("dd", {}, s.sign_documents ? "พิมพ์บนเอกสารที่ออกใหม่" : "ไม่พิมพ์ (มีช่องลงนาม)")), { "data-signatory-card": "" });
   const err = errorBox();
-  // The sign switch follows the signature on file: no signature, nothing to print; a new or removed signature turns printing off
-  // (the server does the same), so it must be allowed again explicitly.
-  const signInput = el("input", { type: "checkbox", name: "sign_documents", checked: s.sign_documents, disabled: !s.has_signature });
-  const needHint = el("p", { class: "hint", hidden: s.has_signature || undefined }, "อัปโหลดลายเซ็นก่อนจึงเลือกพิมพ์บนเอกสารได้ ถ้าไม่มี เอกสารจะมีช่องว่างสำหรับลงนาม");
-  const onSignature = (has) => { signInput.disabled = !has; signInput.checked = false; needHint.hidden = has; };
+  const st = { ...s }; // the SAVED set (updated from each server answer)
+  const conflict = (e) => e.code === "VERSION_CONFLICT" ? "ข้อมูลผู้ลงนามถูกแก้จากหน้าจออื่น โหลดหน้าใหม่เพื่อดูข้อมูลล่าสุดก่อนบันทึก" : null;
+  const saved = (r, note) => { Object.assign(st, r); p.finance_version = r.finance_version; renderConsent(); if (r.consent_reset) toast("ข้อมูลผู้ลงนามเปลี่ยน ระบบหยุดพิมพ์ลายเซ็นแล้ว ต้องอนุญาตชุดใหม่อีกครั้ง"); else if (note) toast(note); };
+  const sigThumb = () => {
+    const box = el("span", { class: "sig-thumb" });
+    fetch("/api/business-profile/images/signature", { credentials: "same-origin" }).then((r) => (r.ok ? r.blob() : null)).then((bl) => { if (bl) box.replaceChildren(el("img", { src: URL.createObjectURL(bl), alt: "ลายเซ็นที่จะพิมพ์" })); }).catch(() => {});
+    return box;
+  };
   // Upload and removal save at once and update this card in place: a name or title typed above stays as typed (no reload, no prompt).
   const image = (kind, initial, label) => {
     const box = el("div", { class: "sig-box", "data-image": kind });
     const actions = el("div", { class: "row" });
     const input = el("input", { type: "file", accept: "image/png,image/jpeg", class: "sr-only", "data-no-dirty": "", "aria-label": `เลือกไฟล์${label}` });
     const remove = button("นำออก", () => {
-      const dialog = modal(`นำ${label}ออก`, el("div", { class: "stack" }, el("p", {}, `เอกสารที่ออกใหม่จะไม่มี${label}นี้ เอกสารที่ออกไปแล้วยังแสดงตามเดิม`),
+      const dialog = modal(`นำ${label}ออก`, el("div", { class: "stack" }, el("p", {}, `เอกสารที่ออกใหม่จะไม่มี${label}นี้ เอกสารที่ออกไปแล้วยังแสดงตามเดิม${st.sign_documents ? " และระบบจะหยุดพิมพ์ลายเซ็นจนกว่าจะอนุญาตชุดใหม่" : ""}`),
         el("div", { class: "row" }, button("ยกเลิก", () => dialog.close()), button(`นำ${label}ออก`, async () => {
-          try { await api(`/business-profile/images/${kind}`, { method: "DELETE", body: {} }); dialog.close(); show(false); if (kind === "signature") onSignature(false); toast(`นำ${label}ออกแล้ว`); } catch (e) { err.textContent = e.message; dialog.close(); }
+          try { const r = await api(`/business-profile/images/${kind}`, { method: "DELETE", body: { version: p.finance_version } }); dialog.close(); show(false); saved(r, `นำ${label}ออกแล้ว`); } catch (e) { err.textContent = conflict(e) || e.message; dialog.close(); }
         }, "danger"))));
     }, "ghost small");
     const show = (has, file) => {
@@ -266,8 +272,8 @@ async function signatoryPanel(ctx, p, owner) {
       if (file.size > 512 * 1024) { err.textContent = "ไฟล์ต้องไม่เกิน 512 KB"; input.value = ""; return; }
       const reader = new FileReader();
       reader.onload = async () => {
-        try { await post(`/business-profile/images/${kind}`, { content_type: file.type, data_base64: String(reader.result).split(",")[1] }); show(true, file); if (kind === "signature") onSignature(true); toast(`บันทึก${label}แล้ว`); }
-        catch (e) { err.textContent = { IMAGE_DIMENSIONS_INVALID: "ขนาดภาพต้องอยู่ระหว่าง 16–2000 พิกเซล", IMAGE_SIZE_INVALID: "ไฟล์ต้องไม่เกิน 512 KB", UNSUPPORTED_IMAGE_TYPE: "รองรับเฉพาะไฟล์ PNG หรือ JPEG", IMAGE_TYPE_MISMATCH: "ไฟล์ไม่ตรงกับชนิดที่ระบุ" }[e.code] || e.message; }
+        try { const r = await post(`/business-profile/images/${kind}`, { version: p.finance_version, content_type: file.type, data_base64: String(reader.result).split(",")[1] }); show(true, file); saved(r, `บันทึก${label}แล้ว`); }
+        catch (e) { err.textContent = conflict(e) || { IMAGE_DIMENSIONS_INVALID: "ขนาดภาพต้องอยู่ระหว่าง 16–2000 พิกเซล", IMAGE_SIZE_INVALID: "ไฟล์ต้องไม่เกิน 512 KB", UNSUPPORTED_IMAGE_TYPE: "รองรับเฉพาะไฟล์ PNG หรือ JPEG", IMAGE_TYPE_MISMATCH: "ไฟล์ไม่ตรงกับชนิดที่ระบุ" }[e.code] || e.message; }
         finally { input.value = ""; }
       };
       reader.readAsDataURL(file);
@@ -277,27 +283,47 @@ async function signatoryPanel(ctx, p, owner) {
   };
   const name = field("ชื่อ–นามสกุลผู้ลงนาม", "signatory_name", { value: s.name, required: false, maxlength: 200 });
   const title = field("ตำแหน่ง", "signatory_title", { value: s.title, required: false, maxlength: 120, placeholder: "เช่น เจ้าของกิจการ" });
-  const sign = el("label", { class: "check sign-toggle" }, signInput,
-    el("span", {}, "พิมพ์ลายเซ็นบนเอกสารที่ออกใหม่"),
-    help("การอัปโหลดลายเซ็นไม่ได้หมายถึงการอนุมัติเอกสาร ระบบจะพิมพ์ลายเซ็นเฉพาะเมื่อเปิดตัวเลือกนี้ และเฉพาะเอกสารที่ออกหลังจากนี้ เปลี่ยนลายเซ็นใหม่แล้วต้องเปิดตัวเลือกนี้อีกครั้ง ภาพลายเซ็นไม่ใช่ลายมือชื่ออิเล็กทรอนิกส์ที่รับรองโดยผู้ให้บริการออกใบรับรอง", "คำอธิบาย: การพิมพ์ลายเซ็น"));
   const save = el("button", { type: "submit", class: "btn primary" }, "บันทึกผู้ลงนาม");
+  // The permission: shows the exact saved set it covers; confirming sends the version of that set.
+  const consent = el("section", { class: "sign-consent", "data-sign-consent": "" });
+  const consentErr = errorBox();
+  const setSign = (on) => async () => {
+    consentErr.textContent = "";
+    if (on && (form.elements.signatory_name.value.trim() !== st.name || form.elements.signatory_title.value.trim() !== st.title)) { consentErr.textContent = "บันทึกชื่อและตำแหน่งผู้ลงนามก่อน แล้วจึงอนุญาตชุดที่บันทึกแล้ว"; return; }
+    try { const r = await api("/business-profile/signatory", { method: "PUT", body: { version: p.finance_version, sign_documents: on } }); saved(r, on ? "อนุญาตพิมพ์ลายเซ็นชุดนี้แล้ว" : "หยุดพิมพ์ลายเซ็นแล้ว"); }
+    catch (e) { consentErr.textContent = conflict(e) || { SIGNATORY_NAME_REQUIRED: "บันทึกชื่อผู้ลงนามก่อนอนุญาตพิมพ์ลายเซ็น", SIGNATURE_REQUIRED: "อัปโหลดลายเซ็นก่อนอนุญาตพิมพ์ลายเซ็น" }[e.code] || e.message; }
+  };
+  function renderConsent() {
+    const head = el("div", { class: "row" }, el("strong", {}, "การพิมพ์ลายเซ็นบนเอกสาร"),
+      help("การอัปโหลดลายเซ็นไม่ได้หมายถึงการอนุมัติเอกสาร ระบบจะพิมพ์ลายเซ็นเฉพาะชุดที่เจ้าของกิจการอนุญาต (ชื่อ ตำแหน่ง ลายเซ็น และตราประทับตามที่แสดง) และเฉพาะเอกสารที่ออกหลังจากนี้ เปลี่ยนข้อมูลใดในชุดนี้ ระบบจะหยุดพิมพ์จนกว่าจะอนุญาตอีกครั้ง ภาพลายเซ็นไม่ใช่ลายมือชื่ออิเล็กทรอนิกส์ที่รับรองโดยผู้ให้บริการออกใบรับรอง", "คำอธิบาย: การพิมพ์ลายเซ็น"));
+    const set = el("dl", { class: "status-list", "data-consent-set": "" },
+      el("dt", {}, "ผู้ลงนาม"), el("dd", {}, st.name || "ยังไม่ได้บันทึก"),
+      el("dt", {}, "ตำแหน่ง"), el("dd", {}, st.title || "—"),
+      el("dt", {}, "ลายเซ็น"), el("dd", {}, st.has_signature ? sigThumb() : "ยังไม่มี"),
+      el("dt", {}, "ตราประทับ"), el("dd", {}, st.has_seal ? "พิมพ์ด้วย" : "ไม่มี"));
+    let state, action = null;
+    if (st.sign_documents) { state = el("p", { class: "ok-text", "data-consent-state": "on" }, "อนุญาตแล้ว: เอกสารที่ออกใหม่พิมพ์ลายเซ็นชุดนี้"); action = button("หยุดพิมพ์ลายเซ็น", setSign(false), "small"); }
+    else if (!st.has_signature || !st.name) state = el("p", { class: "hint", "data-consent-state": "unavailable" }, "บันทึกชื่อผู้ลงนามและอัปโหลดลายเซ็นก่อน จึงอนุญาตพิมพ์ได้ ถ้าไม่อนุญาต เอกสารจะมีช่องว่างสำหรับลงนาม");
+    else { state = el("p", { class: "hint", "data-consent-state": "off" }, "ยังไม่พิมพ์ลายเซ็น เอกสารที่ออกใหม่มีช่องว่างสำหรับลงนาม"); action = button("อนุญาตพิมพ์ลายเซ็นชุดนี้", setSign(true), "primary small"); }
+    consent.replaceChildren(head, set, state, ...(action ? [el("div", { class: "row" }, action)] : []), consentErr);
+  }
   const form = el("form", { class: "form set-form", novalidate: true, "data-dirty-scope": "" },
     el("div", { class: "form-grid" }, name, title),
     el("div", { class: "sig-grid" }, image("signature", s.has_signature, "ลายเซ็น"), image("seal", s.has_seal, "ตราประทับ")),
-    sign, needHint,
     err, el("div", { class: "form-actions" }, save));
   form.addEventListener("submit", (e) => {
     e.preventDefault(); err.textContent = "";
     busy(save, async () => {
       try {
-        await api("/business-profile/signatory", { method: "PUT", body: { name: form.elements.signatory_name.value, title: form.elements.signatory_title.value, sign_documents: form.elements.sign_documents.checked } });
+        const r = await api("/business-profile/signatory", { method: "PUT", body: { version: p.finance_version, name: form.elements.signatory_name.value, title: form.elements.signatory_title.value } });
         form.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true }));
         await ctx.navigate("settings", { section: "documents" });
-        toast("บันทึกผู้ลงนามแล้ว");
-      } catch (e2) { err.textContent = { SIGNATORY_NAME_REQUIRED: "กรอกชื่อผู้ลงนามก่อนเลือกพิมพ์ลายเซ็น", SIGNATURE_REQUIRED: "อัปโหลดลายเซ็นก่อนเลือกพิมพ์ลายเซ็น" }[e2.code] || e2.message; }
+        toast(r.consent_reset ? "บันทึกผู้ลงนามแล้ว ระบบหยุดพิมพ์ลายเซ็นจนกว่าจะอนุญาตชุดใหม่" : "บันทึกผู้ลงนามแล้ว");
+      } catch (e2) { err.textContent = conflict(e2) || e2.message; }
     });
   });
-  return panel("ผู้มีอำนาจลงนาม", "ชื่อและตำแหน่งพิมพ์ใต้ช่องลงนามของเอกสาร ภาพลายเซ็นและตราประทับเก็บเป็นข้อมูลส่วนตัวของกิจการ ไม่แสดงบนหน้าร้าน", form, { "data-signatory-card": "" });
+  renderConsent();
+  return panel("ผู้มีอำนาจลงนาม", "ชื่อและตำแหน่งพิมพ์ใต้ช่องลงนามของเอกสาร ภาพลายเซ็นและตราประทับเก็บเป็นข้อมูลส่วนตัวของกิจการ ไม่แสดงบนหน้าร้าน", el("div", { class: "stack" }, form, consent), { "data-signatory-card": "" });
 }
 // Sample of the header and signatory box from SAVED values only (an unsaved edit above is not shown until saved).
 function previewPanel(p) {

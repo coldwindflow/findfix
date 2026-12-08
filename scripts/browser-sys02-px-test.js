@@ -1024,26 +1024,104 @@ withTestDatabase(async () => {
           ok((await text(page, ".doc-sample-tag")).includes("ตัวอย่าง"), "marked as a sample");
           ok((await page.getByRole("link", { name: "ดูตัวอย่าง PDF" }).getAttribute("href")).startsWith("/api/document-preview"), "PDF sample from the server renderer");
         });
-        await check(`${width} PX-V2 signatory: a synthetic signature upload is private and not printed until the owner allows it`, async () => {
+        const prof = async () => (await h.request("GET", "/api/business-profile", undefined, f.ops)).data;
+        const consentState = () => page.locator("[data-sign-consent] [data-consent-state]").getAttribute("data-consent-state");
+        await check(`${width} PX-V2 signatory: a synthetic signature upload is private and not printed until the owner confirms the exact saved set`, async () => {
+          // each width starts from no signatory (the fixture is shared): cleared through the same versioned API, then the page is reopened
+          let cur = await prof();
+          if (cur.signatory.has_signature) cur = { finance_version: (await h.request("DELETE", "/api/business-profile/images/signature", { version: cur.finance_version }, f.ops)).data.finance_version };
+          ok((await h.request("PUT", "/api/business-profile/signatory", { version: cur.finance_version, name: "", title: "" }, f.ops)).status === 200, "reset");
+          await go(page, "ตั้งค่ากิจการ");
+          await page.locator(".settings-page").getByRole("tab", { name: "ข้อมูลเอกสาร", exact: true }).click();
           const card = page.locator("[data-signatory-card]");
           await card.locator("[name=signatory_name]").fill("ผู้ลงนาม ทดสอบ");
           await card.locator("[name=signatory_title]").fill("เจ้าของกิจการ");
           await card.locator("[data-image=signature]").locator("..").locator("input[type=file]").setInputFiles({ name: "synthetic-signature.png", mimeType: "image/png", buffer: syntheticPng(160, 50) });
           await page.getByText("บันทึกลายเซ็นแล้ว").first().waitFor();
           await page.locator("[data-signatory-card] [data-image=signature] img").waitFor();
-          const s1 = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.signatory;
+          const s1 = (await prof()).signatory;
           ok(s1.has_signature && s1.sign_documents === false, "uploaded, not allowed to print yet");
-          const card2 = page.locator("[data-signatory-card]");
-          ok(await card2.locator("[name=signatory_name]").inputValue() === "ผู้ลงนาม ทดสอบ", "typed name kept through the upload (no reload, no prompt)");
+          ok(await card.locator("[name=signatory_name]").inputValue() === "ผู้ลงนาม ทดสอบ", "typed name kept through the upload (no reload, no prompt)");
           ok(await page.getByRole("dialog").count() === 0, "no unsaved prompt");
-          await card2.locator("[name=sign_documents]").check();
-          await card2.getByRole("button", { name: "บันทึกผู้ลงนาม" }).click();
+          ok(await consentState() === "unavailable", "no permission offered before the name is saved");
+          ok(await card.locator("[name=sign_documents]").count() === 0, "permission is not a checkbox saved together with a change");
+          await card.getByRole("button", { name: "บันทึกผู้ลงนาม" }).click();
           await page.getByText("บันทึกผู้ลงนามแล้ว").first().waitFor();
           await page.locator("[data-doc-preview]").filter({ hasText: "ผู้ลงนาม ทดสอบ" }).waitFor();
-          const s2 = (await h.request("GET", "/api/business-profile", undefined, f.ops)).data.signatory;
+          const set = page.locator("[data-sign-consent] [data-consent-set]");
+          await set.locator(".sig-thumb img").waitFor();
+          const shown = await set.textContent();
+          ok(shown.includes("ผู้ลงนาม ทดสอบ") && shown.includes("เจ้าของกิจการ"), "the owner sees the exact set (name, title, signature) the permission covers");
+          ok(await consentState() === "off", "not printed until confirmed");
+          await page.getByRole("button", { name: "อนุญาตพิมพ์ลายเซ็นชุดนี้" }).click();
+          await page.locator("[data-sign-consent] [data-consent-state=on]").waitFor();
+          const s2 = (await prof()).signatory;
           ok(s2.sign_documents === true && s2.name === "ผู้ลงนาม ทดสอบ", "allowed explicitly");
           const pub = await page.request.get(`${origin}/s/${(await h.request("GET", "/api/session", undefined, f.ops)).data.slug}`);
           ok(!(await pub.text()).includes("business-profile/images"), "no signature on the public storefront");
+        });
+        await check(`${width} PX-V2-CLOSURE FIX 02 changing the signatory withdraws the permission; it is confirmed again for the new set`, async () => {
+          const card = page.locator("[data-signatory-card]");
+          await card.locator("[name=signatory_name]").fill("ผู้ลงนาม คนใหม่");
+          ok(await page.getByRole("button", { name: "อนุญาตพิมพ์ลายเซ็นชุดนี้" }).count() === 0, "nothing to confirm while allowed");
+          await card.getByRole("button", { name: "บันทึกผู้ลงนาม" }).click();
+          await page.getByText("ระบบหยุดพิมพ์ลายเซ็นจนกว่าจะอนุญาตชุดใหม่").first().waitFor();
+          await page.locator("[data-sign-consent] [data-consent-state=off]").waitFor();
+          ok((await prof()).signatory.sign_documents === false, "the previous person's signature is not printed with the new name");
+          ok((await page.locator("[data-sign-consent] [data-consent-set]").textContent()).includes("ผู้ลงนาม คนใหม่"), "the new set is shown for confirmation");
+          await page.getByRole("button", { name: "อนุญาตพิมพ์ลายเซ็นชุดนี้" }).click();
+          await page.locator("[data-sign-consent] [data-consent-state=on]").waitFor();
+        });
+        await check(`${width} PX-V2-CLOSURE FIX 01 a change saved in another tab is never overwritten by this screen`, async () => {
+          const now = await prof();
+          // another editor (second tab) changes the signatory title
+          const other = await h.request("PUT", "/api/business-profile/signatory", { version: now.finance_version, title: "กรรมการ (อีกแท็บ)" }, f.ops);
+          ok(other.status === 200, "other tab saved");
+          await issuer.locator("[name=legal_name]").fill("ชื่อจากหน้าจอเก่า");
+          await issuer.getByRole("button", { name: "บันทึกข้อมูลผู้ออกเอกสาร" }).click();
+          await page.locator("[data-doc-issuer]").getByText("โหลดใหม่").first().waitFor();
+          const after = await prof();
+          ok(after.legal_name === now.legal_name, "issuer name not overwritten by the stale screen");
+          ok(after.signatory.title === "กรรมการ (อีกแท็บ)" && after.signatory.sign_documents === false, "the other tab's change kept (and it withdrew the permission)");
+          await page.locator("[data-signatory-card] [name=signatory_title]").fill("เจ้าของกิจการ");
+          await page.locator("[data-signatory-card]").getByRole("button", { name: "บันทึกผู้ลงนาม" }).click();
+          await page.locator("[data-signatory-card]").getByText("หน้าจออื่น").first().waitFor();
+          ok((await prof()).signatory.title === "กรรมการ (อีกแท็บ)", "signatory not overwritten by the stale screen");
+          // reload, then confirm the current set so the next check issues a signed document
+          page.once("dialog", (d) => d.accept().catch(() => {})); // leaving the refused (still unsaved) edits
+          await page.reload();
+          await go(page, "ตั้งค่ากิจการ");
+          await page.locator(".settings-page").getByRole("tab", { name: "ข้อมูลเอกสาร", exact: true }).click();
+          await page.getByRole("button", { name: "อนุญาตพิมพ์ลายเซ็นชุดนี้" }).click();
+          await page.locator("[data-sign-consent] [data-consent-state=on]").waitFor();
+          ok(await issuer.locator("[name=legal_name]").inputValue() === now.legal_name, "after reload the screen shows the saved issuer");
+        });
+        await check(`${width} PX-V2-CLOSURE FIX 03 print opens the issued PDF; the on-screen summary is never printed`, async () => {
+          const key = () => ({ "Idempotency-Key": require("node:crypto").randomUUID() });
+          const cust = (await h.request("POST", "/api/customers", { name: `ลูกค้าพิมพ์ ${width}`, phone: "000-000-0071" }, f.ops, key())).data;
+          const q = await h.request("POST", "/api/quotations", { customer_id: cust.id, lines: [{ description: "ล้างแอร์ (ทดสอบ)", qty: 1, unit_satang: 80000 }] }, f.ops, key());
+          ok(q.status === 201, JSON.stringify(q.data));
+          ok(Boolean((await h.request("GET", `/api/documents/${q.data.id}`, undefined, f.ops)).data.seller.signature_asset_id), "issued with the confirmed signature");
+          await go(page, "การเงินและเอกสาร");
+          await page.getByRole("row").filter({ hasText: q.data.number }).getByRole("button", { name: "เปิด" }).click();
+          const dialog = page.getByRole("dialog");
+          await dialog.locator(".doc-sheet").waitFor();
+          ok(await dialog.getByRole("button", { name: "พิมพ์", exact: true }).count() === 0, "no browser print of the HTML summary");
+          const link = dialog.getByRole("link", { name: "พิมพ์ (PDF)" });
+          ok(await link.getAttribute("href") === `/api/documents/${q.data.id}/pdf?view=print` && await link.getAttribute("target") === "_blank", "print opens the issued PDF");
+          const pdf = await page.request.get(origin + (await link.getAttribute("href")));
+          ok(pdf.status() === 200 && pdf.headers()["content-type"] === "application/pdf" && pdf.headers()["content-disposition"].startsWith("inline"), "same server PDF, shown inline for printing");
+          ok((await pdf.body()).subarray(0, 5).toString() === "%PDF-", "a PDF");
+          ok((await dialog.locator("[data-doc-signatory]").getAttribute("data-doc-signatory")) === "signed" && (await text(page, "[data-doc-signatory]")).includes("ไฟล์ PDF"), "screen says the signature image is in the issued PDF");
+          await page.emulateMedia({ media: "print" });
+          ok(!(await dialog.locator(".doc-sheet").isVisible()), "the HTML summary is hidden when printing");
+          ok(await dialog.locator(".doc-print-note").isVisible(), "printing the screen points to the PDF instead");
+          await page.emulateMedia({ media: "screen" });
+          ok(!(await dialog.locator(".doc-print-note").isVisible()), "note only in print");
+          await page.keyboard.press("Escape");
+          await go(page, "ตั้งค่ากิจการ");
+          await page.locator(".settings-page").getByRole("tab", { name: "ข้อมูลเอกสาร", exact: true }).click();
+          await page.locator("[data-signatory-card]").waitFor();
         });
         await shot("v2-document-identity");
         await check(`${width} PX-V2 finance page: issuer shown read-only with a way back; only document and tax settings are edited there`, async () => {

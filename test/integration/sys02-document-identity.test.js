@@ -37,6 +37,9 @@ test("SYS-02 document identity and signatory", async (t) => {
     const customer = await ok("POST", "/api/customers", { name: "ลูกค้าเอกสาร", phone: "000-000-0002" }, owner);
     const quote = () => ok("POST", "/api/quotations", { customer_id: customer.id, lines: [{ description: "ล้างแอร์", qty: 1, unit_satang: 50000 }] }, owner);
     const seller = async (id) => (await admin.query("SELECT seller FROM documents WHERE id=$1", [id])).rows[0].seller;
+    // every signatory/image write names the finance version the owner's screen was loaded with
+    const fv = async () => (await profile()).finance_version;
+    const up = async (buf, type) => ({ ...upload(buf, type), version: await fv() });
 
     await t.test("identity saved once; saving document settings keeps it, saving the profile keeps document settings", async () => {
       const p = await profile();
@@ -87,7 +90,8 @@ test("SYS-02 document identity and signatory", async (t) => {
       assert.equal((await ok("POST", "/api/business-profile/images/signature", upload(png(2100, 20, 0)), owner, 400)).error, "IMAGE_DIMENSIONS_INVALID");
       assert.equal((await ok("POST", "/api/business-profile/images/signature", upload(png(120, 40, 0), "image/jpeg"), owner, 400)).error, "IMAGE_TYPE_MISMATCH");
       assert.equal((await ok("POST", "/api/business-profile/images/stamp", upload(png(120, 40, 0)), owner, 404)).error, "NOT_FOUND");
-      const s = await ok("POST", "/api/business-profile/images/signature", upload(png(120, 40, 0)), owner);
+      assert.equal((await ok("POST", "/api/business-profile/images/signature", upload(png(120, 40, 0)), owner, 409)).error, "VERSION_CONFLICT", "a write without the screen's version is refused");
+      const s = await ok("POST", "/api/business-profile/images/signature", await up(png(120, 40, 0)), owner);
       assert.equal(s.has_signature, true); assert.equal(s.sign_documents, false, "upload is not permission to sign");
       v1 = (await admin.query("SELECT signature_asset_id FROM finance_settings WHERE tenant_id=$1", [owner.tenant_id])).rows[0].signature_asset_id;
       const q = await quote();
@@ -113,10 +117,15 @@ test("SYS-02 document identity and signatory", async (t) => {
 
     let qSigned;
     await t.test("signing: owner allows it explicitly; documents record the version, actor and time", async () => {
-      assert.equal((await ok("PUT", "/api/business-profile/signatory", { sign_documents: true }, owner, 409)).error, "SIGNATORY_NAME_REQUIRED");
-      assert.equal((await req("PUT", "/api/business-profile/signatory", { name: "สมชาย ทดสอบ", sign_documents: true }, adminUser)).status, 403, "admin cannot authorise signing");
-      const s = await ok("PUT", "/api/business-profile/signatory", { name: "สมชาย ทดสอบ", title: "กรรมการผู้จัดการ", sign_documents: true }, owner, 200);
+      assert.equal((await ok("PUT", "/api/business-profile/signatory", { version: await fv(), sign_documents: true }, owner, 409)).error, "SIGNATORY_NAME_REQUIRED");
+      assert.equal((await req("PUT", "/api/business-profile/signatory", { version: await fv(), name: "สมชาย ทดสอบ", sign_documents: true }, adminUser)).status, 403, "admin cannot authorise signing");
+      assert.equal((await ok("PUT", "/api/business-profile/signatory", { version: await fv(), name: "สมชาย ทดสอบ", title: "กรรมการผู้จัดการ", sign_documents: true }, owner, 409)).error, "SIGNATORY_CONSENT_REQUIRED", "permission is never given together with a change of the set");
+      const named = await ok("PUT", "/api/business-profile/signatory", { version: await fv(), name: "สมชาย ทดสอบ", title: "กรรมการผู้จัดการ" }, owner, 200);
+      assert.equal(named.sign_documents, false);
+      const s = await ok("PUT", "/api/business-profile/signatory", { version: named.finance_version, sign_documents: true }, owner, 200);
       assert.equal(s.sign_documents, true);
+      const consent = (await admin.query("SELECT detail FROM audit_log WHERE tenant_id=$1 AND action='business.signatory_saved' ORDER BY created_at DESC LIMIT 1", [owner.tenant_id])).rows[0].detail.consent;
+      assert.deepEqual(consent, { name: "สมชาย ทดสอบ", title: "กรรมการผู้จัดการ", signature_asset_id: v1, seal_asset_id: null }, "the audit names the exact set the permission covers");
       qSigned = await ok("POST", "/api/quotations", { customer_id: customer.id, lines: [{ description: "ล้างแอร์", qty: 1, unit_satang: 50000 }] }, accountant);
       const sl = await seller(qSigned.id);
       assert.equal(sl.signature_asset_id, v1); assert.deepEqual(sl.signatory, { name: "สมชาย ทดสอบ", title: "กรรมการผู้จัดการ" });
@@ -129,7 +138,8 @@ test("SYS-02 document identity and signatory", async (t) => {
     });
 
     await t.test("replace and remove: old documents keep their version; revoked versions are never reused; audit trail", async () => {
-      const r = await ok("POST", "/api/business-profile/images/signature", upload(png(140, 50, 60)), owner);
+      const r = await ok("POST", "/api/business-profile/images/signature", await up(png(140, 50, 60)), owner);
+      assert.equal(r.consent_reset, true, "the screen is told the permission was withdrawn");
       assert.equal(r.sign_documents, false, "a replaced signature must be allowed again");
       v2 = (await admin.query("SELECT signature_asset_id FROM finance_settings WHERE tenant_id=$1", [owner.tenant_id])).rows[0].signature_asset_id;
       assert.notEqual(v2, v1);
@@ -137,13 +147,13 @@ test("SYS-02 document identity and signatory", async (t) => {
       assert.equal((await seller(qSigned.id)).signature_asset_id, v1, "issued document unchanged");
       assert.equal((await raw(`/documents/${qSigned.id}/pdf`, owner)).status, 200, "old document still renders with its revoked version");
       await assert.rejects(h.tenantTx(owner, (c) => c.query("UPDATE finance_settings SET signature_asset_id=$2 WHERE tenant_id=$1", [owner.tenant_id, v1])), /SIGNATURE_VERSION_INVALID/, "a revoked version cannot become current again");
-      await ok("PUT", "/api/business-profile/signatory", { sign_documents: true }, owner, 200);
+      await ok("PUT", "/api/business-profile/signatory", { version: await fv(), sign_documents: true }, owner, 200);
       assert.equal((await seller((await quote()).id)).signature_asset_id, v2);
       const del = await h.tenantTx(owner, (c) => c.query("DELETE FROM tenant_assets WHERE id=ANY($1)", [[v1, v2]]));
       assert.equal(del.rowCount, 0, "signature versions are never deleted");
-      const gone = await ok("DELETE", "/api/business-profile/images/signature", {}, owner, 200);
+      const gone = await ok("DELETE", "/api/business-profile/images/signature", { version: await fv() }, owner, 200);
       assert.equal(gone.has_signature, false); assert.equal(gone.sign_documents, false);
-      assert.equal((await ok("PUT", "/api/business-profile/signatory", { sign_documents: true }, owner, 409)).error, "SIGNATURE_REQUIRED");
+      assert.equal((await ok("PUT", "/api/business-profile/signatory", { version: await fv(), sign_documents: true }, owner, 409)).error, "SIGNATURE_REQUIRED");
       assert.equal((await seller((await quote()).id)).signature_asset_id, null, "new documents are unsigned after removal");
       assert.equal((await raw("/business-profile/images/signature", owner)).status, 404);
       const actions = (await admin.query("SELECT action FROM audit_log WHERE tenant_id=$1 AND action LIKE 'business.s%'", [owner.tenant_id])).rows.map((x) => x.action);
@@ -154,7 +164,7 @@ test("SYS-02 document identity and signatory", async (t) => {
 
     await t.test("seal: same rules; not printed without a current signature permission", async () => {
       assert.equal((await req("POST", "/api/business-profile/images/seal", upload(png(80, 80, 30)), adminUser)).status, 403);
-      const s = await ok("POST", "/api/business-profile/images/seal", upload(png(80, 80, 30)), owner);
+      const s = await ok("POST", "/api/business-profile/images/seal", await up(png(80, 80, 30)), owner);
       assert.equal(s.has_seal, true);
       assert.equal((await seller((await quote()).id)).seal_asset_id, null, "no seal without a signature allowed to print");
       const disp = await h.tenantTx(dispatcher, (c) => c.query("SELECT count(*)::int n FROM tenant_assets WHERE kind='SEAL'"));
@@ -206,6 +216,150 @@ test("SYS-02 document identity and signatory", async (t) => {
       assert.ok(still.rows.find((r) => r.kind === "LOGO")?.n >= 2, "printed logo versions survive a branding reset");
       assert.ok(still.rows.find((r) => r.kind === "SIGNATURE")?.n >= 2, "signature versions survive a branding reset");
       assert.equal((await raw(`/documents/${q.id}/pdf`, owner)).status, 200);
+    });
+
+    // ---------------- FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE ----------------
+    await t.test("FIX 01 cross-editor: every issuer/signatory editor is refused on a stale finance version; concurrent saves never merge", async () => {
+      const p0 = await profile(), f0 = await finance();
+      assert.equal(p0.finance_version, f0.version, "one version for the issuer identity, shown to every editor");
+      // editor A (finance tab) saves; every other editor still holds the screen loaded before it
+      await ok("PUT", "/api/finance-settings", { version: f0.version, footer_note: "แก้จากแท็บการเงิน" }, owner, 200);
+      const stale = { version: p0.version, finance_version: p0.finance_version };
+      assert.equal((await ok("PUT", "/api/business-profile", { ...stale, legal_name: "ชื่อจากหน้าจอเก่า" }, owner, 409)).error, "VERSION_CONFLICT", "document identity editor");
+      assert.equal((await ok("PUT", "/api/business-profile", { ...stale, phone: "000-000-0077" }, owner, 409)).error, "VERSION_CONFLICT", "business profile editor");
+      assert.equal((await ok("PUT", "/api/business-profile/signatory", { version: p0.finance_version, title: "x" }, owner, 409)).error, "VERSION_CONFLICT", "signatory editor");
+      assert.equal((await ok("POST", "/api/business-profile/images/seal", { ...upload(png(80, 80, 90)), version: p0.finance_version }, owner, 409)).error, "VERSION_CONFLICT", "seal upload");
+      assert.equal((await ok("DELETE", "/api/business-profile/images/seal", { version: p0.finance_version }, owner, 409)).error, "VERSION_CONFLICT", "seal removal");
+      assert.equal((await ok("POST", "/api/business-profile/images/signature", { ...upload(png(80, 30, 90)), version: p0.finance_version }, owner, 409)).error, "VERSION_CONFLICT", "signature upload");
+      assert.equal((await ok("DELETE", "/api/business-profile/images/signature", { version: p0.finance_version }, owner, 409)).error, "VERSION_CONFLICT", "signature removal");
+      const p1 = await profile();
+      for (const k of ["legal_name", "phone", "tax_id", "printed_address"]) assert.equal(p1[k], p0[k], `refused saves changed nothing (${k})`);
+      assert.deepEqual(p1.signatory, p0.signatory, "refused signatory/image writes changed nothing");
+      // the other direction: a signatory change makes finance and document screens stale
+      await ok("PUT", "/api/business-profile/signatory", { version: p1.finance_version, title: "หุ้นส่วนผู้จัดการ" }, owner, 200);
+      assert.equal((await ok("PUT", "/api/finance-settings", { version: p1.finance_version, footer_note: "stale" }, owner, 409)).error, "VERSION_CONFLICT");
+      assert.equal((await ok("PUT", "/api/business-profile", { version: p1.version, finance_version: p1.finance_version, tax_id: "" }, owner, 409)).error, "VERSION_CONFLICT");
+      // truly concurrent: three editors loaded the same versions and send at the same moment; exactly one wins, the others get 409
+      for (let round = 0; round < 4; round++) {
+        const p = await profile();
+        const res = await Promise.all([
+          req("PUT", "/api/business-profile", { version: p.version, finance_version: p.finance_version, legal_name: `ชื่อผู้ออกเอกสาร ${round}` }, owner),
+          req("PUT", "/api/finance-settings", { version: p.finance_version, footer_note: `หมายเหตุ ${round}` }, owner),
+          req("PUT", "/api/business-profile/signatory", { version: p.finance_version, title: `ตำแหน่ง ${round}` }, owner),
+        ]);
+        const statuses = res.map((r) => r.status);
+        assert.equal(statuses.filter((x) => x === 200).length, 1, `round ${round}: exactly one editor saves (${statuses})`);
+        assert.equal(statuses.filter((x) => x === 409).length, 2, `round ${round}: the others are told to reload (${statuses})`);
+        const after = await profile(), fa = await finance(), won = statuses.indexOf(200);
+        assert.equal(after.legal_name === `ชื่อผู้ออกเอกสาร ${round}`, won === 0, "issuer name only from the winner");
+        assert.equal(fa.footer_note === `หมายเหตุ ${round}`, won === 1, "footer only from the winner");
+        assert.equal(after.signatory.title === `ตำแหน่ง ${round}`, won === 2, "signatory only from the winner");
+        assert.equal(after.finance_version, p.finance_version + 1, "one write per round");
+        for (const k of ["tax_id", "printed_address", "phone", "email"]) assert.equal(after[k], p[k], `unedited ${k} never reset`);
+      }
+      // a business without an issuer row is shown version 0; the first save with 0 works, a second screen still holding 0 is refused
+      const nb = await h.register("di5");
+      const np = await profile(nb);
+      assert.equal(np.finance_version, 0);
+      await ok("PUT", "/api/business-profile/signatory", { version: 0, title: "เจ้าของ" }, nb, 200);
+      assert.equal((await ok("PUT", "/api/business-profile", { version: np.version, finance_version: 0, legal_name: "ทับ" }, nb, 409)).error, "VERSION_CONFLICT");
+      const nb2 = await h.register("di6"), np2 = await profile(nb2);
+      await ok("PUT", "/api/business-profile", { version: np2.version, finance_version: np2.finance_version, legal_name: "ร้านใหม่ จำกัด" }, nb2, 200);
+      assert.equal((await ok("PUT", "/api/business-profile/signatory", { version: 0, title: "ทับ" }, nb2, 409)).error, "VERSION_CONFLICT");
+    });
+
+    await t.test("FIX 02 consent: changing name, title, signature or seal withdraws the permission; the database refuses keeping it", async () => {
+      await ok("POST", "/api/business-profile/images/signature", await up(png(150, 50, 20)), owner);
+      const allow = async () => { const r = await ok("PUT", "/api/business-profile/signatory", { version: await fv(), sign_documents: true }, owner, 200); assert.equal(r.sign_documents, true); };
+      const signedNow = async () => Boolean((await seller((await quote()).id)).signature_asset_id);
+      await allow(); assert.equal(await signedNow(), true);
+      let r = await ok("PUT", "/api/business-profile/signatory", { version: await fv(), name: "สมหญิง แทนที่" }, owner, 200);
+      assert.deepEqual([r.sign_documents, r.consent_reset], [false, true], "a new signatory never borrows the previous person's signature");
+      assert.equal(await signedNow(), false, "documents issued after the name change are unsigned until confirmed");
+      await allow();
+      r = await ok("PUT", "/api/business-profile/signatory", { version: await fv(), title: "ผู้รับมอบอำนาจ" }, owner, 200);
+      assert.deepEqual([r.sign_documents, r.consent_reset], [false, true], "title change");
+      await allow();
+      r = await ok("POST", "/api/business-profile/images/seal", await up(png(80, 80, 120)), owner);
+      assert.deepEqual([r.sign_documents, r.consent_reset], [false, true], "a new seal");
+      assert.equal(await signedNow(), false);
+      await allow();
+      assert.ok((await seller((await quote()).id)).seal_asset_id, "the confirmed set prints the seal");
+      r = await ok("DELETE", "/api/business-profile/images/seal", { version: await fv() }, owner, 200);
+      assert.deepEqual([r.sign_documents, r.consent_reset], [false, true], "seal removed");
+      await allow();
+      r = await ok("PUT", "/api/business-profile/signatory", { version: await fv(), name: "สมหญิง แทนที่", title: "ผู้รับมอบอำนาจ" }, owner, 200);
+      assert.deepEqual([r.sign_documents, r.consent_reset], [true, false], "re-saving identical values keeps the permission");
+      // the permission confirms only the set the owner saw: a change made in between makes that confirmation stale
+      const seen = await fv();
+      await ok("PUT", "/api/business-profile/signatory", { version: seen, sign_documents: false }, owner, 200);
+      await ok("PUT", "/api/business-profile/signatory", { version: seen + 1, name: "ชื่อจากอีกแท็บ" }, owner, 200);
+      assert.equal((await ok("PUT", "/api/business-profile/signatory", { version: seen + 1, sign_documents: true }, owner, 409)).error, "VERSION_CONFLICT", "consent from the older screen is refused");
+      await ok("PUT", "/api/business-profile/signatory", { version: await fv(), name: "สมหญิง แทนที่" }, owner, 200);
+      await allow();
+      // defence in depth: the database refuses any write that changes the set but keeps the permission
+      await assert.rejects(h.tenantTx(owner, (c) => c.query("UPDATE finance_settings SET signatory_name='ไม่ผ่านการยืนยัน' WHERE tenant_id=$1", [owner.tenant_id])), /SIGNATORY_CONSENT_REQUIRED/);
+      await assert.rejects(h.tenantTx(owner, (c) => c.query("UPDATE finance_settings SET signatory_title='อื่น' WHERE tenant_id=$1", [owner.tenant_id])), /SIGNATORY_CONSENT_REQUIRED/);
+      const trail = (await admin.query("SELECT detail FROM audit_log WHERE tenant_id=$1 AND action LIKE 'business.s%'", [owner.tenant_id])).rows.map((x) => x.detail);
+      assert.ok(trail.some((d) => d.consent_reset === true) && trail.some((d) => d.sign_documents_reset === true), "withdrawals are in the audit trail");
+    });
+
+    await t.test("FIX 02 issue vs revocation: one lock orders them; after a revocation commits no new document prints the revoked version", async () => {
+      const key = `document-identity:${owner.tenant_id}`;
+      const holder = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+      await holder.connect();
+      const waiting = async (n) => {
+        for (let i = 0; i < 400; i++) {
+          if ((await admin.query("SELECT count(*)::int n FROM pg_locks l JOIN pg_database d ON d.oid=l.database WHERE d.datname=current_database() AND l.locktype='advisory' AND NOT l.granted")).rows[0].n >= n) return;
+          await new Promise((res) => setTimeout(res, 25));
+        }
+        assert.fail(`expected ${n} waiting requests`);
+      };
+      const hold = async () => { await holder.query("BEGIN"); await holder.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [key]); };
+      const current = async () => (await admin.query("SELECT signature_asset_id FROM finance_settings WHERE tenant_id=$1", [owner.tenant_id])).rows[0].signature_asset_id;
+      try {
+        // 1) the revocation is queued first: the document queued behind it reads the committed revocation
+        const v = await current(); assert.ok(v);
+        const ver = await fv();
+        await hold();
+        const revoke = req("DELETE", "/api/business-profile/images/signature", { version: ver }, owner);
+        await waiting(1);
+        const late = quote();
+        await waiting(2);
+        await holder.query("COMMIT");
+        assert.equal((await revoke).status, 200);
+        assert.equal((await seller((await late).id)).signature_asset_id, null, "issued after the revocation committed: never the revoked version");
+        // 2) the document is queued first: it is issued before the revocation and keeps the version it printed
+        await ok("POST", "/api/business-profile/images/signature", await up(png(150, 50, 70)), owner);
+        await allowAgain();
+        const v2b = await current(), ver2 = await fv();
+        await hold();
+        const early = quote();
+        await waiting(1);
+        const revoke2 = req("DELETE", "/api/business-profile/images/signature", { version: ver2 }, owner);
+        await waiting(2);
+        await holder.query("COMMIT");
+        const d2 = await early;
+        assert.equal((await revoke2).status, 200);
+        assert.equal((await seller(d2.id)).signature_asset_id, v2b, "issued before the revocation: snapshot keeps that version");
+        assert.ok((await admin.query("SELECT revoked_at FROM tenant_assets WHERE id=$1", [v2b])).rows[0].revoked_at, "and the version is now revoked");
+        assert.equal((await seller((await quote()).id)).signature_asset_id, null, "the next document is unsigned");
+        assert.equal((await raw(`/documents/${d2.id}/pdf`, owner)).status, 200, "the earlier document still renders its version");
+      } finally {
+        await holder.query("ROLLBACK").catch(() => {});
+        await holder.end();
+      }
+      async function allowAgain() { await ok("PUT", "/api/business-profile/signatory", { version: await fv(), sign_documents: true }, owner, 200); }
+    });
+
+    await t.test("FIX 04 a logo version printed on a document is kept whatever the deleting role may read", async () => {
+      const logoRef = (await admin.query("SELECT seller->>'logo_asset_id' id FROM documents WHERE tenant_id=$1 AND seller->>'logo_asset_id' IS NOT NULL LIMIT 1", [owner.tenant_id])).rows[0].id;
+      const tech = await h.tenantTx(technician, (c) => c.query("SELECT (SELECT count(*) FROM documents)::int docs, public.asset_on_issued_document($1,$2) printed", [owner.tenant_id, logoRef]));
+      assert.deepEqual(tech.rows[0], { docs: 0, printed: true }, "the guard sees every document of the tenant, even for a role that reads none");
+      const foreign = await h.tenantTx(other, (c) => c.query("SELECT public.asset_on_issued_document($1,$2) printed", [owner.tenant_id, logoRef]));
+      assert.equal(foreign.rows[0].printed, false, "another tenant learns nothing through the guard");
+      assert.equal((await h.tenantTx(owner, (c) => c.query("DELETE FROM tenant_assets WHERE id=$1", [logoRef]))).rowCount, 0, "the printed logo version is not deleted");
+      assert.equal((await admin.query("SELECT count(*)::int n FROM tenant_assets WHERE id=$1", [logoRef])).rows[0].n, 1);
     });
   } finally {
     await admin.end();

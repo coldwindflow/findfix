@@ -2891,7 +2891,8 @@ body:has(.ff-auth-shell) { background: #041942; }
 .sig-box img { max-width: 90%; max-height: 84px; object-fit: contain; }
 .file-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .file-btn:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
-.sign-toggle { align-items: center; }
+.sign-consent { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.sig-thumb img { display: block; max-height: 40px; max-width: 160px; }
 .doc-sample { position: relative; display: grid; gap: 18px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: white; }
 .doc-sample-tag { position: absolute; top: 10px; right: 10px; padding: 2px 10px; border-radius: 999px; background: var(--red-soft); color: #a12116; font-size: 12px; font-weight: 700; }
 .doc-sample-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: start; padding-bottom: 12px; border-bottom: 2px solid var(--navy); }
@@ -2955,3 +2956,7 @@ body:has(.ff-auth-shell) { background: #041942; }
 .dash .empty h2 { margin: 0; font-size: 15px; }
 .dash .empty p { margin: 2px 0 0; }
 @media (min-width: 721px) and (max-width: 1099px) { .cc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE: the on-screen document summary is never printed; the issued PDF is the printable document */
+.print-only { display: none; }
+@media print { .doc-sheet { display: none !important; } .print-only { display: block !important; } }
