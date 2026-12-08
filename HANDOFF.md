@@ -211,3 +211,9 @@ Evidence: docs/evidence/sys02-px-uat (LOCAL environment); regenerate with script
 - Roles and cycle: AGENTS.md "Execution Protocol V4". Founder gets only a UAT ticket (URL, SHA, changes, checklist) after tests, CI, health and smoke pass.
 - Current task: FF-PUBLIC-TRUST-001 (scope from HQ pending). Candidate scope proposed: public pages must not present test data as real or verified (/join.html directory, verified badge, founding state), copy consistency; no change to real-data, billing or Marketplace gates.
 - UAT environment for HQ-ordered deploys is not yet designated by the Founder (app.findfix.net is Public Beta, test data only; its migrations were treated as production and Founder-authorized).
+
+## FF-PUBLIC-TRUST-001 (2026-12-08)
+- No migration. Public JSON gained two additive fields on provider cards/detail/compare rows: bookable (database eligibility, equals the old verified) and test_data. In a test-data deployment (FINDFIX_PUBLIC_BETA) verified is always false; UI gates booking on bookable, never on verified.
+- Production Beta data is unchanged: the 4 fixture providers stay MANUAL_REVIEW in the database (needed for sandbox marketplace tests); only what the public is told changed. A real launch deployment (no FINDFIX_PUBLIC_BETA) shows real verification as before.
+- Working tree: the main checkout C:ProjectsFindFix (milestone/01-local) has uncommitted local files and was not touched; development continues in C:ProjectsFindFix-SYS02-UAT.
+- Known, not caused by this change: scripts/browser-m06-test.js (not a CI gate) already fails its accessibility audit on 1c62b23 (star glyph / locked label contrast on the founding screen).
