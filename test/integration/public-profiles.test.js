@@ -104,7 +104,8 @@ test("public profiles: private draft, ownership, moderation, public/private isol
 
     await t.test("the public projection exposes only public fields: no contact, no ids, no fabricated rating, synthetic verification never shown as verified", async () => {
       const card = (await h.request("GET", "/api/public/providers")).data.items[0];
-      assert.deepEqual(Object.keys(card).sort(), ["categories", "headline", "kind", "name", "published_at", "regions", "reviews", "slug", "verified"]);
+      assert.deepEqual(Object.keys(card).sort(), ["bookable", "categories", "headline", "kind", "name", "published_at", "regions", "reviews", "slug", "test_data", "verified"]); // FF-PUBLIC-TRUST-001 adds bookable and test_data
+      assert.deepEqual([card.bookable, card.test_data], [false, false], "a normal deployment is not test data; bookable follows real verification");
       assert.equal(card.reviews, null, "no real review exists, so no rating is shown");
       assert.equal(card.verified, false);
       assert.deepEqual([card.categories, card.regions], [["ล้างแอร์"], ["bangkok"]]);
@@ -117,6 +118,7 @@ test("public profiles: private draft, ownership, moderation, public/private isol
       assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).provider.publicly_verified, false);
       await setProvider(A.id, "verification='VERIFIED',verification_method='MANUAL_REVIEW'");
       assert.equal((await h.request("GET", "/api/public/providers")).data.items[0].verified, true, "verified only on evidence-based manual review");
+      assert.deepEqual([(await h.request("GET", "/api/public/providers")).data.items[0].bookable], [true]);
       await admin.query("INSERT INTO provider_qualifications(provider_id,category_id,name,issuer,status,review_method,reviewed_by,reviewed_at) VALUES($1,$2,'ใบรับรองช่างแอร์','สถาบันทดสอบ','VERIFIED','SYNTHETIC_FIXTURE',gen_random_uuid(),now()),($1,$2,'ใบรับรองที่ตรวจจริง','สถาบันทดสอบ','VERIFIED','MANUAL_REVIEW',gen_random_uuid(),now()),($1,$2,'รอตรวจ','x','PENDING',NULL,NULL,NULL)", [A.id, cat]);
       assert.deepEqual((await h.request("GET", `/api/public/providers/${slugA}`)).data.qualifications.map((q) => q.name), ["ใบรับรองที่ตรวจจริง"], "pending and synthetic qualifications are not public");
     });

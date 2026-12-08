@@ -44,21 +44,23 @@ async function withdrawAdminConsents(client, entryId) {
   await client.query("INSERT INTO waitlist_consents(entry_id,purpose,status,via) SELECT $1,purpose,'WITHDRAWN','ADMIN' FROM (SELECT DISTINCT ON (purpose) purpose,status FROM waitlist_consents WHERE entry_id=$1 ORDER BY purpose,seq DESC) current_consent WHERE status='GRANTED'", [entryId]);
 }
 
-function collectionBlocker(open, notices) {
+function collectionBlocker(open, notices, trust) {
   if (!open) return "COLLECTION_NOT_ACTIVE";
+  // The Beta guard refuses every real contact, so a form that looked open here could only fail at submit: report it closed instead.
+  if (trust && trust.testData) return "TEST_ENVIRONMENT";
   if (!notices.WAITLIST_PROCESSING) return "PRIVACY_NOTICE_NOT_ACTIVE";
   if (!/^[a-f0-9]{64}$/.test(process.env.TRACKING_LINK_KEY || "")) return "CONTACT_HASH_KEY_REQUIRED";
   if (otp.state().state !== "ready") return "OTP_PROVIDER_NOT_CONFIGURED";
   return null;
 }
 
-function installPublicWaitlist(app, db) {
+function installPublicWaitlist(app, db, trust) {
   const wrap = (fn) => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
   app.get("/api/public/waitlist/config", wrap(async (req, res) => {
     const out = await db.tx(null, async (c) => {
       await system(c);
       const open = await flag(c, "waitlist_collection_active"), n = await activeNotices(c);
-      const reason = collectionBlocker(open, n);
+      const reason = collectionBlocker(open, n, trust);
       return !reason
         ? { open: true, applicant_kinds: APPLICANT_KINDS, contact_kinds: otp.contactKinds(), processing_notice: { version: n.WAITLIST_PROCESSING.version, body: n.WAITLIST_PROCESSING.body }, marketing_notice: n.WAITLIST_MARKETING ? { version: n.WAITLIST_MARKETING.version, body: n.WAITLIST_MARKETING.body } : null }
         : { open: false, reason };
@@ -80,7 +82,7 @@ function installPublicWaitlist(app, db) {
       await system(c);
       await c.query("SELECT pg_advisory_xact_lock_shared(548001)");
       const n = await activeNotices(c);
-      const reason = collectionBlocker(await flag(c, "waitlist_collection_active"), n);
+      const reason = collectionBlocker(await flag(c, "waitlist_collection_active"), n, trust);
       if (reason) fail(reason === "COLLECTION_NOT_ACTIVE" ? 403 : reason === "CONTACT_HASH_KEY_REQUIRED" ? 503 : 409, reason);
       if (Number(b.notice_version) !== n.WAITLIST_PROCESSING.version) fail(409, "NOTICE_OUTDATED");
       if (!otp.contactKinds().includes(contact.kind)) fail(400, "CONTACT_KIND_NOT_SUPPORTED");
@@ -169,12 +171,23 @@ function installPublicWaitlist(app, db) {
 }
 
 const needScope = async (client, scope) => { if (!(await client.query("SELECT public.has_platform_scope($1) AS ok", [scope])).rows[0].ok) fail(403, "SCOPE_REQUIRED"); };
-function installPlatformAcquisition(proute, audit) {
+function installPlatformAcquisition(proute, audit, trust) {
   const read = ["admin", "support"], write = ["admin"], S = "WAITLIST_ADMIN";
   proute("get", "/api/platform/acquisition/settings", read, async (client) => {
     await needScope(client, S);
     const rows = (await client.query("SELECT key,value FROM platform_settings WHERE key IN ('waitlist_collection_active','founding_applications_open','public_directory_active','policy_governance_active','real_billing_enabled')")).rows;
-    return { ...Object.fromEntries(rows.map((r) => [r.key, r.value])), note: "These switches are owner-only and cannot be changed through any API." };
+    const configured = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    // FF-PUBLIC-TRUST-001: a switch is the owner's intent; what the public can actually do also depends on the gates behind it. Both are reported,
+    // with the same rules the public endpoints use, so the console never says "open" for something the public sees as closed.
+    const waitlistReason = collectionBlocker(configured.waitlist_collection_active === true, await activeNotices(client), trust);
+    // the same definer function the public endpoint uses (switch AND an open program), so the two can never disagree
+    const foundingOpen = (await client.query("SELECT 1 FROM public.founding_public_stats()")).rowCount > 0;
+    const foundingReason = foundingOpen ? null : configured.founding_applications_open !== true ? "SWITCH_OFF" : "NO_OPEN_PROGRAM";
+    const directoryOpen = (await client.query("SELECT public.public_directory_open() AS o")).rows[0].o;
+    return { ...configured,
+      effective: { waitlist: { open: !waitlistReason, reason: waitlistReason }, founding: { open: !foundingReason, reason: foundingReason }, directory: { open: directoryOpen, reason: directoryOpen ? null : "SWITCH_OFF", test_data: Boolean(trust && trust.testData) } },
+      test_environment: Boolean(trust && trust.testData),
+      note: "These switches are owner-only and cannot be changed through any API. \"effective\" is what the public sees." };
   });
   proute("get", "/api/platform/privacy-notices", read, async (client) => { await needScope(client, S); return (await client.query("SELECT id,purpose,version,locale,body,status,created_at,activated_at FROM privacy_notices ORDER BY purpose,version DESC")).rows; });
   proute("post", "/api/platform/privacy-notices", write, async (client, req, ctx) => {

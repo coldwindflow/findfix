@@ -217,7 +217,9 @@ async function run() {
     await tab(ped, "รายชื่อรอเปิดตัว");
     await ped.getByText("shop@example.test").first().waitFor();
     assert.equal(await ped.getByText("0812223333").count(), 0, "erased personal data is gone from the console");
-    await ped.getByText("การรับลงทะเบียนสาธารณะ: เปิด").first().waitFor();
+    // FF-PUBLIC-TRUST-001: the console shows the configured switch AND what the public actually sees (with the reason when closed)
+    await ped.getByText(/การรับลงทะเบียนสาธารณะ — ตั้งค่าไว้: เปิด · ผู้ใช้เห็นจริง: (เปิด|ปิด (.+))/).first().waitFor();
+    await ped.getByText(/รับสมัคร Founding — ตั้งค่าไว้: .+ · ผู้ใช้เห็นจริง: .+/).first().waitFor();
     await ped.getByRole("button", { name: "เปลี่ยนสถานะ" }).first().click();
     await dlg(ped, "เปลี่ยนสถานะ").getByLabel("สถานะ").selectOption("CONTACTED");
     await dlg(ped, "เปลี่ยนสถานะ").getByRole("button", { name: "บันทึก", exact: true }).click();

@@ -132,7 +132,8 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       await admin.query("INSERT INTO warranty_policies(tenant_id,service_id,period_days,coverage) VALUES($1,$2,90,'รับประกันงานล้าง 90 วัน')", [P.p1.tenant.id, svc1.id]);
       assert.deepEqual((await h.request("GET", "/api/public/marketplace/compare?group=wall-clean")).data.rows.find((r) => r.provider_slug === P.p1.slug).warranty, { period_days: 90, coverage: "รับประกันงานล้าง 90 วัน" });
       assert.deepEqual((await h.request("GET", "/api/public/marketplace/compare?group=install")).data.rows, [], "a different configuration is never mixed in");
-      assert.deepEqual(Object.keys(r1).sort(), ["instant_available", "mode", "options", "price_kind", "price_satang", "first_min", "additional_min", "provider_name", "provider_slug", "reviews", "scope", "service_id", "service_name", "verified", "warranty"].sort());
+      assert.deepEqual(Object.keys(r1).sort(), ["instant_available", "mode", "options", "price_kind", "price_satang", "first_min", "additional_min", "provider_name", "provider_slug", "reviews", "scope", "service_id", "service_name", "verified", "warranty", "bookable", "test_data"].sort()); // FF-PUBLIC-TRUST-001: bookable and test_data are additive
+      assert.deepEqual([r1.bookable, r1.test_data], [true, false], "a normal deployment: bookable follows verification and nothing is test data");
       assert.equal((await h.request("GET", "/api/public/marketplace/compare")).status, 400);
       assert.deepEqual((await h.request("GET", "/api/public/marketplace/compare?group=wall-clean&region=phuket")).data.rows, [], "region filter");
       // a quotation-only service states no price and drops out of price comparison

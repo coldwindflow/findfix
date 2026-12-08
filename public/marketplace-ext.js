@@ -20,6 +20,7 @@ const duration = (s) => (s.first_min ? `${s.first_min} นาทีแรก${s.
 
 export function createExt(h) {
   const { call, shell, go, region, verifiedBadge, ratingText, getMe, render } = h;
+  const canBook = (p) => (p.bookable ?? p.verified) === true; // server-decided eligibility; "verified" is only the public claim (see public-trust.js)
   const field = (id, label, node) => el("label", { class: "field", for: id }, label, node);
 
   // ---------- comparison
@@ -46,7 +47,7 @@ export function createExt(h) {
     const rows = data.rows, fixed = rows.filter((r) => r.price_kind === "FIXED" && r.price_satang != null);
     const low = fixed.length >= 2 ? Math.min(...fixed.map((r) => r.price_satang)) : null;
     const card = (r) => el("li", { class: "mp-cmp-card", "data-provider": r.provider_slug },
-      el("div", { class: "mp-cmp-head" }, el("a", { href: `#/p/${encodeURIComponent(r.provider_slug)}`, class: "mp-cmp-name" }, r.provider_name), r.verified ? verifiedBadge() : el("span", { class: "mp-chip" }, "ยังไม่ผ่านการตรวจสอบ"), ratingText(r.reviews)),
+      el("div", { class: "mp-cmp-head" }, el("a", { href: `#/p/${encodeURIComponent(r.provider_slug)}`, class: "mp-cmp-name" }, r.provider_name), r.verified ? verifiedBadge() : r.test_data ? el("span", { class: "mp-chip", "data-test-data": "true" }, "ข้อมูลทดสอบ") : el("span", { class: "mp-chip" }, "ยังไม่ผ่านการตรวจสอบ"), ratingText(r.reviews)),
       el("strong", { class: "mp-cmp-svc" }, r.service_name), r.scope ? el("p", { class: "mp-cmp-scope" }, r.scope) : null,
       el("div", { class: "mp-cmp-price" }, el("span", { class: "mp-cmp-amount" }, priceText(r)), el("span", { class: "mp-chip alt" }, kindText[r.price_kind]), low !== null && r.price_satang === low && r.price_kind === "FIXED" ? el("span", { class: "mp-chip gold" }, "ราคาคงที่ต่ำสุดในกลุ่ม") : null),
       el("dl", { class: "mp-cmp-facts" },
@@ -54,8 +55,8 @@ export function createExt(h) {
         el("dt", {}, "รูปแบบรับงาน"), el("dd", {}, modeText[r.mode]),
         el("dt", {}, "ข้อมูลที่ต้องระบุ"), el("dd", {}, r.options.length ? r.options.join(" · ") : "ไม่มี"),
         el("dt", {}, "การรับประกัน"), el("dd", {}, r.warranty ? `${r.warranty.period_days} วัน — ${r.warranty.coverage}` : "ผู้ให้บริการยังไม่ระบุ")),
-      el("div", { class: "row" }, r.instant_available && r.verified ? button("จองทันที", () => go(`#/book/${encodeURIComponent(r.provider_slug)}/${r.service_id}`), "small primary") : null,
-        r.verified && r.mode !== "INSTANT_BOOKING" ? button("ขอใบเสนอราคา", () => go(`#/ask/${encodeURIComponent(r.provider_slug)}/${r.service_id}`), "small") : null,
+      el("div", { class: "row" }, r.instant_available && canBook(r) ? button("จองทันที", () => go(`#/book/${encodeURIComponent(r.provider_slug)}/${r.service_id}`), "small primary") : null,
+        canBook(r) && r.mode !== "INSTANT_BOOKING" ? button("ขอใบเสนอราคา", () => go(`#/ask/${encodeURIComponent(r.provider_slug)}/${r.service_id}`), "small") : null,
         button("ดูโปรไฟล์", () => go(`#/p/${encodeURIComponent(r.provider_slug)}`), "small ghost")));
     return shell("#/compare", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ กลุ่มบริการ", () => go("#/compare"), "ghost small")),
       el("h1", {}, g.name), g.description ? el("p", { class: "hint" }, g.description) : null,
@@ -72,7 +73,7 @@ export function createExt(h) {
     if (!me.network_active) return shell("#/requests", el("div", { class: "stack" }, title, h.closedNotice()));
     const [d, offers] = await Promise.all([call(`/public/providers/${encodeURIComponent(slug)}`), call(`/public/providers/${encodeURIComponent(slug)}/services`)]);
     const svc = offers.services.find((s) => s.id === serviceId);
-    if (!svc || !d.verified) return shell("#/requests", el("div", { class: "stack" }, title, empty("ไม่พบบริการนี้", "บริการอาจถูกเลิกเผยแพร่แล้ว")));
+    if (!svc || !canBook(d)) return shell("#/requests", el("div", { class: "stack" }, title, empty("ไม่พบบริการนี้", "บริการอาจถูกเลิกเผยแพร่แล้ว")));
     const regions = d.regions;
     const err = el("p", { class: "error", role: "alert", hidden: true });
     // Exactly the questions this business configured for this service; a configured quantity question replaces the generic quantity.

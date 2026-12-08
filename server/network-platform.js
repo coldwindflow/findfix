@@ -6,13 +6,13 @@
 const { fail, text, integer, uuid } = require("./lib");
 const { asEvent, locked, requireActive, code, snapshot } = require("./network");
 
-function install(proute, audit) {
+function install(proute, audit, trust) {
   require("./claims").installPlatformClaims(proute, audit);
   require("./cdp").installPlatformCdp(proute, audit);
   require("./automation").installPlatformWorker(proute);
   require("./integrations").installPlatformIntegrations(proute);
   require("./partner-analytics").installPlatformAnalytics(proute);
-  require("./acquisition").installPlatformAcquisition(proute, audit);
+  require("./acquisition").installPlatformAcquisition(proute, audit, trust);
   require("./founding").installPlatformFounding(proute, audit);
   require("./public-profiles").installPlatformModeration(proute, audit);
   require("./monetization").installPlatformMonetization(proute, audit);

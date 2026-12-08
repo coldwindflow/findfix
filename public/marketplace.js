@@ -67,16 +67,20 @@ function shell(active, content) {
     el("nav", { class: "mp-bottom", "aria-label": "เมนูล่าง" }, nav.map(([h, i, l]) => el("a", { href: h, "aria-current": String(active === h) }, el("span", { "aria-hidden": true }, icon(i)), l)))));
 }
 const verifiedBadge = () => el("span", { class: "mp-verified", title: "ผ่านการตรวจสอบโดยเจ้าหน้าที่ FindFix" }, icon("shield"), "ตรวจสอบแล้ว");
+// FF-PUBLIC-TRUST-001: "verified" is the server's public claim (never true for test data); "bookable" is the eligibility the database decides.
+// A provider in a test-data deployment can be bookable by testers without being shown as verified, and is always marked as test data.
+const canBook = (p) => (p.bookable ?? p.verified) === true;
+const testChip = (p) => (p && p.test_data ? el("span", { class: "mp-chip", "data-test-data": "true", title: "ข้อมูลทดสอบ ไม่ใช่ผู้ให้บริการจริง" }, "ข้อมูลทดสอบ") : null);
 const ratingText = (r) => (r ? el("span", { class: "mp-rating" }, `★ ${Number(r.average).toFixed(1)}`, el("small", {}, ` (${r.count} รีวิว)`)) : el("span", { class: "mp-norating" }, "ยังไม่มีรีวิว"));
 function providerCard(p) {
   return el("li", {}, el("article", { class: "mp-card", "data-provider": p.slug },
     el("span", { class: "mp-avatar", "aria-hidden": true }, p.name.slice(0, 1)),
     el("div", { class: "mp-card-main" },
-      el("div", { class: "mp-card-head" }, el("h3", {}, p.name), p.verified ? verifiedBadge() : null, favButton(p.slug)),
+      el("div", { class: "mp-card-head" }, el("h3", {}, p.name), p.verified ? verifiedBadge() : null, testChip(p), favButton(p.slug)),
       ratingText(p.reviews),
       p.headline ? el("p", {}, p.headline) : null,
       el("div", { class: "mp-chips" }, p.categories.map((c) => el("span", { class: "mp-chip" }, c)), p.regions.map((r) => el("span", { class: "mp-chip alt" }, icon("pin"), region(r)))),
-      el("div", { class: "row" }, button("ดูโปรไฟล์", () => go(`#/p/${encodeURIComponent(p.slug)}`), "small"), p.verified ? button("ขอใบเสนอราคา", () => go(`#/new?from=${encodeURIComponent(p.slug)}`), "small primary") : el("small", { class: "hint" }, "ยังไม่เปิดรับคำขอผ่าน Marketplace (ยังไม่ผ่านการตรวจสอบ)")))));
+      el("div", { class: "row" }, button("ดูโปรไฟล์", () => go(`#/p/${encodeURIComponent(p.slug)}`), "small"), canBook(p) ? button("ขอใบเสนอราคา", () => go(`#/new?from=${encodeURIComponent(p.slug)}`), "small primary") : el("small", { class: "hint" }, "ยังไม่เปิดรับคำขอผ่าน Marketplace (ยังไม่ผ่านการตรวจสอบ)")))));
 }
 const closedNotice = () => el("div", { class: "mp-closed", role: "status", "data-marketplace": "closed" }, el("strong", {}, "Marketplace ยังไม่เปิดให้บริการ"), el("p", {}, "ผู้ให้บริการและการส่งคำขอจะเปิดเมื่อแพลตฟอร์มอนุญาตเท่านั้น"));
 
@@ -174,8 +178,8 @@ async function providerView(slug) {
     ...(offers.length ? [{ id: "offers", label: "บริการที่เปิดจอง", badge: offers.length, build: () => el("ul", { class: "mp-offers" }, offers.map((o) => el("li", { class: "mp-offer", "data-service": o.id },
       el("div", { class: "mp-offer-main" }, el("strong", {}, o.name), o.headline ? el("p", {}, o.headline) : null,
         el("div", { class: "mp-chips" }, el("span", { class: "mp-chip" }, o.category), el("span", { class: "mp-chip alt" }, modeText[o.mode]), el("span", { class: "mp-chip alt" }, `${priceText(o)}${o.price_kind === "QUOTE_ONLY" ? "" : " · " + (o.first_min ? o.first_min + " นาที" : "ตามงาน")}`), o.group ? el("span", { class: "mp-chip" }, o.group) : null)),
-      el("div", { class: "row" }, o.instant_available && d.verified ? button("จองทันที", () => go(`#/book/${encodeURIComponent(slug)}/${o.id}`), "small primary") : null,
-        d.verified && o.mode !== "INSTANT_BOOKING" ? button("ขอใบเสนอราคา", () => go(`#/ask/${encodeURIComponent(slug)}/${o.id}`), "small") : null,
+      el("div", { class: "row" }, o.instant_available && canBook(d) ? button("จองทันที", () => go(`#/book/${encodeURIComponent(slug)}/${o.id}`), "small primary") : null,
+        canBook(d) && o.mode !== "INSTANT_BOOKING" ? button("ขอใบเสนอราคา", () => go(`#/ask/${encodeURIComponent(slug)}/${o.id}`), "small") : null,
         !o.instant_available && o.mode === "INSTANT_BOOKING" ? el("small", { class: "hint" }, "ยังไม่เปิดให้จองทันที") : null)))) }] : []),
     { id: "services", label: "หมวดบริการ", badge: d.categories.length, build: () => d.categories.length
       ? el("div", { class: "mp-svc-grid" }, d.categories.map((c) => categoryTile(c, c, { class: "mp-svc" }, "div")))
@@ -195,9 +199,9 @@ async function providerView(slug) {
     el("section", { class: "pv-head mp-pv" },
       el("button", { type: "button", class: "pv-back", onclick: () => go("#/"), "aria-label": "กลับ" }, icon("chevron")),
       el("span", { class: "mk-avatar big", "aria-hidden": true }, d.name.slice(0, 1)),
-      el("div", {}, el("h1", {}, d.name), el("div", { class: "mp-pv-meta" }, d.verified ? verifiedBadge() : null, ratingText(d.reviews), favButton(slug)), d.headline ? el("small", {}, d.headline) : null)),
+      el("div", {}, el("h1", {}, d.name), el("div", { class: "mp-pv-meta" }, d.verified ? verifiedBadge() : null, testChip(d), ratingText(d.reviews), favButton(slug)), d.headline ? el("small", {}, d.headline) : null)),
     t.node,
-    el("div", { class: "pv-cta" }, d.verified ? el("button", { type: "button", class: "btn primary block", onclick: cta }, "ขอใบเสนอราคา") : el("div", { class: "mp-closed", "data-unverified": "true" }, el("strong", {}, "ผู้ให้บริการรายนี้ยังไม่ผ่านการตรวจสอบ"), el("p", {}, "ดูโปรไฟล์ได้ แต่ยังไม่รับคำขอใบเสนอราคาผ่าน Marketplace จนกว่าเจ้าหน้าที่จะตรวจสอบ")))));
+    el("div", { class: "pv-cta" }, canBook(d) ? el("button", { type: "button", class: "btn primary block", onclick: cta }, "ขอใบเสนอราคา") : el("div", { class: "mp-closed", "data-unverified": "true" }, el("strong", {}, "ผู้ให้บริการรายนี้ยังไม่ผ่านการตรวจสอบ"), el("p", {}, "ดูโปรไฟล์ได้ แต่ยังไม่รับคำขอใบเสนอราคาผ่าน Marketplace จนกว่าเจ้าหน้าที่จะตรวจสอบ")))));
 }
 function reportDialog(slug) {
   const reasons = [["INACCURATE", "ข้อมูลไม่ถูกต้อง"], ["MISLEADING_VERIFICATION", "แสดงการตรวจสอบที่ไม่เป็นจริง"], ["INAPPROPRIATE", "เนื้อหาไม่เหมาะสม"], ["IMPERSONATION", "แอบอ้าง"], ["OTHER", "อื่น ๆ"]];
@@ -332,7 +336,7 @@ async function requestDetailView(id) {
     r.status === "OPEN" ? button("ยกเลิกคำขอ", async () => { try { await call(`/consumer/requests/${id}/cancel`, { method: "POST", body: {} }); toast("ยกเลิกคำขอแล้ว"); go("#/requests"); } catch (e) { toast(e.message); } }, "ghost small") : null,
     r.channel === "MARKETPLACE" ? el("section", { class: "stack" }, el("h2", {}, `ใบเสนอราคา (${quotes.length})`), quotes.length
       ? el("ul", { class: "mp-quotes" }, quotes.map((x) => el("li", { class: "mp-quote" + (x.status === "SELECTED" ? " picked" : ""), "data-quote": x.id },
-          el("div", { class: "mp-quote-head" }, el("strong", {}, x.provider?.display_name || "ผู้ให้บริการ"), x.provider?.verification === "VERIFIED" && x.provider?.verification_method === "MANUAL_REVIEW" ? verifiedBadge() : null),
+          el("div", { class: "mp-quote-head" }, el("strong", {}, x.provider?.display_name || "ผู้ให้บริการ"), x.provider?.verified === true ? verifiedBadge() : null, testChip(x.provider)),
           el("div", { class: "mp-quote-price" }, money(x.price_satang), el("small", {}, ` · ใช้เวลา ${x.duration_min} นาที`)),
           el("div", { class: "mp-chips" }, x.lowest_price ? el("span", { class: "mp-chip gold" }, "ราคาต่ำสุด") : null, x.shortest_duration ? el("span", { class: "mp-chip gold" }, "ใช้เวลาสั้นที่สุด") : null, x.expired ? el("span", { class: "mp-chip" }, "หมดอายุ") : null),
           x.provider ? el("small", { class: "hint" }, `งานที่เสร็จแล้วในเครือข่าย ${x.provider.completed} · ข้อร้องเรียนที่ยืนยันแล้ว ${x.provider.upheld_complaints}`) : null,
@@ -359,7 +363,7 @@ async function bookView([slug, serviceId]) {
   if (!me.network_active) return shell("#/", el("div", { class: "stack" }, el("h1", {}, "จองบริการ"), closedNotice()));
   const [prov, listing] = await Promise.all([call(`/public/providers/${encodeURIComponent(slug)}`), call(`/public/providers/${encodeURIComponent(slug)}/services`)]);
   const svc = listing.services.find((x) => x.id === serviceId && x.instant_available);
-  if (!svc || !prov.verified) return shell("#/", el("div", { class: "stack" }, empty("บริการนี้ยังไม่เปิดให้จองทันที", ""), button("กลับโปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "primary")));
+  if (!svc || !canBook(prov)) return shell("#/", el("div", { class: "stack" }, empty("บริการนี้ยังไม่เปิดให้จองทันที", ""), button("กลับโปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "primary")));
   // Service requirements configured by the business: rendered as configured; a quantity question drives the engine's quantity (price, duration, slots).
   const qAttr = quantityAttr(svc.attributes || []);
   let qty = qAttr ? (qAttr.min ?? 1) : 1, date = null, av = null, minute = null;

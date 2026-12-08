@@ -62,7 +62,7 @@ function runner(db) {
   };
 }
 
-function installNetwork(app, db, route) {
+function installNetwork(app, db, route, trust = require("./public-trust").publicTrust()) {
   const run = runner(db);
   // A route usable by tenant staff (BUSINESS providers) through the normal tenant session, or by a network session (X-Actor: network).
   const dual = (method, url, roles, handler, extra = {}) => route(method, url, roles, handler, { network: true, ...extra });
@@ -327,7 +327,7 @@ function installNetwork(app, db, route) {
     const quotes = (await client.query("SELECT id,provider_id,price_satang,duration_min,earliest_start,notes,valid_until,status FROM provider_quotations WHERE request_id=$1 AND status IN ('SUBMITTED','SELECTED') ORDER BY price_satang,duration_min", [r.id])).rows;
     const live = quotes.filter((q) => q.status === "SUBMITTED" || q.status === "SELECTED");
     const cheapest = Math.min(...live.map((q) => q.price_satang)), fastest = Math.min(...live.map((q) => q.duration_min));
-    return { request: r, quotes: quotes.map((q) => ({ ...q, provider: dir.get(q.provider_id) ?? null, lowest_price: q.price_satang === cheapest, shortest_duration: q.duration_min === fastest, expired: new Date(q.valid_until) < new Date() })) };
+    return { request: r, quotes: quotes.map((q) => ({ ...q, provider: trust.quoteProvider(dir.get(q.provider_id) ?? null), lowest_price: q.price_satang === cheapest, shortest_duration: q.duration_min === fastest, expired: new Date(q.valid_until) < new Date() })) };
   });
   // Selecting a quotation is the award: one engagement, one live award, snapshot version 1, original source MARKETPLACE.
   net("post", "/api/consumer/requests/:id/select", async (client, req, ctx) => {

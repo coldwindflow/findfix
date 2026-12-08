@@ -3,6 +3,7 @@ import { visual } from "./app-visuals.js";
 const $ = (s) => document.querySelector(s);
 const messages = {
   COLLECTION_NOT_ACTIVE: "ขณะนี้ยังไม่เปิดรับลงทะเบียน",
+  TEST_ENVIRONMENT: "หน้านี้เป็นสภาพแวดล้อมทดสอบ ยังไม่รับลงทะเบียนจริง",
   PRIVACY_NOTICE_NOT_ACTIVE: "ขณะนี้ยังไม่เปิดรับลงทะเบียน (ประกาศความเป็นส่วนตัวยังไม่พร้อม)",
   NOTICE_OUTDATED: "ประกาศความเป็นส่วนตัวมีการปรับปรุง กรุณาโหลดหน้าใหม่แล้วอ่านอีกครั้ง",
   CONSENT_REQUIRED: "กรุณายอมรับการเก็บข้อมูลเพื่อติดต่อกลับ",
@@ -54,7 +55,8 @@ async function init() {
       $("#mk-body").textContent = config.marketing_notice.body;
     }
   } else {
-    $("#lp-status").textContent = "ขณะนี้ยังไม่เปิดรับลงทะเบียน ฟอร์มด้านล่างจะเปิดเมื่อพร้อม";
+    // the reason comes from the server (effective availability): a closed gate is never described as open
+    $("#lp-status").textContent = config.reason === "TEST_ENVIRONMENT" ? messages.TEST_ENVIRONMENT : "ขณะนี้ยังไม่เปิดรับลงทะเบียน ฟอร์มด้านล่างจะเปิดเมื่อพร้อม";
   }
   try {
     const f = await call("/api/public/founding");
@@ -140,8 +142,10 @@ const card = (p) => {
   const h = document.createElement("h3"); h.textContent = p.name;
   const lead = document.createElement("p"); lead.textContent = p.headline || "";
   const meta = document.createElement("p"); meta.className = "lp-note";
-  meta.textContent = [p.kind === "BUSINESS" ? "ร้านบริการ" : "ช่างอิสระ", p.verified ? "ยืนยันแล้วโดยการตรวจสอบจริง" : "ยังไม่ยืนยัน", p.categories.join(", "), p.regions.join(", "), p.reviews ? `รีวิว ${p.reviews.average} (${p.reviews.count})` : ""].filter(Boolean).join(" · ");
+  meta.textContent = [p.kind === "BUSINESS" ? "ร้านบริการ" : "ช่างอิสระ", p.test_data ? "" : p.verified ? "ยืนยันแล้วโดยการตรวจสอบจริง" : "ยังไม่ยืนยัน", p.categories.join(", "), p.regions.join(", "), p.reviews ? `รีวิว ${p.reviews.average} (${p.reviews.count})` : ""].filter(Boolean).join(" · ");
   const more = document.createElement("button"); more.type = "button"; more.className = "btn small"; more.textContent = "ดูรายละเอียดและรายงาน"; more.addEventListener("click", () => showDetail(p.slug, more));
+  // test data (server flag test_data) is always marked and never carries a verification claim
+  if (p.test_data) { const chip = document.createElement("span"); chip.className = "lp-chip-test"; chip.textContent = "ข้อมูลทดสอบ ไม่ใช่ผู้ให้บริการจริง"; li.append(chip); }
   li.append(h, lead, meta, more);
   return li;
 };
@@ -155,7 +159,7 @@ async function loadDirectory(query = "") {
     if (!r.open) { status.textContent = "ยังไม่เปิดให้ค้นหารายชื่อช่าง"; $("#directory-filters").hidden = true; return; }
     $("#directory-filters").hidden = false;
     if (!r.items.length && query) art.append(visual("state-no-results"));
-    status.textContent = r.items.length ? `พบ ${r.items.length} รายการ` : "ยังไม่มีผู้ให้บริการที่เผยแพร่ตรงกับเงื่อนไข";
+    status.textContent = (r.test_data ? "รายชื่อนี้เป็นข้อมูลทดสอบจากสภาพแวดล้อมทดสอบ ไม่ใช่ผู้ให้บริการจริง · " : "") + (r.items.length ? `พบ ${r.items.length} รายการ` : "ยังไม่มีผู้ให้บริการที่เผยแพร่ตรงกับเงื่อนไข");
     list.append(...r.items.map(card));
   } catch { status.textContent = "โหลดรายชื่อไม่สำเร็จ กรุณาลองใหม่ภายหลัง"; }
 }
@@ -165,7 +169,7 @@ async function showDetail(slug, opener) {
     const dlg = document.createElement("dialog");
     const h = document.createElement("h2"); h.textContent = d.name;
     const about = document.createElement("p"); about.textContent = d.about;
-    const q = document.createElement("p"); q.textContent = d.qualifications.length ? "คุณวุฒิที่ตรวจสอบแล้ว: " + d.qualifications.map((x) => x.name).join(", ") : "ยังไม่มีคุณวุฒิที่ตรวจสอบแล้ว";
+    const q = document.createElement("p"); q.textContent = d.test_data ? "ข้อมูลทดสอบ ไม่มีการยืนยันคุณวุฒิหรือผู้ให้บริการจริง" : d.qualifications.length ? "คุณวุฒิที่ตรวจสอบแล้ว: " + d.qualifications.map((x) => x.name).join(", ") : "ยังไม่มีคุณวุฒิที่ตรวจสอบแล้ว";
     const works = document.createElement("ul"); for (const w of d.portfolio) { const li = document.createElement("li"); li.textContent = w.title + (w.description ? " — " + w.description : ""); for (const imgId of w.images || []) { const img = document.createElement("img"); img.src = "/api/public/providers/" + encodeURIComponent(slug) + "/images/" + imgId; img.alt = "ผลงาน: " + w.title; img.className = "lp-preview"; li.append(img); } works.append(li); }
     const report = document.createElement("button"); report.type = "button"; report.className = "btn small danger"; report.textContent = "รายงานข้อมูลที่ไม่ถูกต้อง";
     const note = document.createElement("p"); note.setAttribute("role", "status");

@@ -19,7 +19,7 @@ const PRICE_KINDS = ["FIXED", "STARTING", "QUOTE_ONLY"];
 const { attributeList, answers, bookingQuantity, quantityDef, saveRequirements } = require("./lib");
 const dateText = (v) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(Date.parse(v + "T00:00:00Z"))) fail(400, "INVALID_DATE"); return String(v); };
 
-function installMarketplace(app, db, route) {
+function installMarketplace(app, db, route, trust = require("./public-trust").publicTrust()) {
   const run = runner(db);
   const net = (method, url, handler) => app[method](url, (req, res, next) => run(req, res, next, handler));
   const owner = ["owner", "admin"];
@@ -72,7 +72,7 @@ function installMarketplace(app, db, route) {
     try {
       await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
       const r = await db.pool.query("SELECT public.marketplace_public_services($1) AS s", [String(req.params.slug).slice(0, 60)]);
-      res.set("Cache-Control", "no-store").json({ services: r.rows[0].s });
+      res.set("Cache-Control", "no-store").json({ services: r.rows[0].s, test_data: trust.testData });
     } catch (e) { next(e); }
   });
 
@@ -87,10 +87,10 @@ function installMarketplace(app, db, route) {
   pub("/api/public/marketplace/compare", async (req) => {
     const group = String(req.query.group || "").slice(0, 60);
     if (!group) fail(400, "GROUP_REQUIRED");
-    return { group, rows: await q1("SELECT public.marketplace_compare($1,$2) AS v", [group, req.query.region ? String(req.query.region).slice(0, 40) : null]),
+    return { group, test_data: trust.testData, rows: trust.items(await q1("SELECT public.marketplace_compare($1,$2) AS v", [group, req.query.region ? String(req.query.region).slice(0, 40) : null])),
       note: "เปรียบเทียบเฉพาะบริการที่ผู้ให้บริการระบุว่าเป็นรูปแบบเดียวกัน ราคาที่แสดงเป็นราคาที่ผู้ให้บริการแจ้งเอง บริการที่ต้องขอใบเสนอราคาจะไม่แสดงราคา" };
   });
-  pub("/api/public/providers/:slug/reviews", async (req) => ({ reviews: await q1("SELECT public.marketplace_public_reviews($1,20) AS v", [String(req.params.slug).slice(0, 60)]) }));
+  pub("/api/public/providers/:slug/reviews", async (req) => ({ reviews: trust.testData ? [] : await q1("SELECT public.marketplace_public_reviews($1,20) AS v", [String(req.params.slug).slice(0, 60)]), test_data: trust.testData }));
 
   // ---- Marketplace customer lifecycle: the consumer opens the EXISTING customer views of a provider they booked (bookings, tracking, documents, warranty, claims, notifications, repeat booking)
   // without leaving the Marketplace. The network session proves the identity; the server mints the same scoped CUSTOMER session that e-mail login would, and only for a customer membership that exists.
