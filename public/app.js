@@ -450,7 +450,7 @@ function shell() {
         "aside",
         { class: "sidebar" },
         el("div", { class: "brand-wrap" },
-          el("img", { src: "/assets/v2/brand/findfix-logo-horizontal.webp", alt: "FindFix", class: "brand ffv2-brand", width: 160, height: 56 }),
+          el("img", { src: "/assets/v2/brand/findfix-logo-horizontal-320.png", srcset: "/assets/v2/brand/findfix-logo-horizontal-320.png 320w, /assets/v2/brand/findfix-logo-horizontal-640.png 640w", sizes: "160px", alt: "FindFix", class: "brand ffv2-brand", width: 160, height: 56 }),
           el("span", { class: "workspace-tag" }, personal?.label || "กิจการ"),
         ),
         appNavigation(menu, personal),
@@ -465,7 +465,7 @@ function shell() {
           el(
             "div",
             {},
-            el("div", { class: "mobile-title" }, el("img", { src: "/assets/v2/brand/findfix-logo-horizontal.webp", alt: "FindFix", width: 92, height: 32 }), el("span", {}, personal?.label || "กิจการ")),
+            el("div", { class: "mobile-title" }, el("img", { src: "/assets/v2/brand/findfix-logo-horizontal-320.png", srcset: "/assets/v2/brand/findfix-logo-horizontal-320.png 320w, /assets/v2/brand/findfix-logo-horizontal-640.png 640w", sizes: "160px", alt: "FindFix", width: 92, height: 32 }), el("span", {}, personal?.label || "กิจการ")),
             el("div", { class: "tenant-name" }, session.tenant_name),
             el("div", { class: "role workspace-slug" }, session.slug),
           ),

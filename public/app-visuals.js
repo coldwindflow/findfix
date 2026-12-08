@@ -9,8 +9,13 @@ const sizesByUse = {
   category: [320, 180, 640, "(max-width: 720px) 46vw, 240px"],
 };
 
+// FF-V2-B12: approved B10 supporting modules (3:2, contain, decorative; the state text is always rendered next to them).
+export const supportVisual = (state) => el("img", { class: "ffv2-support", src: "/assets/v2/supporting/support-" + state + ".svg", alt: "", "aria-hidden": "true", width: 240, height: 160, loading: "lazy", decoding: "async" });
+// Earlier state illustrations that have an exact approved B10 equivalent now use it.
+const B10_EQUIVALENT = { "state-empty-jobs": "empty-bookings", "state-no-results": "empty-search", "support-report-issue": "customer-support", "hero-booking": "booking-start", "state-booking-success": "booking-confirmed" };
 // Transparent functional illustrations (empty, success, pending, support): placed beside live content, never as backgrounds.
 export function visual(name, { size = "state", priority = false } = {}) {
+  if (size === "state" && B10_EQUIVALENT[name]) return supportVisual(B10_EQUIVALENT[name]);
   const [width, height, larger, sizes] = sizesByUse[size];
   return el("img", {
     class: "app-visual visual-" + size,

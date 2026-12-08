@@ -87,6 +87,10 @@ jobs:
       - run: node scripts/browser-m04-test.js
       - run: node scripts/browser-m05-test.js
       - run: node scripts/browser-public-beta-test.js
+      - name: FF-V2-B12 Customer Home (White Premium) — layout widths, approved assets, motion lifecycle, reduced motion, isolation
+        run: node scripts/browser-v2-home-test.js
+        env:
+          FF_EVIDENCE_DIR: docs/evidence/v2-b12
       - name: SYS-03 pre-registration journeys on the N0 edge (synthetic, local stand-ins for e-mail and Turnstile)
         run: node scripts/browser-prereg-test.js
         env:
@@ -131,3 +135,5 @@ jobs:
             docs/evidence/sys02-closure/*.png
             docs/evidence/sys02-final/*.png
             docs/evidence/sys03/*.png
+            docs/evidence/v2-b12/*.png
+            docs/evidence/v2-b12/*.webm

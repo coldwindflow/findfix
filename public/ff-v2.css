@@ -129,7 +129,7 @@
   .ffv2-banner--secondary .ffv2-banner__desc { display: none; }
   .ffv2-banner--secondary .ffv2-btn { min-height: 36px; padding: 6px 12px; font-size: 13px; margin-top: 2px; }
   .ffv2-banner--secondary .ffv2-chip { display: none; }
-  .ffv2-banner__controls { bottom: 2px; background: transparent; }
+  .ffv2-banner__controls { bottom: 2px; left: auto; right: 6px; transform: none; background: transparent; } /* clear of the call to action */
   .ffv2-banner__controls > .ffv2-icon-btn:not(.ffv2-banner__pause) { display: none; } /* phones: dots + pause (manual navigation stays available) */
   .ffv2-banner__controls .ffv2-banner__pause { width: 32px; height: 32px; background: #ffffffcc; }
 }
@@ -160,3 +160,5 @@
 .au-logo[src*="/v2/brand/"] { width: 170px; height: auto; }
 @media (min-width: 760px) { .main-wrap:has(#main[data-view="custhome"]) .topbar .bell-btn { display: none; } } /* the home header carries the notification control */
 .au-eye { color: #52627a; } /* password visibility control: 5.6:1 on white (was 4.38:1) */
+.ffv2-state-card { justify-items: center; text-align: center; }
+.ffv2-state-card .ffv2-support { width: min(220px, 60%); }

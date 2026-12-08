@@ -53,8 +53,8 @@ async function run() {
     check("campaign API for business B (pest only): no air-con or cleaning campaign leaks across businesses", apiB.primary.length === 1 && apiB.primary[0].asset === "BN-012" && apiB.secondary.length === 0);
 
     const theme = (await h.request("GET", "/api/portal-theme", undefined, customer)).data;
-    const open = async (viewport, { reduced = false } = {}) => {
-      const ctx = await browser.newContext({ viewport, locale: "th-TH", timezoneId: "Asia/Bangkok", reducedMotion: reduced ? "reduce" : "no-preference" });
+    const open = async (viewport, { reduced = false, record = false } = {}) => {
+      const ctx = await browser.newContext({ viewport, locale: "th-TH", timezoneId: "Asia/Bangkok", reducedMotion: reduced ? "reduce" : "no-preference", ...(record ? { recordVideo: { dir: path.join(dir, "video"), size: viewport } } : {}) });
       await ctx.addCookies([{ name: "ff_session", value: customer.cookie.split("=")[1], url: origin, httpOnly: true, sameSite: "Strict" }]);
       const page = await ctx.newPage();
       const broken = [];
@@ -99,7 +99,9 @@ async function run() {
         const tabs = await page.evaluate(() => [...document.querySelectorAll("nav.nav [data-nav]")].filter((b) => b.offsetParent).map((b) => [b.dataset.nav, b.getAttribute("aria-current")]).slice(0, 4));
         check("390px: bottom navigation is home/search/calendar/account with Home active", JSON.stringify(tabs.map((t) => t[0])) === JSON.stringify(["custhome", "custsearch", "jobs", "custaccount"]) && tabs[0][1] === "page", JSON.stringify(tabs));
         const audit = await auditPage(page);
-        check("390px: structural + WCAG contrast audit", audit.out.length === 0, audit.out.join(" | "));
+        check("390px: structural + WCAG contrast audit (incl. unique IDs across every inline SVG instance)", audit.out.length === 0, audit.out.join(" | "));
+        const refs = await page.evaluate(() => [...document.querySelectorAll(".ffv2 svg [fill^='url(#'], .ffv2 svg [stroke^='url(#']")].flatMap((n) => ["fill", "stroke"].map((a) => n.getAttribute(a) || "").filter((v) => v.startsWith("url(#")).map((v) => v.slice(5, -1))).filter((id) => !document.getElementById(id)));
+        check("390px: every inline SVG reference points to its own namespaced definition", refs.length === 0, refs.join(","));
         // keyboard: the search field is reachable, focus is visible, Enter runs the real search view
         await page.locator(".ffv2-search__input").focus();
         const ring = await page.evaluate(() => getComputedStyle(document.activeElement.closest(".ffv2-search")).boxShadow);
@@ -124,7 +126,8 @@ async function run() {
 
     // ---- motion: one decorative effect, played once on a visible campaign slide, cancelled by a route change; nothing with reduced motion
     {
-      const { ctx, page } = await open({ width: 1440, height: 960 });
+      const { ctx, page } = await open({ width: 1280, height: 720 }, { record: true });
+      await page.waitForTimeout(900); // the hero first (one-time decorative pass when visible), then the campaign slide
       await page.locator(".ffv2-banner--primary .ffv2-dot").nth(1).click();
       const playing = await page.waitForFunction(() => document.querySelector(".ffv2-banner--primary .ffv2-fx.is-playing") && document.getAnimations().length > 0, null, { timeout: 4000 }).then(() => true).catch(() => false);
       check("motion: selecting the air-con campaign plays its approved airflow effect once", playing);
@@ -137,8 +140,18 @@ async function run() {
       await page.locator(".ffv2-banner--primary .ffv2-dot").nth(0).click(); await page.locator(".ffv2-banner--primary .ffv2-dot").nth(1).click();
       await page.waitForTimeout(400);
       check("motion: the user pause stops decorative motion", (await page.evaluate(() => document.querySelectorAll(".ffv2-fx.is-playing").length)) === 0);
-      await page.screenshot({ path: path.join(dir, "customer-home-1440-campaign-slide.png") });
+      // resume and replay once so the recording shows the complete one-shot effect
+      await page.locator(".ffv2-banner__pause").click();
+      await page.locator(".ffv2-banner--primary .ffv2-dot").nth(0).click(); await page.waitForTimeout(700);
+      await page.locator(".ffv2-banner--primary .ffv2-dot").nth(1).click(); await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(dir, "customer-home-1280-campaign-airflow-midframe.png") });
+      await page.waitForTimeout(1500);
+      check("motion: after the one-shot effect the static state is restored (nothing left playing)", (await page.evaluate(() => document.querySelectorAll(".ffv2-fx.is-playing").length)) === 0);
+      await page.screenshot({ path: path.join(dir, "customer-home-1280-campaign-slide.png") });
+      const video = page.video();
       await ctx.close();
+      if (video) fs.renameSync(await video.path(), path.join(dir, "motion-campaign-airflow.webm"));
+      fs.rmSync(path.join(dir, "video"), { recursive: true, force: true });
       const reduced = await open({ width: 390, height: 844 }, { reduced: true });
       await reduced.page.locator(".ffv2-banner--primary .ffv2-dot").nth(1).click();
       await reduced.page.waitForTimeout(600);

@@ -58,7 +58,7 @@ const RULES = {
 // SYS-01 R3 (FF-001): the original logo sits on the white card itself (no separate chip, nothing redrawn) above one short line.
 function brand() {
   return el("header", { class: "au-brand" },
-    el("img", { class: "au-logo", src: "/assets/v2/brand/findfix-logo-horizontal.webp", alt: "FindFix", width: 170, height: 60 }),
+    el("img", { class: "au-logo", src: "/assets/v2/brand/findfix-logo-horizontal-320.png", srcset: "/assets/v2/brand/findfix-logo-horizontal-320.png 320w, /assets/v2/brand/findfix-logo-horizontal-640.png 640w", sizes: "160px", alt: "FindFix", width: 170, height: 60 }),
     el("p", { class: "au-tagline" }, "ระบบจัดการงานบริการสำหรับร้านและทีมช่าง"));
 }
 

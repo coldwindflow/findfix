@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { button, card, el } from "./ui.js";
+import { supportVisual } from "./app-visuals.js";
 
 const uses = {
   multi_branch: "จัดการกำลังคน วันหยุด และการลาของหลายสาขา",
@@ -38,7 +39,9 @@ export async function accessState(error, { label, openPlans, retry }) {
     return card("ตรวจสอบสถานะแพ็กเกจ", el("div", { class: "stack", "data-access-state": "subscription" },
       el("p", {}, error.message), openPlans ? button("ดูรายละเอียดแพ็กเกจ", openPlans) : null));
   if (["ROLE_FORBIDDEN", "FORBIDDEN", "BRANCH_SCOPE_FORBIDDEN"].includes(error.code))
-    return card("บัญชีนี้ไม่มีสิทธิ์เข้าถึง", el("p", { "data-access-state": "role" }, error.message));
-  return card("โหลดข้อมูลไม่สำเร็จ", el("div", { class: "stack", "data-access-state": "error" },
-    el("p", { class: "error", role: "alert" }, error.message), button("ลองอีกครั้ง", retry, "primary")));
+    return card("บัญชีนี้ไม่มีสิทธิ์เข้าถึง", el("div", { class: "stack ffv2-state-card", "data-access-state": "role" }, supportVisual("access-restricted"), el("p", {}, error.message)));
+  // FF-V2-B12: offline (no network reached the server) is told apart from a server error; both keep the real message and a real retry.
+  const offline = navigator.onLine === false || /เชื่อมต่อไม่ได้/.test(error.message || "");
+  return card(offline ? "ออฟไลน์อยู่" : "โหลดข้อมูลไม่สำเร็จ", el("div", { class: "stack ffv2-state-card", "data-access-state": offline ? "offline" : "error" },
+    supportVisual(offline ? "offline" : "error"), el("p", { class: "error", role: "alert" }, error.message), button("ลองอีกครั้ง", retry, "primary")));
 }

@@ -78,7 +78,7 @@ export const CategoryIcon = (canonical, size = 48) => inlineBox(V2.categoryIcons
 // Official B00 logo: exact export, intrinsic proportions reserved, never recoloured.
 export const Logo = ({ height = 32, symbol = false } = {}) => symbol
   ? h("img", { class: "ffv2-logo ffv2-logo--symbol", src: assetUrl(V2.logo.symbol), alt: "FindFix", width: height, height })
-  : h("img", { class: "ffv2-logo", src: assetUrl(V2.logo.horizontal), alt: "FindFix", height, width: Math.round(height * 3.2), decoding: "async" });
+  : h("img", { class: "ffv2-logo", src: assetUrl(V2.logo.horizontal320), srcset: `${assetUrl(V2.logo.horizontal320)} 320w, ${assetUrl(V2.logo.horizontal640)} 640w`, sizes: `${Math.round(height * 2.84)}px`, alt: "FindFix", height, width: Math.round(height * 2.84), decoding: "async" });
 // B08 geometry as a decorative static image.
 export const Geometry = (id, className = "") => h("img", { class: `ffv2-geometry ${className}`, src: assetUrl(V2.geometry[id]?.svg || id), alt: "", "aria-hidden": "true", decoding: "async" });
 // B10 supporting visual: 3:2 contain, decorative (state text is rendered next to it).
