@@ -91,7 +91,9 @@ withTestDatabase(async () => {
     assert.equal(await sw.text(), (await versionedWorker.text()) + "\n// Legacy update URL\n");
     const workerURL = cfg.origin + prefix + "/sw.js";
     let controller;
-    for (let attempt = 0; attempt < 80; attempt++) {
+    // The versioned registration replaces the legacy one asynchronously after the legacy update has already claimed the page; on a loaded CI runner this
+    // took longer than 8 s twice (same assertion, same end state), so allow up to 30 s for the takeover.
+    for (let attempt = 0; attempt < 300; attempt++) {
       controller = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL);
       if (controller === workerURL) break;
       await new Promise(resolve => setTimeout(resolve, 100));
