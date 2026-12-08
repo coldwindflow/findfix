@@ -151,6 +151,17 @@ function createApp(db, config, dependencies = {}) {
   require("./growth").installGrowth(route);
   require("./migration").installMigration(route);
   require("./acquisition").installPublicWaitlist(app, db, { trust });
+  // SYS-03: in a synthetic-only deployment the registration page works end to end with a synthetic OTP channel (nothing is sent; @example.test only). Never installed elsewhere.
+  if (trust.syntheticRegistration) {
+    const inbox = require("./synthetic-inbox").sharedInbox(), { otp } = require("./integrations"), { rateLimit } = require("./auth");
+    otp.clear(); otp.register(inbox.adapter);
+    app.get("/api/public/beta/otp-inbox", async (req, res, next) => {
+      try {
+        await rateLimit(db.pool, `beta-inbox:${req.ip}`, 60, 3600, "TOO_MANY_REQUESTS");
+        res.set("Cache-Control", "no-store").json({ latest: inbox.latest(String(req.query.to || "")) });
+      } catch (e) { next(e); }
+    });
+  }
   require("./founding").installPublicFounding(app, db);
   require("./founding").installFounding(route);
   require("./public-profiles").installPublicDirectory(app, db, trust);
@@ -169,7 +180,7 @@ function createApp(db, config, dependencies = {}) {
   // Release channel for the interface (no internal detail): lets the login screen state the deployment's restrictions BEFORE any submit.
   app.get("/api/public/release", (req, res) =>
     res.json({ ...(config.publicBeta
-      ? { channel: "public-beta", signup_open: config.betaSignup === "synthetic", test_data_only: true }
+      ? { channel: "public-beta", signup_open: config.betaSignup === "synthetic", test_data_only: true, synthetic_otp_inbox: trust.syntheticRegistration }
       : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true, test_data_only: trust.testData }),
       build_sha: releaseAssets.sha, asset_version: releaseAssets.version }));
   app.get("/api/health", async (req, res, next) => {

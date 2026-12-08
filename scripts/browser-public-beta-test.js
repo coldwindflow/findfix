@@ -122,6 +122,50 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     await mp.waitForSelector("[data-marketplace=closed]", { timeout: 15000 });
     check("marketplace closed notice no longer suggests booking works", !(await mp.locator("main, body").first().innerText()).includes("จองบริการกับร้านที่คุณเป็นลูกค้าอยู่ได้ตามปกติ"));
     await mp.close();
+    // SYS-03: the registration page works end to end in the synthetic Public Beta: synthetic OTP channel (nothing is sent, @example.test only), no real contact accepted.
+    {
+      const { Client } = require("pg");
+      const owner = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL }); await owner.connect();
+      const prior = (await owner.query("SELECT value FROM platform_settings WHERE key='waitlist_collection_active'")).rows[0].value;
+      try {
+        await owner.query("DELETE FROM auth_limits");
+        for (const [purpose, body] of [["WAITLIST_PROCESSING", "ประกาศสังเคราะห์สำหรับการทดสอบ ห้ามกรอกข้อมูลจริง"], ["WAITLIST_MARKETING", "ขอความยินยอมสังเคราะห์"]]) {
+          const id = (await owner.query("INSERT INTO privacy_notices(purpose,version,body,created_by) SELECT $1,COALESCE(max(version),0)+1,$2,gen_random_uuid() FROM privacy_notices WHERE purpose=$1 RETURNING id", [purpose, body])).rows[0].id;
+          await owner.query("UPDATE privacy_notices SET status='RETIRED' WHERE purpose=$1 AND status='ACTIVE'", [purpose]);
+          await owner.query("UPDATE privacy_notices SET status='ACTIVE',activated_by=gen_random_uuid(),activated_at=now() WHERE id=$1", [id]);
+        }
+        await owner.query("UPDATE platform_settings SET value='true' WHERE key='waitlist_collection_active'");
+        for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+          const pg = await browser.newPage({ viewport }); const errs = []; pg.on("pageerror", (e) => errs.push(e.message));
+          const sent = []; pg.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/api/public/waitlist")) sent.push(r.url()); });
+          await pg.goto(`http://127.0.0.1:${betaPort}/join.html?utm_source=beta&type=${label === "desktop" ? "business" : "customer"}`);
+          await pg.waitForFunction(() => document.querySelector("#lp-status").dataset.state === "open");
+          check(`${label} beta registration: banner says test environment and example.test only`, /สภาพแวดล้อมทดสอบ/.test(await pg.locator("#lp-status").innerText()) && /example\.test/.test(await pg.locator("#lp-status").innerText()));
+          await pg.fill("#f-name", "ร้านสังเคราะห์ " + label);
+          await pg.fill("#f-contact", "someone@gmail.com"); await pg.check("#f-consent"); await pg.click("#join-submit");
+          check(`${label} beta registration: a real-looking address is refused in the page, nothing sent`, /@example\.test/.test(await pg.locator("#e-contact").innerText()) && sent.length === 0);
+          const email = `${label}-${Date.now().toString(36)}@example.test`;
+          await pg.fill("#f-contact", email); await pg.selectOption("#f-province", "10"); await pg.click("#join-submit");
+          await Promise.race([pg.locator("#inbox-helper").waitFor({ state: "visible" }), pg.locator("#join-error").waitFor({ state: "visible" })]);
+          if (await pg.locator("#join-error").isVisible()) throw new Error("registration refused: " + (await pg.locator("#join-error").innerText()));
+          const hint = await pg.locator("#inbox-code-text").innerText();
+          check(`${label} beta registration: the synthetic code is shown to the requester only (no e-mail sent)`, /[0-9]{6}/.test(hint) && /ไม่มีการส่งอีเมลจริง/.test(hint));
+          await pg.click("#inbox-fill"); await pg.click("#join-submit");
+          await pg.locator("#join-done").waitFor({ state: "visible" });
+          const row = (await owner.query("SELECT kind,province,source FROM waitlist_entries WHERE contact_value=$1", [email])).rows[0];
+          check(`${label} beta registration: stored with kind, Bangkok and attribution`, row && row.kind === (label === "desktop" ? "BUSINESS" : "CONSUMER") && row.province === "กรุงเทพมหานคร" && row.source.utm_source === "beta");
+          const other = await (await fetch(`http://127.0.0.1:${betaPort}/api/public/beta/otp-inbox?to=${encodeURIComponent("nobody@gmail.com")}`)).json();
+          check(`${label} beta registration: the inbox never answers for a real-looking address`, other.latest === null);
+          check(`${label} beta registration: no page errors`, errs.length === 0, errs.join("; "));
+          await pg.screenshot({ path: path.join(out, `beta-registration-${label}.png`), fullPage: true });
+          await pg.close();
+        }
+        const noInbox = await fetch(`http://127.0.0.1:${devPort}/api/public/beta/otp-inbox?to=a@example.test`);
+        check("development (not synthetic-only) deployment has no synthetic inbox route", noInbox.status === 404);
+      } finally {
+        await owner.query("UPDATE platform_settings SET value=$1::jsonb WHERE key='waitlist_collection_active'", [JSON.stringify(prior)]); await owner.end();
+      }
+    }
   } finally {
     await browser.close(); beta.close(); dev.close(); syn.close(); await db.pool.end();
   }

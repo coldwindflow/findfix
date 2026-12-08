@@ -46,7 +46,10 @@ function publicTrust(config) {
       : { ...p, verified: real, test_data: false };
   };
 
-  return { testData, item, items, eligibility, quoteProvider };
+  // A synthetic-only deployment (staging flag) may open the registration page for synthetic contacts: the synthetic OTP channel is installed there and the Beta guard
+  // refuses any real contact. A test-data deployment without that flag keeps the form closed.
+  const syntheticRegistration = Boolean(testData && config && config.syntheticOnly === true);
+  return { testData, syntheticRegistration, item, items, eligibility, quoteProvider };
 }
 
 module.exports = { publicTrust };

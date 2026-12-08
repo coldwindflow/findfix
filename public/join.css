@@ -85,3 +85,4 @@
 @media (prefers-reduced-motion: reduce) { .seg-body { transition: none; } }
 
 .lp [hidden] { display: none !important; }
+.lp-test-helper { margin: 0; padding: 10px 12px; background: #fff7e0; border: 1px dashed #b7791f; border-radius: 10px; color: #5c3d00; font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

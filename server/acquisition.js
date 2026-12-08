@@ -49,7 +49,7 @@ const { recordPrivacyOp } = wa;
 function collectionBlocker(open, notices, trust) {
   if (!open) return "COLLECTION_NOT_ACTIVE";
   // The Beta guard refuses every real contact, so a form that looked open here could only fail at submit: report it closed instead.
-  if (trust && trust.testData) return "TEST_ENVIRONMENT";
+  if (trust && trust.testData && !trust.syntheticRegistration) return "TEST_ENVIRONMENT";
   if (!notices.WAITLIST_PROCESSING) return "PRIVACY_NOTICE_NOT_ACTIVE";
   if (!/^[a-f0-9]{64}$/.test(process.env.TRACKING_LINK_KEY || "")) return "CONTACT_HASH_KEY_REQUIRED";
   if (otp.state().state !== "ready") return "OTP_PROVIDER_NOT_CONFIGURED";
@@ -68,7 +68,7 @@ function installPublicWaitlist(app, db, { humanCheck = null, humanCheckPublic = 
       const open = await flag(c, "waitlist_collection_active"), n = await activeNotices(c);
       const reason = collectionBlocker(open, n, trust);
       return !reason
-        ? { open: true, applicant_kinds: APPLICANT_KINDS, contact_kinds: otp.contactKinds(), provinces: catalog.PROVINCES, services: catalog.SERVICES, ...(humanCheckPublic ? { human_check: humanCheckPublic } : {}), processing_notice: { version: n.WAITLIST_PROCESSING.version, body: n.WAITLIST_PROCESSING.body }, marketing_notice: n.WAITLIST_MARKETING ? { version: n.WAITLIST_MARKETING.version, body: n.WAITLIST_MARKETING.body } : null }
+        ? { open: true, ...(trust?.testData ? { test_environment: true, synthetic_only: "example.test" } : {}), applicant_kinds: APPLICANT_KINDS, contact_kinds: otp.contactKinds(), provinces: catalog.PROVINCES, services: catalog.SERVICES, ...(humanCheckPublic ? { human_check: humanCheckPublic } : {}), processing_notice: { version: n.WAITLIST_PROCESSING.version, body: n.WAITLIST_PROCESSING.body }, marketing_notice: n.WAITLIST_MARKETING ? { version: n.WAITLIST_MARKETING.version, body: n.WAITLIST_MARKETING.body } : null }
         : { open: false, reason };
     });
     res.json(out);
@@ -265,4 +265,4 @@ function installPlatformAcquisition(proute, audit, trust) {
     return wa.analytics(client);
   });
 }
-module.exports = { setLedger: wa.setLedger, installPublicWaitlist, installPlatformAcquisition, normalizeContact, clientKey, APPLICANT_KINDS };
+module.exports = { collectionBlocker, setLedger: wa.setLedger, installPublicWaitlist, installPlatformAcquisition, normalizeContact, clientKey, APPLICANT_KINDS };

@@ -107,15 +107,23 @@ test("public trust: test data never appears as a real or verified provider; clos
       assert.equal(publicTrust().testData, false, "no configuration means no test-data claim");
     });
 
-    await t.test("waitlist: a switch that is on still reports closed in a test-data deployment (effective availability, not the switch)", async () => {
+    await t.test("waitlist: in a synthetic-only deployment the form follows its gates and refuses every real contact; a test-data deployment without the synthetic channel stays closed", async () => {
       await setting("waitlist_collection_active", true);
       try {
+        const noticeActive = (await admin.query("SELECT count(*)::int n FROM privacy_notices WHERE purpose='WAITLIST_PROCESSING' AND status='ACTIVE'")).rows[0].n > 0;
         const cfg = (await get("/api/public/waitlist/config")).data;
-        assert.deepEqual([cfg.open, cfg.reason], [false, "TEST_ENVIRONMENT"]);
+        // other suites may leave a notice active: the expectation follows the database, never the switch alone
+        assert.deepEqual([cfg.open, cfg.reason ?? null], noticeActive ? [true, null] : [false, "PRIVACY_NOTICE_NOT_ACTIVE"]);
+        if (cfg.open) assert.deepEqual([cfg.test_environment, cfg.synthetic_only], [true, "example.test"], "an open test form says so");
         const stored = async () => (await admin.query("SELECT count(*)::int n FROM waitlist_entries")).rows[0].n, entriesBefore = await stored();
-        const post = await h.request("POST", "/api/public/waitlist", { kind: "TECHNICIAN", name: "ช่าง", contact: `${sfx}@example.test`, consent_processing: true, notice_version: 1, website: "" });
-        assert.ok(post.status >= 400 && post.status < 500, `submission refused (${post.status})`);
+        const real = await h.request("POST", "/api/public/waitlist", { kind: "TECHNICIAN", name: "ช่าง", contact: `${sfx}@gmail.com`, consent_processing: true, notice_version: 1, website: "" });
+        assert.ok(real.status >= 400 && real.status < 500, `a real-looking contact is refused (${real.status})`);
         assert.equal(await stored(), entriesBefore, "nothing was stored");
+        const { publicTrust: pt } = require("../../server/public-trust");
+        assert.equal(pt({ publicBeta: true, mode: "staging", syntheticOnly: true }).syntheticRegistration, true);
+        assert.equal(pt({ publicBeta: true }).syntheticRegistration, false, "test data without the synthetic-only flag never opens the form");
+        const { collectionBlocker } = require("../../server/acquisition");
+        assert.equal(collectionBlocker(true, { WAITLIST_PROCESSING: {} }, pt({ publicBeta: true })), "TEST_ENVIRONMENT");
       } finally { await setting("waitlist_collection_active", before.waitlist_collection_active); }
     });
 
@@ -130,7 +138,7 @@ test("public trust: test data never appears as a real or verified provider; clos
         const s = (await get("/api/platform/acquisition/settings", S)).data;
         assert.equal(s.founding_applications_open, true, "configured intent is reported as it is");
         assert.deepEqual(s.effective.founding, { open: programOpen, reason: programOpen ? null : "NO_OPEN_PROGRAM" }, "the console reports exactly what the public sees, with the reason when closed");
-        assert.deepEqual([s.effective.waitlist.open, s.test_environment], [false, true]);
+        assert.equal(s.test_environment, true);
         assert.deepEqual(s.effective.directory, { open: true, reason: null, test_data: true });
       } finally { await setting("founding_applications_open", before.founding_applications_open); }
     });

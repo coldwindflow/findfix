@@ -206,7 +206,7 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
     assert.equal(home.headers["x-robots-tag"], "noindex, nofollow");
     assert.equal((await visitor("GET", "/api/session")).status, 401, "reaches FindFix authentication without Access");
     // The interface learns the restrictions BEFORE any submit (login screen notice and footer).
-    assert.deepEqual(withoutBuild(JSON.parse((await visitor("GET", "/api/public/release")).text)), { channel: "public-beta", signup_open: false, test_data_only: true });
+    assert.deepEqual(withoutBuild(JSON.parse((await visitor("GET", "/api/public/release")).text)), { channel: "public-beta", signup_open: false, test_data_only: true, synthetic_otp_inbox: true });
     assert.equal((await visitor("POST", "/api/login", { email: "nobody@example.test", password: "x".repeat(16) })).status, 401);
     // Before real-data approval the PUBLIC cannot create any account (so it cannot enter free text or files): every self-service route and
     // path spelling is closed, synthetic address or not, and nothing is stored.
@@ -314,7 +314,7 @@ test("public beta app: open pages and tenant API with FindFix authentication, pl
         });
         q.on("error", reject); if (data) q.write(data); q.end();
       });
-      assert.deepEqual(withoutBuild(JSON.parse((await sv("GET", "/api/public/release")).text)), { channel: "public-beta", signup_open: true, test_data_only: true });
+      assert.deepEqual(withoutBuild(JSON.parse((await sv("GET", "/api/public/release")).text)), { channel: "public-beta", signup_open: true, test_data_only: true, synthetic_otp_inbox: true });
       const real = await sv("POST", "/api/register", { email: `real-s-${tag}@gmail.com`, password: "Synthetic-password-123", name: "x", tenant_name: "x", slug: `real-s-${tag}` });
       assert.deepEqual([real.status, real.text.includes("REAL_DATA_NOT_APPROVED")], [403, true], "real address still refused");
       const own = await sv("POST", "/api/register", { email: `self-${tag}@example.test`, password: "Synthetic-password-123", name: "ผู้ทดสอบ", tenant_name: "ร้านทดสอบเอง", slug: `self-${tag}` });

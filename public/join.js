@@ -157,7 +157,12 @@ async function init() {
     return;
   }
   if (!(config.contact_kinds || []).includes("EMAIL")) { setBanner("closed", messages.CONTACT_KIND_NOT_SUPPORTED); return; }
-  setBanner("open", "เปิดรับลงทะเบียนล่วงหน้าแล้ว");
+  if (config.test_environment) {
+    // a synthetic-only deployment (Public Beta): said plainly, before anything is typed
+    setBanner("open", "เปิดรับลงทะเบียนในสภาพแวดล้อมทดสอบ ใช้ได้เฉพาะอีเมลรูปแบบ ชื่อ@example.test ข้อมูลทั้งหมดเป็นข้อมูลสังเคราะห์ และระบบไม่ส่งอีเมลจริง");
+    $("#f-contact").placeholder = "ชื่อ@example.test";
+    $("#h-contact").textContent = "สภาพแวดล้อมทดสอบ: ใช้อีเมล @example.test เท่านั้น รหัสยืนยันจะแสดงให้บนหน้านี้";
+  } else setBanner("open", "เปิดรับลงทะเบียนล่วงหน้าแล้ว");
   populate($("#f-province"), config.provinces || [], (i) => i.code);
   populate($("#f-trade"), config.services || [], (i) => i.code);
   $("#join-fields").disabled = false;
@@ -194,7 +199,7 @@ function validate() {
   const d = new FormData(form), name = String(d.get("name") || "").trim(), contact = String(d.get("contact") || "").trim();
   const bad = [
     mark({ input: "f-name", note: "e-name" }, name.length < 2 ? "กรุณากรอกชื่ออย่างน้อย 2 ตัวอักษร" : name.length > 120 ? "ชื่อยาวเกินไป" : ""),
-    mark({ input: "f-contact", note: "e-contact" }, !contact ? "กรุณากรอกอีเมล" : !EMAIL.test(contact) ? "รูปแบบอีเมลไม่ถูกต้อง เช่น name@example.com" : ""),
+    mark({ input: "f-contact", note: "e-contact" }, !contact ? "กรุณากรอกอีเมล" : !EMAIL.test(contact) ? "รูปแบบอีเมลไม่ถูกต้อง เช่น name@example.com" : config.test_environment && !/@example\.test$/i.test(contact) ? "สภาพแวดล้อมทดสอบรับเฉพาะอีเมล @example.test" : ""),
     mark({ input: "f-consent", note: "e-consent" }, d.get("consent_processing") !== "on" ? "กรุณายอมรับการเก็บข้อมูลเพื่อติดต่อกลับ" : ""),
   ].filter(Boolean);
   if (challenge) {
@@ -228,7 +233,21 @@ async function requestCode(d) {
     $("#proof-step").hidden = false;
     submit.textContent = "ยืนยันและลงทะเบียน";
     $("#f-code").focus();
+    await showTestCode(body.contact);
   } finally { spendToken(); }
+}
+// Synthetic-only deployments: the code of THIS address is fetched from the synthetic channel (nothing was e-mailed) so a tester can finish the journey.
+async function showTestCode(email) {
+  const helper = $("#inbox-helper");
+  helper.hidden = true;
+  if (!config.test_environment) return;
+  try {
+    const r = await call("/api/public/beta/otp-inbox?to=" + encodeURIComponent(email));
+    if (!r.latest) return;
+    $("#inbox-code-text").textContent = "รหัสทดสอบของคุณ (ไม่มีการส่งอีเมลจริง): " + r.latest.code;
+    $("#inbox-fill").onclick = () => { $("#f-code").value = r.latest.code; $("#f-code").focus(); };
+    helper.hidden = false;
+  } catch { /* the code can still be read from the inbox of a real deployment; here there is nothing else to do */ }
 }
 async function confirmCode(d) {
   const r = await call("/api/public/waitlist", { method: "POST", body: { ...payload(d), challenge_id: challenge, code: String(d.get("contact_code")).trim() } });
