@@ -9,3 +9,5 @@ Use V3.3 latest overlay 01/03/04 for provider delegation, claims and settlement 
 V3.4 is latest; use targeted overlay sections and existing skills; reuse notification/CRM modules, no duplicate CDP or retention engine.
 
 V3.5 is latest; use targeted overlay 01-05 sections and existing skills; extend S09 subscription/entitlement, storefront, attribution and notification modules; no duplicate pricing, entitlement, billing, calendar, attribution or notification engine.
+
+Execution Protocol V4 (see AGENTS.md): HQ controls scope/deploy orders; Founder accepts product experience only (short UAT ticket); AI Browser does functional UAT; deliver only after tests, CI, health and smoke pass; batch defects, targeted retest.

@@ -206,3 +206,8 @@ Evidence: docs/evidence/sys02-px-uat (LOCAL environment); regenerate with script
 - Pre-registration must not use the Public Beta database: beta-guard refuses real contacts on every write, and real personal data must not mix with synthetic data. Reuse the N0 edge + dedicated database from feat/n0-trust-boundary (5d78f5f); same API contract as /join.html (3 routes).
 - Founder decisions needed for SYS-03: privacy notice text (WAITLIST_PROCESSING, optional WAITLIST_MARKETING), e-mail OTP provider and cost, Turnstile keys, public host/route via Cloudflare (Founder's step), real-data approval for the N0 database only, whether the pre-registration page shows the provider directory.
 - Production settings to correct before any real launch (ops change, needs approval): synthetic_verification_allowed=true (test providers shown as verified on /join.html), founding_applications_open=true while /api/public/founding reports closed.
+
+## FF-HQ-EXECUTION-CONTROL-V4 (2026-12-08)
+- Roles and cycle: AGENTS.md "Execution Protocol V4". Founder gets only a UAT ticket (URL, SHA, changes, checklist) after tests, CI, health and smoke pass.
+- Current task: FF-PUBLIC-TRUST-001 (scope from HQ pending). Candidate scope proposed: public pages must not present test data as real or verified (/join.html directory, verified badge, founding state), copy consistency; no change to real-data, billing or Marketplace gates.
+- UAT environment for HQ-ordered deploys is not yet designated by the Founder (app.findfix.net is Public Beta, test data only; its migrations were treated as production and Founder-authorized).
