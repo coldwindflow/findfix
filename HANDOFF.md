@@ -200,3 +200,9 @@ Evidence: docs/evidence/sys02-px-uat (LOCAL environment); regenerate with script
 - app.findfix.net = 27dda3060c6df798cde9cfaa0014bdcae72f8575 (application 24ae594 + runbook docs). DB findfix_staging_beta: 65 migrations, 065 checksum fec64f295c665fff9664175f5d35b8567d5fcadb06637639a4e402e0e2b6eaec, 001–064 unchanged.
 - Pre-deployment backup: /backup/findfix-core-uat/db/findfix_staging_beta-2026-12-08T12-33-56-107Z.dump (sha256 0c09aca930e3e1ed…, verified restore, rehearsal identical on a separate database). No document has been issued under 065 at deployment time: Recovery A remains possible only until the first one; afterwards forward fix (runbook 5.3).
 - Rollback release 1c62b23 kept in /opt/findfix-core-uat/releases (code-only rollback limitations: runbook 5.3C).
+
+## FF-SYS03-INIT-001 (2026-12-08) — Claude Code — plan only, awaiting approval
+- Do not implement before the Founder/HQ approve the SYS-03 scope. Production stays 27dda30 (Public Beta, test data only).
+- Pre-registration must not use the Public Beta database: beta-guard refuses real contacts on every write, and real personal data must not mix with synthetic data. Reuse the N0 edge + dedicated database from feat/n0-trust-boundary (5d78f5f); same API contract as /join.html (3 routes).
+- Founder decisions needed for SYS-03: privacy notice text (WAITLIST_PROCESSING, optional WAITLIST_MARKETING), e-mail OTP provider and cost, Turnstile keys, public host/route via Cloudflare (Founder's step), real-data approval for the N0 database only, whether the pre-registration page shows the provider directory.
+- Production settings to correct before any real launch (ops change, needs approval): synthetic_verification_allowed=true (test providers shown as verified on /join.html), founding_applications_open=true while /api/public/founding reports closed.
