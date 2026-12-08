@@ -1,0 +1,17 @@
+PASS 390: Customer Home renders the approved layout with real data ({"cats":["plumbing","electrical","cleaning","general-repair","air-conditioning","painting","all-services"],"cards":6})
+PASS 390: approved assets load (logo, hero photo, card photos, icons), no broken asset path ([])
+PASS 390: no campaign configured in production -> no promotion shown
+PASS 390: no horizontal overflow
+PASS 390: hero motion effect loaded/played (B09)
+PASS 390: four approved tabs (["custhome","custsearch","jobs","custaccount"])
+PASS 390: search finds the real air-con service
+PASS 390: existing booking flow opens from the Home call to action
+PASS 390: bookings and account tabs open
+PASS 390: no page errors
+PASS 1440: Customer Home renders the approved layout with real data ({"cats":["plumbing","electrical","cleaning","general-repair","air-conditioning","painting","all-services"],"cards":6})
+PASS 1440: approved assets load (logo, hero photo, card photos, icons), no broken asset path ([])
+PASS 1440: no campaign configured in production -> no promotion shown
+PASS 1440: no horizontal overflow
+PASS 1440: hero motion effect loaded/played (B09)
+PASS 1440: no page errors
+LIVE 16/16 PASS
