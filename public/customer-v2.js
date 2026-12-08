@@ -126,8 +126,8 @@ export async function customerSearchView(ctx) {
 // Account: the existing profile and places page, plus the customer's documents, after-sales, claims and notifications pages (all real).
 export async function customerAccountView(ctx) {
   const body = await locations(ctx);
-  const links = [["documents", "เอกสารของฉัน", "document"], ["service", "หลังการขาย", "shield"], ["claims", "เคลมและข้อร้องเรียน", "flag"], ["notifications", "การแจ้งเตือน", "notification"]];
+  const links = [["provider", `ข้อมูลร้าน ${ctx.session.tenant_name}`, "storefront"], ["documents", "เอกสารของฉัน", "document"], ["service", "หลังการขาย", "shield"], ["claims", "เคลมและข้อร้องเรียน", "flag"], ["notifications", "การแจ้งเตือน", "notification"]];
   return el("div", { class: "ffv2 ffv2-page" }, body,
-    el("section", { class: "ffv2-section", "aria-labelledby": "ffv2-acc-t" }, el("h2", { id: "ffv2-acc-t" }, "เอกสารและหลังการขาย"),
-      el("div", { class: "ffv2-links" }, links.map(([k, l, i]) => el("button", { type: "button", class: "ffv2-linkrow ffv2-press", onclick: () => ctx.navigate(k) }, Icon(i), el("span", {}, l), Icon("chevron-right", { size: 18 }))))));
+    el("section", { class: "ffv2-section", "aria-labelledby": "ffv2-acc-t" }, el("h2", { id: "ffv2-acc-t" }, "ร้าน เอกสาร และหลังการขาย"),
+      el("div", { class: "ffv2-links" }, links.map(([k, l, i]) => el("button", { type: "button", class: "ffv2-linkrow ffv2-press", "data-link": k, onclick: () => ctx.navigate(k) }, Icon(i), el("span", {}, l), Icon("chevron-right", { size: 18 }))))));
 }

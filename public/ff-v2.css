@@ -159,3 +159,4 @@
 .mobile-title img[src*="/v2/brand/"], .app-shell .topbar .mobile-title img[src*="/v2/brand/"] { width: auto; height: 30px; object-fit: contain; }
 .au-logo[src*="/v2/brand/"] { width: 170px; height: auto; }
 @media (min-width: 760px) { .main-wrap:has(#main[data-view="custhome"]) .topbar .bell-btn { display: none; } } /* the home header carries the notification control */
+.au-eye { color: #52627a; } /* password visibility control: 5.6:1 on white (was 4.38:1) */

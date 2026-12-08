@@ -167,20 +167,20 @@ async function run() {
     // ------------------------------------------------------------ customer app (Marketplace role): home, booking
     step = "customer";
     const c = await open(customer, { width: 390, height: 844 }, "customer");
-    await c.locator(".ff-visual-hero.ff-hero--hero-customer-home .ff-visual-hero__content h1").waitFor();
+    await c.locator(".ffv2-banner--primary .ffv2-banner__title").waitFor(); // FF-V2-B12 Customer Home
     await c.getByRole("button", { name: "เพิ่มข้อมูลและสถานที่" }).first().waitFor();
-    assert.equal(await c.locator(".mk-service").count(), 2, "only real, active services are listed");
-    assert.match(await c.locator(".mk-service").first().innerText(), /เริ่มต้น ฿/);
-    await c.getByLabel("ค้นหาบริการ").fill("ไม่มีบริการนี้"); await c.getByText("ไม่พบบริการที่ค้นหา").waitFor(); await c.getByLabel("ค้นหาบริการ").fill("");
-    await c.locator(".mk-provider").click(); await c.locator(".pv-head").waitFor(); assert.equal(await c.locator(".pv-row").count(), 2, "provider profile lists the same real services"); await c.getByRole("button", { name: "กลับหน้าหลัก" }).click(); await c.locator(".ff-visual-hero.ff-hero--hero-customer-home").waitFor();
+    assert.equal(await c.locator(".ffv2-card").count(), 2, "only real, active services are listed");
+    assert.match(await c.locator(".ffv2-card").first().innerText(), /เริ่มต้น ฿/);
+    await c.locator('nav.nav [data-nav="custsearch"]').first().click(); await c.getByLabel("ค้นหาบริการ หรือบอกปัญหาของคุณ").fill("ไม่มีบริการนี้"); await c.getByText("ไม่พบบริการที่ตรงกับการค้นหา").waitFor(); await c.locator('nav.nav [data-nav="custhome"]').first().click(); await c.locator(".ffv2-card").first().waitFor();
+    await c.locator('nav.nav [data-nav="custaccount"]').first().click(); await c.locator('[data-link="provider"]').click(); await c.locator(".pv-head").waitFor(); assert.equal(await c.locator(".pv-row").count(), 2, "provider profile lists the same real services"); await c.getByRole("button", { name: "กลับหน้าหลัก" }).click(); await c.locator(".ffv2-banner--primary").waitFor();
     await a11y(c, "customer-home-new"); await shot(c, "marketplace", "home-new-customer-mobile.png");
     await must("POST", "/api/customer-profile", { name: "คุณสมศรี ใจดี", phone: "0899999999" }, customer, 201);
     await must("POST", "/api/sites", { name: "คอนโด สุขุมวิท 101", address: "88 สุขุมวิท 101 กรุงเทพฯ" }, customer, 201);
     await c.reload();
-    await c.getByRole("button", { name: "จองบริการ", exact: true }).first().waitFor();
+    await c.getByRole("button", { name: /^จองบริการ/ }).first().waitFor();
     await a11y(c, "customer-home"); await shot(c, "marketplace", "home-mobile.png"); await widths(c, "customer home");
     await c.setViewportSize({ width: 390, height: 844 });
-    await nav(c, "จองบริการ");
+    await c.getByRole("button", { name: /^จองบริการ/ }).first().click(); // FF-V2-B12: booking starts from the Home call to action (four approved tabs)
     await c.getByText("1. บริการและสถานที่").waitFor();
     await a11y(c, "customer-booking"); await shot(c, "marketplace", "booking-step1-mobile.png"); await widths(c, "customer booking");
     await c.setViewportSize({ width: 390, height: 844 });
@@ -188,7 +188,7 @@ async function run() {
     await c.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
     await c.locator(".slot").first().waitFor({ timeout: 15000 });
     await shot(c, "marketplace", "booking-step2-mobile.png");
-    await nav(c, "งานบริการ"); await shot(c, "marketplace", "my-bookings-mobile.png");
+    await nav(c, "การจอง"); await shot(c, "marketplace", "my-bookings-mobile.png");
 
     // ------------------------------------------------------------ storefront (server rendered) and Platform console
     step = "storefront and platform";
