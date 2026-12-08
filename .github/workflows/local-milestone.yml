@@ -39,12 +39,18 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Generate ephemeral context key
-        run: node -e "require('fs').appendFileSync(process.env.GITHUB_ENV,'CONTEXT_SIGNING_KEY='+require('crypto').randomBytes(32).toString('hex')+'\n')"
       - name: Configure isolated N0 verification fixtures
         shell: bash
         run: |
-          node -e "require('fs').appendFileSync(process.env.GITHUB_ENV,'TRACKING_LINK_KEY='+require('crypto').randomBytes(32).toString('hex')+'\n')"
+          node <<'EOF'
+          const { appendFileSync } = require("node:fs");
+          const { randomBytes } = require("node:crypto");
+          for (const name of ["CONTEXT_SIGNING_KEY", "TRACKING_LINK_KEY"]) {
+            const value = randomBytes(32).toString("hex");
+            console.log("::add-mask::" + value);
+            appendFileSync(process.env.GITHUB_ENV, name + "=" + value + "\n");
+          }
+          EOF
           cat > "$RUNNER_TEMP/n0-test.env" <<'EOF'
           N0_OWNER_DATABASE_URL=postgresql://postgres:synthetic-n0-ci-owner-password@127.0.0.1:55433/findfix_n0_ci
           DATABASE_URL=postgresql://findfix_app:synthetic_n0_ci_runtime_password@127.0.0.1:55433/findfix_n0_ci

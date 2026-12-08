@@ -33,9 +33,10 @@ async function withTestDatabase(work) {
     for (const [key, value] of Object.entries(original))
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
-    // Only this runner's newly-created synthetic database may be removed.
+    // PostgreSQL waits for the test pool's sockets to drain. Forcing termination races pg.Pool.end()
+    // and can emit an idle-client error after the browser assertions already passed.
     if (created && /^findfix_test_[0-9a-f]{16}$/.test(name))
-      await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+      await admin.query(`DROP DATABASE "${name}"`);
     await admin.end();
   }
 }
