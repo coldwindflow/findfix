@@ -27,3 +27,6 @@ All 11 V2 files matched the supplied archive byte-for-byte. The live overlay inc
 - 03_FINANCE_AND_SUBSCRIPTION.md 6c3ef78126837fc1ac7d5ba0be7724ef630130057ce0cee2535a3d949a9ffd50
 - 04_RELEASE_SECURITY_AND_GATES.md fb66b61e1a7e0363e6e6746ca54ca36e01617f1c48dc82fdd051e0cf1c52ba38
 - 05_FOUNDER_DECISIONS_AND_ADR.md 36e6fa8d5c70e5a1cd5818d72a501956c5b80fb6c1c6c31ac9943bef61d9348d
+
+## Latest Founder direction (2026-12-09)
+The latest Founder product decisions are summarised in docs/FOUNDER_PRODUCT_DIRECTION.md (source: Founder Product Alignment Ledger, https://chatgpt.com/space/page_b29de552af74819191c25f1ee39b5549). They supersede conflicting acquisition/product rules of V2/V3 (notably V3.5 waitlist-first). The V2 files and V3 overlays above stay unchanged as reference and history; no new Blueprint is generated.

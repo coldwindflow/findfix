@@ -1,13 +1,5 @@
 @AGENTS.md
 
-Use project skills only when relevant. Do not load every skill or blueprint at session start. Read current task and targeted evidence. Follow the same report contract as Codex. Never treat a skill as authorization to deploy or bypass gates.
+Claude Code owns execution end to end for the current bounded task. Read docs/FOUNDER_PRODUCT_DIRECTION.md, current TASKS/HANDOFF and targeted source only. Use relevant skills on demand, not all skills at startup. Reuse actual CWF code/UI when safe. No planning-only response if implementation is authorized. Do not send duplicate reports, ask Founder routine technical choices, delegate ordinary tasks to another agent, or re-open accepted work. Apply the V5 direct Public Beta deployment and cleanup rules in AGENTS.md. Founder sees URL, SHA, changes, concise UAT items and material blockers; do not require AI Browser acceptance for routine releases. Existing legal/security/payment/data/migration safeguards remain. No claim of completion without actual working persistence and applicable release evidence.
 
-For V3.2 use AGENTS.md and targeted overlay 01/04; do not infer implementation authorization from product direction.
-
-Use V3.3 latest overlay 01/03/04 for provider delegation, claims and settlement tasks; do not reload historical addenda.
-
-V3.4 is latest; use targeted overlay sections and existing skills; reuse notification/CRM modules, no duplicate CDP or retention engine.
-
-V3.5 is latest; use targeted overlay 01-05 sections and existing skills; extend S09 subscription/entitlement, storefront, attribution and notification modules; no duplicate pricing, entitlement, billing, calendar, attribution or notification engine.
-
-Execution Protocol V4 (see AGENTS.md): HQ controls scope/deploy orders; Founder accepts product experience only (short UAT ticket); AI Browser does functional UAT; deliver only after tests, CI, health and smoke pass; batch defects, targeted retest.
+Historical overlays (V3.1–V3.4) are reference only: load targeted sections when a task touches their domain. Never treat a skill as authorization to bypass a security, data, money or migration gate.

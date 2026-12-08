@@ -63,3 +63,5 @@ Deployed SHA `5c0db539f5646cfb0599f4d359c3388cba5ac901` (HQ accepted) at https:/
 | Off-server disaster recovery | NOT MET | Backups are on a second disk of the same physical host (`/backup/findfix-core-uat`). |
 
 Known external issue, not part of this task: the Cloudflare tunnel `n8n-cwf` is reported down (existing CWF infrastructure); recorded only, not modified.
+
+FF-EXEC-V5 — routine release process amended: remove repeated HQ/AI Browser review rounds; Claude owns build, targeted automated verification, applicable independent high-risk review, deploy/recovery, Founder post-deploy product UAT. All actual security/legal/data/money/migration gates retained. Do not mark prior NOT RUN/PENDING as passed. Public Beta synthetic mode only unless explicitly authorized real-data activation. Target verified: app.findfix.net = FindFix Core Public Beta (findfix-core-uat on the Founder server, database findfix_staging_beta, synthetic-only guard), deployed release 9a2d305 at merge time; existing runbooks (docs/SYS02_DEPLOY_RECOVERY.md, docs/OPERATIONS_RUNBOOK.md) and verified rollback remain authoritative.

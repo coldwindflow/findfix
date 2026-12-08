@@ -1,11 +1,5 @@
 ---
 name: quality-review
-description: Independently review high-risk changes or verify release evidence.
+description: Focused independent review only for material high-risk changed boundaries.
 ---
-# quality-review
-Inspect task criteria and diff; prioritize tenant leaks, concurrency, payment duplication, migration and regressions. Run targeted tests. Report actionable findings with path/line and severity. Do not edit unless assigned. Do not repeat review without changed evidence.
-Follow AGENTS.md and report only relevant evidence.
-
-For growth changes review cross-tenant leakage, identity merge, purpose grants, queued-send withdrawal, duplicate messages and attribution/fee dedupe.
-
-V3.5: independent review applies to entitlement/quota enforcement (including concurrency), public/private profile isolation, waitlist privacy and any billing path; do not mark T36-T41 or N0-N2 accepted without executed evidence.
+Review changed diff and relevant evidence for security, tenant isolation, concurrency, money and migration as required. No repeat of accepted unchanged evidence. Report only actionable blockers with path/line/severity; run only relevant probes. Ordinary visual or routine changes do not require independent review. No edits unless assigned. Follow AGENTS.md V5.

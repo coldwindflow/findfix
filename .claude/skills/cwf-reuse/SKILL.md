@@ -1,7 +1,5 @@
 ---
 name: cwf-reuse
-description: Inspect and reuse CWF code for booking, scheduling, dispatch and UI migration.
+description: Reuse proven CWF UI and workflow without touching CWF production.
 ---
-# cwf-reuse
-Locate relevant symbols and dependencies; capture existing behavior with characterization tests. Classify reuse/refactor/rewrite with file evidence. Preserve multi-asset durations, hours, conflict prevention, dispatch states and retries. Never touch production. Verify parity in staging; do not claim parity without tests.
-Follow AGENTS.md and report only relevant evidence.
+Inspect relevant symbols/dependencies and existing evidence only. Retain/refactor proven booking, duration, availability, calendar, dispatch, tracking and workflow; rewrite only with concrete reason. Do not claim parity without evidence. Verify impacted integration minimally; never modify CWF production or expose CWF customer data. Follow AGENTS.md V5.

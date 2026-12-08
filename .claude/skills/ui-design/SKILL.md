@@ -1,7 +1,5 @@
 ---
 name: ui-design
-description: Build or review FindFix UI, responsive layouts and brand consistency.
+description: Implement responsive FindFix UI with approved local production assets.
 ---
-# ui-design
-Read docs/DESIGN.md. Reuse CWF components when safe. Use original logo and shared tokens. Verify mobile/desktop, keyboard, contrast, real actions and error states. Capture screenshots for key flows.
-Follow AGENTS.md and report only relevant evidence.
+Read docs/DESIGN.md; find actual approved asset locations/manifest, reuse appropriate assets and CWF components. No fake actions or improvised logo. Inspect responsive changed screens once; report material missing assets with exact brief. No mandatory screenshot review loop. Cleanup per AGENTS.md; keep originals and evidence.
