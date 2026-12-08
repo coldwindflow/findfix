@@ -66,30 +66,63 @@ refused rollback, restore into a separate database equal to the pre-deployment f
 
 ## 5. Migration 065 (document identity, signatory, signature/seal versions) — FINDFIX-SYS02-FOUNDER-PX-V2
 
-Applies only after HQ approves 065 for production. Same write freeze, backup, rehearsal and procedure A/B as sections 2–4, with:
+Application candidate: `24ae5947814ecfa55ef8e2fbbca4c399262b4ccb`. Migration 065 conditionally approved by HQ with SHA-256
+`fec64f295c665fff9664175f5d35b8567d5fcadb06637639a4e402e0e2b6eaec`. Production deployment needs the Founder's separate
+authorization. Same write freeze, backup, rehearsal and procedure A/B as sections 2–4, with the additions below.
+
+### 5.1 Production preflight (read-only, before step 3; stop on any failure)
+
+Run with the owner credentials on the FindFix cluster only, in a read-only session
+(`psql "$OWNER_URL" -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only=on" -c "<query>"`). Nothing is written.
+
+| # | Check | Pass condition |
+|---|---|---|
+| P1 | `SELECT current_database()` | `findfix_staging_beta` |
+| P2 | `SELECT count(*), max(name) FROM schema_migrations` | `64`, `064_business_settings.sql` |
+| P3 | `SELECT name, checksum FROM schema_migrations WHERE name LIKE '065%'` | **No row.** A row (any checksum) means an unapproved 065 was applied: stop and report to HQ. |
+| P4 | `SELECT name, checksum FROM schema_migrations ORDER BY name` compared with `sha256(file)` of `migrations/001…064` in release `24ae594` | Every row equal (the same check `scripts/migrate.js` makes; the candidate does not change 001–064). |
+| P5 | `sha256sum migrations/065_document_identity.sql` in the staged release tree | `fec64f295c665fff9664175f5d35b8567d5fcadb06637639a4e402e0e2b6eaec` |
+| P6 | `git -C <release> rev-parse HEAD`; `git -C <release> status --porcelain` | `24ae5947814ecfa55ef8e2fbbca4c399262b4ccb`; empty |
+| P7 | `curl -s https://app.findfix.net/api/public/release` | `build_sha` = `1c62b23b23410231bd77696678d058fd3e9885ad` (the release being replaced) |
+| P8 | Row counts of `documents`, `document_events`, `tenant_assets`, `finance_settings`, `tenant_branding` | Recorded; compared again at step 7. |
+
+### 5.2 Deployment additions
 
 | Step | Addition | Pass condition |
 |---|---|---|
-| before 3 | `SELECT name,checksum FROM schema_migrations WHERE name LIKE '065%'` | **No row.** Production runs 1c62b23, which has no 065. A row (or any other checksum) means an unapproved copy was applied: stop and report. |
-| 6 | `scripts/migrate.js`, `scripts/grant-app.js` | Exactly `Applied 065_document_identity.sql`; recorded checksum `fec64f295c665fff9664175f5d35b8567d5fcadb06637639a4e402e0e2b6eaec`. |
-| 7 | Extra smoke | `/api/business-profile/signatory`, `/api/document-preview`, `/api/documents/<any>/pdf?view=print` answer 401 unauthenticated; function `public.asset_on_issued_document(uuid,uuid)` exists (owner `findfix_authz`); `pg_policies` on `tenant_assets` contain `private_kinds_read/insert/update` and `issued_assets_kept`; row counts of `documents`, `document_events`, `tenant_assets`, `finance_settings` equal step 3; every `finance_settings.sign_documents` is false. |
+| 6 | `scripts/migrate.js`, `scripts/grant-app.js` | Exactly `Applied 065_document_identity.sql`; `SELECT checksum FROM schema_migrations WHERE name='065_document_identity.sql'` = the approved SHA-256. |
+| 7 | Extra smoke | `/api/business-profile/signatory`, `/api/document-preview`, `/api/documents/<any>/pdf?view=print` answer 401 unauthenticated; function `public.asset_on_issued_document(uuid,uuid)` exists (owner `findfix_authz`); `pg_policies` on `tenant_assets` contain `private_kinds_read/insert/update` and `issued_assets_kept`; row counts from P8 unchanged; every `finance_settings.sign_documents` is false. |
 
-Recovery:
-- **Before any document is issued under 065** (procedure A): restore the step-3 dump and point `current` back to
-  `1c62b23b23410231bd77696678d058fd3e9885ad`. Nothing issued under 065 is lost because none exists.
-- **After a document was issued under 065** (its `seller` snapshot has `logo_asset_id`/`signature_asset_id`/`seal_asset_id`):
-  keep the 065 schema. `migrations/rollback/065_document_identity.down.sql` refuses with `ROLLBACK_BLOCKED_ISSUED_DOCUMENTS` and
-  has **no override**, because removing those image versions would change issued documents. Options (procedure B):
-  1. forward fix on top of the candidate (default);
-  2. **code-only rollback**: point `current` back to `1c62b23b23410231bd77696678d058fd3e9885ad` and restart, schema unchanged.
-     Verified: 1c62b23 renders documents issued before and under 065, issues new documents (legacy rule: current logo, no signatory
-     box), replaces the logo without deleting a version printed on a 065 document, and saves the business profile. While on 1c62b23
-     nobody can change the signatory or print a signature (the routes do not exist); returning to the candidate later needs no migration.
-- A database that ran an earlier text of 065 (only the local development database `findfix_deploy`; never production, staging or CI,
-  whose databases are disposable) is corrected by re-creating `public.asset_on_issued_document`, the `issued_assets_kept` policy and
-  `public.finance_settings_signatory_owner()` from the approved file and updating the checksum row — never by the rollback.
+### 5.3 Recovery
+
+**A. Before external traffic is reopened (step 8) and before any document is issued under 065:** procedure A (restore the
+step-3 dump, point `current` back to `1c62b23b23410231bd77696678d058fd3e9885ad`). Allowed only because no transaction exists after
+the backup; confirm `SELECT count(*) FROM documents WHERE seller ? 'logo_asset_id' OR seller ? 'signature_asset_id'` = 0 first.
+
+**B. After external traffic is reopened, or once any document was issued under 065: forward fix is the primary recovery.**
+- **Never restore a backup that would lose transactions made after the deployment** (documents, payments, jobs, bookings,
+  customers, settings). Section 3B's "restore with approval" does not apply to 065 once any such transaction exists.
+- `migrations/rollback/065_document_identity.down.sql` refuses with `ROLLBACK_BLOCKED_ISSUED_DOCUMENTS` and has no override.
+- Freeze writes first (stop the tunnel), take the incident backup, report to HQ, fix forward on top of `24ae594`.
+
+**C. Application rollback to 1c62b23 (exception, only if a forward fix cannot be made in time and HQ approves).**
+- **Known limitation:** 1c62b23 does not know the 065 signatory snapshot. A PDF of a document issued under 065 with a signature
+  (or seal) renders **without the signature/seal image and without the signatory box** (verified locally: images in the PDF of a
+  signed document 2 → 1). The stored snapshot is not changed; returning to the candidate renders it again. 1c62b23 otherwise
+  reads and writes the 065 schema (verified: business profile, finance settings, customers, quotations incl. revisions, document
+  list and detail, logo replacement without deleting a version printed on a 065 document).
+- Because issued documents would be shown incompletely, **document issuing and downloading must be suspended before the rollback.**
+  1c62b23 has no switch that suspends only document issue/download (none exists in that release), so the whole service enters
+  maintenance: stop `findfix-core-uat-tunnel` (section 2 step 1) — no external user can open, print or issue documents — and keep
+  it stopped while 1c62b23 runs. Reopen external traffic only after the candidate (or a forward fix) is back and the extra smoke of
+  5.2 step 7 passes.
+- No migration is changed or rolled back; returning to the candidate needs no migration.
+
+**D. Development databases only:** a database that ran an earlier text of 065 (only the local `findfix_deploy`; never production,
+staging or CI, whose databases are disposable) is corrected by re-creating `public.asset_on_issued_document`, the
+`issued_assets_kept` policy and `public.finance_settings_signatory_owner()` from the approved file and updating the checksum
+row — never by the rollback.
 
 Local evidence: `scripts/migration-065-upgrade-test.js` (deployed 1c62b23 code and migrations create data at 064; the candidate
-applies only 065; documents, events, issuer, logo and branding unchanged; legacy PDFs render; 1c62b23 code runs on the 065 schema
-(code-only rollback); rollback refused after a 065 document;
-verified backup and restore), also run by CI.
+applies only 065; documents, events, issuer, logo and branding unchanged; legacy PDFs render; 1c62b23 code runs on the 065 schema;
+rollback refused after a 065 document; verified backup and restore), also run by CI (run 48045872391).
