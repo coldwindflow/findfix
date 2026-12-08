@@ -49,7 +49,8 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       const overflow = () => pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       await pg.goto(origin + "/");
       await pg.waitForSelector(".au-card form");
-      check(`${label}: original logo shown`, await pg.locator("img.au-logo").evaluate((i) => i.getAttribute("src") === "/assets/findfix-logo.jpeg" && i.complete && i.naturalWidth > 0));
+      // FF-V2-B12: the official B00 logo export (Founder-approved brand library), fully decoded
+      check(`${label}: original logo shown`, await pg.waitForFunction(() => { const i = document.querySelector("img.au-logo"); return i && i.getAttribute("src").startsWith("/assets/v2/brand/findfix-logo-horizontal-") && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).then(() => true).catch(() => false));
       await pg.screenshot({ path: path.join(out, `sys01-login-${label}.png`) });
       // password show/hide
       const pw = pg.getByLabel("รหัสผ่าน");
