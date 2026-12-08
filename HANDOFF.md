@@ -185,3 +185,10 @@ Evidence: docs/evidence/sys02-px-uat (LOCAL environment); regenerate with script
 - API: PUT /api/finance-settings and PUT /api/business-profile are field-owned partial updates (missing field = stored value; optional version → 409). New: PUT /api/business-profile/signatory, POST|GET|DELETE /api/business-profile/images/:kind (owner), GET /api/document-preview (finance roles, read-only).
 - Behaviour change: new documents no longer fall back to the public storefront phone/address/display name for the issuer (legal name → business name). Old documents unchanged. Documents issued before 065 keep the old PDF rule (current logo, no signatory box).
 - Remaining: Founder visual acceptance; HQ decision on 065 and the admin signatory permission (owner-only now).
+### PX-V2-CLOSURE (2026-12-08)
+- HQ: signature authority Owner only (no admin, no delegation). Founder visual set remains docs/evidence/sys02-px-v2 (466fb19).
+- 065 edited before any production apply (checksum changed): asset_on_issued_document() definer function (findfix_authz, tenant-bound) for the printed-asset delete guard; trigger refuses keeping sign_documents across a change of name/title/signature/seal. A database that ran the earlier 065 text (local dev only) needs a forward fix of those objects plus the checksum update, never the rollback.
+- Rollback 065: refused without override once any document carries logo/signature/seal snapshot keys. Recovery after release = forward fix; restoring the pre-deployment backup only before any 065 document exists.
+- API: PUT /api/business-profile requires the tenant version and checks finance_version when sent (the UI always sends it). Signatory/image routes require "version" (finance version); permission is a separate PUT {version, sign_documents:true}. Missing issuer row = version 0.
+- Issue vs image change: pg_advisory_xact_lock(hashtextextended('document-identity:'||tenant)), shared at issue, exclusive for signature/seal/logo changes.
+- Print: /api/documents/:id/pdf?view=print (inline, same authorization, audited purpose=print).

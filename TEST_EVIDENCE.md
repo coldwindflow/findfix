@@ -479,3 +479,11 @@ Test adaptation: one earlier hours check now chooses "ออกจากหน�
 | other browser suites (browser, scheduling, m02–m05, public-beta, sys01, sys02, auth-motion, r2, r3, closure, final, release-update) | PASS |
 | `scripts/sys02-px-v2-shots.js` | before (1c62b23) / after screenshots and PDFs in docs/evidence/sys02-px-v2 |
 Test changes follow the V2 requirements (no assertion removed without its replacement): zero figures now shown from the backend; guide count is "n/6"; locked pages appear in Upgrade Discovery, not the menu groups; tax id and issuer name moved to "ข้อมูลเอกสาร"; removed areas fold under their count; a branding reset keeps the logo version printed on issued documents.
+## FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE (2026-12-08) | implementer: Claude Code | LOCAL, synthetic data, synthetic signature
+| Command | Result |
+|---|---|
+| `npm test` | PASS 50/50 |
+| `scripts/test-integration.js` | PASS 425/0, 38/0, 25/0 (sys02-document-identity 15/15: FIX 01 stale editors, 4 concurrent rounds, new-business version 0; FIX 02 consent set, DB trigger, issue-vs-revocation ordering both ways; FIX 04 guard independent of the deleting role's document visibility) |
+| `scripts/migration-065-upgrade-test.js` (FF_064_RELEASE_DIR = 1c62b23) | PASS: only 065 applied; documents/events/issuer/logo/branding unchanged; legacy PDFs render; rollback refused after a 065 document; verified backup + restore |
+| `scripts/browser-sys02-px-test.js` | PASS 187/187 (181 kept + FIX 01/02/03 checks, 390/1440) |
+| browser, scheduling, m02–m05, public-beta, sys01 52/52, sys02 66/66, auth-motion 50/50, r2 45/45, r3, closure, final, release-update | PASS |
