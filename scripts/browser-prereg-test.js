@@ -116,7 +116,7 @@ async function run() {
     check("open: status says registration is open", /เปิดรับลงทะเบียนล่วงหน้า/.test(await page.locator("#lp-status").innerText()));
     check("served by the edge itself with a strict CSP and no inline script", /script-src 'self' https:\/\/challenges\.cloudflare\.com/.test((await page.request.get(origin + "/")).headers()["content-security-policy"]));
     check("no provider directory, no founding counts, no reviews anywhere on the page", !(await page.locator("body").innerText()).match(/ยืนยันแล้วโดยการตรวจสอบจริง|รีวิว \d|ช่างในเครือข่าย|Founding/));
-    await page.screenshot({ path: path.join(evidence, "prereg-desktop-top.png") });
+    await page.screenshot({ path: path.join(evidence, "prereg-desktop-top.png"), fullPage: true });
 
     const kinds = [
       ["TECHNICIAN", "ช่างอิสระ", "ชื่อที่ใช้เรียก", "ช่างสังเคราะห์ หนึ่ง"], ["BUSINESS", "เจ้าของกิจการบริการ", "ชื่อร้านหรือธุรกิจ", "ร้านสังเคราะห์เซอร์วิส"],
@@ -127,7 +127,7 @@ async function run() {
       await page.check(`input[value=${kind}]`, { force: true });
       const title = await page.locator("#segment-title").innerText(); titles.add(title);
       check(`${kind}: tailored panel, form label and picked chip`, (await page.locator("#l-name").innerText()) === nameLabel && (await page.locator("#join-picked-label").innerText()) === label && (await page.locator("#segment-benefits li").count()) === 3);
-      if (kind === "TECHNICIAN") await page.screenshot({ path: path.join(evidence, "prereg-desktop-segment.png") });
+      if (kind === "TECHNICIAN") await page.screenshot({ path: path.join(evidence, "prereg-desktop-segment.png"), fullPage: true });
       const email = fresh(kind.toLowerCase()); stored[kind] = email;
       await registerFully(page, { name: nameValue, email, province: "10", trade: "aircon", marketing: kind === "TECHNICIAN" }, { wrongFirst: kind === "TECHNICIAN" });
       const e = await row(email);
@@ -189,15 +189,15 @@ async function run() {
     // ===== 6. mobile journey, accessibility, contrast, overflow
     const mobile = await newPage({ width: 390, height: 844 }, "mobile");
     await mobile.page.goto(origin + "/"); await mobile.page.waitForFunction(() => document.querySelector("#lp-status").dataset.state === "open");
-    await mobile.page.screenshot({ path: path.join(evidence, "prereg-mobile-top.png") });
+    await mobile.page.screenshot({ path: path.join(evidence, "prereg-mobile-top.png"), fullPage: true });
     const overflow = () => mobile.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     check("mobile: no horizontal overflow on first load", !(await overflow()));
     await mobile.page.check("input[value=CORPORATE_CUSTOMER]", { force: true });
     const email = fresh("mobile");
-    await mobile.page.screenshot({ path: path.join(evidence, "prereg-mobile-segment.png") });
+    await mobile.page.screenshot({ path: path.join(evidence, "prereg-mobile-segment.png"), fullPage: true });
     await registerFully(mobile.page, { name: "บริษัท มือถือ จำกัด", email, province: "50", trade: "electrical" });
     check("mobile: full corporate registration works (Chiang Mai, electrical)", (await row(email)).province === "เชียงใหม่" && (await row(email)).kind === "CORPORATE_CUSTOMER");
-    await mobile.page.screenshot({ path: path.join(evidence, "prereg-mobile-done.png") });
+    await mobile.page.screenshot({ path: path.join(evidence, "prereg-mobile-done.png"), fullPage: true });
     check("mobile: no horizontal overflow after registration", !(await overflow()));
     const small = await mobile.page.evaluate(() => [...document.querySelectorAll("button,a.btn,input:not([type=hidden]):not(.seg-input):not([type=checkbox]),select")].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 40).map((e) => e.outerHTML.slice(0, 60)));
     check("mobile: every visible control is at least 40px tall", small.length === 0, small.join(" | "));
