@@ -74,5 +74,7 @@ function config(env = process.env) {
 // Session cookies carry Secure whenever the configuration says so (staging, https origin). Set once per process by createApp.
 let secure = false;
 const setCookieSecurity = (value) => { secure = value === true; };
-const sessionCookie = (name, value, path, age) => `${name}=${value}; HttpOnly;${secure ? " Secure;" : ""} SameSite=Strict; Path=${path}; Max-Age=${age}`;
+// Secure when the deployment is staging/https (global flag) or the app that handles this response has an https public origin (res.locals.secureCookies, set per app by createApp,
+// so several app instances in one process cannot influence each other).
+const sessionCookie = (name, value, path, age, res = null) => `${name}=${value}; HttpOnly;${secure || res?.locals?.secureCookies === true ? " Secure;" : ""} SameSite=Strict; Path=${path}; Max-Age=${age}`;
 module.exports = { config, setCookieSecurity, sessionCookie };

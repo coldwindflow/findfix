@@ -10,7 +10,7 @@ const { passwordHash, passwordMatches, rateLimit } = require("./auth");
 const COOKIE = "ff_network";
 const AGE = 12 * 3600;
 const cookieValue = (req) => (req.headers.cookie || "").match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`))?.[1] || "";
-const setCookie = (res, value, age) => res.append("Set-Cookie", require("./config").sessionCookie(COOKIE, value, "/api", age));
+const setCookie = (res, value, age) => res.append("Set-Cookie", require("./config").sessionCookie(COOKIE, value, "/api", age, res));
 const optText = (v, max) => (v === undefined || v === null || v === "" ? "" : text(v, max));
 const dateOnly = (v) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(Date.parse(v + "T00:00:00Z"))) fail(400, "INVALID_DATE");

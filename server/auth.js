@@ -34,11 +34,10 @@ function sessionToken(req) {
       ?.slice(11) || ""
   );
 }
-const { secureAttr } = require("./cookie-flags");
 function cookie(res, value, age = 43200) {
   res.setHeader(
     "Set-Cookie",
-    require("./config").sessionCookie("ff_session", value, "/", age),
+    require("./config").sessionCookie("ff_session", value, "/", age, res),
   );
 }
 // SYS-01 FF-002: business code from the Latin LETTERS of the name (if any) plus a random suffix. Digits are dropped, so a phone number

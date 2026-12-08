@@ -247,7 +247,7 @@ test("Secure session cookies when the public origin is https (application, netwo
   const origin = `https://127.0.0.1:${s2}`, srv = await new Promise((r) => { const s = createApp(db, { ...settings, origin }).listen(s2, "127.0.0.1", () => r(s)); });
   try {
     const login = await raw(s2, "POST", "/api/login", { email: u.email, password: "Synthetic-password-123" }, { Origin: origin, Host: `127.0.0.1:${s2}` });
-    assert.equal(login.status, 201, JSON.stringify(login.data)); assert.match(login.headers["set-cookie"][0], /; Secure$/);
+    assert.equal(login.status, 201, JSON.stringify(login.data)); assert.match(login.headers["set-cookie"][0], /; Secure(;|$)/);
     const net = await raw(s2, "POST", "/api/network/register", { email: `sc-${hex().slice(0, 6)}@example.test`, password: "Synthetic-password-123", name: "N", role: "consumer" }, { Origin: origin, "X-Actor": "network", Host: `127.0.0.1:${s2}` });
     assert.equal(net.status, 201, JSON.stringify(net.data)); assert.match(net.headers["set-cookie"].join(";"), /ff_network=[^;]*;[^]*Secure/);
     const plain = await h.request("POST", "/api/login", { email: u.email, password: "Synthetic-password-123" }); assert.equal(plain.status, 201);
