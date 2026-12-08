@@ -16,6 +16,8 @@ const { config } = require("../server/config");
 const PASSWORD = "Synthetic-password-123";
 const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 async function run() {
+  // This journey re-registers the same contact within seconds (duplicate handling); the N0 per-contact cool-down is covered by test/isolated/n0-hardening.test.js.
+  process.env.N0_OTP_CONTACT_GAP_SECONDS = "0";
   process.env.TRACKING_LINK_KEY ||= crypto.randomBytes(32).toString("hex");
   const origin = config().origin;
   const dir = path.resolve(process.env.FF_EVIDENCE_DIR || "docs/evidence/m06");

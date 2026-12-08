@@ -1,0 +1,318 @@
+[
+ {
+  "name": "A1 verify before init (dir missing)",
+  "expected": "LEDGER_MISSING",
+  "got": "LEDGER_MISSING",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A2 append before init (no genesis) is refused",
+  "expected": "LEDGER_MISSING",
+  "got": "LEDGER_MISSING",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A2b append before init does not create a ledger file",
+  "expected": "no file",
+  "got": "no file",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A3 init",
+  "expected": "ACCEPTED",
+  "got": "ACCEPTED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A4 second init refused",
+  "expected": "LEDGER_ALREADY_INITIALIZED",
+  "got": "LEDGER_ALREADY_INITIALIZED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A5 verify after 5 appends",
+  "expected": "ACCEPTED",
+  "got": "ACCEPTED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A6 empty file",
+  "expected": "LEDGER_EMPTY",
+  "got": "LEDGER_EMPTY",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A7 torn last line (no newline)",
+  "expected": "LEDGER_TORN_WRITE",
+  "got": "LEDGER_TORN_WRITE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A8 torn last line cut at newline boundary minus record (truncated by one record)",
+  "expected": "LEDGER_STALE",
+  "got": "LEDGER_STALE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A9 bit flip inside ref of record 4",
+  "expected": [
+   "LEDGER_TAMPERED",
+   "LEDGER_MALFORMED"
+  ],
+  "got": "LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A10 bit flip in last MAC",
+  "expected": [
+   "LEDGER_TAMPERED",
+   "LEDGER_STALE"
+  ],
+  "got": "LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A11 reordered records 3<->4",
+  "expected": "LEDGER_TAMPERED",
+  "got": "LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A12 duplicated record",
+  "expected": "LEDGER_TAMPERED",
+  "got": "LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A13 garbage line appended",
+  "expected": "LEDGER_MALFORMED",
+  "got": "LEDGER_MALFORMED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A14 forged genesis MAC (unknown key)",
+  "expected": "LEDGER_TAMPERED",
+  "got": "LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A15 genesis identity swapped (MAC not recomputed)",
+  "expected": "LEDGER_TAMPERED",
+  "got": "LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A16 genesis removed",
+  "expected": "LEDGER_TAMPERED",
+  "got": "LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A17 blank lines inserted between records",
+  "expected": "(observation)",
+  "got": "ACCEPTED",
+  "verdict": "OBSERVED",
+  "note": "parse() filters empty lines; a non-canonical file verifies when there is no mirror"
+ },
+ {
+  "name": "A18 CRLF line endings",
+  "expected": "(observation)",
+  "got": "ACCEPTED",
+  "verdict": "OBSERVED",
+  "note": "JSON.parse tolerates trailing \\r"
+ },
+ {
+  "name": "A19 checkpoint missing",
+  "expected": "CHECKPOINT_MISSING",
+  "got": "CHECKPOINT_MISSING",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A20 checkpoint seq lowered without re-MAC",
+  "expected": "CHECKPOINT_TAMPERED",
+  "got": "CHECKPOINT_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A21 checkpoint garbage",
+  "expected": "CHECKPOINT_TAMPERED",
+  "got": "CHECKPOINT_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A22 checkpoint empty",
+  "expected": "CHECKPOINT_TAMPERED",
+  "got": "CHECKPOINT_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "A23 older ledger copy + current checkpoint",
+  "expected": "LEDGER_STALE",
+  "got": "LEDGER_STALE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "B1 older ledger + older checkpoint, no mirror (filesystem only)",
+  "expected": "(observation)",
+  "got": "ACCEPTED",
+  "verdict": "OBSERVED",
+  "note": "verifies (seq 2): only the DB anchor or a mirror can detect this rollback — see DB probe"
+ },
+ {
+  "name": "C1 older ledger + older checkpoint, current mirror",
+  "expected": "LEDGER_MIRROR_MISMATCH",
+  "got": "LEDGER_MIRROR_MISMATCH",
+  "verdict": "PASS"
+ },
+ {
+  "name": "C2 older ledger + older checkpoint + older mirror (whole artefact set rolled back)",
+  "expected": "(observation)",
+  "got": "ACCEPTED",
+  "verdict": "OBSERVED",
+  "note": "verifies: a total rollback of all three artefacts is indistinguishable without an external monotonic anchor (WORM retention)"
+ },
+ {
+  "name": "C3 crash after ledger append, before mirror append",
+  "expected": "LEDGER_MIRROR_MISMATCH",
+  "got": "LEDGER_MIRROR_MISMATCH",
+  "verdict": "PASS"
+ },
+ {
+  "name": "C4 ... and every further erasure is refused until manual repair",
+  "expected": "LEDGER_MIRROR_MISMATCH",
+  "got": "LEDGER_MIRROR_MISMATCH",
+  "verdict": "PASS"
+ },
+ {
+  "name": "C5 torn mirror",
+  "expected": "LEDGER_MIRROR_MISMATCH",
+  "got": "LEDGER_MIRROR_MISMATCH",
+  "verdict": "PASS"
+ },
+ {
+  "name": "C6 mirror dir == ledger dir refused",
+  "expected": "LEDGER_LOCATIONS_NOT_INDEPENDENT",
+  "got": "LEDGER_LOCATIONS_NOT_INDEPENDENT",
+  "verdict": "PASS"
+ },
+ {
+  "name": "C7 mirror dir differs only by case (Windows: same directory)",
+  "expected": "(observation)",
+  "got": "ACCEPTED",
+  "verdict": "OBSERVED",
+  "note": "createLedger compares path.resolve() case-sensitively; n0-config lowercases, so config refuses it"
+ },
+ {
+  "name": "D1 ledger of another identity",
+  "expected": "LEDGER_IDENTITY_MISMATCH",
+  "got": "LEDGER_IDENTITY_MISMATCH",
+  "verdict": "PASS"
+ },
+ {
+  "name": "D2 checkpoint of a re-initialised ledger (same identity/key)",
+  "expected": "LEDGER_STALE",
+  "got": "LEDGER_STALE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "D3 re-initialised ledger + its own checkpoint (filesystem only)",
+  "expected": "(observation)",
+  "got": "ACCEPTED",
+  "verdict": "OBSERVED",
+  "note": "verifies on the filesystem; refused only by the DB binding (LEDGER_BINDING_MISMATCH) — see DB probe"
+ },
+ {
+  "name": "E1 rotate to KEYBBBB2",
+  "expected": "ACCEPTED",
+  "got": "ACCEPTED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "E2 history verifies after rotation",
+  "expected": "ACCEPTED",
+  "got": "ACCEPTED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "E3 old key removed from keyring",
+  "expected": "LEDGER_KEY_UNAVAILABLE",
+  "got": "LEDGER_KEY_UNAVAILABLE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "E4 new key removed from keyring",
+  "expected": "LEDGER_KEY_UNAVAILABLE",
+  "got": "LEDGER_KEY_UNAVAILABLE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "E5 append with process that lacks the new key (server not restarted after rotation)",
+  "expected": "LEDGER_KEY_UNAVAILABLE",
+  "got": "LEDGER_KEY_UNAVAILABLE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "E6 post-rotation record forged with the retired key",
+  "expected": [
+   "LEDGER_TAMPERED",
+   "LEDGER_STALE"
+  ],
+  "got": "LEDGER_TAMPERED",
+  "verdict": "PASS"
+ },
+ {
+  "name": "E7 retired-key holder: truncated ledger + checkpoint re-signed with the RETIRED key",
+  "expected": "(observation)",
+  "got": "ACCEPTED",
+  "verdict": "OBSERVED",
+  "note": "checkpoint MAC accepted with any keyring key (incl. retired); truncation then only caught by DB anchor / mirror"
+ },
+ {
+  "name": "E8 rotate to unknown kid",
+  "expected": "LEDGER_KEY_UNAVAILABLE",
+  "got": "LEDGER_KEY_UNAVAILABLE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "E9 rotate to active kid",
+  "expected": "LEDGER_KEY_ALREADY_ACTIVE",
+  "got": "LEDGER_KEY_ALREADY_ACTIVE",
+  "verdict": "PASS"
+ },
+ {
+  "name": "F1 4 processes x 40 concurrent appends + concurrent verifier -> one unbroken chain of 161",
+  "expected": "seq 161, 160 unique refs, all exit 0",
+  "got": "seq 161, 160 unique, exits 0,0,0,0,0",
+  "verdict": "PASS"
+ },
+ {
+  "name": "G1 lock held by a (simulated) live holder",
+  "expected": "(observation)",
+  "got": "append proceeded after 15.1 s, event loop blocked meanwhile",
+  "verdict": "OBSERVED",
+  "note": "a holder that keeps the lock >15 s (slow mirror/checkpoint storage) is evicted; lock mtime is never refreshed"
+ },
+ {
+  "name": "H1 icacls ledger dir/file/checkpoint after creation",
+  "verdict": "OBSERVED",
+  "got": "C:\\Users\\ADMIN\\AppData\\Local\\Temp\\n0r-ledger-r66TBP\\F\\ledger NT AUTHORITY\\SYSTEM:(OI)(CI)(F)\n                                                             DESKTOP-LFROJL2\\ADMIN:(OI)(CI)(F)\n\nSuccessfully processed 1 files; Failed processing 0 files || C:\\Users\\ADMIN\\AppData\\Local\\Temp\\n0r-ledger-r66TBP\\F\\ledger\\erasures.ledger NT AUTHORITY\\SYSTEM:(F)\n                                                                             DESKTOP-LFROJL2\\ADMIN:(F)\n\nSuccessfully processed 1 files; Failed processing 0 files || C:\\Users\\ADMIN\\AppData\\Local\\Temp\\n0r-ledger-r66TBP\\F\\ckpt\\ledger.checkpoint NT AUTHORITY\\SYSTEM:(F)\n                                                                             DESKTOP-LFROJL2\\ADMIN:(F)\n\nSuccessfully processed 1 files; Failed processing 0 files"
+ },
+ {
+  "name": "H2 aclProblems() on ledger/checkpoint after creation",
+  "expected": "[]",
+  "got": "[]",
+  "verdict": "PASS"
+ },
+ {
+  "name": "H3 secureDir/secureFile remove pre-existing explicit foreign ACEs",
+  "expected": "only current user + SYSTEM remain",
+  "got": "foreign explicit ACEs REMAIN: NT AUTHORITY\\LOCAL SERVICE:(OI)(CI)(R) ; Everyone:(R) ; NT AUTHORITY\\NETWORK SERVICE:(R)",
+  "verdict": "FAIL"
+ },
+ {
+  "name": "H4 aclProblems() detects the remaining foreign ACEs",
+  "expected": "non-empty",
+  "got": "[\"access for Everyone\"]",
+  "verdict": "FAIL"
+ }
+]

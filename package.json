@@ -43,7 +43,12 @@
     "staging:status": "node --env-file=.env.staging scripts/staging.js status",
     "staging:tunnel": "node scripts/staging.js tunnel",
     "staging:pg-start": "node scripts/staging.js pg-start",
-    "staging:pg-stop": "node scripts/staging.js pg-stop"
+    "staging:pg-stop": "node scripts/staging.js pg-stop",
+    "n0:verifier": "node server/n0-verifier.js",
+    "n0:cluster": "node scripts/n0-local-cluster.js",
+    "n0:provision": "node --env-file=.env.n0 scripts/n0-provision.js",
+    "n0:admin": "node --env-file=.env.n0 scripts/n0-admin.js",
+    "n0:start:local": "node --env-file=.env.n0 server/n0-main.js"
   },
   "dependencies": {
     "@fontsource/noto-sans-thai": "5.2.8",
