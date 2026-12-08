@@ -196,3 +196,7 @@ Evidence: docs/evidence/sys02-px-uat (LOCAL environment); regenerate with script
 - Claude Code is the sole SYS02 owner (no other agent on this worktree). All commits 1c62b23..HEAD on this branch are Claude Code's.
 - Fixed: PUT /api/finance-settings used SELECT ... FOR UPDATE on a possibly missing row, so a first save was neither locked nor version-checked and its upsert could erase a concurrent first save. finance.lockFinance() (moved from business-settings, shared by business profile, finance settings, signatory/images) creates/locks the row and returns the version screens saw (missing row = 0).
 - Recovery for 065: docs/SYS02_DEPLOY_RECOVERY.md section 5 (pre-check no 065 row, expected checksum, smoke, restore before any 065 document, otherwise forward fix or verified code-only rollback to 1c62b23).
+### FF-SYS02-PRODUCTION-RELEASE (2026-12-08) — deployed
+- app.findfix.net = 27dda3060c6df798cde9cfaa0014bdcae72f8575 (application 24ae594 + runbook docs). DB findfix_staging_beta: 65 migrations, 065 checksum fec64f295c665fff9664175f5d35b8567d5fcadb06637639a4e402e0e2b6eaec, 001–064 unchanged.
+- Pre-deployment backup: /backup/findfix-core-uat/db/findfix_staging_beta-2026-12-08T12-33-56-107Z.dump (sha256 0c09aca930e3e1ed…, verified restore, rehearsal identical on a separate database). No document has been issued under 065 at deployment time: Recovery A remains possible only until the first one; afterwards forward fix (runbook 5.3).
+- Rollback release 1c62b23 kept in /opt/findfix-core-uat/releases (code-only rollback limitations: runbook 5.3C).

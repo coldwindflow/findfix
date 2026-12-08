@@ -495,3 +495,13 @@ CI run 48041027246 (b56aedf): success (all steps, incl. 064→065 upgrade proof)
 | `scripts/test-integration.js` | PASS 425/0, 38/0, 25/0; new forced-interleaving first-save regression FAILS on the previous finance PUT (2 failures) and PASSES on the fix; print PDF: other tenant 404, technician 403, audited |
 | `scripts/migration-065-upgrade-test.js` | PASS incl. 1c62b23 code (fresh process) on the 065 schema |
 | browser sys02-px 187/187, sys02 66/66, m03 | PASS |
+## FF-SYS02-PRODUCTION-RELEASE (2026-12-08) | Claude Code | PRODUCTION app.findfix.net, synthetic Public Beta data only
+| Gate | Result |
+|---|---|
+| CI release 27dda30 | run 48048517502 success 37/37 (application 24ae594: run 48045872391) |
+| Preflight 5.1 (read-only session) | PASS P0–P7: cluster findfix_core, DB findfix_staging_beta, 64 migrations, no 065 row, 001–064 checksums = release files, 065 file sha256 = approved, release tree clean, live 1c62b23 |
+| Freeze + backup + rehearsal | app/tunnel/timers stopped, 0 connections; backup sha256 = manifest, verified restore; separate-database rehearsal 190 tables, 0 mismatches |
+| Migration | exactly "Applied 065_document_identity.sql"; recorded checksum = approved; asset_on_issued_document owner findfix_authz; 4 tenant_assets policies; trigger present; sign_documents all false |
+| Integrity | counts unchanged (users 36, tenants 19, memberships 30, jobs 1, documents 2, payments 2, …); documents content hash unchanged; RLS policies of existing tables unchanged |
+| Local smoke (tunnel stopped) | 27/27: build, assets, 401 on new routes, two synthetic owners (profile, signatory, finance version, preview PDF, isolation) |
+| Reopen | units active, external build_sha 27dda30, /settings.js /finance.js 200, preview 401 unauthenticated, 0 app errors, 0 restarts; CWF/AEON unchanged |
