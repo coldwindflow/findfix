@@ -41,7 +41,7 @@ test("N0 edge: route isolation, OTP, applicant types, consent, proxy-aware rate 
   const SECRET = "synthetic-gateway-secret-0123456789";
   const useGateway = () => { otp.clear(); otp.register(createEmailOtpAdapter({ endpoint: `http://127.0.0.1:${gateway.address().port}/send`, secret: SECRET })); };
   const codeOf = () => sent.at(-1).body.body.match(/\d{6}/)[0];
-  const form = (over = {}) => ({ kind: "TECHNICIAN", name: "ช่างสังเคราะห์", contact: `${randomUUID().slice(0, 8)}@example.test`, province: "กรุงเทพมหานคร", trade: "แอร์", consent_processing: true, notice_version: 1, ...over });
+  const form = (over = {}) => ({ kind: "TECHNICIAN", name: "ช่างสังเคราะห์", contact: `${randomUUID().slice(0, 8)}@example.test`, province: "กรุงเทพมหานคร", trade: "aircon", consent_processing: true, notice_version: 1, ...over });
   const full = async (cfg, port, body, extra) => {
     const r1 = await post(cfg, port, "/api/public/waitlist", body, extra);
     if (r1.status !== 202) return r1;
@@ -146,7 +146,7 @@ test("N0 edge: route isolation, OTP, applicant types, consent, proxy-aware rate 
         const b = form({ kind, name: `${kind} สังเคราะห์`, national_id: "1101700230731", address: "99 ถนนสมมติ", birth_date: "1990-01-01" });
         const r = await full(cfgA, pa, b, { "X-Forwarded-For": "203.0.113.30" }); assert.equal(r.status, 201, kind); made[kind] = { b, r };
         const row = (await admin.query("SELECT * FROM waitlist_entries WHERE contact_value=$1", [b.contact])).rows[0];
-        assert.equal(row.kind, kind); assert.equal(row.display_name, b.name); assert.equal(row.province, "กรุงเทพมหานคร"); assert.equal(row.trade, "แอร์");
+        assert.equal(row.kind, kind); assert.equal(row.display_name, b.name); assert.equal(row.province, "กรุงเทพมหานคร"); assert.equal(row.trade, "aircon");
         assert.equal(JSON.stringify(row).includes("1101700230731") || JSON.stringify(row).includes("99 ถนน"), false, "unrequested personal data is not stored");
       }
       const dup = await full(cfgA, pa, made.CONSUMER.b, { "X-Forwarded-For": "203.0.113.31" });
@@ -204,11 +204,11 @@ test("N0 edge: route isolation, OTP, applicant types, consent, proxy-aware rate 
 
     await t.test("administration (existing console API): counts by kind, service interest, province and source; scoped, audited export; nothing for tenants or support", async () => {
       await admin.query("DELETE FROM auth_limits");
-      const mkSrc = (u) => form({ kind: "CONSUMER", trade: "ประปา", province: "เชียงใหม่", source: { utm_source: u, utm_campaign: "launch" } });
+      const mkSrc = (u) => form({ kind: "CONSUMER", trade: "plumbing", province: "เชียงใหม่", source: { utm_source: u, utm_campaign: "launch" } });
       assert.equal((await full(cfgA, pa, mkSrc("line"), { "X-Forwarded-For": "203.0.113.70" })).status, 201);
       const a = (await preq("GET", "/api/platform/acquisition/analytics")).data;
       for (const k of ["TECHNICIAN", "BUSINESS", "CORPORATE_CUSTOMER", "CONSUMER"]) assert.ok(a.by_kind.some((r) => r.kind === k && r.n >= 1), k);
-      assert.ok(a.by_trade.some((r) => r.trade === "ประปา")); assert.ok(a.by_province.some((r) => r.province === "เชียงใหม่")); assert.ok(a.by_source.some((r) => r.utm_source === "line"));
+      assert.ok(a.by_trade.some((r) => r.trade === "plumbing")); assert.ok(a.by_province.some((r) => r.province === "เชียงใหม่")); assert.ok(a.by_source.some((r) => r.utm_source === "line"));
       assert.ok((await preq("GET", "/api/platform/waitlist?kind=CORPORATE_CUSTOMER")).data.every((r) => r.kind === "CORPORATE_CUSTOMER"));
       assert.equal((await h.request("POST", "/api/platform/waitlist/export", {}, tenant, { "Idempotency-Key": randomUUID() })).status, 401);
       assert.equal((await preq("POST", "/api/platform/waitlist/export", {}, S)).status, 403, "support may read but not export personal data");

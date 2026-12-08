@@ -5,6 +5,7 @@
 // inside the same transaction; a ledger or binding failure aborts the operation. In the N0 database the change itself is refused unless the ledger record was proven to the
 // database first (n0_003). Without a configured ledger (Core platform console) nothing changes.
 const { fail, text, uuid } = require("./lib");
+const catalog = require("./preregistration-catalog");
 
 let ledger = null;
 const setLedger = (l) => { ledger = l; };
@@ -66,12 +67,32 @@ async function analytics(client) {
     definitions: "Counts of stored, non-erased entries (UTC days). Referrals count entries that arrived with another entry's code. Marketing opt-in is the current state of the separate optional consent. No conversion or forecast is computed.",
   };
 }
-async function exportEntries(client, kind, kinds) {
-  if (kind && !kinds.includes(kind)) fail(400, "INVALID_KIND");
-  return (await client.query(`SELECT e.id,e.kind,e.display_name,e.contact_kind,e.contact_value,e.province,e.trade,e.status,e.source,e.ref_code,e.created_at,
+const STATUSES = ["NEW", "CONTACTED", "INVITED", "CLOSED"];
+// Filtered listing shared by the Core console export and the N0 administration CLI (list / export). Filters: kind, status, province (name or code), trade (service code),
+// source (utm_source), ref, since / until (YYYY-MM-DD, UTC; until is exclusive), limit. Every value is validated and bound as a parameter. `personal` adds name and contact.
+async function queryEntries(client, filters = {}, kinds, { personal = false, max = 5000 } = {}) {
+  const where = ["e.erased_at IS NULL"], args = [];
+  const add = (sql, value) => { args.push(value); where.push(sql.replace("?", "$" + args.length)); };
+  if (filters.kind) { if (!kinds.includes(filters.kind)) fail(400, "INVALID_KIND"); add("e.kind=?", filters.kind); }
+  if (filters.status) { if (!STATUSES.includes(filters.status)) fail(400, "INVALID_STATUS"); add("e.status=?", filters.status); }
+  if (filters.province) { const p = catalog.province(filters.province); if (!p) fail(400, "INVALID_PROVINCE"); add("e.province=?", p); }
+  if (filters.trade) { const t = catalog.service(filters.trade); if (!t) fail(400, "INVALID_TRADE"); add("e.trade=?", t); }
+  if (filters.source) { if (!/^[A-Za-z0-9_.-]{1,40}$/.test(filters.source)) fail(400, "INVALID_SOURCE"); add("e.source->>'utm_source'=?", filters.source); }
+  if (filters.ref) { if (!/^[A-Z0-9]{8}$/.test(filters.ref)) fail(400, "INVALID_REF"); add("e.ref_code=?", filters.ref); }
+  for (const [key, sql] of [["since", "e.created_at>=?::date"], ["until", "e.created_at<?::date"]]) {
+    if (filters[key] === undefined) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(filters[key]) || Number.isNaN(Date.parse(filters[key] + "T00:00:00Z"))) fail(400, "INVALID_DATE");
+    add(sql, filters[key]);
+  }
+  const limit = Math.min(Math.max(Number.isInteger(Number(filters.limit)) && Number(filters.limit) > 0 ? Number(filters.limit) : 100, 1), max);
+  args.push(limit);
+  const rows = (await client.query(`SELECT e.id,e.kind,${personal ? "e.display_name,e.contact_kind,e.contact_value," : ""}e.province,e.trade,e.status,e.source,e.ref_code,e.created_at,
+      (SELECT count(*)::int FROM waitlist_entries r WHERE r.referred_by=e.id AND r.erased_at IS NULL) AS referrals,
       COALESCE((SELECT status='GRANTED' FROM waitlist_consents k WHERE k.entry_id=e.id AND k.purpose='WAITLIST_MARKETING' ORDER BY seq DESC LIMIT 1),false) AS marketing_consent
-    FROM waitlist_entries e WHERE e.erased_at IS NULL AND ($1::text IS NULL OR e.kind=$1) ORDER BY e.created_at LIMIT 5000`, [kind || null])).rows;
+    FROM waitlist_entries e WHERE ${where.join(" AND ")} ORDER BY e.created_at DESC,e.id LIMIT $${args.length}`, args)).rows;
+  return rows.map((r) => ({ ...r, trade_label: catalog.serviceName(r.trade) }));
 }
+const exportEntries = (client, kind, kinds, filters = {}) => queryEntries(client, { ...filters, kind: kind || filters.kind, limit: 5000 }, kinds, { personal: true, max: 5000 });
 async function draftNotice(client, purpose, body, createdBy) {
   if (!["WAITLIST_PROCESSING", "WAITLIST_MARKETING"].includes(purpose)) fail(400, "INVALID_PURPOSE");
   await client.query("SELECT pg_advisory_xact_lock(548001)");
@@ -86,4 +107,4 @@ async function activateNotice(client, id, activatedBy) {
   await client.query("UPDATE privacy_notices SET status='ACTIVE',activated_by=$2,activated_at=now() WHERE id=$1", [n.id, activatedBy]);
   return { id: n.id, purpose: n.purpose, version: n.version, status: "ACTIVE" };
 }
-module.exports = { setLedger, getLedger, recordPrivacyOp, preparePrivacy, markMarketingWithdrawn, withdrawMarketing, withdrawAdminConsents, eraseEntry, purge, analytics, exportEntries, draftNotice, activateNotice, PII_NULLS };
+module.exports = { setLedger, getLedger, recordPrivacyOp, preparePrivacy, markMarketingWithdrawn, withdrawMarketing, withdrawAdminConsents, eraseEntry, purge, analytics, exportEntries, queryEntries, STATUSES, draftNotice, activateNotice, PII_NULLS };

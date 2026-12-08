@@ -57,9 +57,13 @@ function turnstileConfig(env, production, origin) {
   const hostname = env.N0_TURNSTILE_HOSTNAME || origin.hostname, action = env.N0_TURNSTILE_ACTION || "waitlist_otp";
   if (production && hostname !== origin.hostname) throw new Error("N0_TURNSTILE_HOSTNAME must equal the public origin's hostname in production");
   if (!/^[A-Za-z0-9_-]{1,32}$/.test(action)) throw new Error("N0_TURNSTILE_ACTION is malformed");
+  // The public site key is shown to the page (config.human_check) so the widget can render. Required in production; the page cannot request an OTP without it.
+  const siteKey = env.N0_TURNSTILE_SITE_KEY || null;
+  if (siteKey !== null && !/^[A-Za-z0-9_-]{8,100}$/.test(siteKey)) throw new Error("N0_TURNSTILE_SITE_KEY is malformed");
+  if (production && !siteKey) throw new Error("N0_TURNSTILE_SITE_KEY is required in production (the registration page renders the verification widget with it)");
   const maxAgeSeconds = Number(env.N0_TURNSTILE_MAX_AGE_SECONDS || 300);
   if (!Number.isInteger(maxAgeSeconds) || maxAgeSeconds < 30 || maxAgeSeconds > 300) throw new Error("N0_TURNSTILE_MAX_AGE_SECONDS must be 30-300");
-  return { secret: env.N0_TURNSTILE_SECRET, hostname, action, maxAgeSeconds, verifyUrl: env.N0_TURNSTILE_VERIFY_URL || null };
+  return { secret: env.N0_TURNSTILE_SECRET, siteKey, hostname, action, maxAgeSeconds, verifyUrl: env.N0_TURNSTILE_VERIFY_URL || null };
 }
 function n0Config(env = process.env) {
   const mode = env.NODE_ENV;

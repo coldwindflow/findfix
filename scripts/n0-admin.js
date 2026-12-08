@@ -2,9 +2,9 @@
 // FINDFIX-N0 restricted operations CLI. It is the ONLY administration surface of the N0 database (the full Platform Admin application is never exposed to N0).
 //   node --env-file=.env.n0 scripts/n0-admin.js <command> [options]     with N0_ADMIN_TOKEN=<operator token> in the environment
 // Commands: readiness | ledger-verify                                     (VIEWER or ADMIN)
-//           stats | export --out <file> [--kind K] | audit-export --out <file> [--after SEQ] | notice-draft <PURPOSE> <file> | notice-activate <id> |
+//           stats | export --out <file> [--kind K --status S --province P --trade T --source U --since D --until D --format json|csv] | audit-export --out <file> [--after SEQ] | notice-draft <PURPOSE> <file> | notice-activate <id> |
 //           collection off | collection on --confirm-founder-approval <decision reference> | purge --days N --statuses A,B | maintenance | reconcile |
-//           withdraw-marketing --ref REFCODE | erase (--ref REFCODE | --contact <e-mail or phone>) --reason <REASON CODE> [--case <ticket id>] | ledger-rotate <ACTIVE KID> --confirm-key-rotation   (ADMIN)
+//           list [filters] | set-status --ref REFCODE --status S | withdraw-marketing --ref REFCODE | erase (--ref REFCODE | --contact <e-mail or phone>) --reason <REASON CODE> [--case <ticket id>] | ledger-rotate <ACTIVE KID> --confirm-key-rotation   (ADMIN)
 // Authentication happens IN THE DATABASE: the CLI connects with the restricted role findfix_n0_admin (N0_ADMIN_DATABASE_URL) and opens an operator session with
 // n0_admin_login(token). Without that session every row policy of the role denies access, so the database credential alone reads and changes nothing (n0_003).
 // The database writes the audit identity itself (operator from the session, database user, backend, client address); its own triggers audit every row the role changes.
@@ -49,7 +49,7 @@ async function checkRole(c, env) {
 async function run(argv, env = process.env) {
   if (env.N0_VERIFIER_DATABASE_URL) refuse("N0_VERIFIER_CREDENTIALS_NOT_ISOLATED", "the verifier database credential belongs only to the verifier service");
   const [cmd, sub] = argv;
-  if (!cmd) refuse("USAGE", "usage: n0-admin <stats|readiness|ledger-verify|export|audit-export|notice-draft|notice-activate|collection|purge|maintenance|reconcile|erase|withdraw-marketing|ledger-rotate>");
+  if (!cmd) refuse("USAGE", "usage: n0-admin <stats|readiness|ledger-verify|export|audit-export|notice-draft|notice-activate|collection|purge|maintenance|reconcile|erase|withdraw-marketing|list|set-status|ledger-rotate>");
   let url; try { url = new URL(env.N0_ADMIN_DATABASE_URL || ""); } catch { refuse("WRONG_DATABASE", "N0_ADMIN_DATABASE_URL is required (restricted administration role)"); }
   if (!/^findfix_n0[a-z0-9_]*$/.test(url.pathname.slice(1))) refuse("WRONG_DATABASE", "N0_ADMIN_DATABASE_URL must name the dedicated N0 database");
   const c = new Client({ connectionString: url.href });
@@ -89,13 +89,47 @@ async function execute(c, cmd, sub, argv, env, op) {
   if (cmd === "stats") { const r = await tx(async () => { await preparePrivacy(c, ledgerOf(false)); return wa.analytics(c); }); return { result: r, audit: { entries: r.totals.entries } }; }
   if (cmd === "readiness") return { result: await readiness(c, env), audit: {} };
   if (cmd === "ledger-verify") { const l = ledgerOf(false), st = l.verify(); await checkBinding(c, st, l); return { result: { ok: true, seq: st.seq, records: st.records.length, kid: st.kid }, audit: { seq: st.seq } }; }
+  const FILTERS = ["kind", "status", "province", "trade", "source", "ref", "since", "until", "limit"];
+  const filtersOf = () => Object.fromEntries(FILTERS.map((k) => [k, arg(argv, "--" + k)]).filter(([, v]) => v !== undefined));
+  const csv = (rows) => {
+    const cols = ["ref_code", "kind", "display_name", "contact_kind", "contact_value", "province", "trade", "trade_label", "status", "marketing_consent", "referrals", "created_at"];
+    // a leading = + - @ would be run as a formula by a spreadsheet: neutralise it
+    const cell = (v) => { let s = v === null || v === undefined ? "" : v instanceof Date ? v.toISOString() : String(v); if (/^[=+@\t\r-]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    return cols.join(",") + "\n" + rows.map((r) => cols.map((k) => cell(r[k])).join(",")).join("\n") + (rows.length ? "\n" : "");
+  };
+  // Pseudonymous working list (reference code, kind, province, service, status, source, referrals, marketing consent): no name or contact is printed to the terminal.
+  if (cmd === "list") {
+    const f = filtersOf();
+    const rows = await tx(async () => { await preparePrivacy(c, ledgerOf(false)); return wa.queryEntries(c, f, APPLICANT_KINDS, { personal: false, max: 1000 }); });
+    return { result: { count: rows.length, rows: rows.map(({ id, ...r }) => r) }, audit: { count: rows.length, filters: Object.keys(f) } };
+  }
+  if (cmd === "set-status") {
+    const ref = arg(argv, "--ref"), status = arg(argv, "--status");
+    if (!/^[A-Z0-9]{8}$/.test(ref || "") || !wa.STATUSES.includes(status)) refuse("USAGE", "set-status --ref REFCODE --status " + wa.STATUSES.join("|"));
+    const result = await tx(async () => {
+      await preparePrivacy(c, ledgerOf(false));
+      const { rows: [entry] } = await c.query("SELECT id,status FROM waitlist_entries WHERE ref_code=$1 AND erased_at IS NULL FOR UPDATE", [ref]);
+      if (!entry) return null;
+      if (entry.status !== status) {
+        await c.query("UPDATE waitlist_entries SET status=$2 WHERE id=$1", [entry.id, status]);
+        await c.query("INSERT INTO waitlist_events(entry_id,action,actor,actor_id,detail) VALUES($1,'status_changed','PLATFORM',$2,$3)", [entry.id, op.id, { status, from: entry.status }]);
+      }
+      return { ref_code: ref, status, previous: entry.status };
+    });
+    if (!result) refuse("NOT_FOUND", "no matching, non-erased entry");
+    return { result, audit: { ref_code: ref, status, previous: result.previous } };
+  }
+  // Personal data goes to an owner-only file, never to the terminal. Same filters as list; --format json (default) or csv.
   if (cmd === "export") {
+    const f = filtersOf(), format = arg(argv, "--format") || "json";
+    if (!["json", "csv"].includes(format)) refuse("USAGE", "--format json|csv");
     const rows = await tx(async () => {
       await preparePrivacy(c, ledgerOf(false));
-      return wa.exportEntries(c, arg(argv, "--kind"), APPLICANT_KINDS);
+      return wa.exportEntries(c, f.kind, APPLICANT_KINDS, f);
     });
-    const digest = writePrivate(arg(argv, "--out"), JSON.stringify({ exported_at: new Date().toISOString(), count: rows.length, rows }, null, 1));
-    return { result: { exported: rows.length, file: arg(argv, "--out"), sha256: digest }, audit: { count: rows.length, kind: arg(argv, "--kind") || null, sha256: digest } };
+    const body = format === "csv" ? csv(rows) : JSON.stringify({ exported_at: new Date().toISOString(), count: rows.length, rows }, null, 1);
+    const digest = writePrivate(arg(argv, "--out"), body);
+    return { result: { exported: rows.length, file: arg(argv, "--out"), format, sha256: digest }, audit: { count: rows.length, kind: f.kind || null, filters: Object.keys(f), format, sha256: digest } };
   }
   // Preservation of the administration audit on external storage: a JSON-lines copy with a SHA-256 digest that the operator stores on write-once media.
   if (cmd === "audit-export") {

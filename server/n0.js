@@ -1,12 +1,13 @@
 "use strict";
 // N0 pre-registration public edge. The ONLY routes this application defines are the three approved pre-registration endpoints and a liveness probe.
-// Tenant CRM, platform administration, Marketplace, payments, static application files and development tooling do not exist here (404), independent of any proxy rule.
+// The registration page (server/n0-site.js: an exact in-memory allowlist of its own files) is served by the same process; tenant CRM, platform administration, Marketplace, payments, the application shell and development tooling do not exist here (404), independent of any proxy rule.
 // The waitlist logic itself is the existing server/acquisition.js (OTP, consent, duplicate prevention, rate limits); nothing is duplicated.
 const express = require("express");
 const crypto = require("node:crypto");
 const { installPublicWaitlist } = require("./acquisition");
 const { edgeAuth } = require("./edge-auth");
 const { createTurnstile } = require("./turnstile");
+const { siteHandler } = require("./n0-site");
 
 // Approved external surface (mirrored in the website allowlist and docs/N0_PREREGISTRATION.md).
 const PUBLIC_ROUTES = [["GET", "/api/public/waitlist/config"], ["POST", "/api/public/waitlist"], ["POST", "/api/public/waitlist/manage"]];
@@ -41,7 +42,11 @@ function createN0App(db, cfg, log = () => {}, deps = {}) {
     next();
   });
   app.use(express.json({ limit: "16kb", strict: true }));
-  installPublicWaitlist(app, db, { humanCheck: deps.humanCheck || (cfg.turnstile ? createTurnstile(cfg.turnstile, { db }) : null) });
+  app.use(siteHandler()); // the registration page itself: exact in-memory allowlist, GET/HEAD only (server/n0-site.js)
+  installPublicWaitlist(app, db, {
+    humanCheck: deps.humanCheck || (cfg.turnstile ? createTurnstile(cfg.turnstile, { db }) : null),
+    humanCheckPublic: cfg.turnstile?.siteKey ? { provider: "turnstile", site_key: cfg.turnstile.siteKey, action: cfg.turnstile.action } : null,
+  });
   app.use((req, res) => res.status(404).json({ error: "NOT_FOUND", request_id: res.locals.requestId }));
   app.use((err, req, res, next) => {
     let status = Number.isInteger(err.status) && err.status >= 400 && err.status < 500 ? err.status : 500;

@@ -1,17 +1,55 @@
-import { visual } from "./app-visuals.js";
-// M06 Phase A: public landing page behaviour. Same-origin API only. Success is shown only after a 2xx response; a closed or failing backend never looks like success.
+// SYS-03 pre-registration page. Same-origin API only (three routes). Success is shown only after a 2xx response; a closed or failing backend never looks like success.
+// Everything the visitor can choose (provinces, services) and whether human verification is required comes from GET /api/public/waitlist/config; nothing is invented here.
 const $ = (s) => document.querySelector(s);
+const TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
 const messages = {
   COLLECTION_NOT_ACTIVE: "ขณะนี้ยังไม่เปิดรับลงทะเบียน",
   TEST_ENVIRONMENT: "หน้านี้เป็นสภาพแวดล้อมทดสอบ ยังไม่รับลงทะเบียนจริง",
   PRIVACY_NOTICE_NOT_ACTIVE: "ขณะนี้ยังไม่เปิดรับลงทะเบียน (ประกาศความเป็นส่วนตัวยังไม่พร้อม)",
+  OTP_PROVIDER_NOT_CONFIGURED: "ขณะนี้ยังไม่เปิดรับลงทะเบียน (ระบบส่งอีเมลยืนยันยังไม่พร้อม)",
   NOTICE_OUTDATED: "ประกาศความเป็นส่วนตัวมีการปรับปรุง กรุณาโหลดหน้าใหม่แล้วอ่านอีกครั้ง",
   CONSENT_REQUIRED: "กรุณายอมรับการเก็บข้อมูลเพื่อติดต่อกลับ",
-  INVALID_WAITLIST_ENTRY: "กรุณากรอกอีเมลหรือเบอร์โทรให้ถูกต้อง และเลือกประเภทผู้ลงทะเบียน",
+  INVALID_WAITLIST_ENTRY: "ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบชื่อ อีเมล จังหวัดและบริการอีกครั้ง",
+  CONTACT_KIND_NOT_SUPPORTED: "ตอนนี้รองรับการลงทะเบียนด้วยอีเมลเท่านั้น",
   TOO_MANY_REQUESTS: "ส่งข้อมูลบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่",
+  OTP_CAPACITY_REACHED: "ขณะนี้มีผู้ลงทะเบียนจำนวนมาก กรุณาลองใหม่ภายหลัง",
+  OTP_DELIVERY_FAILED: "ส่งอีเมลยืนยันไม่สำเร็จ กรุณาลองใหม่อีกครั้ง ข้อมูลของคุณยังไม่ถูกบันทึก",
+  HUMAN_CHECK_REQUIRED: "กรุณายืนยันว่าคุณไม่ใช่โปรแกรมอัตโนมัติก่อนส่งข้อมูล",
+  HUMAN_CHECK_FAILED: "การยืนยันตัวตนไม่สำเร็จ กรุณาลองอีกครั้ง",
+  HUMAN_CHECK_EXPIRED: "การยืนยันหมดอายุ กรุณายืนยันใหม่แล้วส่งอีกครั้ง",
+  HUMAN_CHECK_REPLAYED: "การยืนยันถูกใช้ไปแล้ว กรุณายืนยันใหม่แล้วส่งอีกครั้ง",
+  HUMAN_CHECK_UNAVAILABLE: "ระบบยืนยันตัวตนไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่ภายหลัง",
+  SERVICE_NOT_READY: "ระบบกำลังเตรียมความพร้อม กรุณาลองใหม่ภายหลัง",
   NOT_FOUND: "ไม่พบรหัสจัดการข้อมูลนี้",
   INVALID_REQUEST: "ข้อมูลที่ส่งไม่ถูกต้อง",
+  INVALID_CODE: "รหัสยืนยันไม่ถูกต้องหรือหมดอายุ",
 };
+// What each visitor type sees. Benefits are plans, not live features: the page says so next to them.
+const SEGMENTS = {
+  TECHNICIAN: {
+    label: "ช่างอิสระ", title: "สำหรับช่างอิสระ", lead: "รับงานด้วยชื่อของตัวเอง โดยมีโปรไฟล์และหน้าร้านที่ลูกค้าเชื่อถือได้",
+    name: ["ชื่อที่ใช้เรียก", "เช่น ช่างสมชาย"], province: "จังหวัดที่ให้บริการ (ไม่บังคับ)", trade: "งานหลักที่ทำ (ไม่บังคับ)", contact: "อีเมล",
+    benefits: ["โปรไฟล์ช่างที่ตรวจสอบได้ สถานะ “ยืนยันแล้ว” จะแสดงเมื่อมีหลักฐานที่ตรวจสอบจริงเท่านั้น", "หน้าร้านและลิงก์จองงานของตัวเอง ใช้ปฏิทินเดียวกับที่ใช้ทำงานจริง", "เริ่มต้นได้โดยไม่ต้องสมัครแพ็กเกจ และงานที่หาลูกค้าเองไม่เสียค่านายหน้า"],
+  },
+  BUSINESS: {
+    label: "เจ้าของกิจการบริการ", title: "สำหรับเจ้าของกิจการบริการ", lead: "ร้านและทีมช่างยังเป็นเจ้าของลูกค้าและคิวงานของตนเอง ต่อยอดเป็นระบบบริหารได้เมื่อพร้อมโต",
+    name: ["ชื่อร้านหรือธุรกิจ", "เช่น ร้านสมชายเซอร์วิส"], province: "จังหวัดที่ตั้งหรือให้บริการ (ไม่บังคับ)", trade: "บริการหลักของร้าน (ไม่บังคับ)", contact: "อีเมลสำหรับติดต่อร้าน",
+    benefits: ["หน้าร้านออนไลน์และลิงก์จองงาน ลูกค้าและประวัติงานยังเป็นของร้าน", "เริ่มฟรี แล้วต่อยอดเป็นระบบบริหาร (การเงิน คลังสินค้า สาขา รายงาน) เมื่อพร้อมโต โดยข้อมูลย้ายตามไปด้วย", "งานที่ร้านหาเองผ่านหน้าร้านหรือลิงก์ของร้านไม่มีค่านายหน้าจากแพลตฟอร์ม"],
+  },
+  CONSUMER: {
+    label: "ลูกค้าทั่วไป", title: "สำหรับลูกค้าทั่วไป", lead: "หาช่างและร้านบริการให้บ้านหรือที่พักของคุณ จากข้อมูลที่ตรวจสอบได้",
+    name: ["ชื่อที่ใช้เรียก", "เช่น คุณสมหญิง"], province: "จังหวัดที่อยู่ (ไม่บังคับ)", trade: "บริการที่สนใจ (ไม่บังคับ)", contact: "อีเมล",
+    benefits: ["ดูโปรไฟล์ช่างและร้านที่แสดงเฉพาะข้อมูลจริง ไม่มีรีวิวหรือตัวเลขที่ไม่เป็นจริง", "เลือกเวลาว่างและจองผ่านปฏิทินจริงของร้านเมื่อเปิดให้บริการ", "รายงานข้อมูลที่ไม่ถูกต้องให้ทีมงานตรวจสอบได้"],
+  },
+  CORPORATE_CUSTOMER: {
+    label: "ลูกค้าองค์กร", title: "สำหรับลูกค้าองค์กร", lead: "บริษัท อาคาร และหน่วยงานที่ต้องการช่างและงานบริการอย่างเป็นระบบ",
+    name: ["ชื่อองค์กร", "เช่น บริษัท ตัวอย่าง จำกัด"], province: "จังหวัดของสถานที่ (ไม่บังคับ)", trade: "งานบริการที่ต้องการ (ไม่บังคับ)", contact: "อีเมลที่ใช้ติดต่อ (อีเมลองค์กรสะดวกที่สุด)",
+    benefits: ["ขอใบเสนอราคาและติดตามงานบริการในที่เดียว", "เอกสารและประวัติงานย้อนหลังสำหรับฝ่ายบัญชีและผู้ดูแลอาคาร", "ทีมงานติดต่อกลับเพื่อคุยความต้องการขององค์กรก่อนเปิดให้บริการ"],
+  },
+};
+const TYPE_PARAM = { technician: "TECHNICIAN", business: "BUSINESS", customer: "CONSUMER", consumer: "CONSUMER", corporate: "CORPORATE_CUSTOMER" };
+
 async function call(path, options = {}) {
   let response;
   try {
@@ -20,174 +58,249 @@ async function call(path, options = {}) {
     throw new Error("เชื่อมต่อไม่ได้ กรุณาตรวจสอบเครือข่ายแล้วลองอีกครั้ง ข้อมูลของคุณยังไม่ถูกส่ง");
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(messages[data.error] || "ส่งข้อมูลไม่สำเร็จ กรุณาลองใหม่"), { code: data.error });
+  if (!response.ok) {
+    let text = messages[data.error] || "ส่งข้อมูลไม่สำเร็จ กรุณาลองใหม่";
+    const wait = Number(response.headers.get("Retry-After"));
+    if (response.status === 429 && wait > 0) text += ` (รอประมาณ ${wait < 90 ? wait + " วินาที" : Math.ceil(wait / 60) + " นาที"})`;
+    throw Object.assign(new Error(text), { code: data.error, status: response.status });
+  }
   return data;
 }
+
 const params = new URLSearchParams(location.search);
+// Acquisition attribution: only these keys reach the server (it keeps the same allowlist) and only simple tokens.
 const source = Object.fromEntries(["utm_source", "utm_medium", "utm_campaign"].filter((k) => params.get(k)).map((k) => [k, params.get(k)]));
 if (params.get("v")) source.variant = params.get("v");
 const ref = /^[A-Z0-9]{8}$/.test(params.get("ref") || "") ? params.get("ref") : undefined;
-let config = null, challenge = null;
+
+let config = null, kind = null, challenge = null, widgetId = null, token = null;
+const form = $("#join-form"), submit = $("#join-submit"), banner = $("#lp-status"), fail = $("#join-error");
+
+// ---------- visitor type ----------
+function pick(value, { scroll = false } = {}) {
+  if (!SEGMENTS[value]) return;
+  kind = value;
+  const s = SEGMENTS[value];
+  const radio = document.querySelector(`input[name=segment][value=${value}]`);
+  if (radio) radio.checked = true;
+  $("#segment-title").textContent = s.title;
+  $("#segment-lead").textContent = s.lead;
+  $("#segment-benefits").replaceChildren(...s.benefits.map((b) => Object.assign(document.createElement("li"), { textContent: b })));
+  $("#segment-panel").hidden = false;
+  $("#join-picked-label").textContent = s.label;
+  $("#join-picked").hidden = false;
+  $("#join-choose").hidden = true;
+  form.hidden = false;
+  $("#l-name").textContent = s.name[0];
+  $("#f-name").placeholder = s.name[1];
+  $("#l-province").textContent = s.province;
+  $("#l-trade").textContent = s.trade;
+  $("#l-contact").textContent = s.contact;
+  resetProof();
+  if (scroll) $("#join").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+for (const radio of document.querySelectorAll("input[name=segment]")) radio.addEventListener("change", () => pick(radio.value));
+$("#segment-go").addEventListener("click", () => queueMicrotask(() => $("#f-name").focus({ preventScroll: true })));
+
+// ---------- verification step ----------
 function resetProof() {
   challenge = null;
-  $("#proof-field").hidden = true;
-  const input = $("#proof-field input");
-  input.required = false;
-  input.value = "";
+  $("#proof-step").hidden = true;
+  $("#f-code").value = "";
+  $("#e-code").hidden = true;
+  submit.textContent = "ลงทะเบียนล่วงหน้า";
 }
-$("#join-form [name=contact]").addEventListener("input", resetProof);
+$("#f-contact").addEventListener("input", resetProof);
 
+// ---------- human verification (Cloudflare Turnstile) ----------
+function loadTurnstile() {
+  if (window.turnstile) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = TURNSTILE_SRC; s.async = true; s.onload = resolve; s.onerror = () => reject(new Error("load"));
+    document.head.append(s);
+  });
+}
+async function startHumanCheck() {
+  const hc = config.human_check;
+  if (!hc || hc.provider !== "turnstile") return;
+  $("#human-check").hidden = false;
+  try {
+    await loadTurnstile();
+    widgetId = window.turnstile.render("#turnstile-box", {
+      sitekey: hc.site_key, action: hc.action, language: "th", theme: "light",
+      callback: (t) => { token = t; },
+      "expired-callback": () => { token = null; },
+      "error-callback": () => { token = null; },
+    });
+  } catch {
+    $("#human-check").replaceChildren(Object.assign(document.createElement("p"), { className: "field-error", textContent: "โหลดระบบยืนยันตัวตนไม่สำเร็จ กรุณาตรวจสอบเครือข่ายหรือปิดตัวบล็อกโฆษณาแล้วโหลดหน้าใหม่" }));
+  }
+}
+const spendToken = () => { token = null; if (widgetId !== null && window.turnstile) window.turnstile.reset(widgetId); };
+
+// ---------- opening state ----------
+function setBanner(state, text) { banner.dataset.state = state; banner.textContent = text; }
+function populate(select, items, valueOf) {
+  select.replaceChildren(select.firstElementChild, ...items.map((i) => Object.assign(document.createElement("option"), { value: valueOf(i), textContent: i.name })));
+}
 async function init() {
   try {
     config = await call("/api/public/waitlist/config");
-  } catch (e) {
-    $("#lp-status").textContent = "ตอนนี้ระบบลงทะเบียนยังใช้งานไม่ได้ กรุณากลับมาใหม่ภายหลัง";
+  } catch {
+    setBanner("closed", "ตอนนี้ระบบลงทะเบียนยังใช้งานไม่ได้ กรุณากลับมาใหม่ภายหลัง");
     return;
   }
-  if (config.open) {
-    $("#lp-status").textContent = "เปิดรับลงทะเบียนความสนใจแล้ว";
-    $("#join-fields").disabled = false;
-    $("#notice-version").textContent = config.processing_notice.version;
-    $("#notice-body").textContent = config.processing_notice.body;
-    if (config.marketing_notice) {
-      $("#marketing-wrap").hidden = false;
-      $("#mk-version").textContent = config.marketing_notice.version;
-      $("#mk-body").textContent = config.marketing_notice.body;
-    }
-  } else {
+  if (!config.open) {
     // the reason comes from the server (effective availability): a closed gate is never described as open
-    $("#lp-status").textContent = config.reason === "TEST_ENVIRONMENT" ? messages.TEST_ENVIRONMENT : "ขณะนี้ยังไม่เปิดรับลงทะเบียน ฟอร์มด้านล่างจะเปิดเมื่อพร้อม";
+    setBanner("closed", config.reason === "TEST_ENVIRONMENT" ? messages.TEST_ENVIRONMENT : "ขณะนี้ยังไม่เปิดรับลงทะเบียน ฟอร์มจะเปิดเมื่อพร้อม");
+    return;
   }
-  try {
-    const f = await call("/api/public/founding");
-    $("#founding-status").textContent = f.open
-      ? `เปิดรับสมัครแล้ว${f.capacity ? ` · สมาชิกปัจจุบัน ${f.members} จาก ${f.capacity} ที่นั่ง` : ` · สมาชิกปัจจุบัน ${f.members}`}`
-      : "ยังไม่เปิดรับสมัคร ลงทะเบียนความสนใจไว้เพื่อรับแจ้งเมื่อเปิด";
-  } catch {
-    $("#founding-status").textContent = "ยังไม่เปิดรับสมัคร ลงทะเบียนความสนใจไว้เพื่อรับแจ้งเมื่อเปิด";
+  if (!(config.contact_kinds || []).includes("EMAIL")) { setBanner("closed", messages.CONTACT_KIND_NOT_SUPPORTED); return; }
+  setBanner("open", "เปิดรับลงทะเบียนล่วงหน้าแล้ว");
+  populate($("#f-province"), config.provinces || [], (i) => i.code);
+  populate($("#f-trade"), config.services || [], (i) => i.code);
+  $("#join-fields").disabled = false;
+  $("#notice-version").textContent = config.processing_notice.version;
+  $("#notice-body").textContent = config.processing_notice.body;
+  if (config.marketing_notice) {
+    $("#marketing-wrap").hidden = false;
+    $("#mk-version").textContent = config.marketing_notice.version;
+    $("#mk-body").textContent = config.marketing_notice.body;
   }
+  await startHumanCheck();
 }
-$("#join-form").addEventListener("submit", async (e) => {
+
+// ---------- validation ----------
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function mark(id, message) {
+  const input = document.getElementById(id.input), note = document.getElementById(id.note);
+  note.hidden = !message; note.textContent = message || "";
+  if (message) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+  return message ? input : null;
+}
+function validate() {
+  const d = new FormData(form), name = String(d.get("name") || "").trim(), contact = String(d.get("contact") || "").trim();
+  const bad = [
+    mark({ input: "f-name", note: "e-name" }, name.length < 2 ? "กรุณากรอกชื่ออย่างน้อย 2 ตัวอักษร" : name.length > 120 ? "ชื่อยาวเกินไป" : ""),
+    mark({ input: "f-contact", note: "e-contact" }, !contact ? "กรุณากรอกอีเมล" : !EMAIL.test(contact) ? "รูปแบบอีเมลไม่ถูกต้อง เช่น name@example.com" : ""),
+    mark({ input: "f-consent", note: "e-consent" }, d.get("consent_processing") !== "on" ? "กรุณายอมรับการเก็บข้อมูลเพื่อติดต่อกลับ" : ""),
+  ].filter(Boolean);
+  if (challenge) {
+    const code = String(d.get("contact_code") || "").trim();
+    const input = mark({ input: "f-code", note: "e-code" }, /^\d{6}$/.test(code) ? "" : "กรุณากรอกรหัส 6 หลักจากอีเมล");
+    if (input) bad.push(input);
+  }
+  if (bad.length) { bad[0].focus(); return false; }
+  return true;
+}
+const showError = (text) => { fail.textContent = text; fail.hidden = false; };
+const mask = (email) => email.replace(/^(.{2})[^@]*(@.*)$/, "$1•••$2");
+
+// ---------- submit ----------
+function payload(d) {
+  return {
+    kind, name: String(d.get("name")).trim(), contact: String(d.get("contact")).trim(), province: d.get("province") || undefined, trade: d.get("trade") || undefined, website: d.get("website") || "",
+    consent_processing: d.get("consent_processing") === "on", notice_version: config.processing_notice.version,
+    consent_marketing: d.get("consent_marketing") === "on", marketing_notice_version: config.marketing_notice?.version, source, ref,
+  };
+}
+async function requestCode(d) {
+  if (config.human_check && !token) { showError(messages.HUMAN_CHECK_REQUIRED); return; }
+  const body = payload(d);
+  if (config.human_check) body.turnstile_token = token;
+  try {
+    const r = await call("/api/public/waitlist", { method: "POST", body });
+    if (!r.challenge_id) throw new Error("ไม่สามารถดำเนินการต่อได้ กรุณาลองใหม่");
+    challenge = r.challenge_id;
+    $("#proof-message").textContent = `เราส่งรหัส 6 หลักไปที่ ${mask(body.contact)} แล้ว รหัสมีอายุ 10 นาที ตรวจสอบกล่องจดหมายและอีเมลขยะ`;
+    $("#proof-step").hidden = false;
+    submit.textContent = "ยืนยันและลงทะเบียน";
+    $("#f-code").focus();
+  } finally { spendToken(); }
+}
+async function confirmCode(d) {
+  const r = await call("/api/public/waitlist", { method: "POST", body: { ...payload(d), challenge_id: challenge, code: String(d.get("contact_code")).trim() } });
+  form.hidden = true;
+  $("#join-picked").hidden = true;
+  const done = $("#join-done");
+  done.hidden = false;
+  if (r.manage_code) {
+    $("#done-title").textContent = "ลงทะเบียนเรียบร้อยแล้ว";
+    $("#done-message").textContent = "ขอบคุณที่ลงทะเบียนล่วงหน้ากับ FindFix เราจะแจ้งทางอีเมลเมื่อเปิดให้บริการ";
+    $("#done-codes").hidden = false;
+    $("#manage-code").textContent = r.manage_code;
+    $("#ref-link").textContent = `${location.origin}/join.html?ref=${r.ref_code}`;
+  } else {
+    $("#done-title").textContent = "อีเมลนี้ลงทะเบียนไว้แล้ว";
+    $("#done-message").textContent = "เรายืนยันอีเมลของคุณแล้ว ไม่ต้องลงทะเบียนซ้ำ หากต้องการดูหรือลบข้อมูล ให้ใช้รหัสจัดการข้อมูลที่ได้รับจากครั้งแรก";
+    $("#done-codes").hidden = true;
+  }
+  done.focus();
+}
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const f = e.target, error = $("#join-error");
-  error.hidden = true;
-  if (!f.reportValidity()) return;
-  const d = new FormData(f);
-  const submit = $("#join-submit");
+  fail.hidden = true;
+  if (!kind || !config?.open || !validate()) return;
+  const d = new FormData(form);
   submit.disabled = true;
   try {
-    const r = await call("/api/public/waitlist", { method: "POST", body: {
-      challenge_id: challenge || undefined, code: challenge ? d.get("contact_code") : undefined,
-      kind: d.get("kind"), name: d.get("name"), contact: d.get("contact"), province: d.get("province") || undefined, trade: d.get("trade") || undefined, website: d.get("website") || "",
-      consent_processing: d.get("consent_processing") === "on", notice_version: config.processing_notice.version,
-      consent_marketing: d.get("consent_marketing") === "on", marketing_notice_version: config.marketing_notice?.version, source, ref } });
-    if (r.challenge_id) {
-      challenge = r.challenge_id;
-      $("#proof-field").hidden = false;
-      $("#proof-field input").required = true;
-      $("#proof-field input").focus();
-      return;
-    }
-    f.hidden = true;
-    $("#join-done").hidden = false;
-    $("#done-message").textContent = "รับข้อมูลแล้ว หากเคยลงทะเบียนกรุณาใช้รหัสจัดการจากครั้งแรก";
-    if (r.manage_code) {
-      $("#done-codes").hidden = false;
-      $("#manage-code").textContent = r.manage_code;
-      $("#ref-link").textContent = `${location.origin}/join.html?ref=${r.ref_code}`;
-    }
-    $("#join-done").focus();
+    if (!challenge) await requestCode(d); else await confirmCode(d);
   } catch (err) {
-    if (err.code === "INVALID_CODE") { resetProof(); error.textContent = "รหัสยืนยันไม่ถูกต้องหรือหมดอายุ กดส่งข้อมูลเพื่อรับรหัสใหม่"; }
-    else error.textContent = err.message;
-    error.className = "error";
-    error.hidden = false;
-  } finally {
-    submit.disabled = false;
-  }
+    if (err.code === "INVALID_CODE") { $("#f-code").value = ""; $("#f-code").focus(); }
+    if (err.code === "NOTICE_OUTDATED") resetProof();
+    showError(err.message);
+  } finally { submit.disabled = false; }
 });
+$("#resend").addEventListener("click", async () => {
+  fail.hidden = true;
+  if (!validate()) return;
+  const d = new FormData(form);
+  challenge = null;
+  try { await requestCode(d); $("#proof-message").textContent = "ส่งรหัสใหม่แล้ว " + $("#proof-message").textContent; } catch (err) { showError(err.message); }
+});
+
+// ---------- confirmation helpers ----------
+const copy = async (text, button) => {
+  try { await navigator.clipboard.writeText(text); button.textContent = "คัดลอกแล้ว"; } catch { button.textContent = "คัดลอกไม่สำเร็จ ให้เลือกข้อความแล้วคัดลอกเอง"; }
+};
+$("#copy-manage").addEventListener("click", (e) => copy($("#manage-code").textContent, e.currentTarget));
+$("#copy-ref").addEventListener("click", (e) => copy($("#ref-link").textContent, e.currentTarget));
+$("#save-manage").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([`FindFix รหัสจัดการข้อมูล: ${$("#manage-code").textContent}\n`], { type: "text/plain;charset=utf-8" }));
+  link.download = "findfix-manage-code.txt";
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+
+// ---------- data-subject controls ----------
 const result = $("#manage-result");
 const show = (text) => { result.textContent = text; result.focus(); };
+async function run(code, action) {
+  try {
+    const r = await call("/api/public/waitlist/manage", { method: "POST", body: { manage_code: code, action } });
+    if (action === "export") {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: "application/json" }));
+      link.download = "findfix-waitlist-data.json";
+      link.click();
+      show("ดาวน์โหลดข้อมูลแล้ว");
+    } else show(action === "delete" ? "ลบข้อมูลของคุณแล้ว" : "ถอนการรับข่าวสารแล้ว");
+  } catch (err) { show(err.message); }
+}
 for (const button of document.querySelectorAll("#manage-form [data-action]")) {
   button.addEventListener("click", async () => {
-    const code = $("#manage-form [name=manage_code]").value.trim();
+    const code = $("#f-manage").value.trim();
     if (!code) return show("กรุณากรอกรหัสจัดการข้อมูล");
-    const action = button.dataset.action;
-    if (action === "delete") { $("#delete-confirm").hidden = false; $("#delete-yes").focus(); return; }
-    await run(code, action);
+    if (button.dataset.action === "delete") { $("#delete-confirm").hidden = false; $("#delete-yes").focus(); return; }
+    await run(code, button.dataset.action);
   });
 }
-async function run(code, action) {
-  {
-    try {
-      const r = await call("/api/public/waitlist/manage", { method: "POST", body: { manage_code: code, action } });
-      if (action === "export") {
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: "application/json" }));
-        link.download = "findfix-waitlist-data.json";
-        link.click();
-        show("ดาวน์โหลดข้อมูลแล้ว");
-      } else show(action === "delete" ? "ลบข้อมูลของคุณแล้ว" : "ถอนการรับข่าวสารแล้ว");
-    } catch (err) {
-      show(err.message);
-    }
-  }
-}
 $("#delete-no").addEventListener("click", () => { $("#delete-confirm").hidden = true; show("ยกเลิกการลบแล้ว ข้อมูลของคุณยังอยู่"); });
-$("#delete-yes").addEventListener("click", async () => { $("#delete-confirm").hidden = true; await run($("#manage-form [name=manage_code]").value.trim(), "delete"); });
-// Public directory: only what the server's projection returns. Nothing is invented: no ratings or counts unless real, "verified" only when the server says so.
-const card = (p) => {
-  const li = document.createElement("li");
-  li.className = "lp-card";
-  const h = document.createElement("h3"); h.textContent = p.name;
-  const lead = document.createElement("p"); lead.textContent = p.headline || "";
-  const meta = document.createElement("p"); meta.className = "lp-note";
-  meta.textContent = [p.kind === "BUSINESS" ? "ร้านบริการ" : "ช่างอิสระ", p.test_data ? "" : p.verified ? "ยืนยันแล้วโดยการตรวจสอบจริง" : "ยังไม่ยืนยัน", p.categories.join(", "), p.regions.join(", "), p.reviews ? `รีวิว ${p.reviews.average} (${p.reviews.count})` : ""].filter(Boolean).join(" · ");
-  const more = document.createElement("button"); more.type = "button"; more.className = "btn small"; more.textContent = "ดูรายละเอียดและรายงาน"; more.addEventListener("click", () => showDetail(p.slug, more));
-  // test data (server flag test_data) is always marked and never carries a verification claim
-  if (p.test_data) { const chip = document.createElement("span"); chip.className = "lp-chip-test"; chip.textContent = "ข้อมูลทดสอบ ไม่ใช่ผู้ให้บริการจริง"; li.append(chip); }
-  li.append(h, lead, meta, more);
-  return li;
-};
-async function loadDirectory(query = "") {
-  const status = $("#directory-status"), list = $("#directory-list");
-  try {
-    const r = await call("/api/public/providers" + query);
-    list.replaceChildren();
-    const art = $("#directory-art");
-    art.replaceChildren();
-    if (!r.open) { status.textContent = "ยังไม่เปิดให้ค้นหารายชื่อช่าง"; $("#directory-filters").hidden = true; return; }
-    $("#directory-filters").hidden = false;
-    if (!r.items.length && query) art.append(visual("state-no-results"));
-    status.textContent = (r.test_data ? "รายชื่อนี้เป็นข้อมูลทดสอบจากสภาพแวดล้อมทดสอบ ไม่ใช่ผู้ให้บริการจริง · " : "") + (r.items.length ? `พบ ${r.items.length} รายการ` : "ยังไม่มีผู้ให้บริการที่เผยแพร่ตรงกับเงื่อนไข");
-    list.append(...r.items.map(card));
-  } catch { status.textContent = "โหลดรายชื่อไม่สำเร็จ กรุณาลองใหม่ภายหลัง"; }
-}
-async function showDetail(slug, opener) {
-  try {
-    const d = await call("/api/public/providers/" + encodeURIComponent(slug));
-    const dlg = document.createElement("dialog");
-    const h = document.createElement("h2"); h.textContent = d.name;
-    const about = document.createElement("p"); about.textContent = d.about;
-    const q = document.createElement("p"); q.textContent = d.test_data ? "ข้อมูลทดสอบ ไม่มีการยืนยันคุณวุฒิหรือผู้ให้บริการจริง" : d.qualifications.length ? "คุณวุฒิที่ตรวจสอบแล้ว: " + d.qualifications.map((x) => x.name).join(", ") : "ยังไม่มีคุณวุฒิที่ตรวจสอบแล้ว";
-    const works = document.createElement("ul"); for (const w of d.portfolio) { const li = document.createElement("li"); li.textContent = w.title + (w.description ? " — " + w.description : ""); for (const imgId of w.images || []) { const img = document.createElement("img"); img.src = "/api/public/providers/" + encodeURIComponent(slug) + "/images/" + imgId; img.alt = "ผลงาน: " + w.title; img.className = "lp-preview"; li.append(img); } works.append(li); }
-    const report = document.createElement("button"); report.type = "button"; report.className = "btn small danger"; report.textContent = "รายงานข้อมูลที่ไม่ถูกต้อง";
-    const note = document.createElement("p"); note.setAttribute("role", "status");
-    report.addEventListener("click", async () => { try { await call("/api/public/providers/" + encodeURIComponent(slug) + "/report", { method: "POST", body: { reason: "INACCURATE" } }); note.textContent = "ส่งรายงานให้ผู้ดูแลแล้ว ขอบคุณ"; } catch (e) { note.textContent = e.message; } });
-    const close = document.createElement("button"); close.type = "button"; close.className = "btn small"; close.textContent = "ปิด"; close.addEventListener("click", () => dlg.close());
-    dlg.append(h, about, q, works, report, close, note);
-    dlg.addEventListener("close", () => { dlg.remove(); opener.focus(); });
-    document.body.append(dlg); dlg.showModal();
-  } catch (e) { $("#directory-status").textContent = e.message; }
-}
-$("#directory-filters").addEventListener("submit", (e) => { e.preventDefault(); const d = new FormData(e.target), p = new URLSearchParams(); if (d.get("q")) p.set("q", d.get("q")); if (d.get("region")) p.set("region", d.get("region")); if (d.get("verified")) p.set("verified", "true"); loadDirectory(p.toString() ? "?" + p : ""); });
-// FF-PUBLIC-TRUST-001: the registration page never requests or shows the provider directory of a test-data deployment (fail closed: an unknown
-// channel counts as test data). The directory API keeps serving the sandbox Marketplace, where every item is labelled as test data.
-async function showDirectoryOnlyForRealData() {
-  let real = false;
-  try { real = (await call("/api/public/release")).test_data_only === false; } catch { real = false; }
-  if (!real) { $("#directory").hidden = true; const link = document.querySelector('a[href="#directory"]'); if (link) link.hidden = true; return; }
-  loadDirectory();
-}
-showDirectoryOnlyForRealData();
+$("#delete-yes").addEventListener("click", async () => { $("#delete-confirm").hidden = true; await run($("#f-manage").value.trim(), "delete"); });
+$("#manage-form").addEventListener("submit", (e) => e.preventDefault());
+
+const initial = TYPE_PARAM[(params.get("type") || "").toLowerCase()];
+if (initial) pick(initial);
 init();

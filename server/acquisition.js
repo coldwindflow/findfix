@@ -43,6 +43,7 @@ const flag = async (c, key) => (await c.query("SELECT value FROM platform_settin
 const activeNotices = async (c) => Object.fromEntries((await c.query("SELECT id,purpose,version,locale,body FROM privacy_notices WHERE status='ACTIVE'")).rows.map((n) => [n.purpose, n]));
 
 const wa = require("./waitlist-admin");
+const catalog = require("./preregistration-catalog");
 const { recordPrivacyOp } = wa;
 
 function collectionBlocker(open, notices, trust) {
@@ -58,7 +59,7 @@ function collectionBlocker(open, notices, trust) {
 // The visitor address: the signed edge address on the N0 edge (server/edge-auth.js), otherwise req.ip from the explicit trusted-proxy list.
 const ipOf = (req) => req.n0ClientIp || req.ip;
 // trust = public data policy of the Core app (test environments never open a real form); the N0 edge has its own database and passes humanCheck instead.
-function installPublicWaitlist(app, db, { humanCheck = null, trust = null } = {}) {
+function installPublicWaitlist(app, db, { humanCheck = null, humanCheckPublic = null, trust = null } = {}) {
   const wrap = (fn) => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
   app.get("/api/public/waitlist/config", wrap(async (req, res) => {
     const out = await db.tx(null, async (c) => {
@@ -67,7 +68,7 @@ function installPublicWaitlist(app, db, { humanCheck = null, trust = null } = {}
       const open = await flag(c, "waitlist_collection_active"), n = await activeNotices(c);
       const reason = collectionBlocker(open, n, trust);
       return !reason
-        ? { open: true, applicant_kinds: APPLICANT_KINDS, contact_kinds: otp.contactKinds(), processing_notice: { version: n.WAITLIST_PROCESSING.version, body: n.WAITLIST_PROCESSING.body }, marketing_notice: n.WAITLIST_MARKETING ? { version: n.WAITLIST_MARKETING.version, body: n.WAITLIST_MARKETING.body } : null }
+        ? { open: true, applicant_kinds: APPLICANT_KINDS, contact_kinds: otp.contactKinds(), provinces: catalog.PROVINCES, services: catalog.SERVICES, ...(humanCheckPublic ? { human_check: humanCheckPublic } : {}), processing_notice: { version: n.WAITLIST_PROCESSING.version, body: n.WAITLIST_PROCESSING.body }, marketing_notice: n.WAITLIST_MARKETING ? { version: n.WAITLIST_MARKETING.version, body: n.WAITLIST_MARKETING.body } : null }
         : { open: false, reason };
     });
     res.json(out);
@@ -81,7 +82,9 @@ function installPublicWaitlist(app, db, { humanCheck = null, trust = null } = {}
     const kind = b.kind;
     if (!APPLICANT_KINDS.includes(kind) || !contact) fail(400, "INVALID_WAITLIST_ENTRY");
     const name = text(b.name, 120);
-    const province = b.province ? text(b.province, 60) : null, trade = b.trade ? text(b.trade, 60) : null;
+    // SYS-03: province and service interest come from the central lists (server/preregistration-catalog.js); anything else is refused, never stored as free text.
+    const province = catalog.province(b.province), trade = catalog.service(b.trade);
+    if (province === undefined || trade === undefined) fail(400, "INVALID_WAITLIST_ENTRY");
     if (b.consent_processing !== true) fail(400, "CONSENT_REQUIRED");
     // Human verification (N0 edge, server/turnstile.js) before an OTP can be requested: fail closed; the rate limits above and below stay in force.
     if (!b.challenge_id && humanCheck) await humanCheck(b.turnstile_token, ipOf(req));

@@ -16,7 +16,7 @@ test("waitlist: closed by default, notices and consent, dedupe, attribution, ant
   const makeMailbox = require("../support/waitlist-mailbox");
   let mailbox = makeMailbox();
   const pub = (m, p, b) => m === "POST" && p === "/api/public/waitlist" ? mailbox.submit(h, b) : h.request(m, p, b);
-  const form = (over = {}) => ({ kind: "TECHNICIAN", name: "ช่างสังเคราะห์", contact: `${randomUUID().slice(0, 8)}@example.test`, province: "กรุงเทพมหานคร", trade: "แอร์", consent_processing: true, notice_version: 1, source: { utm_source: "facebook", utm_campaign: "founding" }, website: "", ...over });
+  const form = (over = {}) => ({ kind: "TECHNICIAN", name: "ช่างสังเคราะห์", contact: `${randomUUID().slice(0, 8)}@example.test`, province: "กรุงเทพมหานคร", trade: "aircon", consent_processing: true, notice_version: 1, source: { utm_source: "facebook", utm_campaign: "founding" }, website: "", ...over });
   try {
     await admin.query("DELETE FROM auth_limits");
     await admin.query("UPDATE platform_settings SET value='false' WHERE key='waitlist_collection_active'");
