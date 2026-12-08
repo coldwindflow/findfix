@@ -63,3 +63,33 @@ Pass: identical fingerprint, no SYS-02 schema (`geo_areas` absent, no `063`/`064
 Local evidence of the same procedure: `test/integration/sys02-recovery.test.js` (production backup code, migration, new data,
 refused rollback, restore into a separate database equal to the pre-deployment fingerprint) and
 `test/integration/sys02-migration.test.js` (existing data, RLS policies and zone resolution unchanged by 063/064).
+
+## 5. Migration 065 (document identity, signatory, signature/seal versions) — FINDFIX-SYS02-FOUNDER-PX-V2
+
+Applies only after HQ approves 065 for production. Same write freeze, backup, rehearsal and procedure A/B as sections 2–4, with:
+
+| Step | Addition | Pass condition |
+|---|---|---|
+| before 3 | `SELECT name,checksum FROM schema_migrations WHERE name LIKE '065%'` | **No row.** Production runs 1c62b23, which has no 065. A row (or any other checksum) means an unapproved copy was applied: stop and report. |
+| 6 | `scripts/migrate.js`, `scripts/grant-app.js` | Exactly `Applied 065_document_identity.sql`; recorded checksum `fec64f295c665fff9664175f5d35b8567d5fcadb06637639a4e402e0e2b6eaec`. |
+| 7 | Extra smoke | `/api/business-profile/signatory`, `/api/document-preview`, `/api/documents/<any>/pdf?view=print` answer 401 unauthenticated; function `public.asset_on_issued_document(uuid,uuid)` exists (owner `findfix_authz`); `pg_policies` on `tenant_assets` contain `private_kinds_read/insert/update` and `issued_assets_kept`; row counts of `documents`, `document_events`, `tenant_assets`, `finance_settings` equal step 3; every `finance_settings.sign_documents` is false. |
+
+Recovery:
+- **Before any document is issued under 065** (procedure A): restore the step-3 dump and point `current` back to
+  `1c62b23b23410231bd77696678d058fd3e9885ad`. Nothing issued under 065 is lost because none exists.
+- **After a document was issued under 065** (its `seller` snapshot has `logo_asset_id`/`signature_asset_id`/`seal_asset_id`):
+  keep the 065 schema. `migrations/rollback/065_document_identity.down.sql` refuses with `ROLLBACK_BLOCKED_ISSUED_DOCUMENTS` and
+  has **no override**, because removing those image versions would change issued documents. Options (procedure B):
+  1. forward fix on top of the candidate (default);
+  2. **code-only rollback**: point `current` back to `1c62b23b23410231bd77696678d058fd3e9885ad` and restart, schema unchanged.
+     Verified: 1c62b23 renders documents issued before and under 065, issues new documents (legacy rule: current logo, no signatory
+     box), replaces the logo without deleting a version printed on a 065 document, and saves the business profile. While on 1c62b23
+     nobody can change the signatory or print a signature (the routes do not exist); returning to the candidate later needs no migration.
+- A database that ran an earlier text of 065 (only the local development database `findfix_deploy`; never production, staging or CI,
+  whose databases are disposable) is corrected by re-creating `public.asset_on_issued_document`, the `issued_assets_kept` policy and
+  `public.finance_settings_signatory_owner()` from the approved file and updating the checksum row — never by the rollback.
+
+Local evidence: `scripts/migration-065-upgrade-test.js` (deployed 1c62b23 code and migrations create data at 064; the candidate
+applies only 065; documents, events, issuer, logo and branding unchanged; legacy PDFs render; 1c62b23 code runs on the 065 schema
+(code-only rollback); rollback refused after a 065 document;
+verified backup and restore), also run by CI.

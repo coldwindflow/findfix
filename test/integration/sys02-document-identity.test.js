@@ -266,6 +266,28 @@ test("SYS-02 document identity and signatory", async (t) => {
       const nb2 = await h.register("di6"), np2 = await profile(nb2);
       await ok("PUT", "/api/business-profile", { version: np2.version, finance_version: np2.finance_version, legal_name: "ร้านใหม่ จำกัด" }, nb2, 200);
       assert.equal((await ok("PUT", "/api/business-profile/signatory", { version: 0, title: "ทับ" }, nb2, 409)).error, "VERSION_CONFLICT");
+      // first save of a business without an issuer row while another editor's first save is in flight (forced interleaving): the
+      // finance save must not overwrite the other save's issuer name with defaults; it is refused because the row it saw (none) changed
+      const nt = await h.register("di-first"), np0 = await profile(nt);
+      assert.equal(np0.finance_version, 0);
+      const inflight = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+      await inflight.connect();
+      try {
+        await inflight.query("BEGIN");
+        await inflight.query("INSERT INTO finance_settings(tenant_id,legal_name,updated_by,version) VALUES($1,'ร้านบันทึกก่อน จำกัด',$2,2)", [nt.tenant_id, nt.user_id]);
+        const pending = req("PUT", "/api/finance-settings", { version: 0, footer_note: "บันทึกจากหน้าจอการเงิน" }, nt);
+        for (let i = 0; ; i++) { // wait until the request is blocked behind the in-flight row
+          if ((await admin.query("SELECT count(*)::int n FROM pg_locks l JOIN pg_database d ON d.oid=l.database OR l.database IS NULL WHERE l.locktype='transactionid' AND NOT l.granted")).rows[0].n > 0) break;
+          if (i > 400) assert.fail("finance save never waited for the in-flight first save");
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        await inflight.query("COMMIT");
+        const res = await pending;
+        assert.equal(res.status, 409, `the screen that saw no row is refused (${JSON.stringify(res.data)})`);
+      } finally { await inflight.query("ROLLBACK").catch(() => {}); await inflight.end(); }
+      const kept = (await req("GET", "/api/finance-settings", undefined, nt)).data;
+      assert.equal(kept.legal_name, "ร้านบันทึกก่อน จำกัด", "the other editor's issuer name is not erased");
+      assert.equal(kept.footer_note, "", "the refused save wrote nothing");
     });
 
     await t.test("FIX 02 consent: changing name, title, signature or seal withdraws the permission; the database refuses keeping it", async () => {
@@ -345,6 +367,13 @@ test("SYS-02 document identity and signatory", async (t) => {
         assert.ok((await admin.query("SELECT revoked_at FROM tenant_assets WHERE id=$1", [v2b])).rows[0].revoked_at, "and the version is now revoked");
         assert.equal((await seller((await quote()).id)).signature_asset_id, null, "the next document is unsigned");
         assert.equal((await raw(`/documents/${d2.id}/pdf`, owner)).status, 200, "the earlier document still renders its version");
+        // FIX 03: the print view is the same authorised PDF: other tenants and roles without document access get nothing
+        const print = await raw(`/documents/${d2.id}/pdf?view=print`, owner);
+        assert.equal(print.status, 200); assert.equal(print.type, "application/pdf"); assert.equal(print.cache, "no-store");
+        assert.equal((await raw(`/documents/${d2.id}/pdf?view=print`, other)).status, 404, "another tenant cannot print it");
+        assert.equal((await raw(`/documents/${d2.id}/pdf?view=print`, technician)).status, 403, "a technician cannot print finance documents");
+        const printed = (await admin.query("SELECT detail FROM audit_log WHERE tenant_id=$1 AND action='document.downloaded' AND entity_id=$2", [owner.tenant_id, d2.id])).rows.map((x) => x.detail.purpose);
+        assert.ok(printed.includes("print"), "printing is audited");
       } finally {
         await holder.query("ROLLBACK").catch(() => {});
         await holder.end();

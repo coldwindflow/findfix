@@ -4,6 +4,7 @@
 //  1. the deployed release's own code and migrations create a business, a logo, an issuer profile and issued quotations (064 state);
 //  2. the candidate's migrations apply exactly 065; every pre-existing document, issuer row, image and branding row is unchanged;
 //  3. the candidate serves the old documents (legacy rule) and issues new ones with a version snapshot;
+//  3b. the deployed release's code still runs on the 065 schema (code-only recovery keeps issued documents intact);
 //  4. the destructive rollback refuses a database that already holds documents issued under 065 (even with the data-loss switch);
 //  5. a verified backup (pg_dump + disposable restore + per-table content hash) of the upgraded database succeeds.
 // Usage: FF_064_RELEASE_DIR=<worktree of 1c62b23 with node_modules> node --env-file=.env scripts/migration-065-upgrade-test.js
@@ -63,7 +64,7 @@ async function main() {
       server = await new Promise((resolve, reject) => { const s = app.listen(cfg.port, "127.0.0.1", () => resolve(s)); s.once("error", reject); });
       return cfg.origin;
     };
-    const stop = async () => { await new Promise((r) => server.close(r)); server = null; await appDb.end?.(); appDb = null; };
+    const stop = async () => { server.closeAllConnections(); await new Promise((r) => server.close(r)); server = null; await appDb.end?.(); appDb = null; };
     let origin = await start(previousDir);
     let session = {};
     const call = async (method, p, body, extra = {}) => {
@@ -131,18 +132,35 @@ async function main() {
     assert.deepEqual((await db.query("SELECT to_jsonb(d) j FROM documents d WHERE tenant_id=$1 AND id=ANY($2) ORDER BY id", [tenant, legacy])).rows, before.documents, "old documents still unchanged");
     await stop();
 
+    // 3b. code-only recovery: the deployed release (1c62b23) runs against the 065 schema in a fresh process, as a real code rollback
+    // would (same session, synthetic data)
+    const child = require("node:child_process").spawn(process.execPath, ["-e",
+      "const P=process.argv[1];const cfg=require(P+'/server/config.js').config();const db=require(P+'/server/db.js').database(cfg.databaseUrl);" +
+      "require(P+'/server/app.js').createApp(db,cfg).listen(cfg.port,'127.0.0.1',()=>console.log('READY'));", previousDir], { env: process.env, stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise((resolve, reject) => { child.stdout.on("data", (d) => { if (String(d).includes("READY")) resolve(); }); child.once("exit", (c) => reject(new Error("previous release exited " + c))); });
+    const stopChild = () => new Promise((r) => { child.once("exit", r); child.kill(); });
+    try {
+    for (const id of [...legacy, fresh.data.id]) assert.equal((await call("GET", `/api/documents/${id}/pdf`)).status, 200, "previous code renders old and 065 documents");
+    const back = await call("POST", "/api/quotations", { customer_id: customer.id, lines: [{ description: "งานหลังย้อนโค้ด", qty: 1, unit_satang: 12000 }] });
+    assert.equal(back.status, 201, JSON.stringify(back.data));
+    assert.equal((await call("POST", "/api/branding/logo", { content_type: "image/png", data_base64: png(64, 64, 90).toString("base64") })).status, 201, "previous code replaces the logo");
+    assert.equal((await db.query("SELECT count(*)::int n FROM tenant_assets WHERE id=$1", [before.assets[0].id])).rows[0].n, 1, "the logo version printed on the 065 document survives the old code's delete");
+    const p2 = (await call("GET", "/api/business-profile")).data;
+    assert.equal((await call("PUT", "/api/business-profile", { ...p2, version: p2.version, phone: "000-000-0067" })).status, 200, "previous code saves the business profile");
+    } finally { await stopChild(); }
+
     // 4. the destructive rollback is refused once a document was issued under 065, even with the data-loss switch
     const down = fs.readFileSync(path.resolve(__dirname, "../migrations/rollback/065_document_identity.down.sql"), "utf8");
     await db.query("SET findfix.rollback_confirm_data_loss='yes'");
     await assert.rejects(db.query(down), /ROLLBACK_BLOCKED_ISSUED_DOCUMENTS/);
     assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations WHERE name='065_document_identity.sql'")).rows[0].n, 1, "065 stays applied");
-    assert.equal((await db.query("SELECT count(*)::int n FROM documents WHERE tenant_id=$1", [tenant])).rows[0].n, 3, "no document lost");
+    assert.equal((await db.query("SELECT count(*)::int n FROM documents WHERE tenant_id=$1", [tenant])).rows[0].n, 4, "no document lost");
 
     // 5. verified backup of the upgraded database (restore into a disposable database, per-table content hash)
     const { manifest } = await backup({ ownerUrl: ownerUrl.href, appUrl: appUrl.href, outDir: out });
     assert.ok(manifest.verification, "backup restored and verified");
     assert.ok(manifest.tables.tenant_assets && manifest.tables.documents, "image versions and documents are in the verified backup");
-    console.log("PASS migration 064→065 upgrade from deployed 1c62b23: only 065 applied; documents/events/issuer/logo/branding unchanged; legacy PDFs render; new snapshot; destructive rollback refused after 065 documents; verified backup+restore");
+    console.log("PASS migration 064→065 upgrade from deployed 1c62b23: only 065 applied; documents/events/issuer/logo/branding unchanged; legacy PDFs render; new snapshot; 1c62b23 code runs on 065 (code-only recovery); destructive rollback refused after 065 documents; verified backup+restore");
   } finally {
     if (server) await new Promise((r) => server.close(r));
     if (db) await db.end().catch(() => {});

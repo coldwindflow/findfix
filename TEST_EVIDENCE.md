@@ -487,3 +487,11 @@ Test changes follow the V2 requirements (no assertion removed without its replac
 | `scripts/migration-065-upgrade-test.js` (FF_064_RELEASE_DIR = 1c62b23) | PASS: only 065 applied; documents/events/issuer/logo/branding unchanged; legacy PDFs render; rollback refused after a 065 document; verified backup + restore |
 | `scripts/browser-sys02-px-test.js` | PASS 187/187 (181 kept + FIX 01/02/03 checks, 390/1440) |
 | browser, scheduling, m02–m05, public-beta, sys01 52/52, sys02 66/66, auth-motion 50/50, r2 45/45, r3, closure, final, release-update | PASS |
+CI run 48041027246 (b56aedf): success (all steps, incl. 064→065 upgrade proof).
+## FF-SYS02-CLAUDE-TAKEOVER-001 (2026-12-08) | Claude Code | LOCAL, synthetic data
+| Command | Result |
+|---|---|
+| `npm test` | PASS 50/50 |
+| `scripts/test-integration.js` | PASS 425/0, 38/0, 25/0; new forced-interleaving first-save regression FAILS on the previous finance PUT (2 failures) and PASSES on the fix; print PDF: other tenant 404, technician 403, audited |
+| `scripts/migration-065-upgrade-test.js` | PASS incl. 1c62b23 code (fresh process) on the 065 schema |
+| browser sys02-px 187/187, sys02 66/66, m03 | PASS |

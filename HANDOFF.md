@@ -192,3 +192,7 @@ Evidence: docs/evidence/sys02-px-uat (LOCAL environment); regenerate with script
 - API: PUT /api/business-profile requires the tenant version and checks finance_version when sent (the UI always sends it). Signatory/image routes require "version" (finance version); permission is a separate PUT {version, sign_documents:true}. Missing issuer row = version 0.
 - Issue vs image change: pg_advisory_xact_lock(hashtextextended('document-identity:'||tenant)), shared at issue, exclusive for signature/seal/logo changes.
 - Print: /api/documents/:id/pdf?view=print (inline, same authorization, audited purpose=print).
+### FF-SYS02-CLAUDE-TAKEOVER-001 (2026-12-08)
+- Claude Code is the sole SYS02 owner (no other agent on this worktree). All commits 1c62b23..HEAD on this branch are Claude Code's.
+- Fixed: PUT /api/finance-settings used SELECT ... FOR UPDATE on a possibly missing row, so a first save was neither locked nor version-checked and its upsert could erase a concurrent first save. finance.lockFinance() (moved from business-settings, shared by business profile, finance settings, signatory/images) creates/locks the row and returns the version screens saw (missing row = 0).
+- Recovery for 065: docs/SYS02_DEPLOY_RECOVERY.md section 5 (pre-check no 065 row, expected checksum, smoke, restore before any 065 document, otherwise forward fix or verified code-only rollback to 1c62b23).

@@ -12,20 +12,12 @@
 // internal zone code is generated here and never shown. Coordinate zones created earlier keep working unchanged.
 const { fail, text, audit } = require("./lib");
 const geo = require("./geo");
-const { validTaxId, taxReady, identityLock } = require("./finance");
+const { validTaxId, taxReady, identityLock, lockFinance } = require("./finance");
 const { calendarLock } = require("./scheduling/core");
 const sub = require("./subscription");
 
 const admins = ["owner", "admin"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// Locks the issuer row (creating it when missing) and returns its version AS EVERY SCREEN SAW IT: a business without the row is shown
-// version 0 (profileOf), so creating it here counts as 0; a row created meanwhile by another editor returns its real version (>= 1).
-async function lockFinance(db, ctx) {
-  const row = (await db.query("SELECT version FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0];
-  if (row) return row.version;
-  const made = await db.query("INSERT INTO finance_settings(tenant_id,updated_by) VALUES($1,$2) ON CONFLICT(tenant_id) DO NOTHING RETURNING version", [ctx.tenant_id, ctx.user_id]);
-  return made.rowCount ? 0 : (await db.query("SELECT version FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0].version;
-}
 const opt = (v, max) => {
   if (v === undefined || v === null) return "";
   if (typeof v !== "string" || v.length > max) fail(400, "INVALID_TEXT");

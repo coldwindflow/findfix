@@ -30,6 +30,15 @@ const DEFAULTS = { legal_name: "", tax_id: "", branch_code: "00000", address: ""
 // read and the insert of a document that prints it. Always taken before any row lock of finance_settings/tenant_branding.
 const identityLock = (db, ctx, shared) =>
   db.query(`SELECT pg_advisory_xact_lock${shared ? "_shared" : ""}(hashtextextended('document-identity:'||$1::text,0))`, [ctx.tenant_id]);
+// One lock-and-version rule for every editor of the issuer row (business profile, finance settings, signatory/images).
+// Locks the issuer row (creating it when missing) and returns its version AS EVERY SCREEN SAW IT: a business without the row is shown
+// version 0 (profileOf), so creating it here counts as 0; a row created meanwhile by another editor returns its real version (>= 1).
+async function lockFinance(db, ctx) {
+  const row = (await db.query("SELECT version FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0];
+  if (row) return row.version;
+  const made = await db.query("INSERT INTO finance_settings(tenant_id,updated_by) VALUES($1,$2) ON CONFLICT(tenant_id) DO NOTHING RETURNING version", [ctx.tenant_id, ctx.user_id]);
+  return made.rowCount ? 0 : (await db.query("SELECT version FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0].version;
+}
 async function settingsOf(db, ctx, { issue = false } = {}) {
   if (issue) await identityLock(db, ctx, true);
   const row = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || { ...DEFAULTS, tenant_id: ctx.tenant_id };
@@ -159,8 +168,11 @@ function installFinance(route) {
   // profile. Older clients that send every field keep working. With "version" the save is refused when someone saved in between.
   route("put", "/api/finance-settings", ["owner", "admin"], async (db, req, ctx) => {
     const b = req.body || {};
-    const stored = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0] || { ...DEFAULTS };
-    if (b.version !== undefined && (!Number.isInteger(b.version) || b.version !== stored.version)) fail(409, "VERSION_CONFLICT");
+    // FINDFIX-SYS02 takeover: lock first (creating the row when missing, which a screen saw as version 0), check the version, then read
+    // the stored values under that lock. Without a row there was nothing to lock and the upsert could overwrite a concurrent first save.
+    const seen = await lockFinance(db, ctx);
+    if (b.version !== undefined && (!Number.isInteger(b.version) || b.version !== seen)) fail(409, "VERSION_CONFLICT");
+    const stored = (await db.query("SELECT * FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0];
     const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
     const next = {
       legal_name: has("legal_name") ? opt(b.legal_name, 200) : stored.legal_name, tax_id: has("tax_id") ? String(b.tax_id ?? "").trim() : stored.tax_id,
@@ -428,4 +440,4 @@ function installFinance(route) {
     return { invoices: open, customers: Object.values(byCustomer), total_outstanding_satang: open.reduce((s, r) => s + r.balance_satang, 0) };
   });
 }
-module.exports = { identityLock, documentImages, sellerOf, creditedSql, balanceSql, vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };
+module.exports = { identityLock, lockFinance, documentImages, sellerOf, creditedSql, balanceSql, vatAddedOn, setBrandingLogo, taxGate, installFinance, validTaxId, vatOf, settingsOf, taxReady, view };
