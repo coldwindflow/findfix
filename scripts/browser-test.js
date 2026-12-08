@@ -31,12 +31,8 @@ async function run() {
     customer = await customerContext.newPage();
   for (const page of [owner, tech, customer])
     page.on("pageerror", (error) => errors.push(error.message));
-  async function nav(page, label) {
-    await page
-      .getByRole("navigation")
-      .getByRole("button", { name: label, exact: true })
-      .click();
-  }
+  // the visible menu, or (customer app) the approved tabs and the Home call to action: scripts/lib/nav.js
+  const nav = (page, label) => require("./lib/nav").go(page, label);
   async function fill(page, label, value) {
     await page.getByLabel(label, { exact: true }).fill(String(value));
   }
@@ -190,7 +186,7 @@ async function run() {
         .getByText("ยืนยันคิวแล้ว", { exact: true })
         .isVisible(),
     );
-    const confirmedArt = customer.getByRole("dialog").locator('img[src*="state-booking-success"]');
+    const confirmedArt = customer.getByRole("dialog").locator('img[src*="booking-confirmed"]');
     await confirmedArt.evaluate(img => img.decode());
     await customer.screenshot({ path: path.join(dir, "booking-confirmation-390.png") });
     await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
@@ -397,7 +393,7 @@ async function run() {
       .click();
     await customer.getByRole("dialog").waitFor();
     await customer.getByRole("dialog").locator('img[src*="state-pending-response"]').evaluate(img => img.decode());
-    assert.equal(await customer.getByRole("dialog").locator('img[src*="state-booking-success"]').count(), 0);
+    assert.equal(await customer.getByRole("dialog").locator('img[src*="booking-confirmed"]').count(), 0);
     await customer.screenshot({ path: path.join(dir, "booking-pending-390.png") });
     await tech.getByRole("button", { name: "รีเฟรช", exact: true }).click();
     await tech.getByLabel("เสนอวันที่", { exact: true }).waitFor();

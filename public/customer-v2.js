@@ -78,7 +78,7 @@ export async function customerHomeView(ctx) {
   const book = () => ctx.navigate(profile ? "booking" : "locations");
   const toCategory = (c) => () => ctx.navigate("custsearch", { params: { cat: c } });
   // Primary carousel: the approved multi-service hero with this business's real copy, then any owner-authorized campaign the business can serve.
-  const slides = [{ asset: "B03-ALL-HOME", copy: { eyebrow: theme.display_name || ctx.session.tenant_name, headline: "วันนี้มีอะไร", highlight: "ให้เราช่วย?", description: active.length ? `${active.length} บริการที่เปิดให้จอง` : "ร้านยังไม่ได้เปิดบริการให้จองออนไลน์", cta: profile ? "จองบริการเลย" : "เพิ่มข้อมูลและสถานที่" }, onCta: book },
+  const slides = [{ asset: "B03-ALL-HOME", copy: { eyebrow: theme.display_name || ctx.session.tenant_name, headline: "วันนี้มีอะไร", highlight: "ให้เราช่วย?", description: active.length ? `${active.length} บริการที่เปิดให้จอง` : "ร้านยังไม่ได้เปิดบริการให้จองออนไลน์", cta: profile ? "จองบริการ" : "เพิ่มข้อมูลและสถานที่" }, onCta: book },
     ...campaigns.primary.map((c) => ({ asset: c.asset, copy: c.copy, onCta: toCategory(CATEGORY_OF_KEY[c.category] || "all-services") }))];
   const second = campaigns.secondary[0];
   const recommended = [...active].sort((a, b) => rankOf(catOf(a)) - rankOf(catOf(b))).slice(0, 6);

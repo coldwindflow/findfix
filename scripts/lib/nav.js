@@ -1,7 +1,12 @@
 "use strict";
 // Navigate like a person: use the visible menu button. On phones the bottom bar keeps three pinned pages plus "เพิ่มเติม" (a sheet listing every page); on the Partner/customer apps secondary pages are reached from the home or profile page.
+// FF-V2-B12 customer app: the four approved tabs name two pages differently (Account holds the profile and places; bookings are "การจอง").
+const ALIASES = { "ข้อมูลและสถานที่": "บัญชี", "งานบริการ": "การจอง" };
 async function go(page, label) {
   const nav = page.getByRole("navigation", { name: "เมนูหลัก" });
+  await nav.first().waitFor({ state: "visible", timeout: 20000 });
+  if (ALIASES[label] && !(await nav.getByRole("button", { name: label, exact: true }).first().isVisible()) && (await nav.getByRole("button", { name: ALIASES[label], exact: true }).first().isVisible()))
+    label = ALIASES[label];
   // The shell renders after the session request; a person waits for the menu, so does the helper (a slow runner made this race visible).
   await nav.first().waitFor({ state: "visible", timeout: 20000 });
   const menu = nav.getByRole("button", { name: label, exact: true }).first();
@@ -34,7 +39,7 @@ async function go(page, label) {
     await item.waitFor();
     return item.click();
   }
-  for (const hub of ["หน้าหลัก", "โปรไฟล์"]) {
+  for (const hub of ["หน้าหลัก", "หน้าแรก", "บัญชี", "โปรไฟล์"]) {
     const entry = nav.getByRole("button", { name: hub, exact: true }).first();
     if (!(await entry.isVisible())) continue;
     await entry.click();

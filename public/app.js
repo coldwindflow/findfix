@@ -269,6 +269,7 @@ function moreSheet(menu) {
 const navIcons = { custhome: "home", booking: "plus-circle", jobs: "list", locations: "user", techhome: "home", techcalendar: "calendar", techprofile: "user" };
 // FF-V2-B12: the customer app tab bar uses the approved functional icons (home / search / calendar / account; filled variant for the active tab).
 const v2NavIcons = { custhome: "home", custsearch: "search", jobs: "calendar", custaccount: "account" };
+const v2NavLabels = { jobs: "การจอง" }; // customer app wording of the approved tab (staff keep "งานบริการ")
 function v2Tabs(nav) {
   if (session.role !== "customer") return;
   import("./ff-v2.js").then(({ Icon }) => {
@@ -276,15 +277,13 @@ function v2Tabs(nav) {
       const name = v2NavIcons[b.dataset.nav], slot = b.querySelector(".nav-icon");
       if (name && slot) slot.replaceChildren(Icon(name, { size: 24 }), Icon(name, { size: 24, filled: true }));
       if (name && slot) slot.classList.add("ffv2-tab-icon");
-      const text = { custhome: "หน้าแรก", custsearch: "ค้นหา", jobs: "การจอง", custaccount: "บัญชี" }[b.dataset.nav];
-      if (text && b.querySelector(".nav-label")) b.querySelector(".nav-label").textContent = text;
     }
   }).catch(() => {});
 }
 function appNavigation(menu, personal) {
   const pinned = personal ? [] : pinnedKeys(menu);
   const pick = key => el("button", { "data-nav": key, class: pinned.includes(key) ? "nav-pin" : undefined, "aria-current": key === current ? "page" : "false", onclick: () => navigate(key) },
-    el("span", { class: "nav-icon", "aria-hidden": true }, personal && navIcons[key] ? icon(navIcons[key]) : labelOf(key)[0]), el("span", { class: "nav-label" }, labelOf(key)[1]));
+    el("span", { class: "nav-icon", "aria-hidden": true }, personal && navIcons[key] ? icon(navIcons[key]) : labelOf(key)[0]), el("span", { class: "nav-label" }, (session.role === "customer" && v2NavLabels[key]) || labelOf(key)[1]));
   const group = (links, title, className = "nav-group") => links.length
     ? el("div", { class: className }, title ? el("p", { class: "nav-caption" }, title) : null, links.map(pick))
     : null;

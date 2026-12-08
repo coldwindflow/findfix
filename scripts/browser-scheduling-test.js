@@ -213,7 +213,7 @@ async function run() {
         const cpage = await cctx.newPage();
         cpage.on("pageerror", (e) => errors.push("customer: " + e.message));
         await cpage.goto(origin);
-        await cpage.getByRole("navigation").getByRole("button", { name: "จองบริการ", exact: true }).click();
+        await require("./lib/nav").go(cpage, "จองบริการ");
         await cpage.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
         await cpage.getByLabel("วันที่ต้องการรับบริการ", { exact: true }).fill(monday);
         await cpage.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();

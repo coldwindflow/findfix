@@ -60,7 +60,7 @@
 .ffv2-banner--secondary.is-navy .ffv2-banner__title, .ffv2-banner--secondary.is-navy .ffv2-banner__desc { color: #fff; }
 .ffv2-banner--secondary.is-navy .ffv2-banner__highlight { color: var(--ffv2-gold); }
 .ffv2-banner--secondary.is-navy .ffv2-btn--primary { background: var(--ffv2-gold); color: var(--ffv2-navy); }
-.ffv2-banner__controls { position: absolute; left: 50%; transform: translateX(-50%); bottom: 6px; display: flex; align-items: center; gap: 2px; z-index: 3; background: #ffffffd9; border-radius: 999px; padding: 0 4px; }
+.ffv2-banner__controls { position: absolute; right: 12px; bottom: 8px; display: flex; align-items: center; gap: 2px; z-index: 3; background: #ffffffd9; border-radius: 999px; padding: 0 4px; }
 .ffv2-banner__controls .ffv2-icon-btn { width: 36px; height: 36px; }
 .ffv2-dots { display: flex; gap: 2px; }
 .ffv2-dot { width: 24px; height: 36px; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
@@ -129,7 +129,7 @@
   .ffv2-banner--secondary .ffv2-banner__desc { display: none; }
   .ffv2-banner--secondary .ffv2-btn { min-height: 36px; padding: 6px 12px; font-size: 13px; margin-top: 2px; }
   .ffv2-banner--secondary .ffv2-chip { display: none; }
-  .ffv2-banner__controls { bottom: 2px; left: auto; right: 6px; transform: none; background: transparent; } /* clear of the call to action */
+  .ffv2-banner__controls { bottom: 2px; right: 6px; background: transparent; } /* clear of the call to action */
   .ffv2-banner__controls > .ffv2-icon-btn:not(.ffv2-banner__pause) { display: none; } /* phones: dots + pause (manual navigation stays available) */
   .ffv2-banner__controls .ffv2-banner__pause { width: 32px; height: 32px; background: #ffffffcc; }
 }
