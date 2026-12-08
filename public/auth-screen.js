@@ -177,6 +177,9 @@ export function renderAuth(root, opts) {
       el("div", { class: "au-card ff-auth-enter" }, brand(),
         el("div", { class: "au-head" }, el("h2", {}, heading)),
         sub ? el("p", { class: "au-sub" }, sub) : null, tabs, formNode, notice),
+      el("div", { class: "au-public" }, // plain links, not a landmark: the app navigation must stay the only "navigation" after sign-in
+        el("a", { href: "/marketplace.html" }, "ค้นหาบริการบน Marketplace (ไม่ต้องเข้าสู่ระบบ)"),
+        signupClosed ? null : el("a", { href: "/join.html" }, "สำหรับร้านและช่าง: สมัครฟรี")), // offered only while the deployment accepts sign-ups
       el("p", { class: "auth-foot au-foot" }, `© ${new Date().getFullYear()} FindFix`), shell.toggle));
   shell.querySelector(":scope > .au-wrap").replaceWith(wrap);
 }

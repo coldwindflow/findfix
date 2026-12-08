@@ -169,3 +169,12 @@
 .app-shell[data-role="customer"] .content .btn { border-radius: 999px; }
 .app-shell[data-role="customer"] .content .field input, .app-shell[data-role="customer"] .content .field select, .app-shell[data-role="customer"] .content .field textarea { border-radius: 12px; }
 .empty .ffv2-support { width: min(220px, 60%); margin: 0 auto 4px; display: block; }
+
+/* FF-V5-01 public entry links */
+.au-public { display: grid; gap: 6px; justify-items: center; margin: 14px 0 4px; }
+.au-public a { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 40px; display: inline-flex; align-items: center; }
+.mp-entry { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.mp-entry a { min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.mp-entry__join { color: var(--ffv2-navy); background: var(--ffv2-blue-soft); }
+.mp-entry__login { color: #fff; background: var(--ffv2-blue); }
+@media (max-width: 520px) { .mp-entry__login { display: none; } .mp-entry a { padding: 0 10px; font-size: 13px; } }

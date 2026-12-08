@@ -71,7 +71,7 @@ async function run() {
 
     // ---------------------------------------------------------------- 1. N0 landing page, keyboard only
     step = "landing keyboard";
-    const lp = await open([], { width: 1280, height: 900 }, "landing", "/join.html?type=technician");
+    const lp = await open([], { width: 1280, height: 900 }, "landing", "/n0-register.html?type=technician");
     await lp.getByText("เปิดรับลงทะเบียนล่วงหน้าแล้ว").waitFor();
     await lp.keyboard.press("Tab");
     assert.equal(await lp.evaluate(() => document.activeElement.className), "skip", "the first Tab stop is the skip link");
@@ -94,7 +94,7 @@ async function run() {
     assert.equal((await admin.query("SELECT count(*)::int n FROM waitlist_consents WHERE purpose='WAITLIST_MARKETING'")).rows[0].n, 0, "marketing consent stays off unless chosen");
     await a11y(lp, "n0-landing-after-submit");
     await shot(lp, "m07-n0-landing-desktop.png");
-    const lpm = await open([], { width: 390, height: 844 }, "landing-mobile", "/join.html?type=technician");
+    const lpm = await open([], { width: 390, height: 844 }, "landing-mobile", "/n0-register.html?type=technician");
     await lpm.getByText("เปิดรับลงทะเบียนล่วงหน้าแล้ว").waitFor();
     await noOverflow(lpm, "landing mobile"); await a11y(lpm, "n0-landing-mobile"); await shot(lpm, "m07-n0-landing-mobile.png");
 

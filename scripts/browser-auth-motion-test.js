@@ -52,6 +52,7 @@ const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
       if (h >= 640) check(`${label}: sign-in button visible on the first screen`, submit.y + submit.height <= h + 1, `${Math.round(submit.y + submit.height)} of ${h}`);
       else check(`${label}: sign-in button reachable by scrolling`, (await pg.locator(".au-submit").evaluate((e) => { e.scrollIntoView(); const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; })));
       check(`${label}: layout is ${w > 800 ? "split (hero + card)" : "single column"}`, (await pg.locator(".au-hero").isVisible()) === w > 800);
+      await pg.locator("[name=email]").scrollIntoViewIfNeeded(); // the field itself must be on screen before asking what is on top of it
       const first = await pg.locator("[name=email]").boundingBox();
       const topEl = await pg.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e?.closest("input")?.name || e?.tagName; }, [first.x + 20, first.y + first.height / 2]);
       check(`${label}: nothing covers the form (motion layer is behind it)`, topEl === "email", String(topEl));

@@ -65,7 +65,8 @@ function shell(active, content) {
   root.replaceChildren(el("div", { class: "mp-shell" },
     el("header", { class: "mp-top" },
       el("a", { href: "#/", class: "mp-brand", "aria-label": "FindFix Marketplace หน้าแรก" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("span", { class: "mp-pill" }, "Marketplace")),
-      el("nav", { class: "mp-links", "aria-label": "เมนูหลัก" }, nav.map(([h, , l]) => el("a", { href: h, "aria-current": String(active === h) }, l)))),
+      el("nav", { class: "mp-links", "aria-label": "เมนูหลัก" }, nav.map(([h, , l]) => el("a", { href: h, "aria-current": String(active === h) }, l))),
+      el("div", { class: "mp-entry" }, el("a", { href: "/join.html", class: "mp-entry__join" }, "สำหรับร้านและช่าง"), el("a", { href: "/", class: "mp-entry__login" }, "เข้าสู่ระบบร้าน"))),
     el("main", { id: "main", class: "mp-main", tabindex: -1 }, release.test_data_only !== false ? testEnvironmentNotice() : null, content),
     el("nav", { class: "mp-bottom", "aria-label": "เมนูล่าง" }, nav.map(([h, i, l]) => el("a", { href: h, "aria-current": String(active === h) }, el("span", { "aria-hidden": true }, icon(i)), l)))));
 }

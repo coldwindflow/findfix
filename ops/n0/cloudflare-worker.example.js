@@ -1,6 +1,6 @@
 // Proposal only. Worker "findfix-n0-edge", route register.findfix.net/*. Secrets: N0_EDGE_KEY (64 hex, same as the origin), ORIGIN (the tunnel hostname, e.g. https://n0-origin.findfix.net).
 // It forwards ONLY the page allowlist and the three API routes, drops every client-supplied identity header and signs the visitor address (server/edge-auth.js contract).
-const PAGE = new Set(["/", "/join.html", "/join.js", "/join.css", "/styles.css", "/assets/findfix-logo.jpeg", "/assets/visual-hero-customer-home-480.webp", "/assets/visual-hero-customer-home-768.webp",
+const PAGE = new Set(["/", "/join.html", "/n0-register.js", "/n0-register.css", "/styles.css", "/assets/findfix-logo.jpeg", "/assets/visual-hero-customer-home-480.webp", "/assets/visual-hero-customer-home-768.webp",
   "/assets/visual-hero-customer-home-1200.webp", "/assets/visual-business-team-240.webp", "/assets/visual-marketplace-discovery-480.webp", "/assets/visual-marketplace-discovery-768.webp", "/assets/visual-state-booking-success-240.webp"]);
 const API = new Set(["GET /api/public/waitlist/config", "POST /api/public/waitlist", "POST /api/public/waitlist/manage"]);
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");

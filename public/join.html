@@ -4,168 +4,89 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#06234D" />
-    <meta name="description" content="ลงทะเบียนล่วงหน้ากับ FindFix เครือข่ายช่างและร้านบริการที่เติบโตไปพร้อมกัน สำหรับช่างอิสระ เจ้าของกิจการบริการ ลูกค้าทั่วไป และลูกค้าองค์กร" />
-    <title>FindFix • ลงทะเบียนล่วงหน้า เครือข่ายช่างที่เติบโตไปพร้อมกัน</title>
+    <meta name="description" content="FindFix สำหรับร้านบริการและช่าง: สมัครฟรี เปิดหน้าร้านออนไลน์ ลิงก์จองงาน ปฏิทินงาน และข้อมูลลูกค้าในที่เดียว" />
+    <title>FindFix สำหรับร้านและช่าง • สมัครฟรี</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/ff-v2.css" />
     <link rel="stylesheet" href="/join.css" />
     <script type="module" src="/join.js"></script>
   </head>
-  <body class="lp">
+  <body class="ffv2-page-body">
     <a class="skip" href="#main">ข้ามไปเนื้อหา</a>
-    <header class="lp-header">
-      <img src="/assets/findfix-logo.jpeg" alt="FindFix" class="lp-logo" width="160" height="44" />
-      <nav aria-label="เมนูหน้าแรก" class="lp-nav">
-        <a href="#who">ฉันเป็นใคร</a>
-        <a href="#steps">ขั้นตอน</a>
-        <a href="#join">ลงทะเบียน</a>
-        <a href="#privacy-rights">จัดการข้อมูลของฉัน</a>
+    <header class="pj-header">
+      <a href="/join.html" class="pj-brand" aria-label="FindFix สำหรับร้านและช่าง"><img src="/assets/v2/brand/findfix-logo-horizontal-320.png" srcset="/assets/v2/brand/findfix-logo-horizontal-320.png 320w, /assets/v2/brand/findfix-logo-horizontal-640.png 640w" sizes="120px" alt="FindFix" width="120" height="42" /></a>
+      <nav class="pj-nav" aria-label="เมนู">
+        <a href="/marketplace.html">ค้นหาบริการ</a>
+        <a href="/" class="pj-login">เข้าสู่ระบบ</a>
       </nav>
     </header>
-    <main id="main" tabindex="-1">
-      <section class="lp-hero" aria-labelledby="hero-title">
-        <div class="lp-hero-copy">
-          <p class="lp-eyebrow">ลงทะเบียนล่วงหน้า · ระยะเตรียมเปิดตัว</p>
-          <h1 id="hero-title">เป็นกลุ่มแรกที่ได้ใช้ FindFix เครือข่ายช่างที่เติบโตไปพร้อมกัน</h1>
-          <p class="lp-lead">FindFix กำลังเตรียมพื้นที่ให้ช่างและร้านบริการมีโปรไฟล์ที่ตรวจสอบได้ หน้าร้านออนไลน์ และลิงก์จองงานของตัวเอง โดยร้านยังเป็นเจ้าของลูกค้าและคิวงานของตนเอง ลงทะเบียนวันนี้เพื่อให้เราแจ้งคุณเมื่อพร้อมเปิดให้บริการ</p>
-          <p class="lp-cta-row"><a class="btn primary lp-cta" href="#who">เลือกประเภทและลงทะเบียน</a></p>
-          <p id="lp-status" class="lp-status" role="status">กำลังตรวจสอบสถานะการรับลงทะเบียน…</p>
+    <main id="main" tabindex="-1" class="ffv2 pj-main">
+      <section class="ffv2-banner ffv2-banner--primary pj-hero" aria-labelledby="pj-title">
+        <div class="ffv2-banner__media pj-hero__media">
+          <img class="ffv2-banner__photo" src="/assets/v2/hero/hero-all-home-photo-composition-1280.webp" srcset="/assets/v2/hero/hero-all-home-photo-composition-640.webp 640w, /assets/v2/hero/hero-all-home-photo-composition-1280.webp 1280w" sizes="(min-width: 1024px) 1100px, 100vw" alt="" width="1280" height="581" fetchpriority="high" />
+          <img class="ffv2-banner__geometry" src="/assets/v2/hero/hero-all-home-brand-geometry.svg" alt="" aria-hidden="true" />
         </div>
-        <picture class="lp-hero-art">
-          <source media="(min-width: 900px)" srcset="/assets/visual-hero-customer-home-1200.webp" />
-          <source media="(min-width: 520px)" srcset="/assets/visual-hero-customer-home-768.webp" />
-          <img src="/assets/visual-hero-customer-home-480.webp" alt="ภาพประกอบ: ช่างบริการยืนยิ้มหน้าบ้าน" width="480" height="270" />
-        </picture>
-      </section>
-
-      <section id="who" class="lp-section" aria-labelledby="who-title">
-        <h2 id="who-title">คุณคือใคร</h2>
-        <p class="lp-note">เลือกหนึ่งข้อ เราจะแสดงสิ่งที่เตรียมไว้ให้ และถามเฉพาะข้อมูลที่จำเป็น</p>
-        <fieldset class="seg" id="segments">
-          <legend class="sr-only">ประเภทผู้ลงทะเบียน</legend>
-          <label class="seg-card"><input class="seg-input" type="radio" name="segment" value="TECHNICIAN" /><span class="seg-body"><strong>ช่างอิสระ</strong><span>รับงานด้วยชื่อของตัวเอง</span></span></label>
-          <label class="seg-card"><input class="seg-input" type="radio" name="segment" value="BUSINESS" /><span class="seg-body"><strong>เจ้าของกิจการบริการ</strong><span>ร้านหรือทีมช่างที่มีลูกค้าประจำ</span></span></label>
-          <label class="seg-card"><input class="seg-input" type="radio" name="segment" value="CONSUMER" /><span class="seg-body"><strong>ลูกค้าทั่วไป</strong><span>หาช่างให้บ้านหรือที่พักของฉัน</span></span></label>
-          <label class="seg-card"><input class="seg-input" type="radio" name="segment" value="CORPORATE_CUSTOMER" /><span class="seg-body"><strong>ลูกค้าองค์กร</strong><span>บริษัท อาคาร หรือหน่วยงาน</span></span></label>
-        </fieldset>
-        <div id="segment-panel" class="lp-panel" hidden aria-live="polite">
-          <h3 id="segment-title"></h3>
-          <p id="segment-lead"></p>
-          <ul id="segment-benefits" class="lp-benefits"></ul>
-          <p class="lp-note">รายการนี้เป็นแผนงาน ยังไม่เปิดให้บริการจริง เงื่อนไข ราคา และขอบเขตของเครื่องมือจะประกาศเมื่อพร้อมเปิด</p>
-          <p><a class="btn primary" href="#join" id="segment-go">ลงทะเบียนในฐานะนี้</a></p>
+        <div class="ffv2-banner__copy pj-hero__copy">
+          <span class="ffv2-chip">FindFix สำหรับร้านและช่าง</span>
+          <h1 id="pj-title" class="ffv2-banner__title">เปิดร้านบริการออนไลน์<span class="ffv2-banner__highlight">รับงานด้วยชื่อของคุณ</span></h1>
+          <p class="ffv2-banner__desc">สมัครฟรีด้วยชื่อ อีเมล และรหัสผ่าน ใช้งานได้ทันที แล้วตั้งค่าร้านทีละส่วนตามลำดับที่สะดวก</p>
         </div>
       </section>
 
-      <section id="steps" class="lp-section" aria-labelledby="steps-title">
-        <h2 id="steps-title">ลงทะเบียนง่าย ใช้เวลาไม่ถึงสองนาที</h2>
-        <ol class="lp-steps">
-          <li><strong>กรอกข้อมูลสั้น ๆ</strong><span>ชื่อ อีเมล จังหวัด และบริการที่เกี่ยวข้อง ไม่ขอเอกสารหรือบัตรประชาชน</span></li>
-          <li><strong>ยืนยันอีเมล</strong><span>เรายังไม่นับว่าลงทะเบียนจนกว่าคุณจะยืนยันอีเมลด้วยรหัส 6 หลัก</span></li>
-          <li><strong>รอคำเชิญ</strong><span>เมื่อเปิดให้บริการ ทีมงานจะติดต่อกลับทางอีเมลพร้อมคำเชิญสร้างบัญชี</span></li>
+      <p id="pj-status" class="pj-status" role="status">กำลังตรวจสอบการเปิดรับสมัคร…</p>
+
+      <section class="ffv2-section" aria-labelledby="pj-choose">
+        <h2 id="pj-choose">เลือกแบบที่ใช่สำหรับคุณ</h2>
+        <div class="pj-paths">
+          <article class="pj-path" aria-labelledby="pj-shop">
+            <img class="ffv2-support" src="/assets/v2/supporting/support-business-onboarding.svg" alt="" aria-hidden="true" width="240" height="160" />
+            <h3 id="pj-shop">ร้านหรือธุรกิจบริการ</h3>
+            <p>สำหรับร้านที่มีลูกค้าของตัวเอง มีทีมช่างหรือรับงานเอง</p>
+            <ul class="pj-list">
+              <li>หน้าร้านออนไลน์และลิงก์จองงานของร้าน</li>
+              <li>ปฏิทินงานเดียวสำหรับทุกช่องทาง และจัดงานให้ทีมช่าง</li>
+              <li>ข้อมูลลูกค้า สถานที่ ประวัติงาน ใบเสนอราคาและใบเสร็จ</li>
+              <li>ลูกค้าที่ร้านหาเองไม่มีค่านายหน้าจากแพลตฟอร์ม</li>
+            </ul>
+            <a class="ffv2-btn ffv2-btn--primary ffv2-press pj-cta" data-cta="shop" href="/?signup=business">สมัครร้าน (ฟรี)</a>
+          </article>
+          <article class="pj-path" aria-labelledby="pj-partner">
+            <img class="ffv2-support" src="/assets/v2/supporting/support-technician-workspace.svg" alt="" aria-hidden="true" width="240" height="160" />
+            <h3 id="pj-partner">ช่างพาร์ทเนอร์</h3>
+            <p>สำหรับช่างอิสระ ไม่ต้องมีร้านและไม่ต้องสมัครแพ็กเกจ</p>
+            <ul class="pj-list">
+              <li>โปรไฟล์ช่างของคุณ ส่งตรวจก่อนเผยแพร่</li>
+              <li>รับคำขอใบเสนอราคาจากลูกค้าในพื้นที่ที่คุณให้บริการ เมื่อเครือข่ายเปิดในพื้นที่นั้น</li>
+              <li>ดูงานที่รับและแจ้งปัญหาได้จากพอร์ทัลเครือข่าย</li>
+            </ul>
+            <a class="ffv2-btn ffv2-btn--primary ffv2-press pj-cta" data-cta="partner" href="/portal.html?signup=provider">สมัครเป็นช่างพาร์ทเนอร์ (ฟรี)</a>
+          </article>
+        </div>
+      </section>
+
+      <section class="ffv2-section" aria-labelledby="pj-how">
+        <h2 id="pj-how">เริ่มใช้ได้ใน 3 ขั้น</h2>
+        <ol class="pj-steps">
+          <li><strong>สมัครด้วยข้อมูลไม่กี่ช่อง</strong><span>ชื่อ อีเมล และรหัสผ่าน บัญชีพร้อมใช้ทันที ไม่ต้องรอคิว</span></li>
+          <li><strong>ตั้งค่าตามลำดับที่สะดวก</strong><span>บริการ เวลาทำการ พื้นที่ให้บริการ ทีมช่าง และหน้าร้าน บันทึกได้ทีละส่วน</span></li>
+          <li><strong>ดูความพร้อมแล้วเปิดรับงาน</strong><span>ระบบบอกว่ายังขาดอะไรก่อนเปิดหน้าร้านหรือโปรไฟล์ให้ลูกค้าเห็น</span></li>
         </ol>
-        <p class="lp-note">ชวนเพื่อนได้ด้วยลิงก์แนะนำที่คุณจะได้รับหลังลงทะเบียน</p>
       </section>
 
-      <section id="founding" class="lp-section" aria-labelledby="founding-title" hidden>
-        <h2 id="founding-title">โครงการ Founding Technician</h2>
-        <p>โครงการสำหรับช่างและร้านกลุ่มแรกที่ร่วมสร้างเครือข่าย ผู้เข้าร่วมจะได้รับสิทธิ์ตามนโยบายที่เผยแพร่ในวันที่เข้าร่วม และสิทธิ์นั้นไม่ถูกเปลี่ยนย้อนหลังโดยไม่ได้รับความยินยอม</p>
-        <p id="founding-status" class="lp-note" role="status"></p>
+      <section class="pj-customer" aria-labelledby="pj-cust">
+        <img src="/assets/v2/supporting/support-booking-start.svg" alt="" aria-hidden="true" width="120" height="80" />
+        <div><h2 id="pj-cust">กำลังหาช่างอยู่ใช่ไหม</h2><p>ลูกค้าดูบริการบน Marketplace ได้โดยไม่ต้องเข้าสู่ระบบ</p></div>
+        <a class="ffv2-btn ffv2-btn--ghost ffv2-press" href="/marketplace.html">ค้นหาบริการ</a>
       </section>
 
-      <section id="join" class="lp-section lp-form-wrap" aria-labelledby="join-title">
-        <h2 id="join-title">ลงทะเบียนล่วงหน้า</h2>
-        <p id="join-picked" class="lp-picked" hidden>ลงทะเบียนในฐานะ <strong id="join-picked-label"></strong> · <a href="#who" id="join-change">เปลี่ยนประเภท</a></p>
-        <p id="join-choose" class="lp-note">กรุณาเลือกประเภทผู้ลงทะเบียนด้านบนก่อน</p>
-        <form id="join-form" class="form" novalidate hidden>
-          <fieldset id="join-fields" class="lp-fieldset" disabled>
-            <legend class="sr-only">ข้อมูลลงทะเบียน</legend>
-            <div class="field">
-              <label for="f-name" id="l-name">ชื่อที่ใช้เรียก</label>
-              <input id="f-name" name="name" required minlength="2" maxlength="120" autocomplete="name" aria-describedby="e-name" />
-              <p class="field-error" id="e-name" hidden></p>
-            </div>
-            <div class="field">
-              <label for="f-contact" id="l-contact">อีเมล</label>
-              <input id="f-contact" name="contact" type="email" required maxlength="254" autocomplete="email" inputmode="email" aria-describedby="h-contact e-contact" />
-              <p class="field-hint" id="h-contact">เราจะส่งรหัสยืนยัน 6 หลักไปที่อีเมลนี้</p>
-              <p class="field-error" id="e-contact" hidden></p>
-            </div>
-            <div class="field-pair">
-              <div class="field">
-                <label for="f-province" id="l-province">จังหวัด (ไม่บังคับ)</label>
-                <select id="f-province" name="province"><option value="">ไม่ระบุ</option></select>
-              </div>
-              <div class="field">
-                <label for="f-trade" id="l-trade">บริการที่เกี่ยวข้อง (ไม่บังคับ)</label>
-                <select id="f-trade" name="trade"><option value="">ไม่ระบุ</option></select>
-              </div>
-            </div>
-            <div class="lp-trap" aria-hidden="true"><label>เว็บไซต์ <input name="website" tabindex="-1" autocomplete="off" /></label></div>
-            <details class="lp-notice"><summary>ประกาศความเป็นส่วนตัว (ฉบับที่ <span id="notice-version">-</span>)</summary><p id="notice-body"></p></details>
-            <div class="field">
-              <label class="check"><input type="checkbox" name="consent_processing" id="f-consent" required aria-describedby="e-consent" /> ฉันยอมรับให้เก็บชื่อและช่องทางติดต่อเพื่อติดต่อกลับเกี่ยวกับการเปิดเครือข่าย (จำเป็น)</label>
-              <p class="field-error" id="e-consent" hidden></p>
-            </div>
-            <div id="marketing-wrap" hidden>
-              <details class="lp-notice"><summary>ประกาศการรับข่าวสาร (ฉบับที่ <span id="mk-version">-</span>)</summary><p id="mk-body"></p></details>
-              <label class="check"><input type="checkbox" name="consent_marketing" /> ฉันต้องการรับข่าวสารและโปรโมชันจาก FindFix (ไม่บังคับ แยกจากข้อด้านบน ถอนได้ทุกเมื่อ)</label>
-            </div>
-            <div id="human-check" class="lp-human" hidden><div id="turnstile-box"></div></div>
-            <div id="proof-step" class="lp-proof" hidden>
-              <p id="proof-message" role="status"></p>
-              <p id="inbox-helper" class="lp-test-helper" hidden><span id="inbox-code-text"></span> <button class="btn small" type="button" id="inbox-fill">กรอกรหัสทดสอบให้</button></p>
-              <div class="field">
-                <label for="f-code">รหัสยืนยันจากอีเมล</label>
-                <input id="f-code" name="contact_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-describedby="e-code" />
-                <p class="field-error" id="e-code" hidden></p>
-              </div>
-              <p><button class="btn small" type="button" id="resend">ส่งรหัสใหม่</button></p>
-            </div>
-            <div id="join-error" role="alert" class="error" hidden></div>
-            <div class="form-actions"><button class="btn primary" type="submit" id="join-submit">ลงทะเบียนล่วงหน้า</button></div>
-          </fieldset>
-        </form>
-        <div id="join-done" class="lp-done" hidden role="status" tabindex="-1">
-          <h3 id="done-title">ลงทะเบียนเรียบร้อยแล้ว</h3>
-          <p id="done-message"></p>
-          <div id="done-codes" hidden>
-            <p>รหัสจัดการข้อมูลของคุณ (แสดงครั้งเดียว กรุณาบันทึกไว้) <strong id="manage-code" class="lp-code"></strong></p>
-            <p class="row"><button class="btn small" type="button" id="copy-manage">คัดลอกรหัส</button><button class="btn small" type="button" id="save-manage">บันทึกเป็นไฟล์</button></p>
-            <p>ลิงก์แนะนำเพื่อน <span id="ref-link" class="lp-code"></span> <button class="btn small" type="button" id="copy-ref">คัดลอกลิงก์</button></p>
-          </div>
-          <h4>ขั้นต่อไป</h4>
-          <ol class="lp-next"><li>ทีมงานจะแจ้งทางอีเมลเมื่อเปิดให้บริการ</li><li>คุณจะได้รับคำเชิญให้สร้างบัญชี FindFix</li><li>ดูหรือลบข้อมูลของคุณได้ตลอดเวลาในหัวข้อ “จัดการข้อมูลของฉัน” ด้านล่าง</li></ol>
-        </div>
-      </section>
-
-      <section id="privacy-rights" class="lp-section" aria-labelledby="rights-title">
-        <h2 id="rights-title">จัดการข้อมูลของฉัน</h2>
-        <p>ใช้รหัสจัดการข้อมูลที่ได้รับตอนลงทะเบียนเพื่อดาวน์โหลดข้อมูล ปรับการรับข่าวสาร หรือลบข้อมูลของคุณ</p>
-        <form id="manage-form" class="form" novalidate>
-          <div class="field"><label for="f-manage">รหัสจัดการข้อมูล</label><input id="f-manage" name="manage_code" required maxlength="80" autocomplete="off" /></div>
-          <div class="row">
-            <button class="btn small" type="button" data-action="export">ดาวน์โหลดข้อมูลของฉัน</button>
-            <button class="btn small" type="button" data-action="withdraw_marketing">ถอนการรับข่าวสาร</button>
-            <button class="btn small danger" type="button" data-action="delete">ลบข้อมูลของฉัน</button>
-          </div>
-          <div id="delete-confirm" class="lp-notice" hidden>
-            <p>ลบข้อมูลของคุณถาวรหรือไม่ การลบไม่สามารถย้อนกลับได้</p>
-            <div class="row"><button class="btn small danger" type="button" id="delete-yes">ยืนยันลบข้อมูล</button><button class="btn small" type="button" id="delete-no">ยกเลิก</button></div>
-          </div>
-          <div id="manage-result" role="status" tabindex="-1"></div>
-        </form>
-      </section>
-
-      <section id="faq" class="lp-section" aria-labelledby="faq-title">
-        <h2 id="faq-title">คำถามที่พบบ่อย</h2>
-        <details class="lp-faq"><summary>FindFix เปิดให้บริการแล้วหรือยัง</summary><p>ยังไม่เปิด หน้านี้ใช้รับลงทะเบียนล่วงหน้าเท่านั้น ยังไม่มีการจองงาน การรับงาน หรือการชำระเงินผ่าน FindFix</p></details>
-        <details class="lp-faq"><summary>ต้องเสียค่าใช้จ่ายหรือไม่</summary><p>การลงทะเบียนล่วงหน้าไม่มีค่าใช้จ่าย เงื่อนไข ราคา และขอบเขตของเครื่องมือฟรีจะประกาศเมื่อพร้อมเปิดให้บริการ</p></details>
-        <details class="lp-faq"><summary>เก็บข้อมูลอะไรของฉันบ้าง</summary><p>เก็บเฉพาะชื่อ อีเมล จังหวัดและบริการที่คุณเลือก และบันทึกการยินยอม ไม่เก็บเลขบัตรประชาชน ที่อยู่ หรือวันเกิด คุณดาวน์โหลดหรือลบข้อมูลได้เองตลอดเวลา</p></details>
-        <details class="lp-faq"><summary>ทำไมต้องยืนยันอีเมล</summary><p>เพื่อให้แน่ใจว่าอีเมลเป็นของคุณจริง และป้องกันการลงทะเบียนซ้ำหรือการใช้ระบบโดยไม่เหมาะสม</p></details>
+      <section class="ffv2-section" aria-labelledby="pj-faq">
+        <h2 id="pj-faq">คำถามที่พบบ่อย</h2>
+        <details class="pj-faq"><summary>สมัครแล้วต้องเสียค่าใช้จ่ายไหม</summary><p>สมัครและใช้เครื่องมือพื้นฐานได้ฟรี แพ็กเกจเสียเงินจะเสนอเมื่อพร้อม และไม่มีการตัดเงินอัตโนมัติ</p></details>
+        <details class="pj-faq"><summary>ร้านต้องแสดงบน Marketplace หรือไม่</summary><p>ร้านใช้หน้าร้านและลิงก์จองงานของตัวเองได้ การรับงานจาก Marketplace เป็นส่วนที่จะเปิดตามความพร้อมของร้าน</p></details>
+        <details class="pj-faq"><summary>ช่างพาร์ทเนอร์ต้องมีร้านไหม</summary><p>ไม่ต้อง ช่างอิสระสมัครผ่านพอร์ทัลเครือข่ายได้โดยไม่ต้องมีร้านหรือแพ็กเกจ</p></details>
+        <details class="pj-faq"><summary>ตอนนี้เป็นระบบจริงหรือระบบทดสอบ</summary><p>FindFix อยู่ในช่วง Public Beta ตอนนี้รับเฉพาะข้อมูลทดสอบ ยังไม่รับข้อมูลลูกค้าจริงและยังไม่มีการชำระเงินจริง</p></details>
       </section>
     </main>
-    <footer class="lp-footer"><p>© FindFix · หน้านี้ใช้รับความสนใจล่วงหน้าเท่านั้น ยังไม่มีการจองงานหรือการชำระเงิน</p></footer>
-    <div id="toast" role="status" aria-live="polite"></div>
-    <noscript><p class="lp-noscript">กรุณาเปิด JavaScript เพื่อลงทะเบียน</p></noscript>
+    <footer class="pj-footer"><p>© FindFix · <a href="/n0-register.html#privacy-rights">จัดการข้อมูลการลงทะเบียนล่วงหน้าเดิม</a></p></footer>
   </body>
 </html>

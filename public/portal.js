@@ -19,6 +19,7 @@ const post = (p, b) => call(p, { method: "POST", body: b });
 
 // Deployment channel (server /api/public/release). Unknown = sign-up treated as closed (fail closed).
 let release = { channel: "unknown", signup_open: false };
+const preset = new URLSearchParams(location.search).get("signup");
 function auth(mode = "login", error = "") {
   if (mode === "register" && !release.signup_open) mode = "login";
   const reg = mode === "register";
@@ -27,7 +28,7 @@ function auth(mode = "login", error = "") {
     release.signup_open
       ? el("div", { class: "row" }, button("เข้าสู่ระบบ", () => auth("login"), reg ? "" : "primary"), button("สมัครใช้งาน", () => auth("register"), reg ? "primary" : ""))
       : el("div", { class: "mp-closed", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"), el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป")),
-    form([...(reg ? [field("ชื่อ", "name"), select("สมัครเป็น", "role", [{ value: "consumer", label: "ผู้ใช้บริการ" }, { value: "provider", label: "ช่างอิสระ / ผู้ให้บริการ" }])] : []), field("อีเมล", "email", { type: "email" }), field("รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", "password", { type: "password", minlength: 12 })], async (d) => {
+    form([...(reg ? [field("ชื่อ", "name"), select("สมัครเป็น", "role", preset === "provider" ? [{ value: "provider", label: "ช่างอิสระ / ผู้ให้บริการ" }, { value: "consumer", label: "ผู้ใช้บริการ" }] : [{ value: "consumer", label: "ผู้ใช้บริการ" }, { value: "provider", label: "ช่างอิสระ / ผู้ให้บริการ" }])] : []), field("อีเมล", "email", { type: "email" }), field("รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)", "password", { type: "password", minlength: 12 })], async (d) => {
       try { const r = await call(reg ? "/network/register" : "/network/login", { method: "POST", body: d }); csrf = r.csrf_token; await shell(); } catch (e) { auth(mode, e.message); }
     }, reg ? "สมัคร" : "เข้าสู่ระบบ"), error ? el("p", { class: "error", role: "alert" }, error) : null));
 }
@@ -100,6 +101,6 @@ const views = {
 (async () => {
   // Fetched in parallel; only the sign-in screen waits for it.
   const channel = fetch("/api/public/release", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((v) => { if (v) release = v; }).catch(() => { /* unknown channel: sign-up stays closed */ });
-  try { const s = await call("/network/session"); csrf = s.csrf_token; await shell(); } catch { await channel; auth(); }
+  try { const s = await call("/network/session"); csrf = s.csrf_token; await shell(); } catch { await channel; auth(preset === "provider" ? "register" : "login"); }
 })();
 void table; void satang;

@@ -46,7 +46,7 @@ test("the N0 edge serves only its own page files, read-only, with a strict CSP; 
     assert.match(page.headers.get("content-type"), /text\/html/);
     assert.doesNotMatch(page.headers.get("content-security-policy"), /unsafe-inline|unsafe-eval|\*/);
     assert.match(page.headers.get("content-security-policy"), /script-src 'self' https:\/\/challenges\.cloudflare\.com/);
-    assert.equal((await get("/join.js")).headers.get("content-type").split(";")[0], "text/javascript");
+    assert.equal((await get("/n0-register.js")).headers.get("content-type").split(";")[0], "text/javascript");
     const etag = page.headers.get("etag");
     assert.equal((await get("/join.html", { "If-None-Match": etag })).status, 304);
     assert.equal((await get("/join.html", {}, "HEAD")).status, 200);

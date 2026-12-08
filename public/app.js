@@ -538,12 +538,13 @@ async function start() {
     auth("invite", hash.slice(8));
     return;
   }
+  const wants = new URLSearchParams(location.search).get("signup");
   try {
     setSession(await api("/session"));
     shell();
   } catch {
     await channel;
-    auth();
+    auth(wants === "business" ? "register" : "login");
   }
 }
 start();

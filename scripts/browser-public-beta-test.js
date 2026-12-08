@@ -138,7 +138,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
         for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
           const pg = await browser.newPage({ viewport }); const errs = []; pg.on("pageerror", (e) => errs.push(e.message));
           const sent = []; pg.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/api/public/waitlist")) sent.push(r.url()); });
-          await pg.goto(`http://127.0.0.1:${betaPort}/join.html?utm_source=beta&type=${label === "desktop" ? "business" : "customer"}`);
+          await pg.goto(`http://127.0.0.1:${betaPort}/n0-register.html?utm_source=beta&type=${label === "desktop" ? "business" : "customer"}`); // preserved pre-registration page (FF-V5-01 moved it off /join.html)
           await pg.waitForFunction(() => document.querySelector("#lp-status").dataset.state === "open");
           check(`${label} beta registration: banner says test environment and example.test only`, /สภาพแวดล้อมทดสอบ/.test(await pg.locator("#lp-status").innerText()) && /example\.test/.test(await pg.locator("#lp-status").innerText()));
           await pg.fill("#f-name", "ร้านสังเคราะห์ " + label);
@@ -165,6 +165,29 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       } finally {
         await owner.query("UPDATE platform_settings SET value=$1::jsonb WHERE key='waitlist_collection_active'", [JSON.stringify(prior)]); await owner.end();
       }
+    }
+    // FF-V5-01: /join.html is the shop and partner sign-up page. With sign-up open (synthetic Beta) both paths reach the REAL sign-up forms;
+    // with sign-up closed the page offers no sign-up action at all (checked above with the other public pages).
+    for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
+      const pg = await browser.newPage({ viewport }); const errs = []; pg.on("pageerror", (e) => errs.push(e.message));
+      await pg.goto(`http://127.0.0.1:${synPort}/join.html`);
+      await pg.waitForFunction(() => document.querySelector("#pj-status").dataset.state);
+      check(`${label} /join.html (sign-up open): test-data notice before any sign-up`, (await pg.locator("#pj-status").getAttribute("data-state")) === "test" && /example\.test/.test(await pg.locator("#pj-status").innerText()));
+      const hrefs = await pg.locator(".pj-cta").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
+      check(`${label} /join.html: shop and partner sign-up lead to the real forms`, JSON.stringify(hrefs) === JSON.stringify(["/?signup=business", "/portal.html?signup=provider"]), JSON.stringify(hrefs));
+      check(`${label} /join.html: no waiting-list form`, (await pg.locator("#join-form, [name=consent_processing], [name=contact]").count()) === 0);
+      await pg.screenshot({ path: path.join(out, `join-shops-partners-${label}.png`), fullPage: true });
+      await pg.locator('.pj-cta[data-cta="shop"]').click();
+      await pg.locator("[name=tenant_name]").waitFor({ timeout: 15000 });
+      check(`${label} shop sign-up: business registration form (name, e-mail, password, business name)`, (await pg.locator("[name=tenant_name]").count()) === 1);
+      await pg.goto(`http://127.0.0.1:${synPort}/join.html`);
+      await pg.locator('.pj-cta[data-cta="partner"]').click();
+      await pg.locator("select[name=role]").waitFor({ timeout: 15000 });
+      check(`${label} partner sign-up: network registration with the partner role preselected`, (await pg.locator("select[name=role]").inputValue()) === "provider");
+      await pg.goto(`http://127.0.0.1:${synPort}/`); await pg.locator(".au-public").waitFor();
+      check(`${label} sign-in screen: Marketplace without sign-in and the shop/partner page are linked`, (await pg.locator('.au-public a[href="/marketplace.html"]').count()) === 1 && (await pg.locator('.au-public a[href="/join.html"]').count()) === 1);
+      check(`${label} /join.html: no page errors`, errs.length === 0, errs.join("; "));
+      await pg.close();
     }
   } finally {
     await browser.close(); beta.close(); dev.close(); syn.close(); await db.pool.end();

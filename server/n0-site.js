@@ -9,7 +9,8 @@ const crypto = require("node:crypto");
 const ROOT = path.join(__dirname, "..");
 // [public path, file, long-lived?]  Assets carry no secrets and change only with a release.
 const FILES = [
-  ["/join.html", "public/join.html", false], ["/join.js", "public/join.js", false], ["/join.css", "public/join.css", false], ["/styles.css", "public/styles.css", false],
+  // FF-V5-01: the pre-registration page lives in public/n0-register.* (the Core app's /join.html is now the shop and partner sign-up page).
+  ["/join.html", "public/n0-register.html", false], ["/n0-register.js", "public/n0-register.js", false], ["/n0-register.css", "public/n0-register.css", false], ["/styles.css", "public/styles.css", false],
   ["/assets/findfix-logo.jpeg", "assets/findfix-logo.jpeg", true],
   ["/assets/visual-hero-customer-home-480.webp", "assets/visual-hero-customer-home-480.webp", true],
   ["/assets/visual-hero-customer-home-768.webp", "assets/visual-hero-customer-home-768.webp", true],

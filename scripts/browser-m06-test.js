@@ -142,7 +142,7 @@ async function run() {
 
     // ---------------------------------------------------------------- 1. Landing page (closed) and waitlist
     step = "landing closed";
-    const lp = await open([], { width: 1280, height: 900 }, "landing", "/join.html");
+    const lp = await open([], { width: 1280, height: 900 }, "landing", "/n0-register.html");
     await lp.getByText("ขณะนี้ยังไม่เปิดรับลงทะเบียน").first().waitFor();
     await lp.locator("input[value=TECHNICIAN]").check({ force: true });
     assert.equal(await lp.getByLabel("ชื่อที่ใช้เรียก").isDisabled(), true, "the form is disabled while collection is inactive");
@@ -194,7 +194,7 @@ async function run() {
     await noOverflow(friend, "landing mobile");
     await a11y(friend, "landing-mobile-done");
     await shot(friend, "m06-landing-mobile.png");
-    const dup = await open([], { width: 1280, height: 900 }, "landing-dup", "/join.html");
+    const dup = await open([], { width: 1280, height: 900 }, "landing-dup", "/n0-register.html");
     await dup.getByText("เปิดรับลงทะเบียนล่วงหน้าแล้ว").first().waitFor();
     await dup.locator("input[value=TECHNICIAN]").check({ force: true });
     await dup.getByLabel("ชื่อที่ใช้เรียก").fill("ซ้ำ"); await dup.getByLabel("อีเมล", { exact: true }).fill("Somchai@Example.test"); await dup.getByLabel(/ฉันยอมรับให้เก็บชื่อและช่องทางติดต่อ/).check();
