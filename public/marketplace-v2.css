@@ -59,3 +59,10 @@
   .mpv2-area-select { max-width: 110px; }
   .mpv2-list { grid-template-columns: minmax(0, 1fr); }
 }
+.mpv2-shops { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.mpv2-shopcard { display: flex; gap: 12px; align-items: flex-start; height: 100%; box-sizing: border-box; padding: 14px 16px; background: #fff; border: 1px solid var(--ffv2-line); border-radius: var(--ffv2-r-lg, 16px); color: var(--ffv2-ink); text-decoration: none; }
+.mpv2-shopcard:hover { border-color: var(--ffv2-blue); }
+.mpv2-shopcard__text { display: grid; gap: 3px; min-width: 0; }
+.mpv2-shopcard__text strong { color: var(--ffv2-navy); overflow-wrap: anywhere; }
+.mpv2-shopcard__text small { color: var(--ffv2-muted); }
+.mpv2-shopcard__text > span:not(.mpv2-card__meta) { font-size: 14px; color: var(--ffv2-ink-2); }

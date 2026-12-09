@@ -60,6 +60,7 @@ export async function marketplaceHome(ctx) {
   const more = el("button", { type: "button", class: "ffv2-btn ffv2-btn--ghost ffv2-press mpv2-more", hidden: true, onclick: () => load(true) }, "ดูบริการเพิ่มเติม");
   const suggest = el("div", { class: "mpv2-suggest", hidden: true });
   const status = el("p", { class: "mpv2-status", role: "status" });
+  const shops = el("section", { class: "mpv2-section", "aria-labelledby": "mpv2-shops-t", hidden: true });
 
   const suggestedCodes = (q) => { const keys = relatedKeys(q); return cats.filter((c) => keys.includes(taxonomyOf(c).key)).map((c) => c.code); };
   async function load(append = false) {
@@ -74,6 +75,25 @@ export async function marketplaceHome(ctx) {
     state.items = append ? [...state.items, ...data.items] : data.items;
     state.offset += data.items.length;
     paint(data.items.length === PAGE);
+    if (!append) loadShops();
+  }
+  // Shops and technicians in the public directory (same search text, area and category), each with its own profile: the customer can
+  // find a shop even before it publishes a priced service. Real directory data only.
+  async function loadShops() {
+    const chosen = cats.find((c) => c.code === state.category);
+    const qs = new URLSearchParams({ limit: "12", ...(state.q ? { q: state.q } : {}), ...(state.region ? { region: state.region } : {}), ...(chosen ? { category: chosen.code } : {}) });
+    let data;
+    try { data = await ctx.call(`/public/providers?${qs}`); } catch { shops.hidden = true; return; }
+    const listed = new Set(state.items.map((s) => s.provider.slug));
+    const rows = (data.items || []).filter((p) => !listed.has(p.slug));
+    shops.hidden = !rows.length;
+    shops.replaceChildren(...(rows.length ? [el("div", { class: "mpv2-section__head" }, el("h2", { id: "mpv2-shops-t" }, "ร้านและช่างบน Marketplace"), el("p", {}, "ดูโปรไฟล์ ผลงาน และพื้นที่ให้บริการ แล้วส่งคำขอใบเสนอราคา")),
+      el("ul", { class: "mpv2-shops" }, rows.map((p) => el("li", {}, el("a", { class: "mpv2-shopcard ffv2-press", href: `#/p/${encodeURIComponent(p.slug)}`, "data-shop": p.slug },
+        el("span", { class: "mpv2-shop__avatar", "aria-hidden": "true" }, Array.from(p.name.trim())[0] || "F"),
+        el("span", { class: "mpv2-shopcard__text" }, el("strong", {}, p.name), el("small", {}, `@${p.slug}`), p.headline ? el("span", {}, p.headline) : null,
+          el("span", { class: "mpv2-card__meta" }, p.test_data ? el("span", { class: "mpv2-label is-test", "data-test-data": "true" }, "ข้อมูลทดสอบ") : null,
+            p.verified ? el("span", { class: "mpv2-verified" }, Icon("shield", { size: 14 }), "ตรวจสอบแล้ว") : null, rating(p.reviews),
+            ...(p.regions || []).slice(0, 2).map((r) => el("span", { class: "mpv2-area" }, Icon("location", { size: 14 }), PROVINCE_NAME[r] || r))))))))] : []));
   }
   function paint(hasMore) {
     const regular = state.items.filter((s) => !s.direct);
@@ -119,6 +139,7 @@ export async function marketplaceHome(ctx) {
     el("section", { class: "ffv2-section", "aria-labelledby": "mpv2-cat-t" }, el("div", { class: "ffv2-section__head" }, el("h2", { id: "mpv2-cat-t" }, "หมวดหมู่บริการ")), catRow),
     direct, promoted,
     el("section", { class: "mpv2-section", "aria-labelledby": "mpv2-results" }, count, status, results, more),
+    shops,
     el("section", { class: "mpv2-section mpv2-problems", "aria-labelledby": "mpv2-pb-t" },
       el("div", { class: "mpv2-section__head" }, el("h2", { id: "mpv2-pb-t" }, "ไม่แน่ใจว่าต้องเรียกช่างแบบไหน?"), el("p", {}, "เลือกอาการที่ใกล้เคียง ร้านจะประเมินก่อนเสนอราคา")),
       el("ul", { class: "mpv2-chips" }, PROBLEMS.map((p) => el("li", {}, el("a", { class: "mpv2-chip ffv2-press", href: ctx.problemHref(p.text, p.key) }, p.text))))),

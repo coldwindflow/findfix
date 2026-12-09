@@ -64,6 +64,9 @@ async function run() {
       check(`${label} listing shows the service with its shop: name, @username, price, real-review state (test-data labelling: test/isolated/public-trust)`, text.includes("ล้างแอร์") && text.includes(`@${P1.slug}`) && /เริ่มต้น/.test(text) && text.includes("ยังไม่มีรีวิว"), text.replace(/\s+/g, " ").slice(0, 200));
       check(`${label} quote-only service states no price`, (await page.locator(`.mpv2-card[data-provider="${P6.slug}"] .mpv2-card__price`).innerText()).includes("ประเมินราคา"));
       check(`${label} shop with a storefront links to it`, (await card.locator(".mpv2-shop__text a").getAttribute("href")) === `/s/${uname}`);
+      const P3 = fx.providers.find((p) => p.key === "p3");
+      await page.locator(`[data-shop="${P3.slug}"]`).waitFor({ timeout: 15000 });
+      check(`${label} shops without a published service are still found in the shops section (directory data)`, (await page.locator(`[data-shop="${P3.slug}"]`).getAttribute("href")) === `#/p/${P3.slug}` && (await page.locator(`.mpv2-shops [data-shop="${P1.slug}"]`).count()) === 0);
       check(`${label} no FindFix Direct or promoted section without platform configuration`, await page.locator(".mpv2-direct").isHidden() && await page.locator(".mpv2-promoted").isHidden());
       check(`${label} hero, categories and search use the approved assets`, (await page.locator(".ffv2-banner__photo").count()) === 1 && (await page.locator(".mpv2-cats .ffv2-cat svg").count()) > 0 && (await page.locator("header img[src*='/v2/brand/']").count()) === 1);
       const wide = await page.evaluate(() => [...document.querySelectorAll("body *")].filter((n) => n.getBoundingClientRect().right > innerWidth + 1).slice(0, 6).map((n) => n.tagName + "." + String(n.className).slice(0, 40) + ":" + Math.round(n.getBoundingClientRect().right)));
