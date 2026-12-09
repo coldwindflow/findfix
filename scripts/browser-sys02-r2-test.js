@@ -51,7 +51,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       check(`${label} R2-01: a closed area is not listed; an older coordinate zone keeps its own name`, !areaText.includes("บางพลี") && areaText.includes("EAST-LEGACY"));
       await pg.screenshot({ path: path.join(out, `r2-01-storefront-${label}.png`) });
       // ---- sign in
-      await pg.goto(origin + "/"); await pg.getByLabel("อีเมล").fill(email); await pg.getByLabel("รหัสผ่าน").fill(PW);
+      await pg.goto(origin + "/?login"); await pg.getByLabel("อีเมล").fill(email); await pg.getByLabel("รหัสผ่าน").fill(PW);
       await pg.locator(".au-form").getByRole("button", { name: "เข้าสู่ระบบ" }).click(); await pg.waitForSelector("nav");
       // ---- R2-03 dashboard shortcut
       const shortcut = pg.getByRole("button", { name: "ตั้งค่ากิจการ", exact: true }).filter({ visible: true });
@@ -61,7 +61,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await pg.screenshot({ path: path.join(out, `r2-03-dashboard-${label}.png`), fullPage: true });
       const dctx = await browser.newContext({ viewport, locale: "th-TH" });
       await dctx.addCookies([{ name: "ff_session", value: disp.cookie.split("=")[1], url: origin, httpOnly: true, sameSite: "Strict" }]);
-      const dpg = await dctx.newPage(); await dpg.goto(origin); await dpg.waitForSelector("#main [data-dashboard]");
+      const dpg = await dctx.newPage(); await dpg.goto(origin + "/?login"); await dpg.waitForSelector("#main [data-dashboard]");
       check(`${label} R2-03: a dispatcher (no settings permission) does not get the shortcut`, (await dpg.locator("#main").getByRole("button", { name: "ตั้งค่ากิจการ", exact: true }).count()) === 0);
       await dctx.close();
       await dashBtn.click(); await pg.waitForSelector(".settings-page form");

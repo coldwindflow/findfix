@@ -185,7 +185,7 @@ async function run() {
     await octx.addCookies([{ name: "ff_session", value: P1.tenant.owner.cookie.split("=")[1], url: origin, httpOnly: true, sameSite: "Strict" }]);
     const op = await octx.newPage();
     op.on("pageerror", (e) => errors.push("owner: " + e.message));
-    await op.goto(origin + "/"); await op.locator(".app-shell").waitFor();
+    await op.goto(origin + "/?login"); await op.locator(".app-shell").waitFor();
     await require("./lib/nav").go(op, "บริการและราคา");
     await op.getByRole("tab", { name: "Marketplace" }).click();
     await op.getByText("บริการไม่ถูกเผยแพร่โดยอัตโนมัติ").or(op.getByText("บริการที่เผยแพร่จะแสดงต่อลูกค้า")).first().waitFor();

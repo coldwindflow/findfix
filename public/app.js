@@ -543,6 +543,9 @@ async function start() {
     setSession(await api("/session"));
     shell();
   } catch {
+    // FF-V5-02: a visitor without any business context (no ?login, ?signup, ?app, ?store or invitation) starts at the public Marketplace;
+    // business, technician and customer sign-in stays here at /?login.
+    if (!location.search) { location.replace("/marketplace.html"); return; }
     await channel;
     auth(wants === "business" ? "register" : "login");
   }

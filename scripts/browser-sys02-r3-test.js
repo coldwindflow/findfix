@@ -29,7 +29,7 @@ withTestDatabase(async () => {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), name);
         await page.screenshot({ path: path.join(output, name + "-" + width + ".png") });
       };
-      await page.goto(origin);
+      await page.goto(origin + "/?login");
       const guide = page.locator(".setup-guide");
       // SYS02-PX-CLOSURE: the guide shows only the next step by default; a person opens the six-step list to reach any step.
       const openSteps = async () => { const t = guide.locator(".setup-toggle"); await t.waitFor(); if (await t.getAttribute("aria-expanded") === "false") await t.click(); };

@@ -9,6 +9,7 @@ import { taxonomyOf, relatedKeys, rankOf, NEAR, PROBLEMS, hazardOf, hazardText }
 import { requirementFields, collectAnswers, quantityAttr } from "./requirements-form.js";
 import { tabs } from "./kit.js";
 import { createExt, priceText } from "./marketplace-ext.js";
+import { marketplaceHome } from "./marketplace-home.js";
 
 const root = document.querySelector("#app");
 const messages = {
@@ -64,9 +65,9 @@ function shell(active, content) {
   const nav = [["#/", "home", "หน้าแรก"], ["#/compare", "grid", "เปรียบเทียบ"], ["#/requests", "list", "คำขอ"], ["#/mine", "calendar", "งานของฉัน"], ["#/account", "user", "บัญชี"]];
   root.replaceChildren(el("div", { class: "mp-shell" },
     el("header", { class: "mp-top" },
-      el("a", { href: "#/", class: "mp-brand", "aria-label": "FindFix Marketplace หน้าแรก" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("span", { class: "mp-pill" }, "Marketplace")),
+      el("a", { href: "#/", class: "mp-brand", "aria-label": "FindFix Marketplace หน้าแรก" }, el("img", { src: "/assets/v2/brand/findfix-logo-horizontal-320.png", srcset: "/assets/v2/brand/findfix-logo-horizontal-320.png 320w, /assets/v2/brand/findfix-logo-horizontal-640.png 640w", sizes: "110px", alt: "FindFix", width: 110, height: 38 }), el("span", { class: "mp-pill" }, "Marketplace")),
       el("nav", { class: "mp-links", "aria-label": "เมนูหลัก" }, nav.map(([h, , l]) => el("a", { href: h, "aria-current": String(active === h) }, l))),
-      el("div", { class: "mp-entry" }, el("a", { href: "/join.html", class: "mp-entry__join" }, "สำหรับร้านและช่าง"), el("a", { href: "/", class: "mp-entry__login" }, "เข้าสู่ระบบร้าน"))),
+      el("div", { class: "mp-entry" }, el("a", { href: "/join.html", class: "mp-entry__join" }, "สำหรับร้านและช่าง"), el("a", { href: "/?login", class: "mp-entry__login" }, "เข้าสู่ระบบร้าน"))),
     el("main", { id: "main", class: "mp-main", tabindex: -1 }, release.test_data_only !== false ? testEnvironmentNotice() : null, content),
     el("nav", { class: "mp-bottom", "aria-label": "เมนูล่าง" }, nav.map(([h, i, l]) => el("a", { href: h, "aria-current": String(active === h) }, el("span", { "aria-hidden": true }, icon(i)), l)))));
 }
@@ -91,73 +92,13 @@ const closedNotice = () => el("div", { class: "mp-closed", role: "status", "data
 // ---------- home / discovery (problem first: start from a service or from a problem)
 const problemHref = (text = "", key = "") => `#/new?${new URLSearchParams({ problem: text, ...(key ? { cat: key } : {}) })}`;
 async function homeView() {
-  const [first, catList] = await Promise.all([call("/public/providers?limit=50"), call("/public/categories").catch(() => ({ open: false, items: [] }))]);
-  if (!first.open) return shell("#/", el("div", { class: "stack" }, el("section", { class: "mp-intro" }, el("small", {}, "FindFix Marketplace"), el("h1", {}, "วันนี้มีอะไรให้เราช่วย?"), el("p", {}, "ทุกปัญหาเรื่องบ้าน มีทางแก้")), closedNotice()));
-  const all = first.items, regions = [...new Set(all.flatMap((p) => p.regions))].sort();
-  // Every active platform category (several codes may share a name in shared environments: one entry per name); providers are matched by category name.
-  const seen = new Set(), cats = [];
-  for (const c of [...catList.items, ...all.flatMap((p) => p.categories).map((name) => ({ code: "", name }))]) {
-    if (!seen.has(c.name)) { seen.add(c.name); cats.push({ ...c }); continue; }
-    const same = cats.find((x) => x.name === c.name); if (Number.isInteger(c.providers) && Number.isInteger(same.providers)) same.providers += c.providers;
-  }
-  cats.sort((a, b) => rankOf(a) - rankOf(b));
-  // Provider counts come from the server (every provider the public directory shows, not only the first page loaded here).
-  const providersIn = (name) => { const c = cats.find((x) => x.name === name); return Number.isInteger(c?.providers) ? c.providers : all.filter((p) => p.categories.includes(name)).length; };
-  const f = { q: "", region: "", verified: false, cat: "" };
-  const list = el("ul", { class: "mp-list", "aria-live": "polite" }), count = el("h2", { class: "mp-count", id: "mp-results", tabindex: -1 });
-  const artRow = el("div", { class: "mp-cats", role: "group", "aria-label": "หมวดบริการหลัก" }), tileGrid = el("div", { class: "mp-cat-grid", role: "group", "aria-label": "หมวดบริการอื่น" });
-  const suggest = el("div", { class: "mp-suggest", "aria-live": "polite" });
-  let timer, fetched = all;
-  const pick = (c) => { f.cat = f.cat === c.name ? "" : c.name; paintCats(); paint(); if (f.cat) count.focus({ preventScroll: true }), count.scrollIntoView({ block: "start", behavior: "smooth" }); };
-  const catNode = (c) => {
-    const n = providersIn(c.name), t = taxonomyOf(c);
-    return categoryTile(c, c.name, { class: "mp-cat", "data-category": t.key || "other", "aria-pressed": String(f.cat === c.name), "aria-label": `${c.name}: ${n ? `ผู้ให้บริการ ${n} ราย` : "ยังไม่มีผู้ให้บริการ ส่งคำขอได้"}`, onclick: () => pick(c) });
-  };
-  const paintCats = () => {
-    // Artwork cards for trades with genuine approved artwork; the remaining trades as compact icon tiles. Same behaviour for both.
-    artRow.replaceChildren(...cats.filter((c) => taxonomyOf(c).art).map(catNode));
-    tileGrid.replaceChildren(...cats.filter((c) => !taxonomyOf(c).art).map((c) => { const node = catNode(c), n = providersIn(c.name); node.append(el("small", { class: "ff-cat-tile__meta" }, n ? `${n} ราย` : "ส่งคำขอได้")); return node; }));
-    tileGrid.hidden = !tileGrid.childElementCount;
-  };
-  const paint = () => {
-    const rows = fetched.filter((p) => !f.cat || p.categories.includes(f.cat));
-    count.textContent = f.cat ? `${f.cat}: พบผู้ให้บริการ ${rows.length} ราย` : `พบผู้ให้บริการ ${rows.length} ราย`;
-    const chosen = cats.find((c) => c.name === f.cat);
-    list.replaceChildren(...(rows.length ? rows.map(providerCard) : [el("li", {}, empty(f.cat && !f.q ? "ยังไม่มีผู้ให้บริการในหมวดนี้" : "ไม่พบผู้ให้บริการ", f.cat && !f.q ? "คุณส่งคำขอไว้ได้ ผู้ให้บริการที่ผ่านการตรวจสอบในหมวดนี้จะเห็นคำขอเมื่อเปิดรับงาน" : "ลองเปลี่ยนคำค้น พื้นที่ หรือหมวดบริการ หรือบอกปัญหาของคุณแทน",
-      el("a", { class: "btn small primary", href: problemHref(f.q, chosen ? taxonomyOf(chosen).key : "") }, chosen ? `ส่งคำขอหมวด${chosen.name}` : "บอกปัญหาของคุณ"), visual("state-no-results")))]));
-  };
-  const paintSuggest = () => {
-    const q = f.q, keys = relatedKeys(q);
-    const related = cats.filter((c) => keys.includes(taxonomyOf(c).key));
-    suggest.replaceChildren(...(q ? [
-      el("a", { class: "mp-suggest-main", href: problemHref(q, keys[0] || "") }, el("span", { class: "mp-suggest-ic", "aria-hidden": true }, icon("chat")), el("span", {}, el("strong", {}, `บอกปัญหา “${q}”`), el("small", {}, "ส่งเป็นคำขอให้ผู้ให้บริการที่ตรงหมวดเสนอราคา หรือขอเข้าตรวจหน้างาน"))),
-      related.length ? el("div", { class: "mp-suggest-cats" }, el("small", {}, "หมวดที่อาจเกี่ยวข้อง"), related.slice(0, 4).map((c) => el("button", { type: "button", class: "chip-btn", "aria-pressed": String(f.cat === c.name), onclick: () => pick(c) }, icon(taxonomyOf(c).icon), c.name))) : null,
-    ] : []));
-    suggest.hidden = !q;
-  };
-  const refetch = async () => {
-    const qs = new URLSearchParams({ limit: "50", ...(f.q ? { q: f.q } : {}), ...(f.region ? { region: f.region } : {}), ...(f.verified ? { verified: "true" } : {}) });
-    try { fetched = (await call(`/public/providers?${qs}`)).items; paint(); } catch (e) { toast(e.message); }
-  };
-  const search = el("input", { type: "search", class: "mk-search-input", placeholder: "ค้นหาบริการ หรือบอกปัญหาของคุณ", "aria-label": "ค้นหาบริการหรือบอกปัญหา", enterkeyhint: "search", oninput: (e) => { f.q = e.target.value.trim(); paintSuggest(); clearTimeout(timer); timer = setTimeout(refetch, 250); } });
-  const regionSel = el("select", { "aria-label": "พื้นที่ให้บริการ", class: "mp-select", onchange: (e) => { f.region = e.target.value; refetch(); } }, el("option", { value: "" }, "ทุกพื้นที่"), regions.map((r) => el("option", { value: r }, region(r))));
-  const verifiedBtn = el("button", { type: "button", class: "chip-btn", "aria-pressed": "false", onclick: (e) => { f.verified = !f.verified; e.currentTarget.setAttribute("aria-pressed", String(f.verified)); refetch(); } }, icon("shield"), "เฉพาะที่ตรวจสอบแล้ว");
-  paintCats(); paint(); paintSuggest();
-  return shell("#/", el("div", { class: "stack mp-home" },
-    // One composition: the multi-trade discovery artwork is the card; greeting, brand line and the real request action sit in its left safe zone.
-    visualHero("marketplace-discovery", [el("small", {}, "FindFix Marketplace"), el("h1", {}, "วันนี้มีอะไรให้เราช่วย?"), el("p", {}, "ทุกปัญหาเรื่องบ้าน มีทางแก้"),
-      el("a", { class: "btn accent", href: problemHref() }, "บอกปัญหาของคุณ")], { label: "FindFix Marketplace" }),
-    el("div", { class: "mk-search mp-search" }, icon("search"), search), suggest,
-    el("div", { class: "mp-paths" },
-      el("a", { class: "mp-path", href: "#cat-h", onclick: (e) => { e.preventDefault(); document.getElementById("cat-h").scrollIntoView({ behavior: "smooth" }); } },
-        el("span", { class: "mp-path-ic", "aria-hidden": true }, icon("grid")), el("span", {}, el("strong", {}, "รู้ว่าต้องใช้บริการอะไร"), el("small", {}, "เลือกหมวดแล้วดูผู้ให้บริการ"))),
-      el("a", { class: "mp-path alt", href: problemHref() },
-        el("span", { class: "mp-path-ic", "aria-hidden": true }, icon("chat")), el("span", {}, el("strong", {}, "มีปัญหา แต่ไม่แน่ใจว่าต้องเรียกใคร"), el("small", {}, "เล่าอาการ ให้ผู้ให้บริการประเมินและเสนอราคา")))),
-    el("section", { class: "stack", "aria-labelledby": "cat-h" }, el("h2", { id: "cat-h" }, "หมวดบริการ"), artRow, tileGrid, el("p", { class: "hint" }, "ภาพประกอบหมวดหมู่ ไม่ใช่ภาพผลงานของผู้ให้บริการ")),
-    problemSection(),
-    el("div", { class: "mp-filters" }, regionSel, verifiedBtn),
-    el("section", { class: "stack" }, count, list),
-    await ext.compareHome()));
+  // FF-V5-02: the home lists SERVICES with their shops (public/marketplace-home.js); the closed state is unchanged.
+  const catList = await call("/public/categories").catch(() => ({ open: false, items: [] }));
+  if (!catList.open) return shell("#/", el("div", { class: "stack" }, el("section", { class: "mp-intro" }, el("small", {}, "FindFix Marketplace"), el("h1", {}, "วันนี้มีอะไรให้เราช่วย?"), el("p", {}, "ทุกปัญหาเรื่องบ้าน มีทางแก้")), closedNotice()));
+  let region = "";
+  try { region = localStorage.getItem("ff.mp.region") || ""; } catch { /* optional */ }
+  const content = await marketplaceHome({ call, go, problemHref, categories: catList.items, region });
+  return shell("#/", el("div", { class: "stack mp-home" }, content, await ext.compareHome()));
 }
 // "ไม่รู้ว่าต้องเรียกช่างแบบไหน": real examples open the real request form with a suggested (changeable) category. No diagnosis is made here.
 function problemSection() {
@@ -241,7 +182,9 @@ function authBox(then) {
   return box;
 }
 async function accountView() {
-  if (!me) return shell("#/account", el("div", { class: "stack" }, el("h1", {}, "บัญชีของฉัน"), authBox(() => go("#/account"))));
+  if (!me) return shell("#/account", el("div", { class: "stack" }, el("h1", {}, "บัญชีของฉัน"), authBox(() => go("#/account")),
+    // FF-V5-02: customers a shop registered (the shop's own customer app), shops, technicians and partners sign in on their own screens.
+    el("p", { class: "hint", "data-other-signin": "" }, "ลูกค้าที่ร้านลงทะเบียนให้ ร้านค้า และช่างประจำร้าน: ", el("a", { href: "/?login" }, "เข้าสู่ระบบที่นี่"), " · ช่างพาร์ทเนอร์: ", el("a", { href: "/portal.html" }, "พอร์ทัลเครือข่าย"))));
   return shell("#/account", el("div", { class: "stack" }, el("h1", {}, "บัญชีของฉัน"),
     el("div", { class: "mini-item" }, el("div", {}, el("strong", {}, me.name), el("small", {}, me.consumer ? " ผู้ใช้บริการ" : " ผู้ให้บริการ"))),
     me.network_active ? null : closedNotice(),

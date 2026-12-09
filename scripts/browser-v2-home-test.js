@@ -61,7 +61,7 @@ async function run() {
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => { if (m.type() === "error" && !/status of (40[1-4]|409|429)/.test(m.text())) errors.push(m.text()); });
       page.on("response", (r) => { if (r.url().includes("/assets/v2/") && r.status() >= 400) broken.push(r.url()); });
-      await page.goto(origin + "/");
+      await page.goto(origin + "/?login");
       await page.locator(".ffv2-home .ffv2-cat").first().waitFor({ timeout: 20000 });
       await page.waitForLoadState("networkidle");
       return { ctx, page, broken };

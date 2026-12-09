@@ -45,7 +45,7 @@ async function run() {
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }); await ctx.addCookies(session(owner));
       const page = await ctx.newPage(); page.on("pageerror", (e) => errors.push(e.message));
-      await page.goto(origin + "/"); await page.locator("nav.nav").first().waitFor();
+      await page.goto(origin + "/?login"); await page.locator("nav.nav").first().waitFor();
       const s = await page.evaluate(() => ({ cls: document.documentElement.className, vp: document.querySelector('meta[name="viewport"]').content, avail: globalThis.FindFixNative?.available, notice: !!document.querySelector(".ff-native-role") }));
       check("website: native.js loaded and inactive (no app class, viewport unchanged, no notice)", s.avail === false && !/ff-native/.test(s.cls) && !/viewport-fit/.test(s.vp) && !s.notice, JSON.stringify(s));
       for (const p of ["/portal.html", "/marketplace.html", "/join.html"]) {

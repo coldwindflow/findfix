@@ -27,7 +27,7 @@ async function run() {
     await ctx.addCookies([{ name: n, value: v, url: origin, httpOnly: true, sameSite: "Strict" }]);
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(origin); await page.locator(".app-shell").waitFor();
+    await page.goto(origin + "/?login"); await page.locator(".app-shell").waitFor();
     return page;
   };
   const nav = async (page, label) => { await go(page, label); await page.locator("#main h1").first().waitFor(); await page.waitForLoadState("networkidle"); await page.waitForTimeout(250); };

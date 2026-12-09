@@ -10,7 +10,7 @@ withTestDatabase(async () => {
   try {
     const f = await require(path.join(ROOT, "scripts/lib/px-fixtures")).buildFixtures({ admin, h });
     const view = async (pg, key, section) => { await pg.evaluate(async ([k, s]) => (await import(document.querySelector("script[type=module]").src)).navigate(k, s ? { section: s } : {}), [key, section]); await pg.waitForTimeout(1200); };
-    const login = async (pg, who) => { await admin.query("DELETE FROM auth_limits"); await pg.goto(origin + "/"); await pg.getByLabel("อีเมล").fill(who.email); await pg.getByLabel("รหัสผ่าน").fill(who.password);
+    const login = async (pg, who) => { await admin.query("DELETE FROM auth_limits"); await pg.goto(origin + "/?login"); await pg.getByLabel("อีเมล").fill(who.email); await pg.getByLabel("รหัสผ่าน").fill(who.password);
       await pg.locator(".au-form").getByRole("button", { name: "เข้าสู่ระบบ" }).click(); await pg.waitForSelector("nav"); await pg.waitForTimeout(1500); };
     for (const [label, w, hh, dpr] of [["1440", 1440, 900, 1], ["390", 390, 844, 2]]) {
       const shot = async (pg, name, full = true) => pg.screenshot({ path: path.join(out, `${name}-${label}.png`), fullPage: full });

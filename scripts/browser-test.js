@@ -70,7 +70,7 @@ async function run() {
     );
   }
   try {
-    await owner.goto(ORIGIN);
+    await owner.goto(ORIGIN + "/?login");
     await owner
       .locator(".au-tabs")
       .getByRole("button", { name: "สร้างกิจการ", exact: true })

@@ -97,7 +97,7 @@ async function run() {
     // ===== 1. collection OFF: nothing can be submitted and the page says so
     {
       const t = await newPage({ width: 1440, height: 900 }, "desktop");
-      await t.page.goto(origin + "/"); await t.page.locator("h1").waitFor();
+      await t.page.goto(origin + "/?login"); await t.page.locator("h1").waitFor();
       await t.page.waitForFunction(() => document.querySelector("#lp-status").dataset.state);
       check("closed: status says not open", /ยังไม่เปิดรับลงทะเบียน/.test(await t.page.locator("#lp-status").innerText()) && (await t.page.locator("#lp-status").getAttribute("data-state")) === "closed");
       await t.page.check("input[value=TECHNICIAN]", { force: true });
@@ -188,7 +188,7 @@ async function run() {
 
     // ===== 6. mobile journey, accessibility, contrast, overflow
     const mobile = await newPage({ width: 390, height: 844 }, "mobile");
-    await mobile.page.goto(origin + "/"); await mobile.page.waitForFunction(() => document.querySelector("#lp-status").dataset.state === "open");
+    await mobile.page.goto(origin + "/?login"); await mobile.page.waitForFunction(() => document.querySelector("#lp-status").dataset.state === "open");
     await mobile.page.screenshot({ path: path.join(evidence, "prereg-mobile-top.png"), fullPage: true });
     const overflow = () => mobile.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     check("mobile: no horizontal overflow on first load", !(await overflow()));

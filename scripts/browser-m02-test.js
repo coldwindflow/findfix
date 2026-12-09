@@ -40,7 +40,7 @@ async function run() {
     page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && !/status of (40[1-4]|409|429)/.test(m.text()) && errors.push(`${name}: ${m.text()}`));
     pages.push(page);
-    await page.goto(origin + (session ? "" : "/"));
+    await page.goto(origin + (session ? "" : "/?login"));
     return page;
   };
   const nav = async (page, label) => {

@@ -36,3 +36,11 @@ Native projects are generated on the runner and never committed. Locally: `npm c
 ## Not yet built
 Server-side push (device-token storage and sending through FCM/APNs) waits for the Firebase project and APNs key. Screens that use
 biometric unlock, native camera or GPS beyond the existing web forms are added with the features that need them.
+
+## Before the first store submission (FF-V5-02 note)
+The shells currently load the deployed web app through `server.url` (remote). Capacitor documents this as a development feature and store
+review may treat a remote web wrapper strictly. Before publishing to the App Store or Google Play, move to a production-ready bundled frontend:
+ship the built web assets inside the app (`webDir`), call the same FindFix API over HTTPS, and redesign authentication for a non-browser
+origin (no reliance on SameSite=Strict cookies across origins: a short-lived token or an origin-bound session issued to the app, CSRF and CORS
+limited to the app origin), keep the native bridge restricted to bundled code, and keep server-driven content updates for non-native changes.
+This is a planned release task; nothing in the current apps or web deploys depends on it.

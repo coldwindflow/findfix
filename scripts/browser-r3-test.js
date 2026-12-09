@@ -34,7 +34,7 @@ async function run() {
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && !/status of (40[0-4]|409|410|429|500|503)|ERR_INTERNET_DISCONNECTED|Failed to load resource: net::/.test(m.text()) && errors.push(`${name}: ${m.text()}`));
-    await page.goto(origin);
+    await page.goto(origin + "/?login");
     await page.locator(".app-shell").waitFor();
     return page;
   };

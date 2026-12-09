@@ -38,7 +38,7 @@ withTestDatabase(async () => {
       await get("/api/document-preview?kind=INVOICE", "11-document-preview-sample.pdf");
       await get(`/api/documents/${q.id}/pdf`, "12-issued-quotation-with-signature.pdf");
     } else notes.push(`document identity API not available in this release (${sig.status})`);
-    const open = async (who, w, height = 844) => { const ctx = await browser.newContext({ viewport: { width: w, height: w >= 1000 ? 900 : height }, locale: "th-TH", timezoneId: "Asia/Bangkok", deviceScaleFactor: 1 }); await ctx.addCookies([{ name: "ff_session", value: who.cookie.split("=")[1], url: origin }]); const pg = await ctx.newPage(); await pg.goto(origin); await pg.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor(); await pg.waitForTimeout(1800); return { ctx, pg }; };
+    const open = async (who, w, height = 844) => { const ctx = await browser.newContext({ viewport: { width: w, height: w >= 1000 ? 900 : height }, locale: "th-TH", timezoneId: "Asia/Bangkok", deviceScaleFactor: 1 }); await ctx.addCookies([{ name: "ff_session", value: who.cookie.split("=")[1], url: origin }]); const pg = await ctx.newPage(); await pg.goto(origin + "/?login"); await pg.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor(); await pg.waitForTimeout(1800); return { ctx, pg }; };
     const shot = async (pg, name, full = false) => { await pg.screenshot({ path: path.join(out, `${name}.png`), fullPage: full }); };
     const both = async (pg, name) => { await shot(pg, `${name}-view`); await shot(pg, `${name}-full`, true); };
     const step = async (label, fn) => { try { await fn(); } catch (e) { notes.push(`${label}: NOT CAPTURED (${String(e.message).split("\n")[0]})`); } };

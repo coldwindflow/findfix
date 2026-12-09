@@ -88,6 +88,7 @@ jobs:
       - run: node scripts/browser-m05-test.js
       - run: node scripts/browser-public-beta-test.js
       - run: node scripts/browser-mobile-shell-test.js
+      - run: node scripts/browser-v502-test.js
       - name: FF-V2-B12 Customer Home (White Premium) — layout widths, approved assets, motion lifecycle, reduced motion, isolation
         run: node scripts/browser-v2-home-test.js
         env:

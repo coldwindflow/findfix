@@ -36,7 +36,7 @@ withTestDatabase(async () => {
       const ctx = await browser.newContext({ viewport: { width, height: 900 } });
       await ctx.addCookies([{ name: "ff_session", value: owner.cookie.split("=")[1], url: origin }]);
       const page = await ctx.newPage();
-      await page.goto(origin);
+      await page.goto(origin + "/?login");
       const guide = page.locator(".setup-guide");
       // SYS02-PX-CLOSURE: the guide shows only the next step by default; a person opens the six-step list to reach any step.
       const openSteps = async () => { const t = guide.locator(".setup-toggle"); await t.waitFor(); if (await t.getAttribute("aria-expanded") === "false") await t.click(); };

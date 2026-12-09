@@ -10,7 +10,7 @@ withTestDatabase(async () => {
   const h = await harness(); const origin = config().origin; const browser = await chromium.launch(); const notes = [];
   try {
     const f = await require(path.join(ROOT, "scripts/lib/px-fixtures")).buildFixtures({ admin, h });
-    const open = async (who, w) => { const ctx = await browser.newContext({ viewport: { width: w, height: 844 }, locale: "th-TH", timezoneId: "Asia/Bangkok" }); await ctx.addCookies([{ name: "ff_session", value: who.cookie.split("=")[1], url: origin }]); const pg = await ctx.newPage(); await pg.goto(origin); await pg.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor(); await pg.waitForTimeout(1200); return { ctx, pg }; };
+    const open = async (who, w) => { const ctx = await browser.newContext({ viewport: { width: w, height: 844 }, locale: "th-TH", timezoneId: "Asia/Bangkok" }); await ctx.addCookies([{ name: "ff_session", value: who.cookie.split("=")[1], url: origin }]); const pg = await ctx.newPage(); await pg.goto(origin + "/?login"); await pg.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor(); await pg.waitForTimeout(1200); return { ctx, pg }; };
     const shot = (pg, name, full = true) => pg.screenshot({ path: path.join(out, name + ".png"), fullPage: full });
     // A: Free after-sales
     for (const w of [390, 1440]) { const { ctx, pg } = await open(f.freebiz, w); await go(pg, "หลังการขาย"); await pg.waitForTimeout(1500); await shot(pg, `A-free-after-sales-${w}`); notes.push(`A ${w}: ` + (await pg.locator("#main").innerText()).replace(/\s+/g, " ").slice(0, 160)); await ctx.close(); }

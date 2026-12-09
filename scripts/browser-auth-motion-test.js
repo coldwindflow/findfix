@@ -43,7 +43,7 @@ const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w < 500 ? 2 : 1, locale: "th-TH", ...(withVideo && (label === "1440" || label === "390") ? { recordVideo: { dir: path.join(out, "video-" + label), size: { width: w, height: h } } } : {}) });
       const pg = await ctx.newPage();
       const errors = []; pg.on("pageerror", (e) => errors.push(e.message)); pg.on("console", (m) => { if (m.type() === "error" && !/status of 401 /.test(m.text())) errors.push(m.text()); });
-      await pg.goto(origin + "/");
+      await pg.goto(origin + "/?login");
       await pg.waitForSelector(".au-card form");
       await pg.waitForTimeout(700);
       const overflow = await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
@@ -74,7 +74,7 @@ const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "th-TH" });
       const pg = await ctx.newPage();
-      await pg.goto(origin + "/"); await pg.waitForSelector(".au-card form");
+      await pg.goto(origin + "/?login"); await pg.waitForSelector(".au-card form");
       const running = await state(pg);
       check("motion on by default: ribbons and glow have animations", running.length === 4 && running.every((n) => n !== "none"), running.join(","));
       await pg.getByRole("button", { name: "หยุดภาพเคลื่อนไหว" }).click();
@@ -101,7 +101,7 @@ const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "th-TH", reducedMotion: "reduce" });
       const pg = await ctx.newPage();
-      await pg.goto(origin + "/"); await pg.waitForSelector(".au-card form");
+      await pg.goto(origin + "/?login"); await pg.waitForSelector(".au-card form");
       const names = await state(pg);
       check("prefers-reduced-motion: no animation at all", names.every((n) => n === "none") && (await pg.evaluate(() => getComputedStyle(document.querySelector(".au-card")).animationName)) === "none");
       check("prefers-reduced-motion: the pause control says motion is already off", (await pg.locator(".au-motion-toggle").isDisabled()) && (await pg.locator(".au-motion-toggle").innerText()).includes("ปิดตามการตั้งค่าอุปกรณ์"));
@@ -112,7 +112,7 @@ const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: "th-TH", hasTouch: true, isMobile: true });
       const pg = await ctx.newPage();
-      await pg.goto(origin + "/"); await pg.waitForSelector(".au-card form");
+      await pg.goto(origin + "/?login"); await pg.waitForSelector(".au-card form");
       await pg.setViewportSize({ width: 390, height: 360 });
       await pg.locator("[name=password]").focus();
       await pg.waitForTimeout(400);
@@ -125,7 +125,7 @@ const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
     {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "th-TH" });
       const pg = await ctx.newPage();
-      await pg.goto(origin + "/"); await pg.waitForSelector(".au-card form");
+      await pg.goto(origin + "/?login"); await pg.waitForSelector(".au-card form");
       const navy = [4, 25, 66], lightRibbon = [35, 139, 209];
       const worst = navy.map((c, i) => Math.round(c * 0.5 + lightRibbon[i] * 0.5));
       const colors = await pg.evaluate(() => Object.fromEntries([".au-kicker", ".au-hero h1", ".au-intro", ".au-foot", ".au-motion-toggle"].map((s) => [s, getComputedStyle(document.querySelector(s)).color])));
@@ -137,7 +137,7 @@ const rgb = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "th-TH" });
       const pg = await ctx.newPage();
-      await pg.goto(origin + "/");
+      await pg.goto(origin + "/?login");
       await pg.getByLabel("อีเมล").fill(email); await pg.getByLabel("รหัสผ่าน").fill(PW);
       await pg.locator(".au-form").getByRole("button", { name: "เข้าสู่ระบบ" }).click();
       await pg.waitForSelector("nav");

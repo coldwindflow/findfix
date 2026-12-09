@@ -51,7 +51,7 @@ async function run() {
       const page = await ctx.newPage();
       page.on("pageerror", (e) => errors.push(vp + ": " + e.message));
       page.on("console", (m) => m.type() === "error" && errors.push(vp + ": " + m.text()));
-      await page.goto(origin);
+      await page.goto(origin + "/?login");
       await go(page, "ตั้งค่ากิจการ");
       // SYS-02: hours live in the booking section of business settings.
       await page.getByRole("tab", { name: "การรับจองและจัดคิว" }).click();
@@ -212,7 +212,7 @@ async function run() {
         await cctx.addCookies([{ name: "ff_session", value: customer.cookie.split("=")[1], url: origin, httpOnly: true, sameSite: "Strict" }]);
         const cpage = await cctx.newPage();
         cpage.on("pageerror", (e) => errors.push("customer: " + e.message));
-        await cpage.goto(origin);
+        await cpage.goto(origin + "/?login");
         await require("./lib/nav").go(cpage, "จองบริการ");
         await cpage.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
         await cpage.getByLabel("วันที่ต้องการรับบริการ", { exact: true }).fill(monday);

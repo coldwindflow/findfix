@@ -47,7 +47,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       const pg = await ctx.newPage();
       const errors = []; pg.on("pageerror", (e) => errors.push(e.message)); pg.on("console", (m) => { if (m.type() === "error" && !/status of (401|409) /.test(m.text())) errors.push(m.text()); });
       const overflow = () => pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
-      await pg.goto(origin + "/");
+      await pg.goto(origin + "/?login");
       await pg.waitForSelector(".au-card form");
       // FF-V2-B12: the official B00 logo export (Founder-approved brand library), fully decoded
       check(`${label}: original logo shown`, await pg.waitForFunction(() => { const i = document.querySelector("img.au-logo"); return i && i.getAttribute("src").startsWith("/assets/v2/brand/findfix-logo-horizontal-") && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).then(() => true).catch(() => false));

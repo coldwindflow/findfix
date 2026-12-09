@@ -50,7 +50,7 @@ withTestDatabase(async () => {
         const page = await ctx.newPage();
         const errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
-        await page.goto(origin);
+        await page.goto(origin + "/?login");
         await page.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor();
         return { ctx, page, errors, shot: (name) => page.screenshot({ path: path.join(out, `${name}-${width}.png`), fullPage: true }) };
       };
@@ -224,7 +224,7 @@ withTestDatabase(async () => {
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
         await ctx.addCookies([{ name: "ff_session", value: rd.cookie.split("=")[1], url: origin }]);
         const page = await ctx.newPage();
-        const line = async () => { await page.goto(origin); const tg = page.locator(".setup-toggle"); await tg.waitFor({ timeout: 20000 }); if (await tg.getAttribute("aria-expanded") === "false") await tg.click(); const l = page.locator("[data-booking-state]"); await l.waitFor({ timeout: 20000 }); return [await l.getAttribute("data-booking-state"), await l.getAttribute("data-booking-ready"), (await l.innerText()).replace(/\s+/g, " ")]; };
+        const line = async () => { await page.goto(origin + "/?login"); const tg = page.locator(".setup-toggle"); await tg.waitFor({ timeout: 20000 }); if (await tg.getAttribute("aria-expanded") === "false") await tg.click(); const l = page.locator("[data-booking-state]"); await l.waitFor({ timeout: 20000 }); return [await l.getAttribute("data-booking-state"), await l.getAttribute("data-booking-ready"), (await l.innerText()).replace(/\s+/g, " ")]; };
         await check(`${width} FIX 03 complete and bookable: a real free slot from the existing availability engine`, async () => {
           const [state, ready, t] = await line();
           ok(state === "slots" && ready === "true" && t.includes("พบคิวว่างจริง") && t.includes("ล้างแอร์ติดผนัง"), t);
@@ -576,7 +576,7 @@ withTestDatabase(async () => {
           };
           const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
           await ctx.addCookies([{ name: "ff_session", value: o.cookie.split("=")[1], url: origin }]);
-          const page = await ctx.newPage(); await page.goto(origin); await page.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor();
+          const page = await ctx.newPage(); await page.goto(origin + "/?login"); await page.getByRole("navigation", { name: "เมนูหลัก" }).first().waitFor();
           const dayIndex = (wd) => [...Array(14).keys()].find((i) => i > 0 && new Date(Date.now() + i * 86400000).toLocaleDateString("en-US", { timeZone: "Asia/Bangkok", weekday: "short" }) === wd);
           const cause = async (serviceName, chip) => {
             await go(page, "ภาพรวม");
@@ -635,7 +635,7 @@ withTestDatabase(async () => {
       if (width === 1440) {
         const ctx = await browser.newContext({ viewport: { width: 894, height: 900 }, locale: "th-TH" });
         await ctx.addCookies([{ name: "ff_session", value: f.freebiz.cookie.split("=")[1], url: origin }]);
-        const page = await ctx.newPage(); await page.goto(origin); await page.locator("nav.nav[data-plan-access=ok]").first().waitFor();
+        const page = await ctx.newPage(); await page.goto(origin + "/?login"); await page.locator("nav.nav[data-plan-access=ok]").first().waitFor();
         await check("894 Fix D2 sidebar: menu names and plan badges are fully readable, groups kept", async () => {
           const bad = await page.locator(".sidebar nav.nav button").evaluateAll((bs) => bs.filter((b) => {
             const r = b.getBoundingClientRect(); return [...b.querySelectorAll(".nav-label, .nav-lock")].some((n) => { const q = n.getBoundingClientRect(); return q.right > r.right + 0.5 || q.left < r.left - 0.5 || n.scrollWidth > n.clientWidth + 1; });
@@ -791,7 +791,7 @@ withTestDatabase(async () => {
         await ctx.addCookies([{ name: "ff_session", value: f.freebiz.cookie.split("=")[1], url: origin }]);
         const page = await ctx.newPage();
         await page.route("**/api/entitlements", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"INTERNAL_ERROR"}' }));
-        await page.goto(origin);
+        await page.goto(origin + "/?login");
         await check(`${width} WP02 entitlements unavailable: no guessed locks, the API still refuses the paid page`, async () => {
           await page.locator("nav.nav[data-plan-access=failed]").first().waitFor({ timeout: 15000 });
           ok(await page.locator("nav.nav [data-locked], [data-upgrade]").count() === 0, "no locks or offers guessed");
@@ -1407,7 +1407,7 @@ withTestDatabase(async () => {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "th-TH" });
       await ctx.addCookies([{ name: "ff_session", value: r.cookie.split("=")[1], url: origin }]);
       const page = await ctx.newPage();
-      await page.goto(origin);
+      await page.goto(origin + "/?login");
       await check("1440 WP02 suspended subscription: banner states it (not a plan lock), owner can open plans", async () => {
         const banner = page.locator(".plan-banner[data-plan-state=SUSPENDED]");
         await banner.waitFor({ timeout: 15000 });

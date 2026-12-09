@@ -28,7 +28,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
       const page = await browser.newPage({ viewport });
       const errors = []; page.on("pageerror", (e) => errors.push(e.message));
-      await page.goto(`http://127.0.0.1:${betaPort}/`);
+      await page.goto(`http://127.0.0.1:${betaPort}/?login`);
       await page.waitForSelector("[data-signup=closed]", { timeout: 15000 });
       const text = await page.locator("main").innerText();
       // SYS-01 R3: one quiet line instead of a warning box; no Beta badge and no deployment/technical wording on the sign-in screen.
@@ -42,7 +42,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await page.close();
     }
     const page = await browser.newPage();
-    await page.goto(`http://127.0.0.1:${devPort}/`);
+    await page.goto(`http://127.0.0.1:${devPort}/?login`);
     await page.getByRole("button", { name: "สร้างกิจการ" }).waitFor({ timeout: 15000 });
     await page.getByRole("button", { name: "สร้างกิจการ" }).click();
     check("development: create-business form unchanged", (await page.locator("[name=tenant_name]").count()) === 1);
@@ -51,14 +51,14 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     // Fail closed: when the release API cannot be read, the screen never offers sign-up (even on a server where sign-up is open).
     const fc = await browser.newPage();
     await fc.route("**/api/public/release", (r) => r.abort());
-    await fc.goto(`http://127.0.0.1:${devPort}/`);
+    await fc.goto(`http://127.0.0.1:${devPort}/?login`);
     await fc.waitForSelector("[data-signup=closed]", { timeout: 15000 });
     check("release API failure: sign-up hidden (fail closed)", (await fc.getByRole("button", { name: "สร้างกิจการ" }).count()) === 0 && (await fc.locator("[name=tenant_name]").count()) === 0);
     check("release API failure: no Local Development text", !(await fc.locator("main").innerText()).includes("Local Development"));
     await fc.close();
     const fc2 = await browser.newPage();
     await fc2.route("**/api/public/release", (r) => r.fulfill({ status: 500, body: "{}" }));
-    await fc2.goto(`http://127.0.0.1:${devPort}/`);
+    await fc2.goto(`http://127.0.0.1:${devPort}/?login`);
     await fc2.waitForSelector("[data-signup=closed]", { timeout: 15000 });
     check("release API 500: sign-up hidden (fail closed)", (await fc2.getByRole("button", { name: "สร้างกิจการ" }).count()) === 0);
     await fc2.close();
@@ -100,7 +100,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     // Test sign-up mode: sign-up offered on /, portal and marketplace account, always with the "made-up data only" notice; footer says so.
     for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]]) {
       const pg = await browser.newPage({ viewport });
-      await pg.goto(`http://127.0.0.1:${synPort}/`);
+      await pg.goto(`http://127.0.0.1:${synPort}/?login`);
       await pg.getByRole("button", { name: "สร้างกิจการ" }).first().waitFor({ timeout: 15000 });
       check(`test sign-up ${label} /: sign-in screen clean (no warning box), sign-up offered`, (await pg.locator(".au-notice, .au-badge, .mp-closed").count()) === 0 && !/Local Development|Public Beta/.test(await pg.locator("main").innerText()));
       await pg.getByRole("button", { name: "สร้างกิจการ" }).first().click();
@@ -194,7 +194,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await pg.locator('.pj-cta[data-cta="partner"]').click();
       await pg.locator("select[name=role]").waitFor({ timeout: 15000 });
       check(`${label} partner sign-up: network registration with the partner role preselected`, (await pg.locator("select[name=role]").inputValue()) === "provider");
-      await pg.goto(`http://127.0.0.1:${synPort}/`); await pg.locator(".au-public").waitFor();
+      await pg.goto(`http://127.0.0.1:${synPort}/?login`); await pg.locator(".au-public").waitFor();
       check(`${label} sign-in screen: Marketplace without sign-in and the shop/partner page are linked`, (await pg.locator('.au-public a[href="/marketplace.html"]').count()) === 1 && (await pg.locator('.au-public a[href="/join.html"]').count()) === 1);
       check(`${label} /join.html: no page errors`, errs.length === 0, errs.join("; "));
       await pg.close();

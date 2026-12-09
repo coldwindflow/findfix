@@ -26,7 +26,7 @@ withTestDatabase(async () => {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     await context.addCookies([{ name: "ff_session", value: who.cookie.split("=")[1], url: origin }]);
     const page = await context.newPage();
-    await page.goto(origin);
+    await page.goto(origin + "/?login");
     return page;
   };
   const shot = async (page, name) => {

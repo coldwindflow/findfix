@@ -341,7 +341,9 @@ export async function catalog(ctx) {
     { id: "marketplace", label: "Marketplace", build: async () => {
       const [cfg, cats] = await Promise.all([api("/marketplace/services"), api("/network/categories")]);
       const modeLabel = { INSTANT_BOOKING: "จองทันที", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "ทั้งสองแบบ" };
-      return el("div", { class: "stack" },
+      // FF-V5-02: the shop confirms every booking; public instant booking stays closed until that workflow is released (FF-V5-03).
+      const instantNote = el("p", { class: "hint", "data-instant-paused": "" }, "ตอนนี้ลูกค้าบน Marketplace ส่งคำขอใบเสนอราคาเท่านั้น แม้เลือก “จองทันที” ไว้ ร้านเป็นผู้ยืนยันทุกนัดหมาย การจองที่ร้านยืนยันจะเปิดในรอบถัดไป");
+      return el("div", { class: "stack" }, instantNote,
         el("div", { class: cfg.marketplace_open ? "hint" : "mp-closed", role: "status", "data-marketplace-open": String(cfg.marketplace_open) },
           cfg.marketplace_open ? "ช่องทาง Marketplace เปิดสำหรับกิจการนี้ บริการที่เผยแพร่จะแสดงต่อลูกค้า" : "ช่องทาง Marketplace ยังไม่เปิดสำหรับกิจการนี้ การเผยแพร่จะมีผลเมื่อแพลตฟอร์มและกิจการเปิดช่องทาง (บริการไม่ถูกเผยแพร่โดยอัตโนมัติ)"),
         cfg.services.filter((s) => s.active).length ? cfg.services.filter((s) => s.active).map((s) => {
@@ -349,17 +351,19 @@ export async function catalog(ctx) {
           const cat = select("หมวดบริการ", "category_id", cats.map((c) => ({ value: c.id, label: c.name })), s.category_id || "", true);
           const head = field("ข้อความแนะนำ (ไม่บังคับ)", "headline", { value: s.headline, required: false, maxlength: 160 });
           const pub = check("เผยแพร่บน Marketplace", "published", s.published);
+          // FF-V5-02: shop-defined search tags (comma separated, up to 10): what customers type, e.g. อาการเสีย ยี่ห้อ ขนาด
+          const tags = field("คำค้นหา / Tags (คั่นด้วยจุลภาค สูงสุด 10 คำ)", "tags", { value: (s.tags || []).join(", "), required: false, maxlength: 340, placeholder: "เช่น แอร์ไม่เย็น, น้ำแอร์หยด, ล้างแอร์ผนัง" });
           const kindLabel = { FIXED: "ราคาคงที่ (ยืนยันตอนจอง)", STARTING: "ราคาเริ่มต้น", QUOTE_ONLY: "ขอใบเสนอราคาเท่านั้น (ไม่แสดงราคา)" };
           const kind = select("ความหมายของราคาที่แสดง", "price_kind", Object.entries(kindLabel).map(([value, label]) => ({ value, label })), s.price_kind);
           const groupSel = select("กลุ่มเปรียบเทียบ (เทียบราคาเฉพาะบริการรูปแบบเดียวกัน)", "comparison_group", [{ value: "", label: "ไม่เข้าร่วมการเปรียบเทียบราคา" }, ...cfg.groups.map((g) => ({ value: g.id, label: g.name }))], s.comparison_group || "", false);
           const editor = requirementEditor(s.attributes);
-          return card(s.name, el("div", { class: "stack" }, el("p", { class: "hint" }, `ราคาต่อหน่วย ${money(s.price_satang)} · ราคาและระยะเวลาจริงคำนวณจากบริการเดิมของกิจการ`), mode, cat, head, kind, groupSel, editor.node, pub,
+          return card(s.name, el("div", { class: "stack" }, el("p", { class: "hint" }, `ราคาต่อหน่วย ${money(s.price_satang)} · ราคาและระยะเวลาจริงคำนวณจากบริการเดิมของกิจการ`), mode, cat, head, tags, kind, groupSel, editor.node, pub,
             button("บันทึก", async () => {
               try {
                 const m = mode.querySelector("select").value;
                 await api(`/marketplace/services/${s.service_id}`, { method: "PUT", body: { mode: m, category_id: cat.querySelector("select").value, headline: head.querySelector("input").value, published: pub.querySelector("input").checked,
                   price_kind: m === "INSTANT_BOOKING" ? "FIXED" : kind.querySelector("select").value, comparison_group: groupSel.querySelector("select").value || null,
-                  attributes: editor.list() } });
+                  attributes: editor.list(), tags: tags.querySelector("input").value.split(/[,，]/).map((x) => x.trim()).filter(Boolean) } });
                 toast("บันทึกการตั้งค่า Marketplace แล้ว");
               } catch (e) { toast(e.message); }
             }, "primary small")));

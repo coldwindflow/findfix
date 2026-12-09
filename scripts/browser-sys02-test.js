@@ -53,7 +53,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       const errors = []; pg.on("pageerror", (e) => errors.push(e.message)); pg.on("console", (m) => { if (m.type() === "error" && !/status of 401 /.test(m.text())) errors.push(m.text()); });
       const overflow = () => pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       const tab = async (name) => { await pg.getByRole("tab", { name }).click(); await pg.waitForTimeout(400); };
-      await pg.goto(origin + "/");
+      await pg.goto(origin + "/?login");
       await pg.getByLabel("อีเมล").fill(email); await pg.getByLabel("รหัสผ่าน").fill(PW);
       await pg.locator(".au-form").getByRole("button", { name: "เข้าสู่ระบบ" }).click();
       await pg.waitForSelector("nav");
@@ -189,7 +189,7 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     const { email, reg } = accounts.desktop;
     const signIn = async (ctx) => {
       const pg = await ctx.newPage();
-      await pg.goto(origin + "/"); await pg.getByLabel("อีเมล").fill(email); await pg.getByLabel("รหัสผ่าน").fill(PW);
+      await pg.goto(origin + "/?login"); await pg.getByLabel("อีเมล").fill(email); await pg.getByLabel("รหัสผ่าน").fill(PW);
       await pg.locator(".au-form").getByRole("button", { name: "เข้าสู่ระบบ" }).click(); await pg.waitForSelector("nav");
       return pg;
     };
