@@ -11,6 +11,9 @@ const crypto = require("node:crypto");
 const ROOT = path.resolve(__dirname, "../..");
 const PW = "Synthetic-password-123";
 const localDay = (n = 0) => new Date(Date.now() + n * 86400000 + 7 * 3600000).toISOString().slice(0, 10);
+// The n-th future working day of the fixture technicians (Mon-Sat): a booking on a Sunday has no slot, which made these fixtures fail on
+// Thursdays (Bangkok) when localDay(3) fell on a Sunday.
+const workDay = (n) => { for (let d = 1, c = 0; ; d++) { const day = localDay(d); if (new Date(day + "T00:00:00Z").getUTCDay() !== 0 && ++c === n) return day; } };
 
 async function buildFixtures({ admin, h }) {
   const { provision } = require(path.join(ROOT, "scripts/lib/commercial-catalogue"));
@@ -83,7 +86,7 @@ async function buildFixtures({ admin, h }) {
   };
 
   const free = await setupShop("freebiz", "ร้านฟรีมีรายได้");
-  const fj = await job(free, free.o, localDay(1), free.tech.user_id);
+  const fj = await job(free, free.o, workDay(1), free.tech.user_id);
   const finv = await call("POST", "/api/invoices", { job_id: fj.id }, free.o);
   await call("POST", "/api/payments", { invoice_id: finv.id, amount_satang: 50000, method: "CASH" }, free.o);
 
@@ -96,7 +99,7 @@ async function buildFixtures({ admin, h }) {
   await call("POST", "/api/technicians", { user_id: partner.user_id, visible: true, work_start: 480, work_end: 1080, work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 6, max_units: 12, service_ids: [ops2.svc.id], employment_type: "partner" }, o);
   await call("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, headline: "ล้างแอร์ ซ่อมแอร์ ถึงบ้าน", description: "ข้อมูลทดสอบ" }, o, 200);
   await call("PUT", `/api/storefront/services/${ops2.svc.id}`, { visible: true, description: "ล้างแอร์ติดผนังทั่วไป", sort_order: 1 }, o, 200);
-  const j1 = await job(ops2, o, localDay(1), ops2.tech.user_id), j2 = await job(ops2, o, localDay(2), partner.user_id), j3 = await job(ops2, o, localDay(3), ops2.tech.user_id);
+  const j1 = await job(ops2, o, workDay(1), ops2.tech.user_id), j2 = await job(ops2, o, workDay(2), partner.user_id), j3 = await job(ops2, o, workDay(3), ops2.tech.user_id);
   const i1 = await call("POST", "/api/invoices", { job_id: j1.id }, accountant);
   const i2 = await call("POST", "/api/invoices", { job_id: j2.id }, accountant);
   const i3 = await call("POST", "/api/invoices", { job_id: j3.id }, accountant);
@@ -109,12 +112,12 @@ async function buildFixtures({ admin, h }) {
   await call("POST", "/api/credit-notes", { invoice_id: i2.id, reason: "ส่วนลดหลังงาน (ทดสอบ)", lines: [{ description: "ส่วนลดหลังงาน", qty: 1, unit_satang: 5000 }] }, accountant);
   // work for today: one unassigned job waiting for a technician
   // late in the day "today" may have no slot left: then tomorrow (the tests need one uninvoiced job, the day itself does not matter)
-  await job(ops2, o, localDay(0), null, false).catch(() => job(ops2, o, localDay(1), null, false)).catch(() => null);
+  await job(ops2, o, localDay(0), null, false).catch(() => job(ops2, o, workDay(1), null, false)).catch(() => null);
   // SYS02-PX-CLOSURE: a Business shop whose money days include a refund larger than that day's payments (negative cash day) and an invoiced
   // job with no recorded cost (cost data incomplete). Receipt dates are moved in the disposable database only (the API stamps "now").
   const negShop = await setupShop("neg", "ร้านมีคืนเงิน");
   await call("POST", `/api/platform/tenants/${negShop.o.tenant_id}/subscription`, { action: "change_plan", plan_code: "business", reason: "synthetic authorized grant (FINDFIX-SYS02-PX-CLOSURE fixtures)" }, ops[1]);
-  const nj = await job(negShop, negShop.o, localDay(1), negShop.tech.user_id);
+  const nj = await job(negShop, negShop.o, workDay(1), negShop.tech.user_id);
   const ninv = await call("POST", "/api/invoices", { job_id: nj.id }, negShop.o);
   const npay = await call("POST", "/api/payments", { invoice_id: ninv.id, amount_satang: 80000, method: "CASH" }, negShop.o);
   const nref = await call("POST", `/api/payments/${npay.payment.id}/refund`, { amount_satang: 30000, reason: "คืนเงินลูกค้า (ทดสอบ)" }, negShop.o);
