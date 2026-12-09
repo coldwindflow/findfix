@@ -67,11 +67,14 @@ async function seedMarketplace({ req, admin, tag, day, second }) {
       const item = (await must("POST", "/api/network/public-profile/portfolio", { title, description, done_on }, s, 201, hdr)).data;
       await must("POST", `/api/network/public-profile/portfolio/${item.id}/images`, { data_base64: png(320, 240, rgb).toString("base64") }, s, 201, hdr);
     }
-    if (d.publish !== false) await must("POST", "/api/network/public-profile/submit", {}, s, 201, hdr);
+    // FF-V5-03: a complete profile is published on the owner's consent (no moderator approval unless the database routes it to review)
+    if (d.publish !== false) await must("POST", "/api/network/public-profile/submit", { consent: true }, s, 201, hdr);
     out.push({ ...d, slug, id: prof.id, session: s, headers: hdr, tenant });
   }
   // moderator approves submitted profiles and portfolio images
-  for (const p of out.filter((x) => x.publish !== false)) await must("POST", `/api/platform/moderation/profiles/${p.id}/decide`, { decision: "APPROVE", note: "ข้อมูลครบ (synthetic)" }, M, 201);
+  // a profile still waiting for review (moderation history) is approved by the moderator; self-published ones need nothing
+  const queue = (await must("GET", "/api/platform/moderation/profiles?status=PENDING_REVIEW", undefined, M, 200)).data;
+  for (const p of out.filter((x) => x.publish !== false && queue.some((q) => q.provider_id === x.id))) await must("POST", `/api/platform/moderation/profiles/${p.id}/decide`, { decision: "APPROVE", note: "ข้อมูลครบ (synthetic)" }, M, 201);
   const imgs = (await must("GET", "/api/platform/moderation/images?status=PENDING", undefined, M, 200)).data.filter((i) => i.status === "PENDING");
   for (const i of imgs) await must("POST", `/api/platform/moderation/images/${i.id}/decide`, { decision: "APPROVE", note: "ภาพทดสอบ (synthetic)" }, M, 201);
   // manual-review verification is a fact only the platform owner role sets (no KYC is claimed)

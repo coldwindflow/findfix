@@ -35,7 +35,7 @@ test("public profiles: private draft, ownership, moderation, public/private isol
     await admin.query("INSERT INTO provider_territories(provider_id,region_code) VALUES($1,'bangkok')", [A.id]);
     const slugA = `somchai-${sfx}`, slugB = `somying-${sfx}`;
 
-    await t.test("the private draft belongs to its owner; slug is validated, unique and immutable; submission needs completeness and an active participant", async () => {
+    await t.test("the private draft belongs to its owner; slug is validated, unique and immutable; publication needs consent, completeness and a participant in good standing", async () => {
       assert.equal((await req("PUT", "/api/network/public-profile", { slug: "BAD SLUG", headline: "x", about: "y" }, A.s, NET)).data.error, "INVALID_SLUG");
       const v = await ok("PUT", "/api/network/public-profile", { slug: slugA, headline: "ช่างแอร์ประสบการณ์ 5 ปี", about: "รับล้างและซ่อมแอร์ในกรุงเทพ" }, A.s, 200, NET);
       assert.equal(v.profile.status, "DRAFT");
@@ -43,11 +43,25 @@ test("public profiles: private draft, ownership, moderation, public/private isol
       assert.equal((await req("PUT", "/api/network/public-profile", { slug: slugA, headline: "x", about: "y" }, B.s, NET)).data.error, "SLUG_TAKEN");
       assert.equal((await req("PUT", "/api/network/public-profile", { slug: "another-slug", headline: "x", about: "y" }, A.s, NET)).data.error, "SLUG_IMMUTABLE");
       await ok("PUT", "/api/network/public-profile", { slug: slugB, headline: "ช่างไฟฟ้า", about: "งานไฟฟ้าในบ้าน" }, B.s, 200, NET);
-      assert.equal((await req("POST", "/api/network/public-profile/submit", {}, A.s, NET)).data.error, "PROVIDER_NOT_ACTIVE");
-      await setProvider(A.id, "participation='ACTIVE'");
+      // FF-V5-03: published on the owner's consent when ready (no human approval without a reason)
+      assert.equal((await req("POST", "/api/network/public-profile/submit", {}, A.s, NET)).data.error, "CONSENT_REQUIRED");
+      await setProvider(A.id, "participation='WITHDRAWN'");
+      assert.equal((await req("POST", "/api/network/public-profile/submit", { consent: true }, A.s, NET)).data.error, "PROVIDER_NOT_ACTIVE", "a withdrawn participant cannot publish");
+      await setProvider(A.id, "participation='DRAFT'");
+      const caps = (await admin.query("SELECT count(*)::int n FROM provider_capabilities WHERE provider_id=$1", [A.id])).rows[0].n;
+      if (!caps) assert.equal((await req("POST", "/api/network/public-profile/submit", { consent: true }, A.s, NET)).data.error, "PROFILE_INCOMPLETE");
+      const cat = (await admin.query("SELECT id FROM service_categories ORDER BY code LIMIT 1")).rows[0].id;
+      for (const id of [A.id, B.id]) {
+        await admin.query("INSERT INTO provider_capabilities(provider_id,category_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [id, cat]);
+        await admin.query("INSERT INTO provider_territories(provider_id,region_code) VALUES($1,'bangkok') ON CONFLICT DO NOTHING", [id]);
+      }
+      assert.equal((await ok("POST", "/api/network/public-profile/submit", { consent: true }, A.s, 201, NET)).status, "PUBLISHED");
+      const prov = (await admin.query("SELECT participation,verification FROM provider_profiles WHERE id=$1", [A.id])).rows[0];
+      assert.equal(prov.participation, "ACTIVE", "a ready, consenting provider becomes an active participant");
+      assert.notEqual(prov.verification, "VERIFIED", "publishing never verifies anyone");
+      assert.equal((await admin.query("SELECT count(*)::int n FROM marketplace_publication_consents WHERE provider_id=$1", [A.id])).rows[0].n, 1, "the consent is recorded");
+      assert.equal((await req("POST", "/api/network/public-profile/submit", { consent: true }, A.s, NET)).data.error, "PROFILE_STATE_INVALID");
       await setProvider(B.id, "participation='ACTIVE'");
-      assert.equal((await ok("POST", "/api/network/public-profile/submit", {}, A.s, 201, NET)).status, "PENDING_REVIEW");
-      assert.equal((await req("POST", "/api/network/public-profile/submit", {}, A.s, NET)).data.error, "PROFILE_STATE_INVALID");
       assert.equal((await admin.query("SELECT count(*)::int n FROM public_profiles")).rows[0].n >= 2, true);
     });
 
@@ -60,16 +74,16 @@ test("public profiles: private draft, ownership, moderation, public/private isol
       await ok("PUT", "/api/network/public-profile", { slug: `biz-${sfx}`, headline: "ร้านทดสอบ", about: "ทดสอบ" }, biz, 200);
       await assert.rejects(h.tenantTx(biz, (c) => c.query("UPDATE public_profiles SET status='PUBLISHED',published_at=now(),reviewed_by=gen_random_uuid()")), "RLS: not even a forged statement from the owner publishes its own profile");
       assert.equal((await h.tenantTx(biz, (c) => c.query("UPDATE public_profiles SET headline='ปรับ' WHERE slug=$1 RETURNING 1", [slugA]))).rowCount, 0, "and it cannot edit another provider's draft");
-      assert.equal((await admin.query("SELECT count(*)::int n FROM public_profiles WHERE status='PUBLISHED'")).rows[0].n, 0);
+      assert.equal((await admin.query("SELECT count(*)::int n FROM public_profiles WHERE status='PUBLISHED' AND slug=$1", [`biz-${sfx}`])).rows[0].n, 0, "the forged statement published nothing");
+      await assert.rejects(h.tenantTx(biz, (c) => c.query("UPDATE provider_profiles SET participation='ACTIVE'")), "RLS/guard: only the readiness function (or the platform) activates participation");
     });
 
-    await t.test("moderation is scoped; approval publishes only to a directory that the owner switch has opened", async () => {
+    await t.test("moderation is scoped and still sees every published profile; the directory shows nothing until the owner switch opens it", async () => {
       assert.equal((await p(NO, "GET", "/api/platform/moderation/profiles")).data.error, "SCOPE_REQUIRED");
-      const queue = await pok(MOD, "GET", "/api/platform/moderation/profiles?status=PENDING_REVIEW", undefined, 200);
-      assert.equal(queue.length, 1);
-      assert.equal(queue[0].verification, "UNVERIFIED");
-      assert.equal((await p(MOD, "POST", `/api/platform/moderation/profiles/${A.id}/decide`, { decision: "REJECT" })).data.error, "NOTE_REQUIRED");
-      await pok(MOD, "POST", `/api/platform/moderation/profiles/${A.id}/decide`, { decision: "APPROVE", note: "ข้อมูลครบ" });
+      assert.equal((await pok(MOD, "GET", "/api/platform/moderation/profiles?status=PENDING_REVIEW", undefined, 200)).length, 0, "nothing waits for approval without a reason");
+      const pub = await pok(MOD, "GET", "/api/platform/moderation/profiles?status=PUBLISHED", undefined, 200);
+      assert.equal(pub.length, 1); assert.equal(pub[0].provider_id, A.id); assert.equal(pub[0].verification, "UNVERIFIED");
+      assert.equal((await p(MOD, "POST", `/api/platform/moderation/profiles/${A.id}/decide`, { decision: "APPROVE" })).data.error, "PROFILE_STATE_INVALID");
       assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).profile.status, "PUBLISHED");
       assert.deepEqual((await h.request("GET", "/api/public/providers")).data, { open: false, items: [] }, "the directory is closed until the owner switch is on");
       assert.equal((await h.request("GET", `/api/public/providers/${slugA}`)).status, 404);
@@ -137,14 +151,12 @@ test("public profiles: private draft, ownership, moderation, public/private isol
       await setProvider(A.id, "participation='ACTIVE'");
     });
 
-    await t.test("edits to a published profile return it to review; portfolio changes too; unpublish is immediate", async () => {
+    await t.test("edits to a self-published profile stay published under the recorded consent (post-moderation); unpublish is immediate", async () => {
       await ok("PUT", "/api/network/public-profile", { headline: "ช่างแอร์ 6 ปี", about: "รับล้างและซ่อมแอร์" }, A.s, 200, NET);
-      assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).profile.status, "PENDING_REVIEW");
-      assert.deepEqual((await h.request("GET", "/api/public/providers")).data.items, [], "unreviewed edits are never shown");
-      await pok(MOD, "POST", `/api/platform/moderation/profiles/${A.id}/decide`, { decision: "APPROVE" });
+      assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).profile.status, "PUBLISHED");
+      assert.equal((await h.request("GET", `/api/public/providers/${slugA}`)).data.headline, "ช่างแอร์ 6 ปี");
       const item = await ok("POST", "/api/network/public-profile/portfolio", { title: "ล้างแอร์คอนโด", description: "งานตัวอย่าง", done_on: "2026-10-01" }, A.s, 201, NET);
-      assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).profile.status, "PENDING_REVIEW");
-      await pok(MOD, "POST", `/api/platform/moderation/profiles/${A.id}/decide`, { decision: "APPROVE" });
+      assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).profile.status, "PUBLISHED");
       assert.equal((await h.request("GET", `/api/public/providers/${slugA}`)).data.portfolio[0].title, "ล้างแอร์คอนโด");
       await ok("DELETE", `/api/network/public-profile/portfolio/${item.id}`, undefined, A.s, 200, NET).catch(() => {});
       assert.equal((await ok("POST", "/api/network/public-profile/unpublish", {}, A.s, 201, NET)).status, "UNPUBLISHED");
@@ -152,8 +164,7 @@ test("public profiles: private draft, ownership, moderation, public/private isol
     });
 
     await t.test("reports from the public reach moderators; abuse is limited; takedown cannot be reversed by the owner", async () => {
-      await ok("POST", "/api/network/public-profile/submit", {}, A.s, 201, NET);
-      await pok(MOD, "POST", `/api/platform/moderation/profiles/${A.id}/decide`, { decision: "APPROVE" });
+      assert.equal((await ok("POST", "/api/network/public-profile/submit", { consent: true }, A.s, 201, NET)).status, "PUBLISHED");
       assert.equal((await h.request("POST", `/api/public/providers/${slugA}/report`, { reason: "BOGUS" })).status, 400);
       assert.equal((await h.request("POST", `/api/public/providers/${slugB}/report`, { reason: "INAPPROPRIATE" })).status, 404, "an unpublished profile cannot be reported as if it were public");
       assert.equal((await h.request("POST", `/api/public/providers/${slugA}/report`, { reason: "MISLEADING_VERIFICATION", details: "ทดสอบ" })).status, 201);
@@ -171,6 +182,8 @@ test("public profiles: private draft, ownership, moderation, public/private isol
       assert.equal((await req("POST", "/api/network/public-profile/unpublish", {}, A.s, NET)).status, 404);
       await pok(MOD, "POST", `/api/platform/moderation/profiles/${A.id}/decide`, { decision: "RESTORE" });
       assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).profile.status, "UNPUBLISHED", "restore returns to the owner, who must resubmit for review");
+      assert.equal((await ok("POST", "/api/network/public-profile/submit", { consent: true }, A.s, 201, NET)).status, "PENDING_REVIEW", "after a takedown the profile goes to a moderator, never straight back to public");
+      assert.equal((await h.request("GET", `/api/public/providers/${slugA}`)).status, 404);
       const hist = (await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).history.map((e) => e.action);
       assert.ok(hist.includes("moderation_takedown") && hist.includes("unpublished"));
       await assert.rejects(admin.query("UPDATE profile_moderation_events SET action='x'"), /append|immutable|HISTORY/i);
