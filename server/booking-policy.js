@@ -1,7 +1,7 @@
 "use strict";
-// FF-V5-02: the Founder's rule is that every booking is confirmed by the shop (FF-V5-03 builds the pending request with a temporary capacity
-// hold). Until then the PUBLIC paths that would confirm a booking on the shop's behalf are closed: Marketplace instant booking and storefront
-// self sign-up into booking. The code stays (FF-V5-03 reuses the engine); a deployment opens it only with FINDFIX_PUBLIC_INSTANT_BOOKING=open.
-// Shop-invited customers keep their existing OWN customer app.
-const publicInstantBooking = () => process.env.FINDFIX_PUBLIC_INSTANT_BOOKING === "open";
+// FF-V5-03: every customer booking (Marketplace, storefront, own customer app, invited customer, mobile app) is a REQUEST the shop confirms
+// (createBooking writes state REQUESTED with a temporary capacity hold; server/booking-requests.js holds the shop's decision). The public
+// paths that FF-V5-02 closed are open again on that basis. FINDFIX_PUBLIC_BOOKING=closed remains an operations switch that closes the
+// public request paths (Marketplace booking and storefront sign-up into booking) without a release.
+const publicInstantBooking = () => process.env.FINDFIX_PUBLIC_BOOKING !== "closed";
 module.exports = { publicInstantBooking };

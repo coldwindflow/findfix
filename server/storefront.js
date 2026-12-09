@@ -252,15 +252,18 @@ function installStorefront(app, db, route, config) {
   // Not feature-gated: every signed-in role may render the tenant's colours and name; without the branding feature the defaults apply.
   route("get", "/api/portal-theme", ["owner", "admin", "dispatcher", "accountant", "technician", "customer"], async (db2, req, ctx) => {
     const e = await sub.entitlements(db2, ctx);
-    if (!sub.featureOnPublic(e, "branding")) return { display_name: "", accent_color: null, has_logo: false };
     const b = await themeOf(db2, ctx);
     // FF-V2-B12: the business's own published contact (the same details its storefront shows) for the customer app's contact control.
-    return { display_name: b.display_name, accent_color: b.accent_color, has_logo: b.has_logo, contact_phone: b.contact_phone || "", contact_email: b.contact_email || "" };
+    // FF-V5-03: name, logo and contact are basic branding (every plan); the custom colour is advanced branding (paid feature).
+    return { display_name: b.display_name, accent_color: sub.featureOnPublic(e, "branding") ? b.accent_color : null, has_logo: b.has_logo, contact_phone: b.contact_phone || "", contact_email: b.contact_email || "" };
   });
-  route("get", "/api/branding", owner, async (db2, req, ctx) => themeOf(db2, ctx));
+  const advanced = async (db2, ctx) => sub.featureOnPublic(await sub.entitlements(db2, ctx), "branding");
+  route("get", "/api/branding", owner, async (db2, req, ctx) => ({ ...(await themeOf(db2, ctx)), advanced_available: await advanced(db2, ctx) }));
   route("put", "/api/branding", owner, async (db2, req, ctx) => {
     const b = req.body, color = b.accent_color === null || b.accent_color === "" || b.accent_color === undefined ? null : String(b.accent_color);
     if (color !== null && !/^#[0-9A-Fa-f]{6}$/.test(color)) fail(400, "INVALID_COLOR");
+    // A custom colour is advanced branding: refused without the plan feature (resending the colour already saved is allowed).
+    if (color !== null && !(await advanced(db2, ctx)) && color.toLowerCase() !== String((await themeOf(db2, ctx)).accent_color || "").toLowerCase()) fail(403, "PLAN_FEATURE_REQUIRED");
     if (b.contact_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(b.contact_email))) fail(400, "INVALID_EMAIL");
     await db2.query(
       `INSERT INTO tenant_branding(tenant_id,display_name,accent_color,contact_phone,contact_email,address,tagline,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
@@ -268,7 +271,7 @@ function installStorefront(app, db, route, config) {
       [ctx.tenant_id, opt(b.display_name, 120), color, opt(b.contact_phone, 50), opt(b.contact_email, 200), opt(b.address, 500), opt(b.tagline, 200), ctx.user_id],
     );
     await audit(db2, ctx, "branding.saved", ctx.tenant_id);
-    return themeOf(db2, ctx);
+    return { ...(await themeOf(db2, ctx)), advanced_available: await advanced(db2, ctx) };
   });
   route("post", "/api/branding/logo", owner, async (db2, req, ctx) => {
     const img = parseLogo(req.body);

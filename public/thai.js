@@ -50,4 +50,4 @@ export const th = (s) => {
 };
 // SYS-02: every province, from the national area master (keys = Marketplace region codes).
 export const REGION_LABEL = PROVINCE_NAME;
-export const JOB_STATE = { SEARCHING: "กำลังหาช่าง", ADMIN_FALLBACK: "รอจัดช่าง", CONFIRMED: "ยืนยันแล้ว", EN_ROUTE: "กำลังเดินทาง", IN_PROGRESS: "กำลังทำงาน", PAUSED: "พักงาน", COMPLETION_SUBMITTED: "รอตรวจรับ", ACCEPTED: "เสร็จสิ้น", CANCELLED: "ยกเลิก" };
+export const JOB_STATE = { REQUESTED: "รอร้านยืนยัน", SEARCHING: "กำลังหาช่าง", ADMIN_FALLBACK: "รอจัดช่าง", CONFIRMED: "ยืนยันแล้ว", EN_ROUTE: "กำลังเดินทาง", IN_PROGRESS: "กำลังทำงาน", PAUSED: "พักงาน", COMPLETION_SUBMITTED: "รอตรวจรับ", ACCEPTED: "เสร็จสิ้น", CANCELLED: "ยกเลิก" };

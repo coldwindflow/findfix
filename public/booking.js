@@ -334,11 +334,14 @@ export async function booking(ctx) {
     sessionStorage.removeItem(draftKey);
     sessionStorage.removeItem(rebookKey);
     await ctx.navigate("jobs");
-    toast("บันทึกงานแล้ว");
+    toast(result.state === "REQUESTED" ? "ส่งคำขอจองแล้ว รอร้านยืนยัน" : "บันทึกงานแล้ว");
     showJob(result.id, ctx, { fromBooking: customer });
   }
-  async function confirm() {
+  async function confirm(data = {}) {
+    // FF-V5-03: staff record how already-agreed work came in (phone, LINE, walk-in...) as evidence on the job.
+    const intake = !customer && data.intake_channel ? { intake_channel: data.intake_channel, ...(data.intake_note ? { intake_note: data.intake_note } : {}) } : {};
     const bodyData = {
+      ...intake,
       date,
       minute,
       site_id: siteId,
@@ -757,17 +760,23 @@ export async function booking(ctx) {
             el(
               "p",
               { class: "hint" },
-              mode === "urgent"
+              customer
+                ? "คำขอจะส่งถึงร้าน ร้านเป็นผู้ยืนยันนัดหมายและจัดทีมช่างให้ เวลาที่เลือกจะถูกกันไว้ให้คุณระหว่างรอร้านยืนยัน หากร้านเสนอเวลาอื่น คุณเลือกยอมรับหรือไม่ก็ได้"
+                : mode === "urgent"
                 ? "ระบบจะส่งข้อเสนอให้ช่างที่พร้อมรับ หากยังไม่มีช่าง ผู้ดูแลจะติดตามจัดช่างให้"
                 : "ระบบจะตรวจคิวอีกครั้งก่อนยืนยัน และจัดช่างที่มีทักษะตรงกับบริการ",
             ),
+            customer ? null : select("ตกลงงานกับลูกค้าผ่าน (หลักฐานแหล่งที่มาของงาน)", "intake_channel", [
+              { value: "", label: "ไม่ระบุ" }, { value: "PHONE", label: "โทรศัพท์" }, { value: "LINE", label: "LINE" },
+              { value: "WALK_IN", label: "ลูกค้าหน้าร้าน" }, { value: "OTHER", label: "ช่องทางอื่น" }], "", false),
+            customer ? null : field("บันทึกหลักฐาน (เช่น เวลาโทร ชื่อผู้ติดต่อ) ไม่บังคับ", "intake_note", { required: false, maxlength: 500 }),
             button("ย้อนกลับ", () => {
               stage = 2;
               render();
             }),
           ],
           confirm,
-          "ยืนยันการจอง",
+          customer ? "ส่งคำขอจอง" : "ยืนยันการจอง",
         ),
       );
     }

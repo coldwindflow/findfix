@@ -121,7 +121,7 @@ function installBusiness(route) {
     async (db, req, ctx) =>
       (
         await db.query(
-          "SELECT id,name,slug,timezone,buffer_min,step_min,status,version,scheduled_enabled,urgent_enabled,zone_filter,published_days_only FROM tenants WHERE id=$1",
+          "SELECT id,name,slug,timezone,buffer_min,step_min,status,version,scheduled_enabled,urgent_enabled,zone_filter,published_days_only,dispatch_mode,request_response_hours FROM tenants WHERE id=$1",
           [ctx.tenant_id],
         )
       ).rows[0],

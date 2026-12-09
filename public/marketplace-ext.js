@@ -13,7 +13,7 @@ import { serviceView } from "./service.js";
 import { claimsView } from "./claims.js";
 import { notifications } from "./notifications.js";
 
-const modeText = { INSTANT_BOOKING: "จองทันที", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "จองทันทีหรือขอใบเสนอราคา" };
+const modeText = { INSTANT_BOOKING: "ส่งคำขอจอง (ร้านยืนยัน)", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "ส่งคำขอจองหรือขอใบเสนอราคา" };
 const kindText = { FIXED: "ราคาคงที่", STARTING: "ราคาเริ่มต้น", QUOTE_ONLY: "ราคาตามใบเสนอราคา" };
 export const priceText = (s) => (s.price_kind === "QUOTE_ONLY" || s.price_satang == null ? "ขอใบเสนอราคาเพื่อทราบราคา" : `${s.price_kind === "STARTING" ? "เริ่มต้น " : ""}${money(s.price_satang)}`);
 const duration = (s) => (s.first_min ? `${s.first_min} นาทีแรก${s.additional_min ? ` · +${s.additional_min} นาที/หน่วยถัดไป` : ""}` : "กำหนดตามงาน");
@@ -55,7 +55,7 @@ export function createExt(h) {
         el("dt", {}, "รูปแบบรับงาน"), el("dd", {}, modeText[r.mode]),
         el("dt", {}, "ข้อมูลที่ต้องระบุ"), el("dd", {}, r.options.length ? r.options.join(" · ") : "ไม่มี"),
         el("dt", {}, "การรับประกัน"), el("dd", {}, r.warranty ? `${r.warranty.period_days} วัน — ${r.warranty.coverage}` : "ผู้ให้บริการยังไม่ระบุ")),
-      el("div", { class: "row" }, r.instant_available && canBook(r) ? button("จองทันที", () => go(`#/book/${encodeURIComponent(r.provider_slug)}/${r.service_id}`), "small primary") : null,
+      el("div", { class: "row" }, r.instant_available && canBook(r) ? button("ส่งคำขอจอง", () => go(`#/book/${encodeURIComponent(r.provider_slug)}/${r.service_id}`), "small primary") : null,
         canBook(r) && r.mode !== "INSTANT_BOOKING" ? button("ขอใบเสนอราคา", () => go(`#/ask/${encodeURIComponent(r.provider_slug)}/${r.service_id}`), "small") : null,
         button("ดูโปรไฟล์", () => go(`#/p/${encodeURIComponent(r.provider_slug)}`), "small ghost")));
     return shell("#/compare", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ กลุ่มบริการ", () => go("#/compare"), "ghost small")),
@@ -125,7 +125,7 @@ export function createExt(h) {
       el("p", { class: "hint" }, "การจอง สถานะงาน เอกสาร การรับประกัน เคลม และการแจ้งเตือนของงานที่คุณจองผ่าน Marketplace"),
       providers.length ? el("ul", { class: "mp-groups" }, providers.map((p) => el("li", {}, el("a", { class: "mk-link", href: `#/mine/${encodeURIComponent(p.slug)}`, "data-mine": p.slug },
         el("span", { class: "mk-link-ic", "aria-hidden": true }, icon("user")), el("span", {}, el("strong", {}, p.name), el("small", {}, " ดูงานและบริการหลังการขาย")), el("span", { class: "mk-chev", "aria-hidden": true }, icon("chevron"))))))
-        : empty("ยังไม่มีงานที่จองผ่าน Marketplace", "เมื่อคุณจองทันที ผู้ให้บริการจะปรากฏที่นี่พร้อมงานและเอกสารของคุณ")));
+        : empty("ยังไม่มีงานที่จองผ่าน Marketplace", "เมื่อคุณส่งคำขอจอง ผู้ให้บริการจะปรากฏที่นี่พร้อมสถานะคำขอ งาน และเอกสารของคุณ")));
     if (!providers.some((p) => p.slug === slug)) return shell("#/mine", el("div", { class: "stack" }, title, empty("ไม่พบข้อมูล", "คุณยังไม่มีงานกับผู้ให้บริการรายนี้")));
     const name = providers.find((p) => p.slug === slug).name;
     const session = await open(slug);

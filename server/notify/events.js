@@ -9,6 +9,13 @@ const reminder = { classification: "service_reminder", legal_basis: "consent" };
 const EVENTS = {
   "booking.confirmation": { ...tx, purpose: "booking_service", audience: "customer", subject: "ยืนยันการจอง {{service}}", body: "{{tenant_name}}: ได้รับการจอง {{service}} ของคุณ {{customer_name}} แล้ว ({{status_text}}) เวลา {{when}} {{tracking_url}}" },
   "appointment.reminder": { ...tx, purpose: "booking_service", audience: "customer", requiresCurrent: true, subject: "เตือนนัดหมาย {{service}}", body: "{{tenant_name}}: เตือนนัดหมาย {{service}} เวลา {{when}} {{tracking_url}}" },
+  // FF-V5-03 booking requests: the shop confirms every customer booking; the customer is told each decision, the shop each new request and answer.
+  "booking.requested": { ...tx, purpose: "booking_service", audience: "customer", subject: "ส่งคำขอจอง {{service}} แล้ว", body: "{{tenant_name}}: ได้รับคำขอจอง {{service}} เวลา {{when}} แล้ว ร้านจะตรวจคิวและยืนยันให้คุณ {{tracking_url}}" },
+  "booking.request_accepted": { ...tx, purpose: "booking_service", audience: "customer", subject: "ร้านยืนยันนัดหมายแล้ว", body: "{{tenant_name}}: ยืนยันนัดหมาย {{service}} เวลา {{when}} แล้ว {{tracking_url}}" },
+  "booking.request_declined": { ...tx, purpose: "booking_service", audience: "customer", subject: "ร้านไม่สามารถรับนัดนี้ได้", body: "{{tenant_name}}: ขออภัย ไม่สามารถรับนัด {{service}} เวลา {{when}} ได้ {{status_text}}" },
+  "booking.request_countered": { ...tx, purpose: "booking_service", audience: "customer", subject: "ร้านเสนอเวลาใหม่", body: "{{tenant_name}}: เสนอเวลาใหม่ {{when}} สำหรับ {{service}} โปรดยืนยันหรือปฏิเสธในแอป {{tracking_url}}" },
+  "booking.request_expired": { ...tx, purpose: "booking_service", audience: "customer", subject: "คำขอจองหมดเวลา", body: "{{tenant_name}}: คำขอจอง {{service}} เวลา {{when}} หมดเวลาโดยยังไม่ได้รับการยืนยัน" },
+  "booking.request_staff": { ...tx, purpose: "workforce_operations", legal_basis: "legitimate_interest", audience: "staff", subject: "คำขอจอง: {{status_text}}", body: "{{status_text}} — {{service}} เวลา {{when}} ({{customer_name}})" },
   "job.rescheduled": { ...tx, purpose: "booking_service", audience: "customer", subject: "เปลี่ยนเวลานัดหมาย", body: "{{tenant_name}}: นัดหมาย {{service}} เปลี่ยนเป็นเวลา {{when}} {{tracking_url}}" },
   "job.cancelled": { ...tx, purpose: "booking_service", audience: "customer", subject: "ยกเลิกนัดหมาย", body: "{{tenant_name}}: นัดหมาย {{service}} เวลา {{when}} ถูกยกเลิกแล้ว" },
   "job.assigned_customer": { ...tx, purpose: "booking_service", audience: "customer", subject: "มอบหมายช่างแล้ว", body: "{{tenant_name}}: มอบหมายช่างสำหรับ {{service}} เวลา {{when}} แล้ว {{tracking_url}}" },

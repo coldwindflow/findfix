@@ -309,20 +309,27 @@ async function placement(db, ctx, job, technicianId) {
   const env = await environment(db, ctx, day);
   return fits(env, ctx, tech, job.snapshot.lines.map((l) => l.service_id), new Date(job.start_at), job.duration_min, job.mode === "urgent", job.buffer_min);
 }
-async function allocate(db, ctx, job, technicianId) {
+// hold: a booking request's temporary capacity hold (FF-V5-03). override: an owner's reasoned overlap override (same business only; the
+// database guard enforces owner-only and refuses overlap with any other business or commitment). Every other write clears both flags.
+async function allocate(db, ctx, job, technicianId, { hold = false, override = null } = {}) {
   const fit = await placement(db, ctx, job, technicianId);
   if(!fit) fail(409,"CUSTOMER_SLOT_STALE");
   if(fit.fee!==(job.after_hours_satang||0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
   await db.query(
-    `INSERT INTO allocations(tenant_id,job_id,technician_id,start_at,busy_end_at)
-   VALUES($1,$2,$3,$4,$4::timestamptz+$5*interval '1 minute')
-   ON CONFLICT(tenant_id,job_id) DO UPDATE SET technician_id=EXCLUDED.technician_id,start_at=EXCLUDED.start_at,busy_end_at=EXCLUDED.busy_end_at,active=true`,
+    `INSERT INTO allocations(tenant_id,job_id,technician_id,start_at,busy_end_at,hold,overlap_override,override_reason,override_by)
+   VALUES($1,$2,$3,$4,$4::timestamptz+$5*interval '1 minute',$6,$7,$8,$9)
+   ON CONFLICT(tenant_id,job_id) DO UPDATE SET technician_id=EXCLUDED.technician_id,start_at=EXCLUDED.start_at,busy_end_at=EXCLUDED.busy_end_at,active=true,
+     hold=EXCLUDED.hold,overlap_override=EXCLUDED.overlap_override,override_reason=EXCLUDED.override_reason,override_by=EXCLUDED.override_by`,
     [
       ctx.tenant_id,
       job.id,
       technicianId,
       job.start_at,
       job.duration_min + job.buffer_min,
+      hold,
+      Boolean(override),
+      override,
+      override ? ctx.user_id : null,
     ],
   );
 }

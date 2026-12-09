@@ -18,6 +18,7 @@ const {
 const { validateLockedDaySafeEdit } = require("./scheduling/cwf/calendar");
 const { mergeMinIntervals } = require("./scheduling/cwf/intervals");
 const { normalizeUrgentTechType } = require("./scheduling/cwf/urgent");
+const INTAKE = ["APP", "PHONE", "LINE", "WALK_IN", "OTHER"];
 // RC-002 review F3: a branch-scoped staff member may only book a technician of their own branches (same rule as /assign). Unknown ids get the same 403.
 async function technicianInScope(db, ctx, technicianId) {
   const scope = await require("./branches").branchScope(db, ctx);
@@ -259,17 +260,36 @@ async function createBooking(db, ctx, b, extra = {}) {
       urgentGroup: group,
       zone: await dispatchZone(db, ctx, site),
     });
-    if (b.technician_id && ctx.role !== "customer") {
-      await technicianInScope(db, ctx, uuid(b.technician_id));
-      eligible = eligible.filter((t) => t.id === uuid(b.technician_id));
+    // FF-V5-03: every booking a CUSTOMER makes (own app, storefront, Marketplace, invited customer, mobile app) is a request the shop
+    // confirms. The job is written as REQUESTED and the slot is held for the engine's first candidate (a temporary capacity hold) until the
+    // shop accepts, declines or proposes another time. Staff record already-agreed work directly (CWF workflow) with its intake evidence.
+    const isRequest = ctx.role === "customer";
+    let override = null;
+    if (b.technician_id && !isRequest) {
+      const chosen = uuid(b.technician_id);
+      await technicianInScope(db, ctx, chosen);
+      eligible = eligible.filter((t) => t.id === chosen);
+      if (mode === "scheduled" && !eligible.length) {
+        // The chosen technician is busy (overlap/capacity) but would otherwise fit the shop's hours and skills: say so, so the UI can warn.
+        // Only an owner may then book over the overlap, with a reason; the database keeps it within this business (allocations guard).
+        const fit = await placement(db, ctx, { start_at: time.start_at, snapshot: { lines: q.lines }, duration_min: q.duration_min, mode, buffer_min: ctx.buffer_min }, chosen);
+        if (!fit) fail(409, "CUSTOMER_SLOT_STALE");
+        if (!b.overlap_override) fail(409, "TECHNICIAN_BUSY");
+        if (ctx.role !== "owner") fail(403, "OVERRIDE_OWNER_ONLY");
+        const reason = typeof b.overlap_override.reason === "string" ? b.overlap_override.reason.trim() : "";
+        if (reason.length < 5 || reason.length > 500) fail(400, "OVERRIDE_REASON_REQUIRED");
+        override = { reason };
+        eligible = [{ id: chosen, after_hours_satang: fit.fee }];
+      }
     }
     if (mode === "scheduled" && !eligible.length)
       fail(409, "CUSTOMER_SLOT_STALE");
     const fee=eligible[0]?.after_hours_satang||0;
     if(ctx.role==="customer" && fee !== (b.after_hours_satang??0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
     eligible=eligible.filter(t=>t.after_hours_satang===fee);
-    const tech = mode === "scheduled" ? eligible[0].id : null;
-    // A customer books OWN unless trusted server code (never the request body) passes the acquisition channel, e.g. a Marketplace instant booking.
+    const candidate = mode === "scheduled" ? eligible[0].id : null;
+    const tech = isRequest ? null : candidate;
+    // A customer books OWN unless trusted server code (never the request body) passes the acquisition channel, e.g. a Marketplace booking.
     const source = ctx.role === "customer" ? extra.source || "OWN" : b.source || "OWN";
     if (!CHANNELS.includes(source)) fail(400, "INVALID_SOURCE");
     // A repeat booking with the original business is always an OWN job (the database also enforces this).
@@ -277,16 +297,27 @@ async function createBooking(db, ctx, b, extra = {}) {
     if (rebook_of && source !== "OWN") fail(400, "REBOOK_MUST_BE_OWN");
     if (source !== "OWN" && !(await channelActive(db, ctx, source)))
       fail(403, "CHANNEL_INACTIVE");
-    // Plan quota for every channel that creates a job (customer, staff, storefront customer, Marketplace, contract visit, Network award).
-    await require("./subscription").jobQuota(db, ctx);
+    // How staff-recorded work was agreed (phone, LINE, walk-in...): evidence kept with the job. A customer request is always APP.
+    let intake = isRequest ? "APP" : null, intakeNote = null;
+    if (!isRequest && b.intake_channel !== undefined && b.intake_channel !== null && b.intake_channel !== "") {
+      if (!INTAKE.includes(b.intake_channel)) fail(400, "INVALID_INTAKE_CHANNEL");
+      intake = b.intake_channel;
+      if (b.intake_note !== undefined && b.intake_note !== null && b.intake_note !== "") intakeNote = text(b.intake_note, 500);
+    }
+    // Plan quota for every channel that creates a job (staff, contract visit, Network award). A customer request is counted when the
+    // shop accepts it (a declined or withdrawn request never consumes the shop's quota).
+    if (!isRequest) await require("./subscription").jobQuota(db, ctx);
     // Immutable booking snapshot: each line's labels, units, kinds and answers as configured at this moment, with the configuration hash.
     const bookingRequirements = requirementSnapshot.length
       ? { booking: source, lines: requirementSnapshot.map((l) => ({ ...l, name: q.lines[l.line].name })) }
       : {};
+    const respondHours = isRequest ? (await db.query("SELECT request_response_hours AS h FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].h : null;
     const job = (
       await db.query(
-   `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang,rebook_of,booking_requirements)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+   `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang,rebook_of,booking_requirements,
+     request_status,requested_start_at,request_respond_by,intake_channel,intake_note)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE $8::timestamptz END,
+     CASE WHEN $19::text IS NULL THEN NULL ELSE LEAST($8::timestamptz, now()+$20::int*interval '1 hour') END,$21,$22) RETURNING *`,
    [
      ctx.tenant_id,
      customer,
@@ -294,7 +325,9 @@ async function createBooking(db, ctx, b, extra = {}) {
      tech,
      source,
      mode,
-     tech
+     isRequest
+       ? "REQUESTED"
+       : tech
        ? "CONFIRMED"
        : eligible.length
          ? "SEARCHING"
@@ -309,27 +342,37 @@ async function createBooking(db, ctx, b, extra = {}) {
      mode === "urgent" && b.allow_time_proposal === true,fee,
      rebook_of,
      bookingRequirements,
+     isRequest ? "PENDING" : null,
+     respondHours,
+     intake,
+     intakeNote,
    ],
       )
     ).rows[0];
-    if (tech) await allocate(db, ctx, job, tech);
+    if (isRequest) {
+      // Temporary capacity hold: the slot stays taken by this request on the shared calendar until the shop decides (urgent requests have no fixed slot).
+      if (candidate) await allocate(db, ctx, job, candidate, { hold: true });
+    } else if (tech) await allocate(db, ctx, job, tech, override ? { override: override.reason } : {});
     else
       for (const t of eligible)
    await db.query(
      "INSERT INTO offers(tenant_id,job_id,technician_id,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes')",
      [ctx.tenant_id, job.id, t.id],
    );
-    const autoAssigned = Boolean(
-      tech && (ctx.role === "customer" || !b.technician_id),
-    );
+    const autoAssigned = Boolean(tech && !b.technician_id);
     if (autoAssigned)
       await db.query(
    "UPDATE jobs SET auto_assigned=true WHERE tenant_id=$1 AND id=$2",
    [ctx.tenant_id, job.id],
       );
     if (extra.afterInsert) await extra.afterInsert(job);
-    await db.query("SELECT public.record_usage('jobs',$1,1)", [job.id]); // idempotent per job: a retried command cannot consume twice
-    await audit(db, ctx, "booking.created", job.id, { source, mode });
+    if (isRequest) {
+      await audit(db, ctx, "booking.requested", job.id, { source, mode });
+    } else {
+      await db.query("SELECT public.record_usage('jobs',$1,1)", [job.id]); // idempotent per job: a retried command cannot consume twice
+      await audit(db, ctx, "booking.created", job.id, { source, mode, intake_channel: intake, ...(intakeNote ? { intake_note: intakeNote } : {}) });
+      if (override) await audit(db, ctx, "booking.overlap_override", job.id, { technician_id: tech, reason: override.reason });
+    }
     job.auto_assigned = autoAssigned;
     return job;
 }
@@ -360,10 +403,18 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     async (db, req, ctx) => {
       const customer =
         ctx.role === "customer" ? (await ownCustomer(db, ctx)).id : null;
+      if (ctx.role !== "technician") await require("./booking-requests").expireRequests(db, ctx);
+      // FF-V5-03 calendar warnings: overlap (an owner override sharing the technician's time), late start, overrun past the planned end.
       return (
         await db.query(
-          `SELECT j.*,c.name AS customer_name,s.name AS site_name,s.address,u.name AS technician_name
+          `SELECT j.*,c.name AS customer_name,s.name AS site_name,s.address,u.name AS technician_name,
+      a.overlap_override,(j.state='REQUESTED') AS is_request,
+      (a.active AND j.state NOT IN ('CANCELLED','ACCEPTED') AND EXISTS(SELECT 1 FROM allocations o WHERE o.tenant_id=j.tenant_id AND o.technician_id=a.technician_id AND o.active AND o.job_id<>j.id
+         AND tstzrange(o.start_at,o.busy_end_at,'[)') && tstzrange(a.start_at,a.busy_end_at,'[)'))) AS overlap,
+      (j.state='CONFIRMED' AND j.start_at < now()-interval '15 minutes') AS late_start,
+      (j.state IN ('IN_PROGRESS','PAUSED') AND j.start_at+j.duration_min*interval '1 minute' < now()) AS overrun
     FROM jobs j JOIN customers c ON c.tenant_id=j.tenant_id AND c.id=j.customer_id JOIN sites s ON s.tenant_id=j.tenant_id AND s.id=j.site_id LEFT JOIN users u ON u.id=j.technician_id
+    LEFT JOIN allocations a ON a.tenant_id=j.tenant_id AND a.job_id=j.id AND a.active
     WHERE j.tenant_id=$1 AND ($2::uuid IS NULL OR j.customer_id=$2) AND ($3::uuid IS NULL OR j.technician_id=$3)
       AND ($4::uuid[] IS NULL OR j.branch_id IS NULL OR j.branch_id=ANY($4)) ORDER BY j.start_at DESC LIMIT 200`,
           [
@@ -437,11 +488,25 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
         { ...job, lines: job.snapshot.lines },
         { ignoreJob: job.id, publicOnly: false, urgent:job.mode==="urgent",urgentGroup:job.urgent_group,zone:await dispatchZone(db,ctx,job.site_id) },
       );
-      if (!eligible.some((t) => t.id === id)) fail(409, "CUSTOMER_SLOT_STALE");
-      const scope = await require("./branches").branchScope(db, ctx);
-      if (scope && !eligible.find((t) => t.id === id)?.branch_id) fail(403, "BRANCH_SCOPE_FORBIDDEN");
-      if (scope && !scope.includes(eligible.find((t) => t.id === id).branch_id)) fail(403, "BRANCH_SCOPE_FORBIDDEN");
-      await allocate(db, ctx, job, id);
+      // FF-V5-03: a busy technician who otherwise fits is reported as TECHNICIAN_BUSY so the shop is warned; only the owner may then
+      // assign over the overlap with a reason (same business only, enforced by the database guard).
+      let override = null;
+      if (!eligible.some((t) => t.id === id)) {
+        await technicianInScope(db, ctx, id);
+        const fit = await placement(db, ctx, job, id);
+        if (!fit || fit.fee !== (job.after_hours_satang || 0)) fail(409, "CUSTOMER_SLOT_STALE");
+        if (!req.body.overlap_override) fail(409, "TECHNICIAN_BUSY");
+        if (ctx.role !== "owner") fail(403, "OVERRIDE_OWNER_ONLY");
+        const reason = typeof req.body.overlap_override.reason === "string" ? req.body.overlap_override.reason.trim() : "";
+        if (reason.length < 5 || reason.length > 500) fail(400, "OVERRIDE_REASON_REQUIRED");
+        override = reason;
+      } else {
+        const scope = await require("./branches").branchScope(db, ctx);
+        if (scope && !eligible.find((t) => t.id === id)?.branch_id) fail(403, "BRANCH_SCOPE_FORBIDDEN");
+        if (scope && !scope.includes(eligible.find((t) => t.id === id).branch_id)) fail(403, "BRANCH_SCOPE_FORBIDDEN");
+      }
+      await allocate(db, ctx, job, id, override ? { override } : {});
+      if (override) await audit(db, ctx, "booking.overlap_override", job.id, { technician_id: id, reason: override });
       const r = await db.query(
         "UPDATE jobs SET technician_id=$3,state='CONFIRMED',technician_accepted=false,auto_assigned=false,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",
         [ctx.tenant_id, job.id, id],
@@ -748,8 +813,10 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
           if (!["owner", "admin", "dispatcher", "customer"].includes(ctx.role))
             fail(403, "ROLE_FORBIDDEN");
           if (job.state === "CANCELLED") return job;
+          // An open request is withdrawn by the customer; the shop answers it with decline (or accept / propose a time) instead.
+          if (job.state === "REQUESTED" && ctx.role !== "customer") fail(409, "USE_REQUEST_DECISION");
           if (
-            !["CONFIRMED", "EN_ROUTE", "SEARCHING", "ADMIN_FALLBACK"].includes(
+            !["CONFIRMED", "EN_ROUTE", "SEARCHING", "ADMIN_FALLBACK", "REQUESTED"].includes(
               job.state,
             )
           )
@@ -814,6 +881,12 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
             "UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'",
             [ctx.tenant_id, job.id],
           );
+        }
+        if (job.state === "REQUESTED") {
+          // FF-V5-03: the customer withdraws an open request; its hold is released above and the shop is told.
+          r.rows[0] = (await db.query("UPDATE jobs SET request_status='WITHDRAWN',request_decided_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *", [ctx.tenant_id, job.id])).rows[0];
+          await audit(db, ctx, "booking.request_withdrawn", job.id, { reason: req.body.reason || null });
+          return r.rows[0];
         }
         // Completion/approval deliberately retain the booked travel buffer.
         await audit(db, ctx, `job.${action}`, job.id, {

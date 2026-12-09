@@ -675,9 +675,29 @@ async function bookingSection(ctx) {
       catch (e2) { err2.textContent = e2.message; }
     });
   });
+  // FF-V5-03: every customer booking is a request the shop confirms; how the team is assigned on acceptance and how long the customer waits.
+  const err3 = errorBox();
+  const save3 = el("button", { type: "submit", class: "btn primary" }, "บันทึกการยืนยันและการจัดช่าง");
+  const dispatch = el("form", { class: "form", novalidate: true, "data-dispatch-settings": "" },
+    el("fieldset", { class: "field" }, el("legend", {}, "เมื่อร้านยืนยันคำขอจอง"),
+      el("label", { class: "check" }, el("input", { type: "radio", name: "dispatch_mode", value: "AUTO", checked: s.dispatch_mode !== "MANUAL" }), el("span", {}, "ให้ระบบเลือกช่างที่ว่างและเหมาะสมให้อัตโนมัติ")),
+      el("label", { class: "check" }, el("input", { type: "radio", name: "dispatch_mode", value: "MANUAL", checked: s.dispatch_mode === "MANUAL" }), el("span", {}, "ร้านจัดช่างเอง (งานไปอยู่ในรายการรอจัดช่าง คิวยังถูกกันไว้)"))),
+    el("label", { class: "field" }, "ร้านตอบคำขอภายใน (ชั่วโมง, 1–168)", el("input", { type: "number", name: "request_response_hours", min: 1, max: 168, step: 1, value: s.request_response_hours ?? 24, required: true })),
+    el("p", { class: "hint" }, "ลูกค้าเห็นกำหนดเวลานี้หลังส่งคำขอ หากร้านยังไม่ตอบภายในเวลา ลูกค้าเลือกรอต่อหรือยกเลิกได้ ลูกค้าไม่สามารถเลือกช่างเองหรือยืนยันแทนร้าน"),
+    err3, el("div", { class: "form-actions" }, save3));
+  dispatch.addEventListener("submit", (e) => {
+    e.preventDefault(); err3.textContent = "";
+    const hours = Number(dispatch.elements.request_response_hours.value);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 168) { err3.textContent = "ระยะเวลาตอบคำขอต้องเป็นจำนวนเต็ม 1–168 ชั่วโมง"; return; }
+    busy(save3, async () => {
+      try { await api("/booking-settings", { method: "PATCH", body: { dispatch_mode: dispatch.elements.dispatch_mode.value, request_response_hours: hours } }); toast("บันทึกการยืนยันและการจัดช่างแล้ว"); savedNote(save3, "บันทึกแล้ว"); }
+      catch (e2) { err3.textContent = e2.message; }
+    });
+  });
   return el("div", { class: "stack" },
     // SYS02-PX-CLOSURE FIX 04: one place edits hours and the queue ("เวลาทำงานและการรับจอง"); this tab only summarises them.
     panel("เปิด / ปิดการรับจอง", null, controls, { "data-booking-switches": "" }),
+    panel("การยืนยันคำขอจองและการจัดช่าง", "ทุกคำขอจองจากลูกค้าต้องให้ร้านยืนยันก่อน", dispatch),
     panel("เวลาทำงานและการจัดคิว", "เวลาทำการของร้าน เวลาของช่าง วันหยุดพิเศษ และงานนอกเวลา แก้ไขได้ที่หน้าเวลาทำงานและการรับจอง", el("div", { class: "row spread", "data-queue-summary": "" },
       el("p", {}, `เริ่มงานได้ทุก ${s.step_min} นาที · เผื่อเดินทาง ${s.buffer_min} นาที`),
       button("แก้ไขเวลาทำงาน", () => ctx.navigate("hours"), "ghost small"))));

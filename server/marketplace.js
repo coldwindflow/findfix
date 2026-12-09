@@ -262,11 +262,12 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
     await netCtx(); // the consumer is the party that may read the engagement's responsibility history
     await asEvent(client, async () => {
       await client.query("UPDATE engagement_awards SET tenant_job_id=$2,tenant_id=$3 WHERE id=$1", [ids.award, job.id, tctx.tenant_id]);
-      await client.query("UPDATE engagements SET status='SCHEDULED',version=version+1 WHERE id=$1 AND status='ACCEPTED'", [ids.engagement]);
-      await snapshot(client, ids.engagement, { awarded_provider_id: t.provider_id, performers: job.technician_id ? [{ user_id: job.technician_id }] : [], reason: "scheduled automatically from the published instant service; internal assignment recorded", created_by: ctx.user_id, inherit: true });
+      // FF-V5-03: the job is a booking request awaiting the shop's confirmation; the engagement becomes SCHEDULED when the shop accepts.
+      if (job.state !== "REQUESTED") await client.query("UPDATE engagements SET status='SCHEDULED',version=version+1 WHERE id=$1 AND status='ACCEPTED'", [ids.engagement]);
+      await snapshot(client, ids.engagement, { awarded_provider_id: t.provider_id, performers: job.technician_id ? [{ user_id: job.technician_id }] : [], reason: job.state === "REQUESTED" ? "booking request sent from the published service; awaiting the provider's confirmation" : "scheduled automatically from the published instant service; internal assignment recorded", created_by: ctx.user_id, inherit: true });
     });
     await tenantCtx();
-    return { engagement_id: ids.engagement, request_id: request.id, source: job.source, start_at: job.start_at, duration_min: job.duration_min, price_satang: job.price_satang, state: job.state };
+    return { engagement_id: ids.engagement, request_id: request.id, source: job.source, start_at: job.start_at, duration_min: job.duration_min, price_satang: job.price_satang, state: job.state, request_status: job.request_status, respond_by: job.request_respond_by };
     });
   };
 

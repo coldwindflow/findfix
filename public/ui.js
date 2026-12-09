@@ -165,6 +165,7 @@ export const time = (date, tz = "Asia/Bangkok") =>
     minute: "2-digit",
   }).format(new Date(date));
 export const statuses = {
+  REQUESTED: ["รอร้านยืนยัน", "gold"],
   SEARCHING: ["กำลังหาช่าง", "gold"],
   ADMIN_FALLBACK: ["รอผู้ดูแลจัดช่าง", "gold"],
   CONFIRMED: ["ยืนยันคิวแล้ว", ""],

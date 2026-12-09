@@ -207,3 +207,23 @@ Object.assign(messages, {
   INVALID_PUBLIC_FLAGS: "ตัวเลือกการแสดงบนหน้าร้านไม่ถูกต้อง",
   INVALID_TEXT: "กรุณากรอกข้อมูลที่จำเป็น และไม่ยาวเกินกำหนด",
 });
+// FF-V5-03 booking requests, overlap override, Marketplace self-publication
+Object.assign(messages, {
+  REQUEST_NOT_OPEN: "คำขอนี้ได้รับการตอบแล้ว กรุณาโหลดข้อมูลใหม่",
+  REQUEST_EXPIRED: "เลยเวลานัดของคำขอนี้แล้ว",
+  AWAITING_CUSTOMER: "รอลูกค้าตอบเวลาที่ร้านเสนอ",
+  NO_PROPOSAL: "ร้านยังไม่ได้เสนอเวลาใหม่",
+  STILL_WITHIN_RESPONSE_TIME: "ยังอยู่ในเวลาที่ร้านตอบคำขอ",
+  USE_REQUEST_DECISION: "คำขอจองให้ตอบด้วยปุ่มยืนยัน เสนอเวลาใหม่ หรือปฏิเสธ",
+  SAME_TIME: "เวลาที่เสนอต้องต่างจากเวลาเดิม",
+  INVALID_ASSIGN: "รูปแบบการมอบหมายไม่ถูกต้อง",
+  TECHNICIAN_BUSY: "ช่างคนนี้มีงานซ้อนหรือเต็มคิวในช่วงเวลานี้",
+  OVERRIDE_OWNER_ONLY: "เฉพาะเจ้าของร้านเท่านั้นที่อนุมัติให้คิวซ้อนได้",
+  OVERRIDE_REASON_REQUIRED: "ต้องระบุเหตุผลอย่างน้อย 5 ตัวอักษร",
+  INVALID_INTAKE_CHANNEL: "ช่องทางที่ตกลงงานไม่ถูกต้อง",
+  INVALID_DISPATCH_MODE: "รูปแบบการมอบหมายช่างไม่ถูกต้อง",
+  PUBLIC_BOOKING_PAUSED: "ร้านปิดรับคำขอจองออนไลน์ชั่วคราว",
+  MODERATION_REVIEW_REQUIRED: "โปรไฟล์นี้ต้องให้ผู้ดูแลตรวจก่อนเผยแพร่ เพราะเคยถูกปฏิเสธหรือถูกถอด",
+  PROVIDER_PROFILE_REQUIRED: "สร้างโปรไฟล์ผู้ให้บริการก่อน",
+});
+messages.PROFILE_INCOMPLETE = "ข้อมูลยังไม่พร้อมเผยแพร่: ต้องมีหัวข้อ คำแนะนำตัว ประเภทบริการ และพื้นที่ให้บริการ";

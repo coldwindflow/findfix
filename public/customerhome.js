@@ -19,7 +19,7 @@ export function bookingCard(j, ctx) {
   const tz = tzOf(ctx), tone = toneOf(j.state);
   return el("li", { class: `bk-card tone-${tone}`, "data-job": j.id },
     el("span", { class: "bk-ic", "aria-hidden": true }, icon(serviceIcon(lineName(j)))),
-    el("div", { class: "bk-main" }, el("strong", {}, lineName(j)), el("small", {}, `${thaiDate(dayKeyOf(j.start_at, tz), { day: "numeric", month: "short", year: "numeric" })} · ${new Date(j.start_at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: tz })} · ${j.duration_min} นาที`), badge(j.state)),
+    el("div", { class: "bk-main" }, el("strong", {}, lineName(j)), el("small", {}, `${thaiDate(dayKeyOf(j.start_at, tz), { day: "numeric", month: "short", year: "numeric" })} · ${new Date(j.start_at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: tz })} · ${j.duration_min} นาที`), badge(j.state), j.request_status === "COUNTER_PROPOSED" && j.state === "REQUESTED" ? el("span", { class: "badge gold", "data-warn": "counter" }, "ร้านเสนอเวลาใหม่ โปรดตอบ") : null),
     button("ดูงาน", () => showJob(j.id, ctx), "small"));
 }
 

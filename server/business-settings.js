@@ -14,7 +14,6 @@ const { fail, text, audit } = require("./lib");
 const geo = require("./geo");
 const { validTaxId, taxReady, identityLock, lockFinance } = require("./finance");
 const { calendarLock } = require("./scheduling/core");
-const sub = require("./subscription");
 
 const admins = ["owner", "admin"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -30,7 +29,6 @@ async function profileOf(db, ctx) {
   const f = (await db.query("SELECT legal_name,tax_id,branch_code,address,phone,email,address_line,province_code,district_code,subdistrict_code,postcode,vat_registered,vat_rate_bp,prices_include_vat,tax_documents_approved,signatory_name,signatory_title,signature_asset_id,seal_asset_id,sign_documents,version FROM finance_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0]
     || { legal_name: "", tax_id: "", branch_code: "00000", address: "", phone: "", email: "", address_line: "", province_code: null, district_code: null, subdistrict_code: null, postcode: null, vat_registered: false, vat_rate_bp: 700, prices_include_vat: true, tax_documents_approved: false, signatory_name: "", signatory_title: "", signature_asset_id: null, seal_asset_id: null, sign_documents: false, version: 0 };
   const b = (await db.query("SELECT contact_phone,contact_email,address,logo_asset_id IS NOT NULL AS has_logo FROM tenant_branding WHERE tenant_id=$1", [ctx.tenant_id])).rows[0] || {};
-  const e = await sub.entitlements(db, ctx);
   const structured = Boolean(f.province_code || f.address_line);
   return {
     name: t.name, slug: t.slug, timezone: t.timezone, version: t.version,
@@ -38,7 +36,7 @@ async function profileOf(db, ctx) {
     // An address typed before SYS-02 (free text only) is offered back as the address line so nothing is lost.
     address_line: structured ? f.address_line : f.address, province_code: f.province_code, district_code: f.district_code,
     subdistrict_code: f.subdistrict_code, postcode: f.postcode, printed_address: f.address, vat_registered: f.vat_registered,
-    has_logo: Boolean(b.has_logo), can_upload_logo: sub.featureOnPublic(e, "branding"),
+    has_logo: Boolean(b.has_logo), can_upload_logo: true, // FF-V5-03: a logo is basic branding on every plan
     public: { phone: Boolean(b.contact_phone), email: Boolean(b.contact_email), address: Boolean(b.address) },
     // HQ R1 privacy: what the storefront shows today, and whether it differs from the internal value. A different public value
     // (e.g. a hotline set on the branding page) is kept until the owner explicitly replaces it.

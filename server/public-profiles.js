@@ -72,6 +72,19 @@ function installPublicDirectory(app, db, trust = require("./public-trust").publi
   }));
 }
 
+// FF-V5-03: publication follows the shop's readiness and consent (marketplace_self_publish): no human approval unless there is a reason
+// (a platform rejection or takedown in the history, or an open report). Verification, image moderation, reports and takedown are unchanged.
+const PUBLISH_TERMS = "marketplace-publish-2026-12";
+async function selfPublish(db) {
+  try { return (await db.query("SELECT public.marketplace_self_publish($1) AS s", [PUBLISH_TERMS])).rows[0].s; }
+  catch (e) { if (/^[A-Z_]+$/.test(e.message)) fail(409, e.message); throw e; }
+}
+// After an owner edit of a self-published profile, publication is renewed under the consent already given (same terms version).
+async function renewIfSelfPublished(db, providerId, before) {
+  if (before?.status !== "PUBLISHED" || before.publish_basis !== "SELF_READINESS") return;
+  if (!(await db.query("SELECT 1 FROM marketplace_publication_consents WHERE provider_id=$1 AND terms_version=$2", [providerId, PUBLISH_TERMS])).rowCount) return;
+  await selfPublish(db);
+}
 function installProfileOwner(route) {
   const dual = (m, p, h) => route(m, p, ["owner", "admin"], h, { network: true });
   const mine = async (db) => (await db.query("SELECT id,kind,participation,verification,verification_method,display_name FROM provider_profiles ORDER BY created_at LIMIT 1")).rows[0];
@@ -91,7 +104,7 @@ function installProfileOwner(route) {
   const view = async (db) => {
     const p = await mine(db);
     if (!p) fail(404, "PROVIDER_PROFILE_REQUIRED");
-    const prof = (await db.query("SELECT slug,headline,about,status,review_note,reviewed_at,published_at,version FROM public_profiles WHERE provider_id=$1", [p.id])).rows[0] || null;
+    const prof = (await db.query("SELECT slug,headline,about,status,review_note,reviewed_at,published_at,publish_basis,version FROM public_profiles WHERE provider_id=$1", [p.id])).rows[0] || null;
     return {
       provider: { name: p.display_name, kind: p.kind, participation: p.participation, verification: p.verification, publicly_verified: p.verification === "VERIFIED" && p.verification_method === "MANUAL_REVIEW" },
       profile: prof, portfolio: (await db.query("SELECT id,title,description,done_on::text AS done_on FROM public_portfolio_items WHERE provider_id=$1 ORDER BY created_at DESC", [p.id])).rows,
@@ -100,7 +113,8 @@ function installProfileOwner(route) {
       history: (await db.query("SELECT at,action,actor_kind,detail FROM profile_moderation_events WHERE provider_id=$1 ORDER BY seq DESC LIMIT 30", [p.id])).rows,
       public_fields: ["slug", "name", "kind", "headline", "about", "categories", "regions", "portfolio", "verified qualifications", "real published review average and count"],
       private_fields: ["contact details", "internal identifiers", "unverified or pending qualifications", "financial data", "job and customer data"],
-      note: "Everything outside public_fields stays private. Edits to a published profile return it to moderator review before they show.",
+      note: "Everything outside public_fields stays private. A complete profile is published on your consent; a profile with a platform rejection, takedown or open report goes to moderator review first.",
+      publish_terms: PUBLISH_TERMS,
     };
   };
   dual("get", "/api/network/public-profile", async (db) => view(db));
@@ -119,6 +133,7 @@ function installProfileOwner(route) {
       const next = ["PUBLISHED"].includes(cur.status) ? "PENDING_REVIEW" : cur.status === "REJECTED" ? "DRAFT" : cur.status;
       await db.query("UPDATE public_profiles SET headline=$2,about=$3,status=$4,version=version+1,updated_at=now() WHERE provider_id=$1", [p.id, headline, about, next]);
       await log(db, p.id, cur.status === "PUBLISHED" ? "edited_returned_to_review" : "draft_edited", ctx);
+      await renewIfSelfPublished(db, p.id, cur);
     }
     return view(db);
   });
@@ -127,12 +142,11 @@ function installProfileOwner(route) {
     if (!p) fail(404, "PROVIDER_PROFILE_REQUIRED");
     const cur = (await db.query("SELECT * FROM public_profiles WHERE provider_id=$1", [p.id])).rows[0];
     if (!cur) fail(404, "NOT_FOUND");
-    if (!["DRAFT", "REJECTED", "UNPUBLISHED"].includes(cur.status)) fail(409, "PROFILE_STATE_INVALID");
+    if (!["DRAFT", "REJECTED", "UNPUBLISHED", "PENDING_REVIEW"].includes(cur.status)) fail(409, "PROFILE_STATE_INVALID");
     if (!cur.headline || !cur.about) fail(409, "PROFILE_INCOMPLETE");
-    if (p.participation !== "ACTIVE") fail(409, "PROVIDER_NOT_ACTIVE"); // only approved network participants can be listed
-    await db.query("UPDATE public_profiles SET status='PENDING_REVIEW',updated_at=now() WHERE provider_id=$1", [p.id]);
-    await log(db, p.id, "submitted", ctx);
-    return { status: "PENDING_REVIEW" };
+    // The owner/admin's explicit consent to publish (terms version recorded); readiness is checked by the database function.
+    if (req.body.consent !== true) fail(400, "CONSENT_REQUIRED");
+    return { status: await selfPublish(db), terms: PUBLISH_TERMS };
   });
   dual("post", "/api/network/public-profile/unpublish", async (db, req, ctx) => {
     const p = await mine(db);
@@ -148,8 +162,10 @@ function installProfileOwner(route) {
     const done = req.body.done_on ? String(req.body.done_on) : null;
     if (done && !/^\d{4}-\d{2}-\d{2}$/.test(done)) fail(400, "INVALID_DATE");
     const r = (await db.query("INSERT INTO public_portfolio_items(provider_id,title,description,done_on) VALUES($1,$2,$3,$4) RETURNING id", [p.id, text(req.body.title, 120), optText(req.body.description, 1000), done])).rows[0];
+    const before = (await db.query("SELECT status,publish_basis FROM public_profiles WHERE provider_id=$1", [p.id])).rows[0];
     await db.query("UPDATE public_profiles SET status=CASE WHEN status='PUBLISHED' THEN 'PENDING_REVIEW' ELSE status END,updated_at=now() WHERE provider_id=$1", [p.id]);
     await log(db, p.id, "portfolio_added", ctx);
+    await renewIfSelfPublished(db, p.id, before);
     return r;
   });
   const removeItem = async (db, req) => {

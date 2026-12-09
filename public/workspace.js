@@ -340,9 +340,9 @@ export async function catalog(ctx) {
     { id: "services", label: "บริการและราคา", badge: services.length, build: serviceCards },
     { id: "marketplace", label: "Marketplace", build: async () => {
       const [cfg, cats] = await Promise.all([api("/marketplace/services"), api("/network/categories")]);
-      const modeLabel = { INSTANT_BOOKING: "จองทันที", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "ทั้งสองแบบ" };
-      // FF-V5-02: the shop confirms every booking; public instant booking stays closed until that workflow is released (FF-V5-03).
-      const instantNote = el("p", { class: "hint", "data-instant-paused": "" }, "ตอนนี้ลูกค้าบน Marketplace ส่งคำขอใบเสนอราคาเท่านั้น แม้เลือก “จองทันที” ไว้ ร้านเป็นผู้ยืนยันทุกนัดหมาย การจองที่ร้านยืนยันจะเปิดในรอบถัดไป");
+      const modeLabel = { INSTANT_BOOKING: "รับคำขอจอง", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "ทั้งสองแบบ" };
+      // FF-V5-03: a Marketplace booking is a request; the shop confirms it (งานบริการ › คำขอจองใหม่).
+      const instantNote = el("p", { class: "hint", "data-request-booking": "" }, "ลูกค้าบน Marketplace เลือกเวลาว่างแล้วส่งคำขอจอง ระบบกันคิวไว้ระหว่างรอ ร้านเป็นผู้ยืนยัน เสนอเวลาใหม่ หรือปฏิเสธ ที่เมนูงานบริการ › คำขอจองใหม่");
       return el("div", { class: "stack" }, instantNote,
         el("div", { class: cfg.marketplace_open ? "hint" : "mp-closed", role: "status", "data-marketplace-open": String(cfg.marketplace_open) },
           cfg.marketplace_open ? "ช่องทาง Marketplace เปิดสำหรับกิจการนี้ บริการที่เผยแพร่จะแสดงต่อลูกค้า" : "ช่องทาง Marketplace ยังไม่เปิดสำหรับกิจการนี้ การเผยแพร่จะมีผลเมื่อแพลตฟอร์มและกิจการเปิดช่องทาง (บริการไม่ถูกเผยแพร่โดยอัตโนมัติ)"),

@@ -52,13 +52,15 @@ export async function jobs(ctx) {
   const isCustomer = ctx.session.role === "customer";
   const groups = isCustomer ? [
     ["all", "ทั้งหมด", () => true],
-    ["wait", "รอดำเนินการ", (x) => ["SEARCHING", "ADMIN_FALLBACK", "CONFIRMED"].includes(x.state)],
+    ["req", "รอร้านยืนยัน", (x) => x.state === "REQUESTED"],
+    ["wait", "นัดหมายที่จะถึง", (x) => ["SEARCHING", "ADMIN_FALLBACK", "CONFIRMED"].includes(x.state)],
     ["run", "กำลังให้บริการ", (x) => ["EN_ROUTE", "IN_PROGRESS", "PAUSED", "COMPLETION_SUBMITTED"].includes(x.state)],
     ["done", "เสร็จสิ้น", (x) => x.state === "ACCEPTED"],
     ["cancel", "ยกเลิก", (x) => x.state === "CANCELLED"],
   ] : [
     ["all", "ทั้งหมด", () => true],
-    ["act", "ต้องดำเนินการ", (x) => ["SEARCHING", "ADMIN_FALLBACK"].includes(x.state) || (isStaff && !x.technician_id && x.state !== "CANCELLED")],
+    ["req", "คำขอจองใหม่", (x) => x.state === "REQUESTED"],
+    ["act", "ต้องดำเนินการ", (x) => ["SEARCHING", "ADMIN_FALLBACK"].includes(x.state) || (isStaff && !x.technician_id && !["CANCELLED", "REQUESTED"].includes(x.state)) || x.overlap || x.late_start],
     ["run", "กำลังดำเนินการ", (x) => ["EN_ROUTE", "IN_PROGRESS", "PAUSED", "COMPLETION_SUBMITTED"].includes(x.state)],
     ["next", "นัดหมายที่จะถึง", (x) => x.state === "CONFIRMED"],
     ["done", "เสร็จสิ้น", (x) => x.state === "ACCEPTED"],
@@ -121,6 +123,43 @@ function requirementsBlock(job) {
     ...lines.map((l) => el("div", { class: "stack" }, lines.length > 1 ? el("strong", {}, l.name) : null,
       el("dl", { class: "facts" }, l.attributes.flatMap((a) => [el("dt", {}, a.label), el("dd", {}, answerText(a))])))));
 }
+const INTAKE_LABEL = { APP: "ลูกค้าส่งคำขอผ่านแอป/หน้าร้าน", PHONE: "โทรศัพท์", LINE: "LINE", WALK_IN: "ลูกค้าหน้าร้าน", OTHER: "ช่องทางอื่น" };
+// FF-V5-03: the state of a booking request in words, for the customer and for the shop.
+function requestBlock(job, ctx) {
+  const tz = ctx.session.timezone, isStaff = staff(ctx.session.role);
+  const rows = [];
+  if (job.state === "REQUESTED") {
+    if (job.request_status === "COUNTER_PROPOSED") {
+      rows.push(el("p", { class: "notice", role: "status" }, isStaff ? "รอลูกค้าตอบเวลาที่ร้านเสนอ" : "ร้านเสนอเวลาใหม่ โปรดยอมรับหรือแจ้งว่าไม่สะดวก"),
+        el("dl", { class: "facts" }, el("dt", {}, "เวลาที่ร้านเสนอ"), el("dd", {}, datetime(job.start_at, tz)), el("dt", {}, "เวลาที่ขอไว้เดิม"), el("dd", {}, datetime(job.requested_start_at, tz)),
+          el("dt", {}, "ค่าบริการรวม"), el("dd", {}, money(job.price_satang)), job.request_note ? el("dt", {}, "ข้อความจากร้าน") : null, job.request_note ? el("dd", {}, job.request_note) : null));
+    } else {
+      const overdue = new Date(job.request_respond_by) <= new Date();
+      rows.push(el("p", { class: "notice", role: "status" }, isStaff
+        ? `คำขอจองจากลูกค้า ระบบกันคิวไว้ให้แล้ว กรุณาตอบภายใน ${datetime(job.request_respond_by, tz)}${overdue ? " (เลยเวลาที่กำหนดแล้ว)" : ""}`
+        : overdue ? "ร้านยังไม่ตอบภายในเวลาที่กำหนด คุณเลือกรอต่อหรือยกเลิกคำขอได้ เวลาที่เลือกยังถูกกันไว้ให้คุณ"
+          : `ส่งคำขอจองแล้ว ร้านจะยืนยันภายใน ${datetime(job.request_respond_by, tz)} เวลาที่เลือกถูกกันไว้ให้คุณระหว่างรอ`));
+    }
+  } else if (job.request_status && job.request_status !== "ACCEPTED") {
+    const text = { DECLINED: "ร้านไม่สามารถรับคำขอนี้ได้", COUNTER_DECLINED: "ไม่ได้ตกลงเวลาที่ร้านเสนอ คำขอสิ้นสุดแล้ว", WITHDRAWN: "ลูกค้ายกเลิกคำขอแล้ว", EXPIRED: "คำขอหมดเวลาโดยยังไม่ได้รับการยืนยัน" }[job.request_status];
+    rows.push(el("p", { class: "notice", role: "status" }, text + (job.request_status === "DECLINED" && job.request_note ? ` — ${job.request_note}` : "")));
+  } else if (job.request_status === "ACCEPTED") rows.push(el("p", { class: "hint" }, "ร้านยืนยันคำขอจองนี้แล้ว"));
+  if (isStaff && job.intake_channel && job.intake_channel !== "APP")
+    rows.push(el("p", { class: "hint", "data-intake": job.intake_channel }, `ตกลงงานผ่าน: ${INTAKE_LABEL[job.intake_channel]}${job.intake_note ? " — " + job.intake_note : ""}`));
+  return rows.length ? el("section", { class: "stack", "data-request": job.request_status || "none" }, ...rows) : null;
+}
+// The shop is warned before a technician is double-booked; only the owner may confirm the overlap, with a reason that is logged.
+export function overlapDialog(role, apply) {
+  let d;
+  if (role !== "owner") {
+    d = modal("ช่างไม่ว่างในช่วงเวลานี้", el("div", { class: "stack" }, el("p", {}, "ช่างคนนี้มีงานซ้อนหรือเต็มคิวในช่วงเวลานี้ กรุณาเลือกช่างหรือเวลาอื่น เฉพาะเจ้าของร้านเท่านั้นที่อนุมัติให้คิวซ้อนได้"), button("ปิด", () => d.close(), "primary")));
+    return;
+  }
+  d = modal("ยืนยันให้คิวซ้อน", form([
+    el("p", { class: "notice", role: "alert" }, "คำเตือน: ช่างคนนี้มีงานอื่นในช่วงเวลาเดียวกัน การซ้อนคิวอาจทำให้ไปถึงลูกค้าล่าช้า ระบบจะแสดงป้าย \"คิวซ้อน\" ในตารางงานและบันทึกชื่อคุณกับเหตุผลไว้ในประวัติ"),
+    area("เหตุผลที่อนุมัติให้ซ้อน", "reason"),
+  ], async (v) => { await apply(v.reason); d.close(); toast("บันทึกแล้ว (คิวซ้อนโดยเจ้าของร้าน)"); }, "ยืนยันให้คิวซ้อน"));
+}
 export async function showJob(id, ctx, { fromBooking = false } = {}) {
   let dialog;
   try {
@@ -151,7 +190,7 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
     ];
     const progressIndex = progress.indexOf(job.state);
     const statusArt = fromBooking && job.state === "CONFIRMED" ? "state-booking-success"
-      : fromBooking && ["SEARCHING", "ADMIN_FALLBACK"].includes(job.state) ? "state-pending-response"
+      : fromBooking && ["SEARCHING", "ADMIN_FALLBACK", "REQUESTED"].includes(job.state) ? "state-pending-response"
       : role === "technician" && job.state === "ACCEPTED" ? "state-job-completed" : null;
     body.append(
       // Element.append(null) would print the text "null", so absent blocks are filtered out
@@ -259,6 +298,70 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
       );
     }
     action("โหลดสถานะล่าสุด", refresh, "small");
+    // FF-V5-03: booking request — the shop confirms, declines or proposes another time; the customer answers a proposal, keeps waiting or withdraws.
+    const block = requestBlock(job, ctx);
+    if (block) body.insertBefore(block, actions);
+    if (job.state === "REQUESTED" && staff(role) && job.request_status === "PENDING") {
+      action("ยืนยันคำขอ", async () => {
+        const techs = await api("/technicians").catch(() => []);
+        let d;
+        d = modal("ยืนยันคำขอจอง", form([
+          el("p", {}, `ยืนยันนัด ${datetime(job.start_at, ctx.session.timezone)} ให้ลูกค้า ระบบจะแจ้งลูกค้าทันที`),
+          select("การมอบหมายช่าง", "assign", [
+            { value: "", label: "ตามการตั้งค่าร้าน" },
+            { value: "AUTO", label: "ให้ระบบเลือกช่างที่ว่างและเหมาะสม" },
+            { value: "MANUAL", label: "ยังไม่มอบหมาย (จัดช่างภายหลัง คิวยังถูกกันไว้)" },
+            ...techs.map((t) => ({ value: "tech:" + t.id, label: "มอบหมาย: " + t.name })),
+          ], "", false),
+          el("p", { class: "hint" }, "ลูกค้าไม่ได้เลือกช่างเอง ร้านเป็นผู้จัดทีม ระบบตรวจทักษะ ความจุ และคิวชนก่อนยืนยัน"),
+        ], async (data) => {
+          const v = data.assign || "";
+          await mutate(`/jobs/${id}/request/accept`, v.startsWith("tech:") ? { technician_id: v.slice(5) } : v ? { assign: v } : {});
+          d.close();
+          toast("ยืนยันนัดหมายแล้ว");
+          await refresh();
+        }, "ยืนยันนัดหมาย"));
+      });
+      action("เสนอเวลาใหม่", () => {
+        let d;
+        d = modal("เสนอเวลาใหม่ให้ลูกค้า", form([
+          field("วันที่เสนอ", "date", { type: "date" }),
+          field("เวลาที่เสนอ", "time", { type: "time", step: ctx.session.step_min * 60 }),
+          area("เหตุผล / ข้อความถึงลูกค้า", "reason"),
+          el("p", { class: "hint" }, "ระบบกันคิวเวลาที่เสนอไว้ให้ลูกค้า และยืนยันนัดเมื่อลูกค้ายอมรับ หากลูกค้าไม่สะดวก คำขอจะสิ้นสุด"),
+        ], async (v) => {
+          await mutate(`/jobs/${id}/request/counter`, { date: v.date, minute: Number(v.time.slice(0, 2)) * 60 + Number(v.time.slice(3)), reason: v.reason });
+          d.close();
+          toast("ส่งเวลาที่เสนอให้ลูกค้าแล้ว");
+          await refresh();
+        }, "ส่งเวลาที่เสนอ"));
+      }, "");
+      action("ปฏิเสธคำขอ", () => {
+        let d;
+        d = modal("ปฏิเสธคำขอจอง", form([area("เหตุผล (ลูกค้าจะเห็นข้อความนี้)", "reason")], async (v) => {
+          await mutate(`/jobs/${id}/request/decline`, { reason: v.reason });
+          d.close();
+          toast("ปฏิเสธคำขอแล้ว คิวที่กันไว้ถูกปล่อยคืน");
+          await refresh();
+        }, "ยืนยันปฏิเสธ"));
+      }, "danger");
+    }
+    if (job.state === "REQUESTED" && role === "customer") {
+      if (job.request_status === "COUNTER_PROPOSED") {
+        action("ยอมรับเวลาใหม่", async () => { await mutate(`/jobs/${id}/request/answer`, { accept: true }); toast("ยืนยันนัดหมายตามเวลาที่ร้านเสนอแล้ว"); await refresh(); });
+        action("ไม่สะดวกเวลานี้", async () => { await mutate(`/jobs/${id}/request/answer`, { accept: false }); toast("แจ้งร้านแล้ว คำขอนี้สิ้นสุด"); await refresh(); }, "");
+      }
+      if (job.request_status === "PENDING" && new Date(job.request_respond_by) <= new Date())
+        action("รอร้านยืนยันต่อ", async () => { await mutate(`/jobs/${id}/request/wait`, {}); toast("รอต่อแล้ว เวลาที่เลือกยังถูกกันไว้ให้คุณ"); await refresh(); });
+      action("ยกเลิกคำขอ", () => {
+        let d;
+        d = modal("ยกเลิกคำขอจอง", form([area("เหตุผล", "reason")], async (v) => {
+          await mutate(`/jobs/${id}/transition`, { action: "cancel", reason: v.reason });
+          d.close();
+          await refresh();
+        }, "ยืนยันยกเลิกคำขอ"));
+      }, "danger");
+    }
     if (role === "technician") {
       if (job.state === "CONFIRMED" && !job.technician_accepted)
         action("ยืนยันรับงาน", () => transition("accept_assignment"));
@@ -448,7 +551,14 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
                 ),
               ],
               async (data) => {
-                await mutate(`/jobs/${id}/assign`, data);
+                try {
+                  await mutate(`/jobs/${id}/assign`, data);
+                } catch (e) {
+                  if (e.code !== "TECHNICIAN_BUSY") throw e;
+                  d.close();
+                  overlapDialog(role, async (reason) => { await mutate(`/jobs/${id}/assign`, { ...data, overlap_override: { reason } }); await refresh(); });
+                  return;
+                }
                 d.close();
                 await refresh();
               },

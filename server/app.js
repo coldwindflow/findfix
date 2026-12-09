@@ -177,6 +177,7 @@ function createApp(db, config, dependencies = {}) {
   require("./maplinks").installMapLinks(route, { pool: db.pool });
   require("./scheduling/settings").installScheduling(route, { pool: db.pool });
   installJobs(route, { now: dependencies.now || (() => new Date()), pool: db.pool, limits: dependencies.limits });
+  require("./booking-requests").installBookingRequests(route);
   require("./ops").install(app, db);
   // Release channel for the interface (no internal detail): lets the login screen state the deployment's restrictions BEFORE any submit.
   app.get("/api/public/release", (req, res) =>

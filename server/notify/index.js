@@ -25,7 +25,7 @@ async function templateFor(db, tenantId, eventType, channel) {
 async function loadJob(db, tenantId, jobId) {
   return (
     await db.query(
-      `SELECT j.id,j.state,j.start_at,j.technician_id,j.customer_id,j.snapshot,c.user_id AS customer_user,c.name AS customer_name,c.phone,c.email,t.name AS tenant_name,t.timezone
+      `SELECT j.id,j.state,j.start_at,j.technician_id,j.customer_id,j.snapshot,j.request_note,c.user_id AS customer_user,c.name AS customer_name,c.phone,c.email,t.name AS tenant_name,t.timezone
          FROM jobs j JOIN customers c ON c.tenant_id=j.tenant_id AND c.id=j.customer_id JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND j.id=$2`,
       [tenantId, jobId],
     )
@@ -51,6 +51,10 @@ async function enqueue(db, ctx, { type, job, vars, entityId = job.id, key, notBe
     if (job.customer_user) targets.push({ channel: "IN_APP", user_id: job.customer_user });
     if (job.email) targets.push({ channel: "EMAIL", address: job.email });
     if (job.phone) targets.push({ channel: "SMS", address: job.phone });
+  } else if (def.audience === "staff") {
+    // Shop staff who decide requests: owner, admin and dispatcher (in-app only).
+    for (const u of (await db.query("SELECT user_id FROM memberships WHERE tenant_id=$1 AND active AND role IN ('owner','admin','dispatcher') ORDER BY user_id", [ctx.tenant_id])).rows)
+      targets.push({ channel: "IN_APP", user_id: u.user_id });
   } else if (job.technician_id) targets.push({ channel: "IN_APP", user_id: job.technician_id });
   let planned = 0;
   for (const target of targets) {
@@ -103,16 +107,36 @@ async function planReminder(db, ctx, job, tracking) {
 }
 const STATUS = { "job.travel": "ช่างกำลังเดินทางไปหาคุณ", "job.checkin": "ช่างเริ่มปฏิบัติงานแล้ว" };
 // Called by audit() inside the same transaction as the business change, so a notification exists if and only if the change committed.
+// FF-V5-03: audit action -> [customer event, text for the shop's staff notice].
+const REQUEST_EVENTS = {
+  "booking.requested": ["booking.requested", "คำขอจองใหม่ รอร้านยืนยัน"],
+  "booking.request_accepted": ["booking.request_accepted", null],
+  "booking.request_declined": ["booking.request_declined", null],
+  "booking.request_countered": ["booking.request_countered", null],
+  "booking.request_expired": ["booking.request_expired", "คำขอจองหมดเวลาโดยยังไม่ได้ตอบ"],
+  "booking.request_withdrawn": [null, "ลูกค้ายกเลิกคำขอจอง"],
+  "booking.request_waiting": [null, "ลูกค้าเลือกรอการยืนยันต่อ"],
+  "booking.counter_accepted": ["booking.request_accepted", "ลูกค้ายอมรับเวลาที่ร้านเสนอ"],
+  "booking.counter_declined": [null, "ลูกค้าปฏิเสธเวลาที่ร้านเสนอ"],
+};
 async function planFor(db, ctx, action, entityId) {
-  const known = ["booking.created", "job.assigned", "reschedule.applied", "job.cancel", "job.travel", "job.checkin", "job.approve"];
+  const known = ["booking.created", "job.assigned", "reschedule.applied", "job.cancel", "job.travel", "job.checkin", "job.approve", ...Object.keys(REQUEST_EVENTS)];
   if (!known.includes(action)) return;
   const job = await loadJob(db, ctx.tenant_id, entityId);
   if (!job) return;
   const retention = require("../retention");
-  if (action === "booking.created") await retention.onBooked(db, ctx, job);
+  if (action === "booking.created" || ((action === "booking.request_accepted" || action === "booking.counter_accepted") && job.state !== "REQUESTED")) await retention.onBooked(db, ctx, job);
   else if (action === "job.cancel") await retention.onCancelled(db, ctx, job);
   const tracking = await hooks.trackingUrl(db, ctx, job);
   const base = (type, extra = {}) => enqueue(db, ctx, { type, job, vars: variables(job, { tracking_url: tracking, ...extra }), key: `${action}:${job.id}:${fingerprint(job)}:${job.state}:${type}` });
+  if (REQUEST_EVENTS[action]) {
+    const [customerEvent, staffText] = REQUEST_EVENTS[action];
+    if (customerEvent) await base(customerEvent, action === "booking.request_declined" ? { status_text: job.request_note ? "เหตุผล: " + job.request_note : "" } : {});
+    if (staffText) await base("booking.request_staff", { status_text: staffText });
+    if (job.technician_id && ["booking.request_accepted", "booking.counter_accepted"].includes(action)) await base("job.assigned_technician");
+    if (["booking.request_accepted", "booking.counter_accepted"].includes(action)) await planReminder(db, ctx, job, tracking);
+    return;
+  }
   if (action === "booking.created") {
     await base("booking.confirmation", { status_text: job.state === "CONFIRMED" ? "ยืนยันแล้ว" : "กำลังจัดหาช่าง" });
     if (job.technician_id) await base("job.assigned_technician");

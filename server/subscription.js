@@ -19,7 +19,8 @@ const FEATURE_ROUTES = [
   [/^\/api\/(workforce|leave|holidays)(\/|$)/, "multi_branch"],
   [/^\/api\/storefront\/domain(\/|$)/, "custom_domain"],
   [/^\/api\/(storefront)(\/|$)/, "storefront"],
-  [/^\/api\/(branding)(\/|$)/, "branding"],
+  // FF-V5-03: /api/branding is basic branding (logo, display name, contact) on every plan; the paid "branding" feature is advanced
+  // branding (custom colour, the branded customer/mobile app) and white-label, checked inside those routes.
   [/^\/api\/(analytics)(\/|$)/, "analytics"],
   [/^\/api\/(network|exchange)(\/|$)/, "provider_network"],
   [/^\/api\/(claims|reviews)(\/|$)/, "claims"],
