@@ -79,12 +79,12 @@ withTestDatabase(async () => {
       await openSteps();
       await guide.locator('[data-setup-status="done"]').filter({ hasText: "พื้นที่ให้บริการ" }).waitFor();
       await openSteps(); await guide.getByRole("button", { name: "เปิดตรวจหน้าร้านและเปิดรับจอง", exact: true }).click();
-      await page.getByText(/หน้าร้านปิดอยู่ ลูกค้า/).waitFor();
-      assert.equal(await page.getByRole("link", { name: "ดูมุมมองลูกค้า" }).count(), 0);
+      await page.locator("[data-store-state=draft]").waitFor(); // FF-V5-02: draft / preview / publish wording
+      assert.equal(await page.getByRole("link", { name: "เปิดหน้าร้านจริง" }).count(), 0);
       await must(owner, "PUT", "/api/storefront/settings", { enabled: true, signup_enabled: false, show_prices: true });
       await page.reload();
       await go(page, "หน้าร้านของฉัน");
-      const url = await page.getByRole("link", { name: "ดูมุมมองลูกค้า" }).getAttribute("href");
+      const url = await page.getByRole("link", { name: "เปิดหน้าร้านจริง" }).getAttribute("href");
       assert.equal((await page.request.get(url)).status(), 200);
       await shot("storefront");
       assert.deepEqual(errors, []);

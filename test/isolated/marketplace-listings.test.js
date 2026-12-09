@@ -20,7 +20,7 @@ test("marketplace listings: search, filters, tags, trust, direct/promoted, insta
   const priorSettings = (await admin.query("SELECT key,value FROM platform_settings WHERE key IN ('marketplace_findfix_direct','marketplace_promotions')")).rows;
   try {
     await admin.query("DELETE FROM auth_limits");
-    const fx = await seedMarketplace({ req, admin, tag: "ml", second: true });
+    const fx = await seedMarketplace({ req, admin, tag: "mls", second: true });
     const P1 = fx.providers.find((p) => p.key === "p1"), P6 = fx.providers.find((p) => p.key === "p6");
     const code = async (id) => (await admin.query("SELECT code FROM service_categories WHERE id=$1", [id])).rows[0].code;
     const aircon = await code(fx.categories.aircon), plumbing = await code(fx.categories.plumbing);
@@ -79,7 +79,7 @@ test("marketplace listings: search, filters, tags, trust, direct/promoted, insta
       const pub = (await h.request("GET", `/api/public/providers/${P1.slug}/services`)).data;
       assert.deepEqual([pub.instant_booking, pub.services[0].instant_available], [false, false]);
       await admin.query("DELETE FROM auth_limits");
-      const c = await req("POST", "/api/network/register", { email: `ml-c1-${randomUUID().slice(0, 6)}@example.test`, password: PASSWORD, name: "ลูกค้า", role: "consumer" });
+      const c = await req("POST", "/api/network/register", { email: `mls-c1-${randomUUID().slice(0, 6)}@example.test`, password: PASSWORD, name: "ลูกค้า", role: "consumer" });
       const consumer = { cookie: c.cookie, csrf: c.data.csrf_token };
       const r = await req("POST", "/api/consumer/instant/availability", { provider_slug: P1.slug, service: pub.services[0].id, date: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10), quantity: 1 }, consumer, NET);
       assert.deepEqual([r.status, r.data.error], [409, "INSTANT_NOT_AVAILABLE"]);

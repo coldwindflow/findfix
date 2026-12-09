@@ -128,14 +128,15 @@ withTestDatabase(async () => {
       await must(owner, "PUT", "/api/branding", { display_name: "", contact_email: "public-contact@example.test" });
       const direct = await publicPage();
       assert.ok(direct.includes("public-contact@example.test") &&
-        direct.includes("ติดต่อร้านผ่านช่องทางด้านบนได้") && !direct.includes('id="store-signup"'));
+        direct.includes("ติดต่อร้านโดยตรงเพื่อนัดหมาย") && !direct.includes('id="store-signup"'));
 
       await openSteps(); await guide.getByRole("button", { name: "เปิดตรวจหน้าร้านและเปิดรับจอง", exact: true }).click();
       await page.getByLabel("ให้ลูกค้าสมัครสมาชิกและจองเอง").check();
       await page.getByRole("button", { name: "บันทึกหน้าร้าน", exact: true }).click();
       await page.getByText("บันทึกหน้าร้านแล้ว", { exact: true }).waitFor();
       const online = await publicPage();
-      assert.ok(online.includes('id="store-signup"') && !online.includes("ร้านนี้ยังไม่เปิดรับจองออนไลน์"));
+      // FF-V5-02: the shop confirms every booking, so public sign-up-and-book stays closed (server/booking-policy.js) even with the switch on
+      assert.ok(!online.includes('id="store-signup"') && online.includes('data-booking="confirm-first"'));
       await page.reload();
       await guide.locator('.setup-count[aria-label="ตั้งค่าแล้ว 6 จาก 6 ขั้นตอน"]').waitFor();
       assert.equal(await guide.getAttribute("open"), null);

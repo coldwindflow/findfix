@@ -87,7 +87,7 @@ test("SYS-02 business settings", async (t) => {
       await ok("PUT", "/api/service-areas", { areas: [{ area_code: "1009", active: true }, { area_code: "1206", active: true }, { area_code: "5002", active: true }, { area_code: "1103", active: false }] }, shop, 200);
       await ok("POST", "/api/service-regions", { code: "EAST-LEGACY", priority: 90, south: 13.6, north: 13.9, west: 100.6, east: 100.9, active: true }, shop, 201);
       const page = await (await fetch(config().origin + "/s/" + shop.slug)).text();
-      const areas = (page.match(/<h2>พื้นที่ให้บริการ<\/h2><p>([^<]*)<\/p>/) || [])[1] || "";
+      const areas = (page.match(/<p data-areas><strong>พื้นที่ให้บริการ<\/strong> ([^<]*)<\/p>/) || [])[1] || ""; // FF-V5-02 storefront layout
       assert.ok(areas.includes("เขตพระโขนง กรุงเทพมหานคร") && areas.includes("อำเภอปากเกร็ด นนทบุรี") && areas.includes("อำเภอจอมทอง เชียงใหม่"), areas);
       assert.ok(areas.includes("EAST-LEGACY"), "a coordinate zone keeps the name its owner gave it");
       assert.ok(!/D[0-9]{4}/.test(areas) && !areas.includes("บางพลี"), "no internal ids; the closed area is not listed: " + areas);

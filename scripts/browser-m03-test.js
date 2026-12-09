@@ -1,4 +1,6 @@
 "use strict";
+// FF-V5-02: public storefront sign-up-into-booking is paused by default (server/booking-policy.js); this journey tests that mechanism (kept for FF-V5-03).
+process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
 // M03 browser E2E on a real PostgreSQL test database with synthetic data. One continuous commercial journey:
 // platform plan -> tenant registration (UI) -> subscription -> branding and storefront -> storefront sign-up and booking (UI)
 // -> dispatch to a branch technician -> completion, invoice, inventory consumption, profit -> analytics -> leave and branches
@@ -56,7 +58,7 @@ async function run() {
     page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && !/status of (40[0-4]|409|429)/.test(m.text()) && errors.push(`${name}: ${m.text()}`));
     pages.push(page);
-    await page.goto(origin + (url || (session ? "" : "/")));
+    await page.goto(origin + (url || (session ? "" : "/?login")));
     return page;
   };
   const nav = async (page, label) => {
@@ -156,7 +158,7 @@ async function run() {
     await ownerPage.getByRole("button", { name: "อัปโหลดโลโก้" }).click();
     await ownerPage.getByText("อัปโหลดโลโก้แล้ว").waitFor();
     await ownerPage.getByRole("tab", { name: "หน้าร้านออนไลน์" }).click();
-    await ownerPage.getByLabel("เปิดหน้าร้านออนไลน์").check();
+    await ownerPage.getByLabel("เผยแพร่หน้าร้าน (ลูกค้าเปิดดูได้)").check();
     await ownerPage.getByLabel("ให้ลูกค้าสมัครสมาชิกและจองเอง").check();
     await ownerPage.getByLabel("แสดงราคาเริ่มต้นของบริการ").check();
     await ownerPage.getByLabel("หัวข้อหลัก").fill("ล้างแอร์ถึงบ้าน จองออนไลน์ได้ทันที");

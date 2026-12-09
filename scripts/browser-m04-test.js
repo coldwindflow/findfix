@@ -36,7 +36,7 @@ async function run() {
     assert.equal(r.status, 201, JSON.stringify(r.data));
     return { ...r.data, cookie: r.cookie, csrf: r.data.csrf_token };
   };
-  const open = async (cookies, viewport, name, url = "/") => {
+  const open = async (cookies, viewport, name, url = "/?login") => {
     const ctx = await browser.newContext({ viewport, locale: "th-TH", timezoneId: "Asia/Bangkok", acceptDownloads: true });
     if (cookies.length) await ctx.addCookies(cookies.map(([n, v]) => ({ name: n, value: v, url: origin, httpOnly: true, sameSite: "Strict" })));
     const page = await ctx.newPage();

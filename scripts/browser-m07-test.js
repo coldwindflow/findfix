@@ -36,7 +36,7 @@ async function run() {
   const browser = await chromium.launch({ headless: true });
   const errors = [], pages = [], audit = [];
   const must = async (m, p, b, s, st, extra = {}) => { const r = await h.request(m, p, b, s, { "Idempotency-Key": crypto.randomUUID(), ...extra }); assert.equal(r.status, st, `${m} ${p} ${JSON.stringify(r.data)}`); return r.data; };
-  const open = async (cookies, viewport, name, url = "/") => {
+  const open = async (cookies, viewport, name, url = "/?login") => {
     const ctx = await browser.newContext({ viewport, locale: "th-TH", timezoneId: "Asia/Bangkok", acceptDownloads: true });
     if (cookies.length) await ctx.addCookies(cookies.map(([n, v]) => ({ name: n, value: v, url: origin, httpOnly: true, sameSite: "Strict" })));
     const page = await ctx.newPage();
