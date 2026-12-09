@@ -184,6 +184,7 @@ function createApp(db, config, dependencies = {}) {
       ? { channel: "public-beta", signup_open: config.betaSignup === "synthetic", test_data_only: true, synthetic_otp_inbox: trust.syntheticRegistration }
       : { channel: config.mode === "staging" ? "restricted-uat" : "development", signup_open: true, test_data_only: trust.testData }),
       build_sha: releaseAssets.sha, asset_version: releaseAssets.version }));
+  require("./mobile-links").installMobileLinks(app); // FF-MOBILE-01: app deep-link trust files (404 until the store identities are configured)
   app.get("/api/health", async (req, res, next) => {
     try {
       await db.pool.query("SELECT 1");

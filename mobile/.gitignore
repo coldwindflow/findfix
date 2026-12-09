@@ -1,0 +1,7 @@
+node_modules/
+android/
+ios/
+assets/
+capacitor.config.json
+.build.json
+www/retry.js

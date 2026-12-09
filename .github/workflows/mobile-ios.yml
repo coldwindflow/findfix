@@ -1,0 +1,79 @@
+# FF-MOBILE-01: iOS build of one FindFix app on a GitHub macOS runner (no Mac needed). Manual only, separate from web deployment.
+# Always compiles the app for the iOS Simulator without signing. With the Founder's Apple Developer account connected (App Store Connect API key
+# + Team ID as secrets) and testflight=true it archives with Apple cloud-managed signing and uploads the build to TestFlight.
+# macOS runner minutes count 10x against the GitHub Actions allowance: run it only when an iOS build is needed.
+name: Mobile iOS build
+on:
+  workflow_dispatch:
+    inputs:
+      app: { description: "App", type: choice, options: [customer, business, technician], default: customer }
+      brand: { description: "White-label: storefront slug (empty = FindFix app)", required: false, default: "" }
+      version: { description: "Version (x.y.z)", required: true, default: "1.0.0" }
+      build: { description: "Build number (increase for every upload)", required: true, default: "1" }
+      testflight: { description: "Upload to TestFlight", type: boolean, default: false }
+permissions:
+  contents: read
+concurrency: mobile-ios-${{ github.ref }}-${{ inputs.app }}-${{ inputs.brand }}
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    env:
+      APP: ${{ inputs.app }}
+      BRAND: ${{ inputs.brand }}
+      VERSION: ${{ inputs.version }}
+      BUILD: ${{ inputs.build }}
+      HAS_APPLE: ${{ secrets.APPLE_TEAM_ID != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Configure the app
+        run: |
+          if [ -n "$BRAND" ]; then node scripts/configure.js config --brand "$BRAND" --version "$VERSION" --build "$BUILD"
+          else node scripts/configure.js config --app "$APP" --version "$VERSION" --build "$BUILD"; fi
+      - name: Generate the native project (Swift Package Manager)
+        run: |
+          npx cap add ios --packagemanager SPM
+          node scripts/configure.js native
+          node scripts/configure.js icons
+          npx capacitor-assets generate --ios --assetPath assets
+          npx cap sync ios
+      - name: Compile for the iOS Simulator (unsigned)
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build | tail -20
+      - name: Archive and upload to TestFlight (Founder's Apple account)
+        if: inputs.testflight && env.HAS_APPLE == 'true'
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"; printf '%s' "$ASC_KEY_P8_BASE64" | base64 -d > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/App.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic "${AUTH[@]}" archive | tail -20
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyLists/1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -20
+          rm -f "$KEY"
+      - name: TestFlight requested without the Apple account
+        if: inputs.testflight && env.HAS_APPLE != 'true'
+        run: |
+          echo "::error::TestFlight needs APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8_BASE64 secrets (the simulator build above still ran)"
+          exit 1

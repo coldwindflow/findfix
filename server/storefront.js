@@ -147,6 +147,14 @@ function installStorefront(app, db, route, config) {
     if (!info) return res.status(404).type("text/css").send("");
     res.set({ "Content-Type": "text/css; charset=utf-8", "Cache-Control": "public, max-age=60" }).send(`:root{--accent:${hex(info.branding.accent_color)}}\n.store-main h1,.store-main h2{color:var(--accent)}\n.store .btn.primary{background:var(--accent);border-color:var(--accent)}\n`);
   }));
+  // FF-MOBILE-01: identity for a white-label app build of this business (mobile/scripts/configure.js --brand). Only a published storefront
+  // whose package includes branding gets one; everything returned is already public on the storefront page.
+  app.get("/api/public/mobile-brand/:slug", (req, res, next) => guarded(req, res, next, async () => {
+    const info = await publicInfo(req.params.slug);
+    if (!info || info.subscription?.features?.branding !== true) return res.status(404).json({ error: "NOT_AVAILABLE" });
+    const b = info.branding;
+    res.set("Cache-Control", "no-store").json({ slug: info.slug, name: b.display_name || info.name, accent_color: b.accent_color || null, logo: b.has_logo ? `/s/${info.slug}/logo` : null, start_path: `/s/${info.slug}` });
+  }));
   app.get("/s/:slug/logo", (req, res, next) => guarded(req, res, next, async () => {
     const info = await publicInfo(req.params.slug);
     const row = info ? (await db.pool.query("SELECT * FROM public.storefront_logo($1)", [req.params.slug])).rows[0] : null;

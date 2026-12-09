@@ -2961,3 +2961,11 @@ body:has(.ff-auth-shell) { background: #041942; }
 /* FINDFIX-SYS02-FOUNDER-PX-V2-CLOSURE: the on-screen document summary is never printed; the issued PDF is the printable document */
 .print-only { display: none; }
 @media print { .doc-sheet { display: none !important; } .print-only { display: block !important; } }
+/* FF-MOBILE-01: inside the FindFix apps only (html.ff-native, set by native.js; the website is unchanged). The page runs edge to edge
+   (viewport-fit=cover): content starts below the status bar / notch, a white band sits behind the status bar, sticky headers stop under it. */
+html.ff-native body { padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+html.ff-native body::before { content: ""; position: fixed; inset: 0 0 auto 0; height: env(safe-area-inset-top, 0px); background: #fff; z-index: 1000; pointer-events: none; }
+html.ff-native :is(.mp-top, .pj-header) { top: env(safe-area-inset-top, 0px); }
+html.ff-native .mp-top { padding-top: 8px; }
+html.ff-native .skip:focus { top: calc(8px + env(safe-area-inset-top, 0px)); }
+.ff-native-role { margin: 8px 12px 0; padding: 10px 12px; border-radius: 10px; background: #fff7e0; border: 1px solid #b7791f; color: #5c3d00; font-size: 14px; }

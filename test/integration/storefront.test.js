@@ -182,11 +182,17 @@ test("branding assets and the public storefront", async (t) => {
       const idOf = (c) => plan.find((p) => p.code === c).id;
       await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,activation_basis,activation_reason,activated_by,activated_at) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days','GRANT','synthetic test fixture grant',$1,now())", [A.tenant_id, idOf("sf-off")]);
       assert.equal((await page(slugA)).status, 404, "a plan without the storefront feature hides the page");
+      assert.equal((await req("GET", `/api/public/mobile-brand/${slugA}`)).status, 404, "FF-MOBILE-01: no white-label app identity without the package");
       assert.equal((await req("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true }, A)).data.error, "PLAN_FEATURE_REQUIRED");
       assert.equal((await req("POST", "/api/storefront/domain", { domain: "shop.example.com" }, A)).data.error, "PLAN_FEATURE_REQUIRED");
       assert.equal((await ok("GET", "/api/portal-theme", undefined, customer, 200)).accent_color, null, "without the branding feature the platform look applies");
       await admin.query("UPDATE subscriptions SET plan_id=$2,activation_basis='GRANT',activation_reason='synthetic test fixture grant',activated_by=$1,activated_at=clock_timestamp() WHERE tenant_id=$1", [A.tenant_id, idOf("sf-on")]);
       assert.equal((await page(slugA)).status, 200);
+      const brand = await req("GET", `/api/public/mobile-brand/${slugA}`);
+      assert.deepEqual([brand.status, brand.data.slug, brand.data.start_path, Object.keys(brand.data).sort().join()], [200, slugA, `/s/${slugA}`, "accent_color,logo,name,slug,start_path"], "FF-MOBILE-01: white-label identity with branding in the package, public fields only");
+      await admin.query("UPDATE plans SET features='{\"storefront\":true}' WHERE id=$1", [idOf("sf-on")]);
+      assert.equal((await req("GET", `/api/public/mobile-brand/${slugA}`)).status, 404, "FF-MOBILE-01: storefront without branding: no white-label app");
+      await admin.query("UPDATE plans SET features='{\"storefront\":true,\"branding\":true,\"custom_domain\":true}' WHERE id=$1", [idOf("sf-on")]);
       await admin.query("UPDATE subscriptions SET period_start=now()-interval '40 days',period_end=now()-interval '2 days' WHERE tenant_id=$1", [A.tenant_id]);
       assert.equal((await page(slugA)).status, 404, "an expired subscription takes the storefront offline");
       await admin.query("UPDATE subscriptions SET period_end=now()+interval '30 days',activation_basis='GRANT',activation_reason='synthetic test fixture grant',activated_by=$1,activated_at=clock_timestamp() WHERE tenant_id=$1", [A.tenant_id]);

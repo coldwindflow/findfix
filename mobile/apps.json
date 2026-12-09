@@ -1,0 +1,9 @@
+{
+  "web_origin": "https://app.findfix.net",
+  "apps": {
+    "customer": { "appId": "net.findfix.app", "name": "FindFix", "start": "/", "roles": ["customer"] },
+    "business": { "appId": "net.findfix.business", "name": "FindFix Business", "start": "/?app=business", "roles": ["owner", "admin", "dispatcher", "accountant"] },
+    "technician": { "appId": "net.findfix.technician", "name": "FindFix ช่าง", "start": "/?app=technician", "roles": ["technician"], "partner_start": "/portal.html" }
+  },
+  "white_label": { "appIdPrefix": "net.findfix.wl", "requires_feature": "branding" }
+}

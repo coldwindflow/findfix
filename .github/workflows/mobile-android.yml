@@ -1,0 +1,109 @@
+# FF-MOBILE-01: Android build of one FindFix app (customer / business / technician, or a white-label business app). Manual only: a mobile
+# release is separate from web deployment (the apps load the deployed web app, so a web deploy needs no store release).
+# Always produces an installable debug APK. A signed Play bundle and the Google Play internal-testing upload run only when the Founder has
+# added the signing and Play secrets AND chose track=internal. Nothing secret is written into the app.
+name: Mobile Android build
+on:
+  # Mobile branches build the three FindFix apps (debug APKs) whenever the shell changes; nothing is uploaded anywhere.
+  push:
+    branches: ["feat/mobile-**"]
+    paths: ["mobile/**", "public/native.js", ".github/workflows/mobile-android.yml"]
+  workflow_dispatch:
+    inputs:
+      app: { description: "App", type: choice, options: [customer, business, technician], default: customer }
+      brand: { description: "White-label: storefront slug (empty = FindFix app)", required: false, default: "" }
+      version: { description: "Version (x.y.z)", required: true, default: "1.0.0" }
+      build: { description: "Build number (increase for every store upload)", required: true, default: "1" }
+      track: { description: "Google Play upload", type: choice, options: [none, internal], default: none }
+permissions:
+  contents: read
+concurrency:
+  group: mobile-android-${{ github.ref }}-${{ inputs.app }}-${{ inputs.brand }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.app) || '["customer","business","technician"]') }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    env:
+      APP: ${{ matrix.app }}
+      BRAND: ${{ inputs.brand }}
+      VERSION: ${{ inputs.version || '1.0.0' }}
+      BUILD: ${{ inputs.build || github.run_number }}
+      HAS_SIGNING: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      HAS_PLAY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+      HAS_FIREBASE: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - name: Configure the app
+        id: ident
+        run: |
+          if [ -n "$BRAND" ]; then node scripts/configure.js config --brand "$BRAND" --version "$VERSION" --build "$BUILD"
+          else node scripts/configure.js config --app "$APP" --version "$VERSION" --build "$BUILD"; fi
+          echo "app_id=$(node -p 'require("./.build.json").appId')" >> "$GITHUB_OUTPUT"
+      - name: Generate the native project
+        run: |
+          npx cap add android
+          node scripts/configure.js native
+          node scripts/configure.js icons
+          npx capacitor-assets generate --android --assetPath assets
+      - name: Push configuration (Firebase client file, only if provided)
+        if: env.HAS_FIREBASE == 'true'
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+      - run: npx cap sync android
+      - name: Installable debug APK
+        working-directory: mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Signed release bundle (only with the Founder's upload key)
+        if: env.HAS_SIGNING == 'true'
+        working-directory: mobile/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          FINDFIX_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FINDFIX_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FINDFIX_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          FINDFIX_KEYSTORE_FILE="$RUNNER_TEMP/upload.jks" ./gradlew bundleRelease --no-daemon
+          rm -f "$RUNNER_TEMP/upload.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: findfix-${{ inputs.brand || matrix.app }}-android-${{ env.VERSION }}-${{ env.BUILD }}
+          path: |
+            mobile/android/app/build/outputs/apk/debug/*.apk
+            mobile/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 14
+      - name: Google Play internal testing
+        if: inputs.track == 'internal' && env.HAS_SIGNING == 'true' && env.HAS_PLAY == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ steps.ident.outputs.app_id }}
+          releaseFiles: mobile/android/app/build/outputs/bundle/release/*.aab
+          track: internal
+          status: completed
+      - name: Upload requested without credentials
+        if: inputs.track == 'internal' && (env.HAS_SIGNING != 'true' || env.HAS_PLAY != 'true')
+        run: |
+          echo "::error::Google Play upload needs ANDROID_KEYSTORE_* and PLAY_SERVICE_ACCOUNT_JSON secrets (the debug APK above is still available)"
+          exit 1
