@@ -101,11 +101,26 @@ export function ServiceImage({ category, tenantImage = null, eager = false }) {
 }
 
 // ---------------------------------------------------------------- motion coordinator (B09 global rules)
+// FF-V2-PX-001-R3: implemented from the approved specifications (B03/B04/B05 MOTION_SPEC, B09 APPLICATION_MOTION_SPEC and MOTION_EFFECT_SPEC):
+//  - entrance on first visible entry (>= 60 % in view) or an intentional slide change, never on every render: campaign photo opacity 500 ms,
+//    brand geometry opacity + translate(10px,-4px) -> 0 over 600 ms with a 60 ms stagger per layer, copy opacity + translateY(4px) 250 ms;
+//  - one decorative effect at a time: "fade" effects play once on their own transparent overlay inside the approved photo-space bounds;
+//    "mask" effects (FX-008) are a clip-path reveal of the GEOMETRY wrapper (never a white fill over the photograph); "persistent" (FX-015,
+//    the approved gold tag) stays visible after its entrance;
+//  - carousel crossfade 400 ms; rotation advances every 6 s only while the banner is in view, the page is visible, the pointer/focus is not
+//    on it and the person has not paused it; prefers-reduced-motion shows the final state with no transitions and no rotation;
+//  - everything is cancelled on route change, when hidden or off-screen; text and CTA stay visible and usable throughout.
 const T = V2.tokens;
 const motion = { active: null, paused: false };
 const visible = new WeakMap();
+const onVisible = new WeakMap();
 const io = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
-  for (const e of entries) { visible.set(e.target, e.intersectionRatio >= T.global.min_visible_ratio); if (!visible.get(e.target) && motion.active?.host === e.target) cancelDecorative(); }
+  for (const e of entries) {
+    const v = e.intersectionRatio >= T.global.min_visible_ratio;
+    visible.set(e.target, v);
+    if (!v && motion.active?.host === e.target) cancelDecorative();
+    if (v) onVisible.get(e.target)?.();
+  }
 }, { threshold: [0, T.global.min_visible_ratio, 1] }) : null;
 document.addEventListener("visibilitychange", () => { if (document.hidden) cancelDecorative(); });
 export function cancelDecorative() {
@@ -115,42 +130,61 @@ export function cancelDecorative() {
 export const setMotionPaused = (p) => { motion.paused = p; if (p) cancelDecorative(); };
 export const observeMotionHost = (host) => io?.observe(host);
 const allowed = (host) => !reducedMotion() && !motion.paused && !document.hidden && host.isConnected && (io ? visible.get(host) === true : true);
-// Play one decorative effect (registry keyframes on the instance's own targets), once. Returns false when not allowed.
-export function playDecorative(host, layer, effectId) {
+// Play one decorative effect of the registry on its overlay layer (fade / persistent) or on the geometry wrapper (mask). Returns false when not allowed.
+export function playDecorative(host, layer, effectId, geometry = null) {
   const fx = V2.effects[effectId];
-  if (!fx || !layer || !allowed(host)) return false;
+  if (!fx || !allowed(host)) return false;
   cancelDecorative();
-  const svg = layer.querySelector("svg");
-  if (!svg) return false;
   const animations = [];
-  for (const part of fx.targets) for (const t of svg.querySelectorAll(`[data-part="${part}"]`)) {
-    t.style.transformBox = "fill-box"; t.style.transformOrigin = fx.origin || "center";
-    if (fx.keyframes.length) animations.push(t.animate(fx.keyframes.map(({ offset, ...k }) => ({ offset, ...k })), { duration: fx.duration, delay: fx.delay, easing: fx.easing, iterations: 1, fill: "none" }));
+  let cleanup = null;
+  if (fx.kind === "mask") {
+    if (!geometry?.animate) return false;
+    animations.push(geometry.animate(fx.keyframes.map(({ offset, ...k }) => ({ offset, ...k })), { duration: fx.duration, delay: fx.delay, easing: fx.easing, iterations: 1, fill: "none" }));
+  } else {
+    const svg = layer?.querySelector("svg");
+    if (!svg) return false;
+    for (const part of fx.targets) for (const t of svg.querySelectorAll(`[data-part="${part}"]`)) {
+      t.style.transformBox = "fill-box"; t.style.transformOrigin = fx.origin || "center";
+      if (fx.keyframes.length) animations.push(t.animate(fx.keyframes.map(({ offset, ...k }) => ({ offset, ...k })), { duration: fx.duration, delay: fx.delay, easing: fx.easing, iterations: 1, fill: "none" }));
+    }
+    if (fx.kind === "persistent") animations.push(layer.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: T.duration_ms.tag, easing: T.easing.enter }));
+    else { layer.classList.add("is-playing"); cleanup = () => layer.classList.remove("is-playing"); }
   }
-  layer.classList.add("is-playing");
-  const cleanup = () => layer.classList.remove("is-playing");
   motion.active = { host, animations, cleanup };
-  Promise.all(animations.map((a) => a.finished.catch(() => {}))).then(() => { if (motion.active?.host === host) { motion.active = null; cleanup(); } });
+  Promise.all(animations.map((a) => a.finished.catch(() => {}))).then(() => { if (motion.active?.host === host) { motion.active = null; cleanup?.(); } });
   return true;
 }
-// Short UI transitions (entrance of a banner photo/geometry): skipped with reduced motion; never delays content (elements are visible from the start).
+// Entrance of one banner slide (UI transition, not decorative): content is visible from the start; skipped with reduced motion or when paused.
+function entrance(slide, { photoToo }) {
+  if (reducedMotion() || motion.paused || !slide.animate) return;
+  const ease = T.easing.enter;
+  const photo = slide.querySelector(".ffv2-banner__photo");
+  if (photoToo && photo) photo.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.duration_ms.photo, easing: ease });
+  const layers = [...slide.querySelectorAll(".ffv2-banner__geometry svg path, .ffv2-banner__panel")];
+  layers.forEach((n, i) => n.animate([{ opacity: 0, transform: "translate(10px,-4px)" }, { opacity: 1, transform: "none" }], { duration: T.duration_ms.geometry, delay: i * 60, easing: ease, fill: "backwards" }));
+  for (const n of slide.querySelectorAll(".ffv2-banner__copy > *")) n.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: T.duration_ms.text, easing: ease });
+}
 export function enter(node, kind = "photo") {
-  if (reducedMotion() || !node.animate) return;
-  const d = T.duration_ms[kind] || 400;
-  node.animate(kind === "geometry" ? [{ opacity: 0, transform: "translateX(12px)" }, { opacity: 1, transform: "none" }] : [{ opacity: 0.001 }, { opacity: 1 }], { duration: d, easing: T.easing.enter });
+  if (reducedMotion() || !node?.animate) return;
+  node.animate([{ opacity: 0.001 }, { opacity: 1 }], { duration: T.duration_ms[kind] || 400, easing: T.easing.enter });
 }
 
 // ---------------------------------------------------------------- banners
-// One slide = photo (640/1280), optional geometry, optional effect layer in photo space, HTML copy + a real CTA.
+// One slide = photo (640/1280), the approved geometry inline (so its layers can be revealed), optional effect overlay in photo space, HTML copy + a real CTA.
 function photo(set, alt = "", eager = false) {
-  return h("img", { class: "ffv2-banner__photo", src: assetUrl(set[1280]), srcset: `${assetUrl(set[640])} 640w, ${assetUrl(set[1280])} 1280w`, sizes: "(min-width: 1024px) 760px, 100vw", alt, loading: eager ? "eager" : "lazy", decoding: "async" });
+  return h("img", { class: "ffv2-banner__photo", src: assetUrl(set[1280]), srcset: `${assetUrl(set[640])} 640w, ${assetUrl(set[1280])} 1280w`, sizes: "(min-width: 1024px) 1180px, 100vw", alt, loading: eager ? "eager" : "lazy", decoding: "async" });
+}
+function geometryLayer(rel) {
+  const box = h("span", { class: "ffv2-banner__geometry", "aria-hidden": "true" });
+  fetchSvg(rel).then((t) => { const svg = instantiateSvg(t); svg.setAttribute("preserveAspectRatio", "none"); box.replaceChildren(svg); }).catch(() => box.remove());
+  return box;
 }
 function effectLayer(def) {
-  const m = def.motion;
-  if (!m || !m.enabled || !V2.effects[m.effect] || !m.bounds) return null;
+  const m = def.motion, fx = m && V2.effects[m.effect];
+  if (!m || !m.enabled || !fx || fx.kind === "mask" || !m.bounds) return null;
   const [x, y, w, hgt] = m.bounds;
-  const layer = h("span", { class: "ffv2-fx", "aria-hidden": "true", style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${hgt * 100}%` });
-  fetchSvg(V2.effects[m.effect].svg).then((t) => layer.replaceChildren(instantiateSvg(t))).catch(() => layer.remove());
+  const layer = h("span", { class: `ffv2-fx${fx.kind === "persistent" ? " is-persistent" : ""}`, "aria-hidden": "true", style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${hgt * 100}%` });
+  fetchSvg(fx.svg).then((t) => layer.replaceChildren(instantiateSvg(t))).catch(() => layer.remove());
   return layer;
 }
 function copyBlock(c, onCta) {
@@ -160,58 +194,89 @@ function copyBlock(c, onCta) {
     c.description ? h("p", { class: "ffv2-banner__desc" }, c.description) : null,
     c.cta && onCta ? h("button", { type: "button", class: "ffv2-btn ffv2-btn--primary ffv2-press", onclick: onCta }, c.cta, Icon("chevron-right", { size: 18 })) : null);
 }
-// slides: [{ kind: "hero"|"primary", asset: "B03-ALL-HOME"|"BN-xxx", copy, onCta }]
+const ROTATE_MS = 6000;
+// slides: [{ asset: "B03-ALL-HOME"|"BN-xxx", copy, onCta }]
 export function PrimaryBanner(slides, { label = "โปรโมชันและบริการ" } = {}) {
   const host = h("section", { class: "ffv2-banner ffv2-banner--primary", "aria-roledescription": "carousel", "aria-label": label });
-  const track = h("div", { class: "ffv2-banner__track" });
+  const track = h("div", { class: "ffv2-banner__track", "aria-live": "off" });
   const views = slides.map((s, i) => {
     const def = s.asset === "B03-ALL-HOME" ? V2.hero : V2.primary[s.asset];
     const geo = def.motion?.geometry?.[0] || def.geometry;
-    const fx = effectLayer(def);
-    const slide = h("div", { class: "ffv2-banner__slide", role: "group", "aria-roledescription": "slide", "aria-label": `${i + 1} จาก ${slides.length}`, hidden: i !== 0 },
-      h("div", { class: "ffv2-banner__media" }, photo(def.photo, "", i === 0), geo ? Geometry(geo, "ffv2-banner__geometry") : null, fx),
+    const g = geo ? geometryLayer(geo) : null, fx = effectLayer(def);
+    const slide = h("div", { class: "ffv2-banner__slide", role: "group", "aria-roledescription": "slide", "aria-label": `${i + 1} จาก ${slides.length}`, hidden: i !== 0, "data-asset": s.asset },
+      h("div", { class: "ffv2-banner__media" }, photo(def.photo, "", i === 0), g, fx),
       copyBlock(s.copy, s.onCta));
-    slide._fx = fx; slide._effect = def.motion?.effect;
+    slide._fx = fx; slide._geo = g; slide._effect = def.motion?.enabled ? def.motion.effect : null; slide._campaign = s.asset !== "B03-ALL-HOME";
     return slide;
   });
   track.append(...views);
   host.append(track);
-  let index = 0;
+  let index = 0, last = Date.now(), userPaused = false, hover = false, focusIn = false;
   const dots = h("div", { class: "ffv2-dots", role: "tablist", "aria-label": "เลือกสไลด์" });
-  const show = (i, user = true) => {
+  const play = () => { const v = views[index]; entrance(v, { photoToo: v._campaign }); if (v._effect) playDecorative(host, v._fx, v._effect, v._geo); };
+  const show = (i) => {
+    const next = (i + views.length) % views.length;
+    if (next === index) return;
     cancelDecorative();
-    views[index].hidden = true; index = (i + views.length) % views.length; views[index].hidden = false;
-    enter(views[index].querySelector(".ffv2-banner__photo"), "carousel");
+    const prev = views[index], cur = views[next];
+    index = next; last = Date.now();
+    cur.hidden = false;
     for (const [n, d] of [...dots.children].entries()) d.setAttribute("aria-selected", String(n === index));
-    if (user) queueMicrotask(() => play());
+    if (reducedMotion() || !cur.animate) prev.hidden = true;
+    else {
+      cur.classList.add("is-entering");
+      const a = cur.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.duration_ms.carousel, easing: T.easing.standard });
+      a.finished.catch(() => {}).then(() => { cur.classList.remove("is-entering"); if (views[index] !== prev) prev.hidden = true; });
+    }
+    queueMicrotask(play);
   };
-  const play = () => { const v = views[index]; if (v._fx && v._effect) playDecorative(host, v._fx, v._effect); };
   if (views.length > 1) {
     views.forEach((_, n) => dots.append(h("button", { type: "button", role: "tab", class: "ffv2-dot", "aria-label": `สไลด์ ${n + 1}`, "aria-selected": String(n === 0), onclick: () => show(n) })));
-    const paused = { v: false };
-    const pause = h("button", { type: "button", class: "ffv2-icon-btn ffv2-banner__pause", "aria-pressed": "false", "aria-label": "หยุดภาพเคลื่อนไหว", onclick: () => {
-      paused.v = !paused.v; setMotionPaused(paused.v); pause.setAttribute("aria-pressed", String(paused.v)); pause.setAttribute("aria-label", paused.v ? "เล่นภาพเคลื่อนไหว" : "หยุดภาพเคลื่อนไหว"); } }, Icon("pause", { size: 18 }));
+    const pause = h("button", { type: "button", class: "ffv2-icon-btn ffv2-banner__pause", "aria-pressed": "false", "aria-label": "หยุดภาพเคลื่อนไหวและการเลื่อนแบนเนอร์", onclick: () => {
+      userPaused = !userPaused; setMotionPaused(userPaused); pause.setAttribute("aria-pressed", String(userPaused));
+      pause.setAttribute("aria-label", userPaused ? "เล่นภาพเคลื่อนไหวและการเลื่อนแบนเนอร์" : "หยุดภาพเคลื่อนไหวและการเลื่อนแบนเนอร์");
+      pause.replaceChildren(Icon(userPaused ? "arrow-right" : "pause", { size: 18 })); } }, Icon("pause", { size: 18 }));
     host.append(h("div", { class: "ffv2-banner__controls" },
       h("button", { type: "button", class: "ffv2-icon-btn", "aria-label": "สไลด์ก่อนหน้า", onclick: () => show(index - 1) }, Icon("chevron-left", { size: 20 })),
       dots,
       h("button", { type: "button", class: "ffv2-icon-btn", "aria-label": "สไลด์ถัดไป", onclick: () => show(index + 1) }, Icon("chevron-right", { size: 20 })), pause));
+    // A horizontal swipe changes slide on touch screens (vertical scrolling is left to the page).
+    let x0 = null, y0 = 0;
+    track.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") { x0 = e.clientX; y0 = e.clientY; } }, { passive: true });
+    track.addEventListener("pointerup", (e) => { if (x0 === null) return; const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) show(index + (dx < 0 ? 1 : -1)); }, { passive: true });
+    track.addEventListener("pointercancel", () => { x0 = null; }, { passive: true });
+    track.classList.add("is-swipeable");
+    host.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") hover = true; });
+    host.addEventListener("pointerleave", () => { hover = false; });
+    host.addEventListener("focusin", (e) => { focusIn = e.target.matches?.(":focus-visible") === true; }); // keyboard focus pauses rotation; a tap or click on a dot does not
+    host.addEventListener("focusout", () => { focusIn = false; });
+    // Rotation: only in view, page visible, not hovered/focused, not paused, never with reduced motion; stops when the banner leaves the page.
+    const timer = setInterval(() => {
+      if (!host.isConnected) { if (document.readyState === "complete" && started) clearInterval(timer); return; }
+      started = true;
+      if (userPaused || motion.paused || reducedMotion() || document.hidden || hover || focusIn || (io && visible.get(host) !== true)) { last = Math.max(last, Date.now() - ROTATE_MS + 1500); return; }
+      if (Date.now() - last >= ROTATE_MS) show(index + 1);
+    }, 500);
+    let started = false;
+    window.addEventListener("ffv2:route", () => clearInterval(timer), { once: true });
   }
   observeMotionHost(host);
-  // one decorative play when the banner first becomes visible (no autoplay of slides)
-  const once = io ? new IntersectionObserver((e) => { if (e.some((x) => x.intersectionRatio >= T.global.min_visible_ratio)) { once.disconnect(); setTimeout(play, 0); } }, { threshold: [T.global.min_visible_ratio] }) : null;
-  once?.observe(host);
+  // the active slide's entrance + effect on first visible entry (no repeat on every render)
+  let first = true;
+  onVisible.set(host, () => { if (first) { first = false; setTimeout(play, 0); } });
   return host;
 }
 export function SecondaryBanner({ asset, copy, onCta }) {
   const def = V2.secondary[asset];
   if (!def) return null;
   const navy = /navy/i.test(def.style || "");
-  const host = h("section", { class: `ffv2-banner ffv2-banner--secondary ${navy ? "is-navy" : "is-white"}`, "aria-label": copy.headline });
-  const fx = effectLayer(def);
-  host.append(h("div", { class: "ffv2-banner__media" }, photo(def.photo), def.panel ? h("img", { class: "ffv2-banner__panel", src: assetUrl(def.panel), alt: "", "aria-hidden": "true" }) : null,
-    def.geometry ? Geometry(def.geometry, "ffv2-banner__geometry") : null, fx), copyBlock(copy, onCta));
+  const host = h("section", { class: `ffv2-banner ffv2-banner--secondary ${navy ? "is-navy" : "is-white"}`, "aria-label": copy.headline, "data-asset": asset });
+  const fx = effectLayer(def), geo = def.geometry || def.motion?.geometry?.[0], g = geo ? geometryLayer(geo) : null;
+  const slide = h("div", { class: "ffv2-banner__slide" }, h("div", { class: "ffv2-banner__media" }, photo(def.photo), def.panel ? h("img", { class: "ffv2-banner__panel", src: assetUrl(def.panel), alt: "", "aria-hidden": "true" }) : null, g, fx), copyBlock(copy, onCta));
+  host.append(slide);
   observeMotionHost(host);
-  if (fx && io) { const once = new IntersectionObserver((e) => { if (e.some((x) => x.intersectionRatio >= T.global.min_visible_ratio)) { once.disconnect(); setTimeout(() => playDecorative(host, fx, def.motion.effect), 0); } }, { threshold: [T.global.min_visible_ratio] }); once.observe(host); }
+  let first = true;
+  onVisible.set(host, () => { if (!first) return; first = false; setTimeout(() => { entrance(slide, { photoToo: true }); if (def.motion?.enabled) playDecorative(host, fx, def.motion.effect, g); }, 0); });
   return host;
 }
 

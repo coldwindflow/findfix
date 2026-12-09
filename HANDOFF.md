@@ -241,3 +241,11 @@ app.findfix.net = cc8df47 (FF-V5-02; schema 066). Rollback: releases 1f5727d / 5
 
 ## FF-V5-03 (2026-12-10)
 Branch feat/v5-03-booking (worktree C:\Projects\FindFix-V503) on ab4810a (live cc8df47 + docs); PX stays separate on feat/px-001-customer-home until the Founder approves it, then it is integrated on top of the latest release. Open: FF-V5-03-R (multi-day/multi-visit/recurring on the request path) with acceptance criteria in TASKS.md.
+## FF-V2-PX-001 / FF-V5-03 (2026-12-09)
+- PX candidate on feat/px-001-customer-home (worktree C:\Projects\FindFix-PX), base cc8df47 (live). Not deployed: waits for the Founder's product-experience approval, then code-only deploy.
+- FF-V5-03 checkpoint 9a0dcba on feat/v5-03-booking (worktree C:\Projects\FindFix-V503): migration 067 + request workflow, holds, owner overlap override, dispatch mode, basic branding split, self-publish; tests NOT RUN; resume there (rebase onto the PX commit when PX is accepted).
+
+## FF-V2-PX-001 R3 (2026-12-09)
+- Founder UAT R2: changes required. Fixed as one batch (see TEST_EVIDENCE): motion per B03/B04/B05/B09 (FX-008 mask no longer painted white over photographs; inline geometry reveal, photo/copy entrance, 400 ms crossfade, 6 s rotation with pause rules); stray "null" in the sign-in box; guest sign-in explained; provider profile in White Premium with service photos; Marketplace job wording.
+- Preview: `PORT=3461 APP_ORIGIN=http://127.0.0.1:3461 node --env-file=.env scripts/preview/px-preview.js` → http://127.0.0.1:3460 (localhost redirected), all approved banners at /__px/campaigns. Synthetic database only.
+- FF-V5-03 checkpoint now f207a1e.

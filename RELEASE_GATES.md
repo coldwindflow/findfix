@@ -68,3 +68,5 @@ FF-EXEC-V5 — routine release process amended: remove repeated HQ/AI Browser re
 
 ## FF-V5-03 / migration 067 (2026-12-10)
 Additive; deploy with the SYS02 write-freeze pattern (tunnel and app stopped, verified backup with disposable-restore verification, only 067 applied, grant-app, local smoke with the tunnel stopped, data counts unchanged, CWF/AEON snapshot unchanged). Rollback before external traffic: 067 down script (refuses when 067 data exists) + previous release; after traffic: fix forward or restore only with Founder approval. PX (FF-V2-PX-001) is NOT part of this release.
+## FF-V2-PX-001 (2026-12-09)
+Live deploy of the PX candidate requires the Founder's approval of the product experience (directive R2 §14); then the code-only deploy pattern applies (no migration). No campaign is configured on the live Beta by this task.

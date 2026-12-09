@@ -45,6 +45,14 @@ function installPublicDirectory(app, db, trust = require("./public-trust").publi
       return { open: true, items: (await c.query("SELECT code,name,providers FROM public.public_category_counts()")).rows, test_data: trust.testData };
     }));
   }));
+  // FF-V2-PX-001: owner-authorised home campaigns for the public FindFix home (server/campaigns.js; empty unless the platform owner configured them).
+  app.get("/api/public/home-campaigns", wrap(async (req, res) => {
+    await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
+    res.set("Cache-Control", "no-store").json(await asPublic(async (c) => {
+      if (!(await c.query("SELECT public.public_directory_open() AS o")).rows[0].o) return { primary: [], secondary: [] };
+      return require("./campaigns").publicCampaigns(c, (await c.query("SELECT code,name,providers FROM public.public_category_counts()")).rows);
+    }));
+  }));
   app.get("/api/public/providers/:slug", wrap(async (req, res) => {
     await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
     const d = await asPublic(async (c) => (await c.query("SELECT public.public_provider_detail($1) AS d", [String(req.params.slug).slice(0, 60)])).rows[0].d);

@@ -10,6 +10,7 @@ import { requirementFields, collectAnswers, quantityAttr } from "./requirements-
 import { tabs } from "./kit.js";
 import { createExt, priceText } from "./marketplace-ext.js";
 import { marketplaceHome } from "./marketplace-home.js";
+import { Icon, Logo, ServiceImage, SupportingVisual, CATEGORY_OF_KEY } from "./ff-v2.js";
 
 const root = document.querySelector("#app");
 const messages = {
@@ -41,6 +42,8 @@ async function call(path, { method = "GET", body, auth = false } = {}) {
 }
 async function loadSession() {
   try { me = await call("/network/session", { auth: true }); csrf = me.csrf_token; } catch { me = null; csrf = null; }
+  updates = 0;
+  if (me?.consumer) try { updates = (await call("/consumer/requests", { auth: true })).filter((r) => r.status === "OPEN" && r.quotations > 0).length; } catch { /* the header still links to the requests */ }
   favs = new Set();
   if (me?.consumer) try { favs = new Set((await call("/consumer/favorites", { auth: true })).items.map((p) => p.slug)); } catch { /* favourites are optional */ }
 }
@@ -61,15 +64,30 @@ const sheet = (title, body) => {
 // FF-PUBLIC-TRUST-001: a test-data deployment says so on every Marketplace screen; it is a sandbox, not an opening of real services.
 // The server reports test_data_only; an unknown channel counts as test data (fail closed).
 const testEnvironmentNotice = () => el("div", { class: "mp-closed", role: "note", "data-test-environment": "true" }, el("strong", {}, "สภาพแวดล้อมทดสอบ"), el("p", {}, "ผู้ให้บริการ ราคา และคำขอทั้งหมดในหน้านี้เป็นข้อมูลทดสอบ ไม่ใช่การเปิดรับบริการจริง"));
+// FF-V2-PX-001: the Master Prototype's shell — official logo, updates and "describe the problem" in the header, four tabs (หน้าแรก ค้นหา การจอง
+// บัญชี). Comparing services lives under ค้นหา, quotation requests under การจอง; shop/technician sign-in stays in the header (desktop) and บัญชี.
+const TAB_OF = { "#/compare": "#/search", "#/requests": "#/mine" };
+let updates = 0; // the signed-in customer's open requests that have quotations waiting (real count from /consumer/requests)
+const tabIcon = (name) => el("span", { class: "ffv2-tab-icon", "aria-hidden": "true" }, Icon(name, { size: 24 }), Icon(name, { size: 24, filled: true }));
 function shell(active, content) {
-  const nav = [["#/", "home", "หน้าแรก"], ["#/compare", "grid", "เปรียบเทียบ"], ["#/requests", "list", "คำขอ"], ["#/mine", "calendar", "งานของฉัน"], ["#/account", "user", "บัญชี"]];
-  root.replaceChildren(el("div", { class: "mp-shell" },
+  const tab = TAB_OF[active] || active;
+  const nav = [["#/", "home", "หน้าแรก"], ["#/search", "search", "ค้นหา"], ["#/mine", "calendar", "การจอง"], ["#/account", "account", "บัญชี"]];
+  const sub = tab === "#/mine" ? el("nav", { class: "mpv2-seg", "aria-label": "การจองและคำขอ" }, [["#/mine", "งานและการจองของฉัน"], ["#/requests", "คำขอใบเสนอราคา"]].map(([h, l]) => el("a", { href: h, "aria-current": String(active === h) }, l)))
+    : tab === "#/search" ? el("nav", { class: "mpv2-seg", "aria-label": "ค้นหาและเปรียบเทียบ" }, [["#/search", "ค้นหาบริการ"], ["#/compare", "เปรียบเทียบราคา"]].map(([h, l]) => el("a", { href: h, "aria-current": String(active === h) }, l))) : null;
+  root.replaceChildren(el("div", { class: "mp-shell ffv2-shell" },
     el("header", { class: "mp-top" },
-      el("a", { href: "#/", class: "mp-brand", "aria-label": "FindFix Marketplace หน้าแรก" }, el("img", { src: "/assets/v2/brand/findfix-logo-horizontal-320.png", srcset: "/assets/v2/brand/findfix-logo-horizontal-320.png 320w, /assets/v2/brand/findfix-logo-horizontal-640.png 640w", sizes: "110px", alt: "FindFix", width: 110, height: 38 }), el("span", { class: "mp-pill" }, "Marketplace")),
-      el("nav", { class: "mp-links", "aria-label": "เมนูหลัก" }, nav.map(([h, , l]) => el("a", { href: h, "aria-current": String(active === h) }, l))),
-      el("div", { class: "mp-entry" }, el("a", { href: "/join.html", class: "mp-entry__join" }, "สำหรับร้านและช่าง"), el("a", { href: "/?login", class: "mp-entry__login" }, "เข้าสู่ระบบร้าน"))),
-    el("main", { id: "main", class: "mp-main", tabindex: -1 }, release.test_data_only !== false ? testEnvironmentNotice() : null, content),
-    el("nav", { class: "mp-bottom", "aria-label": "เมนูล่าง" }, nav.map(([h, i, l]) => el("a", { href: h, "aria-current": String(active === h) }, el("span", { "aria-hidden": true }, icon(i)), l)))));
+      el("a", { href: "#/", class: "mp-brand", "aria-label": "FindFix หน้าแรก" }, Logo({ height: 34 })),
+      el("nav", { class: "mp-links", "aria-label": "เมนูหลัก" }, nav.map(([h, , l]) => el("a", { href: h, "aria-current": String(tab === h) }, l))),
+      el("div", { class: "mp-entry" }, el("a", { href: "/join.html", class: "mp-entry__join" }, "สำหรับร้านและช่าง"), el("a", { href: "/?login", class: "mp-entry__login" }, "เข้าสู่ระบบร้าน")),
+      el("div", { class: "ffv2-home__actions mp-actions" },
+        el("a", { class: "ffv2-icon-btn ffv2-press", href: "#/requests", "aria-label": updates ? `ใบเสนอราคารอคุณดู ${updates} คำขอ` : "อัปเดตคำขอและงานของฉัน", "data-updates": String(updates) },
+          Icon("notification", { size: 26 }), updates ? el("span", { class: "ffv2-badge", "aria-hidden": "true" }, updates > 9 ? "9+" : String(updates)) : null),
+        el("a", { class: "ffv2-icon-btn ffv2-press", href: problemHref(), "aria-label": "ขอประเมินราคา", title: "ขอประเมินราคา" }, Icon("document-add", { size: 26 })))),
+    el("main", { id: "main", class: "mp-main", tabindex: -1 }, release.test_data_only !== false ? testEnvironmentNotice() : null, sub, content,
+      tab === "#/account" ? el("section", { class: "mpv2-biz", "aria-labelledby": "mpv2-biz-t" }, el("h2", { id: "mpv2-biz-t" }, "สำหรับร้านค้าและช่าง"),
+        el("div", { class: "ffv2-links" }, [["/join.html", "สำหรับร้านค้าและช่างพาร์ทเนอร์", "storefront"], ["/?login", "เข้าสู่ระบบร้าน พนักงาน และช่างประจำร้าน", "business"], ["/portal.html", "พอร์ทัลช่างพาร์ทเนอร์", "team"]]
+          .map(([h, l, i]) => el("a", { class: "ffv2-linkrow ffv2-press", href: h }, Icon(i), el("span", {}, l), Icon("chevron-right", { size: 18 }))))) : null),
+    el("nav", { class: "mp-bottom ffv2-tabbar", "aria-label": "เมนูล่าง" }, nav.map(([h, i, l]) => el("a", { href: h, "aria-current": tab === h ? "page" : "false" }, tabIcon(i), el("span", {}, l))))));
 }
 const verifiedBadge = () => el("span", { class: "mp-verified", title: "ผ่านการตรวจสอบโดยเจ้าหน้าที่ FindFix" }, icon("shield"), "ตรวจสอบแล้ว");
 // FF-PUBLIC-TRUST-001: "verified" is the server's public claim (never true for test data); "bookable" is the eligibility the database decides.
@@ -93,12 +111,20 @@ const closedNotice = () => el("div", { class: "mp-closed", role: "status", "data
 const problemHref = (text = "", key = "") => `#/new?${new URLSearchParams({ problem: text, ...(key ? { cat: key } : {}) })}`;
 async function homeView() {
   // FF-V5-02: the home lists SERVICES with their shops (public/marketplace-home.js); the closed state is unchanged.
-  const catList = await call("/public/categories").catch(() => ({ open: false, items: [] }));
+  const [catList, campaigns] = await Promise.all([call("/public/categories").catch(() => ({ open: false, items: [] })), call("/public/home-campaigns").catch(() => ({ primary: [], secondary: [] }))]);
   if (!catList.open) return shell("#/", el("div", { class: "stack" }, el("section", { class: "mp-intro" }, el("small", {}, "FindFix Marketplace"), el("h1", {}, "วันนี้มีอะไรให้เราช่วย?"), el("p", {}, "ทุกปัญหาเรื่องบ้าน มีทางแก้")), closedNotice()));
   let region = "";
   try { region = localStorage.getItem("ff.mp.region") || ""; } catch { /* optional */ }
-  const content = await marketplaceHome({ call, go, problemHref, categories: catList.items, region });
-  return shell("#/", el("div", { class: "stack mp-home" }, content, await ext.compareHome()));
+  const content = await marketplaceHome({ call, go, problemHref, categories: catList.items, region, campaigns });
+  return shell("#/", el("div", { class: "stack mp-home" }, content));
+}
+// FF-V2-PX-001: the ค้นหา tab — the same search, area, categories and results, without the home's banners.
+async function searchView(params) {
+  const catList = await call("/public/categories").catch(() => ({ open: false, items: [] }));
+  if (!catList.open) return shell("#/search", closedNotice());
+  let region = "";
+  try { region = localStorage.getItem("ff.mp.region") || ""; } catch { /* optional */ }
+  return shell("#/search", el("div", { class: "stack mp-home" }, await marketplaceHome({ call, go, problemHref, categories: catList.items, region, mode: "search", q: params.get("q") || "" })));
 }
 // "ไม่รู้ว่าต้องเรียกช่างแบบไหน": real examples open the real request form with a suggested (changeable) category. No diagnosis is made here.
 function problemSection() {
@@ -120,7 +146,7 @@ async function providerView(slug) {
   try { offers = (await call(`/public/providers/${encodeURIComponent(slug)}/services`)).services; } catch { offers = []; }
   const modeText = { INSTANT_BOOKING: "ส่งคำขอจอง (ร้านยืนยัน)", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "ส่งคำขอจองหรือขอใบเสนอราคา" };
   const t = tabs([
-    ...(offers.length ? [{ id: "offers", label: "บริการที่เปิดจอง", badge: offers.length, build: () => el("ul", { class: "mp-offers" }, offers.map((o) => el("li", { class: "mp-offer", "data-service": o.id },
+    ...(offers.length ? [{ id: "offers", label: "บริการที่เปิดจอง", badge: offers.length, build: () => el("ul", { class: "mp-offers" }, offers.map((o) => el("li", { class: "mp-offer", "data-service": o.id }, el("span", { class: "mp-offer-photo", "aria-hidden": "true" }, ServiceImage({ category: CATEGORY_OF_KEY[taxonomyOf(o.name).key] !== "all-services" && CATEGORY_OF_KEY[taxonomyOf(o.name).key] || CATEGORY_OF_KEY[taxonomyOf({ name: o.category }).key] || "all-services" })),
       el("div", { class: "mp-offer-main" }, el("strong", {}, o.name), o.headline ? el("p", {}, o.headline) : null,
         el("div", { class: "mp-chips" }, el("span", { class: "mp-chip" }, o.category), el("span", { class: "mp-chip alt" }, modeText[o.mode]), el("span", { class: "mp-chip alt" }, `${priceText(o)}${o.price_kind === "QUOTE_ONLY" ? "" : " · " + (o.first_min ? o.first_min + " นาที" : "ตามงาน")}`), o.group ? el("span", { class: "mp-chip" }, o.group) : null)),
       el("div", { class: "row" }, o.instant_available && canBook(d) ? button("ส่งคำขอจอง", () => go(`#/book/${encodeURIComponent(slug)}/${o.id}`), "small primary") : null,
@@ -142,7 +168,7 @@ async function providerView(slug) {
   ], offers.length ? "offers" : "services");
   return shell("#/", el("div", { class: "stack" },
     el("section", { class: "pv-head mp-pv" },
-      el("button", { type: "button", class: "pv-back", onclick: () => go("#/"), "aria-label": "กลับ" }, icon("chevron")),
+      el("button", { type: "button", class: "pv-back", onclick: () => (history.length > 1 ? history.back() : go("#/")), "aria-label": "กลับ" }, icon("chevron")),
       el("span", { class: "mk-avatar big", "aria-hidden": true }, d.name.slice(0, 1)),
       el("div", {}, el("h1", {}, d.name), el("div", { class: "mp-pv-meta" }, d.verified ? verifiedBadge() : null, testChip(d), ratingText(d.reviews), favButton(slug)), d.headline ? el("small", {}, d.headline) : null)),
     t.node,
@@ -175,8 +201,9 @@ function authBox(then) {
       mode === "register" ? el("label", { class: "field", for: "mp-phone" }, "เบอร์โทร (ไม่บังคับ)", phone) : null,
       error ? el("p", { class: "error", role: "alert" }, error) : null,
       el("button", { type: "submit", class: "btn primary block" }, mode === "register" ? "สร้างบัญชีผู้ใช้บริการ" : "เข้าสู่ระบบ"));
-    box.replaceChildren(el("div", { class: "segmented", role: "group", "aria-label": "โหมดบัญชี" }, el("button", { type: "button", "aria-pressed": String(mode === "login"), onclick: () => { mode = "login"; draw(); } }, "เข้าสู่ระบบ"), release.signup_open ? el("button", { type: "button", "aria-pressed": String(mode === "register"), onclick: () => { mode = "register"; draw(); } }, "สมัครใช้งาน") : null), release.channel === "public-beta" && release.signup_open ? el("div", { class: "mp-closed", role: "status", "data-beta": "test-data-only" }, el("strong", {}, "FindFix Beta สำหรับทดสอบ: ใช้ข้อมูลสมมติเท่านั้น"), el("p", {}, "ใช้อีเมลที่ลงท้าย @example.test และเบอร์โทร/เลขประจำตัวที่ขึ้นต้นด้วย 00000 ห้ามใช้ข้อมูลจริง ไม่มีการเรียกเก็บเงินจริง")) : null, release.signup_open ? null : el("div", { class: "mp-closed", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"), el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป")), f,
-      el("p", { class: "hint" }, "บัญชี Marketplace แยกจากบัญชีร้านค้า ใช้เพื่อส่งคำขอและเลือกผู้ให้บริการเท่านั้น"));
+    box.replaceChildren(...[el("div", { class: "mpv2-signin-lead" }, SupportingVisual("support-booking-start"), el("p", {}, "เข้าสู่ระบบบัญชีผู้ใช้บริการ เพื่อส่งคำขอ ดูใบเสนอราคา การจอง และรายการโปรดของคุณ การค้นหาและดูร้านไม่ต้องเข้าสู่ระบบ")),
+      el("div", { class: "segmented", role: "group", "aria-label": "โหมดบัญชี" }, el("button", { type: "button", "aria-pressed": String(mode === "login"), onclick: () => { mode = "login"; draw(); } }, "เข้าสู่ระบบ"), release.signup_open ? el("button", { type: "button", "aria-pressed": String(mode === "register"), onclick: () => { mode = "register"; draw(); } }, "สมัครใช้งาน") : null), release.channel === "public-beta" && release.signup_open ? el("div", { class: "mp-closed", role: "status", "data-beta": "test-data-only" }, el("strong", {}, "FindFix Beta สำหรับทดสอบ: ใช้ข้อมูลสมมติเท่านั้น"), el("p", {}, "ใช้อีเมลที่ลงท้าย @example.test และเบอร์โทร/เลขประจำตัวที่ขึ้นต้นด้วย 00000 ห้ามใช้ข้อมูลจริง ไม่มีการเรียกเก็บเงินจริง")) : null, release.signup_open ? null : el("div", { class: "mp-closed", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"), el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป")), f,
+      el("p", { class: "hint" }, "บัญชี Marketplace แยกจากบัญชีร้านค้า ใช้เพื่อส่งคำขอและเลือกผู้ให้บริการเท่านั้น")].filter(Boolean));
   };
   draw();
   return box;
@@ -378,6 +405,7 @@ async function render() {
     if (path.startsWith("/p/")) return await providerView(decodeURIComponent(path.slice(3)));
     if (path.startsWith("/book/")) return await bookView(path.slice(6).split("/").map(decodeURIComponent));
     if (path === "/new") return await newRequestView(params);
+    if (path === "/search") return await searchView(params);
     if (path === "/compare") return await ext.compareIndex();
     if (path.startsWith("/compare/")) return await ext.compareView(decodeURIComponent(path.slice(9)));
     if (path.startsWith("/ask/")) return await ext.askView(path.slice(5).split("/").map(decodeURIComponent));

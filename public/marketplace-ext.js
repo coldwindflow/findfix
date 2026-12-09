@@ -125,7 +125,7 @@ export function createExt(h) {
       el("p", { class: "hint" }, "การจอง สถานะงาน เอกสาร การรับประกัน เคลม และการแจ้งเตือนของงานที่คุณจองผ่าน Marketplace"),
       providers.length ? el("ul", { class: "mp-groups" }, providers.map((p) => el("li", {}, el("a", { class: "mk-link", href: `#/mine/${encodeURIComponent(p.slug)}`, "data-mine": p.slug },
         el("span", { class: "mk-link-ic", "aria-hidden": true }, icon("user")), el("span", {}, el("strong", {}, p.name), el("small", {}, " ดูงานและบริการหลังการขาย")), el("span", { class: "mk-chev", "aria-hidden": true }, icon("chevron"))))))
-        : empty("ยังไม่มีงานที่จองผ่าน Marketplace", "เมื่อคุณส่งคำขอจอง ผู้ให้บริการจะปรากฏที่นี่พร้อมสถานะคำขอ งาน และเอกสารของคุณ")));
+        : empty("ยังไม่มีงานที่จองผ่าน Marketplace", "เมื่อคุณส่งคำขอผ่าน Marketplace และร้านรับงานแล้ว ผู้ให้บริการจะปรากฏที่นี่พร้อมงานและเอกสารของคุณ")));
     if (!providers.some((p) => p.slug === slug)) return shell("#/mine", el("div", { class: "stack" }, title, empty("ไม่พบข้อมูล", "คุณยังไม่มีงานกับผู้ให้บริการรายนี้")));
     const name = providers.find((p) => p.slug === slug).name;
     const session = await open(slug);
