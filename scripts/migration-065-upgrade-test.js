@@ -102,7 +102,10 @@ async function main() {
     const applied = [];
     const log = console.log; console.log = (m, ...rest) => { if (/^Applied /.test(String(m))) applied.push(String(m).slice(8)); else log(m, ...rest); };
     try { await migrate(ownerUrl.href, path.resolve(__dirname, "../migrations")); } finally { console.log = log; }
-    assert.deepEqual(applied, ["065_document_identity.sql"], "only 065 is applied to a 064 database");
+    // 065 and every later candidate migration (FF-V5-02: 066 is additive) and nothing else
+    const later = fs.readdirSync(path.resolve(__dirname, "../migrations")).filter((n) => /^\d{3}_.*\.sql$/.test(n) && Number(n.slice(0, 3)) >= 65).sort();
+    assert.deepEqual(applied, later, "only 065 and later migrations are applied to a 064 database");
+    assert.equal(later[0], "065_document_identity.sql");
     await grant();
     assert.deepEqual((await db.query("SELECT to_jsonb(d) j FROM documents d WHERE tenant_id=$1 ORDER BY id", [tenant])).rows, before.documents, "issued documents unchanged");
     assert.deepEqual((await db.query("SELECT to_jsonb(e) j FROM document_events e WHERE tenant_id=$1 ORDER BY to_jsonb(e)::text", [tenant])).rows, before.events, "document history unchanged");
@@ -112,7 +115,9 @@ async function main() {
     const assets = (await db.query("SELECT id,kind,mime,size_bytes,sha256,md5(data) data,revoked_at FROM tenant_assets WHERE tenant_id=$1 ORDER BY id", [tenant])).rows;
     assert.deepEqual(assets.map(({ revoked_at, ...a }) => a), before.assets, "logo bytes unchanged");
     assert.ok(assets.every((a) => a.revoked_at === null));
-    assert.deepEqual((await db.query("SELECT to_jsonb(b) j FROM tenant_branding b WHERE tenant_id=$1", [tenant])).rows[0].j, before.branding, "branding unchanged");
+    const { cover_asset_id: cover, ...brandingNow } = (await db.query("SELECT to_jsonb(b) j FROM tenant_branding b WHERE tenant_id=$1", [tenant])).rows[0].j;
+    assert.deepEqual(brandingNow, before.branding, "branding unchanged");
+    assert.equal(cover, null, "066 adds an empty cover reference only");
 
     // 3. the candidate serves the old documents and issues new ones (same session survives the upgrade)
     origin = await start(path.resolve(__dirname, ".."));
