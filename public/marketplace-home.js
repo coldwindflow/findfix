@@ -172,7 +172,7 @@ export async function marketplaceHome(ctx) {
     document.body.append(d); d.showModal();
   };
   const tiles = cats.slice(0, 7);
-  const catGrid = el("ul", { class: "ffv2-cats mpv2-cats" }, tiles.map((c) => el("li", {}, el("button", { type: "button", class: "ffv2-cat ffv2-press", "data-code": c.code, "aria-pressed": "false", title: c.name, onclick: () => pick(c.code) },
+  const catGrid = el("ul", { class: "ffv2-cats mpv2-cats", "data-count": String(tiles.length + 1) }, tiles.map((c) => el("li", {}, el("button", { type: "button", class: "ffv2-cat ffv2-press", "data-code": c.code, "aria-pressed": "false", title: c.name, onclick: () => pick(c.code) },
     CategoryIcon(catOfCode(c), 48), el("span", {}, shortName(c))))),
     el("li", {}, el("button", { type: "button", class: "ffv2-cat ffv2-press", "data-code": "", "aria-haspopup": "dialog", onclick: allSheet }, CategoryIcon("all-services", 48), el("span", {}, categoryLabel["all-services"]))));
   const campaigns = ctx.campaigns || { primary: [], secondary: [] };
