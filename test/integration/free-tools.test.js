@@ -79,9 +79,13 @@ test("free tools: configured free plan, free OWN booking on the shared calendar 
       assert.equal((await book(null, date, 600, techs[0], owner)).status, 409, "the same technician and slot cannot be booked twice");
       const viaCustomer = await book(null, date, 600, null, login);
       assert.equal(viaCustomer.status, 201, JSON.stringify(viaCustomer.data));
-      assert.equal(viaCustomer.data.technician_id, techs[1].user_id, "the customer's booking uses the remaining free technician of the same calendar");
+      assert.equal(viaCustomer.data.state, "REQUESTED", "a customer booking is a request the shop confirms");
+      assert.equal((await admin.query("SELECT technician_id FROM allocations WHERE job_id=$1 AND active", [viaCustomer.data.id])).rows[0]?.technician_id, techs[1].user_id, "the request holds the remaining free technician of the same calendar");
       assert.equal((await book(null, date, 600, null, login)).status >= 400, true, "with both technicians committed the slot is gone for every entry point");
-      const second = viaCustomer;
+      const accepted = await h.request("POST", `/api/jobs/${viaCustomer.data.id}/request/accept`, {}, owner, { "Idempotency-Key": randomUUID() });
+      assert.equal(accepted.status, 201, JSON.stringify(accepted.data));
+      assert.equal(accepted.data.technician_id, techs[1].user_id);
+      const second = accepted;
       assert.equal((await admin.query("SELECT count(*)::int n FROM jobs WHERE tenant_id=$1 AND (source<>'OWN' OR marketplace_fee_satang<>0)", [owner.tenant_id])).rows[0].n, 0);
       assert.equal((await admin.query("SELECT count(*)::int n FROM usage_events WHERE tenant_id=$1 AND meter='jobs'", [owner.tenant_id])).rows[0].n, 2, "each real job is metered once");
       t.jobs = [first.data, second.data];

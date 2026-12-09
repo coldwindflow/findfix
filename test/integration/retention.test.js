@@ -144,6 +144,9 @@ test("retention: schedules, reminder planning/cancellation, repeat bookings (OWN
       const rebooked = await book(login, { rebook_of: first.id, source: "MARKETPLACE" });
       assert.equal(rebooked.status, 201, JSON.stringify(rebooked.data));
       assert.deepEqual([rebooked.data.rebook_of, rebooked.data.source, rebooked.data.marketplace_fee_satang], [first.id, "OWN", 0], "customer input cannot change the channel");
+      assert.equal(rebooked.data.state, "REQUESTED");
+      assert.equal((await req("POST", `/api/jobs/${rebooked.data.id}/request/accept`, {}, owner)).status, 201, "the shop confirms the repeat booking");
+      rebooked.data = (await req("GET", `/api/jobs/${rebooked.data.id}`, undefined, owner)).data;
       let now = await schedule();
       assert.deepEqual([now.status, now.rebooked_job_id], ["REBOOKED", rebooked.data.id]);
       assert.equal((await reminders(s.id, "status='queued'")).length, 0, "no reminders while a visit is booked");
@@ -153,7 +156,9 @@ test("retention: schedules, reminder planning/cancellation, repeat bookings (OWN
       assert.deepEqual([now.status, now.rebooked_job_id], ["ACTIVE", null]);
       assert.ok((await reminders(s.id, "status='queued'")).length >= 1, "cancelling the visit resumes reminders");
       const again = await book(login, { rebook_of: first.id });
-      await finish(again.data);
+      const accepted = await req("POST", `/api/jobs/${again.data.id}/request/accept`, {}, owner);
+      assert.equal(accepted.status, 201, JSON.stringify(accepted.data));
+      await finish(accepted.data);
       now = await schedule();
       const today = (await sql("SELECT (now() AT TIME ZONE 'Asia/Bangkok')::date::text d"))[0].d;
       assert.deepEqual([now.status, now.l, now.d, now.version > s.version], ["ACTIVE", today, (await sql("SELECT ($1::date+30)::text d", [today]))[0].d, true]);

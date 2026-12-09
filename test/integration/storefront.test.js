@@ -145,14 +145,13 @@ test("branding assets and the public storefront", async (t) => {
     await t.test("customer sign-up through the storefront: customer role only, existing accounts need their password, then the shared booking engine (OWN)", async () => {
       const signup = (slug, body) => h.request("POST", `/api/storefront/${slug}/signup`, body);
       const fresh = { name: "คุณลูกค้าหน้าร้าน", email: `store-${randomUUID().slice(0, 8)}@example.test`, password: "Synthetic-password-123" };
-      // FF-V5-02: by default a public visitor cannot sign up into a booking that the shop has not confirmed (paused until FF-V5-03); the page says so.
-      delete process.env.FINDFIX_PUBLIC_INSTANT_BOOKING;
+      // FF-V5-03: sign-up into booking is open again because every customer booking is a request the shop confirms; the page says so.
+      // The operations switch FINDFIX_PUBLIC_BOOKING=closed still closes the public request paths without a release.
+      process.env.FINDFIX_PUBLIC_BOOKING = "closed";
       assert.equal((await signup(slugA, fresh)).data.error, "PUBLIC_BOOKING_PAUSED");
-      const paused = await page(slugA);
-      assert.ok(!paused.html.includes('id="store-signup"') && paused.html.includes('data-booking="confirm-first"') && paused.html.includes("ร้านเป็นผู้ยืนยันทุกนัดหมาย"), "no sign-up-and-book form while paused");
-      // The mechanism itself (kept for FF-V5-03) when a deployment opens it explicitly:
-      process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
-      t.after?.(() => { delete process.env.FINDFIX_PUBLIC_INSTANT_BOOKING; });
+      delete process.env.FINDFIX_PUBLIC_BOOKING;
+      const open = await page(slugA);
+      assert.ok(open.html.includes('id="store-signup"') && open.html.includes('data-booking="request"') && open.html.includes("ร้านเป็นผู้ยืนยันนัดหมาย"), "sign-up leads to a request, and the page says the shop confirms");
       assert.equal((await signup(slugA, { ...fresh, password: "short" })).data.error, "PASSWORD_12_TO_128");
       assert.equal((await signup(slugA, { ...fresh, email: "nope" })).data.error, "INVALID_EMAIL");
       assert.equal((await signup(slugB, fresh)).status, 404, "a business without a storefront cannot be joined");

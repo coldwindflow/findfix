@@ -160,7 +160,9 @@ test("M08 end-to-end lifecycle on synthetic data", async (t) => {
     await t.test("customer WITH an app account confirms in the app; staff cannot record on their behalf; customer sees own history only", async () => {
       const date = day(7), items = [{ service_id: svc.id, quantity: 1 }];
       const quote = await ok("POST", "/api/availability", { date, items }, appUser);
-      const own = await ok("POST", "/api/jobs", { date, minute: 780, site_id: appSite.id, items, quote_fingerprint: quote.quote_fingerprint }, appUser);
+      const requested = await ok("POST", "/api/jobs", { date, minute: 780, site_id: appSite.id, items, quote_fingerprint: quote.quote_fingerprint }, appUser);
+      assert.equal(requested.state, "REQUESTED", "FF-V5-03: the customer's booking waits for the shop");
+      const own = await ok("POST", `/api/jobs/${requested.id}/request/accept`, {}, A);
       assert.equal(own.state, "CONFIRMED");
       const step = (action, s, extra = {}) => req("POST", `/api/jobs/${own.id}/transition`, { action, ...extra }, s);
       assert.equal((await step("accept_assignment", tech)).status, 201);

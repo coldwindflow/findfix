@@ -82,12 +82,16 @@ test("notifications: transactional planning, send-time eligibility, honest deliv
       assert.equal((await ok("GET", "/api/notifications/" + target.id + "/attempts", undefined, owner, 200)).length, 1);
     });
 
-    await t.test("a customer-initiated booking also plans the technician notification despite inbox-only read access", async () => {
+    await t.test("a customer request notifies the customer and the shop's staff despite inbox-only read access; the shop's acceptance notifies the customer and the technician", async () => {
       const date = day(offset++);
       const quote = await ok("POST", "/api/availability", { date, items }, login);
       const job = await ok("POST", "/api/jobs", { date, minute: 600, site_id: site.id, items, quote_fingerprint: quote.quote_fingerprint }, login);
-      const events = (await rows("entity_id=$1", [job.id])).map((r) => r.event_type);
-      assert.ok(events.includes("booking.confirmation") && events.includes("job.assigned_technician"), events.join());
+      assert.equal(job.state, "REQUESTED");
+      let events = (await rows("entity_id=$1", [job.id])).map((r) => r.event_type);
+      assert.ok(events.includes("booking.requested") && events.includes("booking.request_staff") && !events.includes("job.assigned_technician"), events.join());
+      await ok("POST", `/api/jobs/${job.id}/request/accept`, {}, owner);
+      events = (await rows("entity_id=$1", [job.id])).map((r) => r.event_type);
+      assert.ok(events.includes("booking.request_accepted") && events.includes("job.assigned_technician"), events.join());
     });
 
     await t.test("an enabled but unconfigured external channel is recorded inactive and never reported as sent", async () => {
