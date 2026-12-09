@@ -129,6 +129,9 @@ async function prepare(
     publicOnly = true,
     schedule = null,
     minutes = null,
+    // FF-V5-03: evaluate one technician as if their own bookings did not overlap (every other rule still applies) — used only to tell
+    // "busy" from "not eligible" before an owner's reasoned overlap override; the database still refuses overlap with another business.
+    ignoreBusyFor = null,
   } = {},
 ) {
   dateText(date);
@@ -242,7 +245,7 @@ async function prepare(
         (t.daily_units != null && usage.units_count + q.units > t.daily_units)
       )
         continue;
-      if (!ranges.get(t.id).some((r) => epoch >= r.startMin && epoch <= r.endMin)) continue;
+      if (t.id !== ignoreBusyFor && !ranges.get(t.id).some((r) => epoch >= r.startMin && epoch <= r.endMin)) continue;
       out.push({
         ...t,
         ...usage,
@@ -286,7 +289,7 @@ async function prepare(
     // Full ordered candidate list (booking, assignment, dispatch, confirmation).
     async at(minute) {
       const result = [];
-      for (const t of local(minute)) if (await globallyFree(t)) result.push(t);
+      for (const t of local(minute)) if (t.id === ignoreBusyFor || (await globallyFree(t))) result.push(t);
       return urgent ? result.slice(0, 30) : result;
     },
     // First bookable candidate only (availability listing): null or the cheapest option.

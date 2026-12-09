@@ -279,14 +279,15 @@ async function createBooking(db, ctx, b, extra = {}) {
       if (mode === "scheduled" && !eligible.length) {
         // The chosen technician is busy (overlap/capacity) but would otherwise fit the shop's hours and skills: say so, so the UI can warn.
         // Only an owner may then book over the overlap, with a reason; the database keeps it within this business (allocations guard).
-        const fit = await placement(db, ctx, { start_at: time.start_at, snapshot: { lines: q.lines }, duration_min: q.duration_min, mode, buffer_min: ctx.buffer_min }, chosen);
+        // Eligible except for overlap? (skills, branch services, territory, hours and capacity still apply.) Otherwise the slot is simply not possible.
+        const fit = (await candidates(db, ctx, date, minute, q, { urgent: mode === "urgent", urgentGroup: group, zone: await dispatchZone(db, ctx, site), ignoreBusyFor: chosen })).find((t) => t.id === chosen);
         if (!fit) fail(409, "CUSTOMER_SLOT_STALE");
         if (!b.overlap_override) fail(409, "TECHNICIAN_BUSY");
         if (ctx.role !== "owner") fail(403, "OVERRIDE_OWNER_ONLY");
         const reason = typeof b.overlap_override.reason === "string" ? b.overlap_override.reason.trim() : "";
         if (reason.length < 5 || reason.length > 500) fail(400, "OVERRIDE_REASON_REQUIRED");
         override = { reason };
-        eligible = [{ id: chosen, after_hours_satang: fit.fee }];
+        eligible = [{ id: chosen, after_hours_satang: fit.after_hours_satang }];
       }
     }
     if (mode === "scheduled" && !eligible.length)
@@ -493,8 +494,9 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
       let override = null;
       if (!eligible.some((t) => t.id === id)) {
         await technicianInScope(db, ctx, id);
-        const fit = await placement(db, ctx, job, id);
-        if (!fit || fit.fee !== (job.after_hours_satang || 0)) fail(409, "CUSTOMER_SLOT_STALE");
+        const fit = (await candidates(db, { ...ctx, buffer_min: job.buffer_min }, when.date, when.minute, { ...job, lines: job.snapshot.lines },
+          { ignoreJob: job.id, publicOnly: false, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone: await dispatchZone(db, ctx, job.site_id), ignoreBusyFor: id })).find((t) => t.id === id);
+        if (!fit || fit.after_hours_satang !== (job.after_hours_satang || 0)) fail(409, "CUSTOMER_SLOT_STALE");
         if (!req.body.overlap_override) fail(409, "TECHNICIAN_BUSY");
         if (ctx.role !== "owner") fail(403, "OVERRIDE_OWNER_ONLY");
         const reason = typeof req.body.overlap_override.reason === "string" ? req.body.overlap_override.reason.trim() : "";
