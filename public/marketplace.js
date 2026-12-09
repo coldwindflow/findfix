@@ -10,7 +10,7 @@ import { requirementFields, collectAnswers, quantityAttr } from "./requirements-
 import { tabs } from "./kit.js";
 import { createExt, priceText } from "./marketplace-ext.js";
 import { marketplaceHome } from "./marketplace-home.js";
-import { Icon, Logo } from "./ff-v2.js";
+import { Icon, Logo, ServiceImage, SupportingVisual, CATEGORY_OF_KEY } from "./ff-v2.js";
 
 const root = document.querySelector("#app");
 const messages = {
@@ -146,7 +146,7 @@ async function providerView(slug) {
   try { offers = (await call(`/public/providers/${encodeURIComponent(slug)}/services`)).services; } catch { offers = []; }
   const modeText = { INSTANT_BOOKING: "จองทันที", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "จองทันทีหรือขอใบเสนอราคา" };
   const t = tabs([
-    ...(offers.length ? [{ id: "offers", label: "บริการที่เปิดจอง", badge: offers.length, build: () => el("ul", { class: "mp-offers" }, offers.map((o) => el("li", { class: "mp-offer", "data-service": o.id },
+    ...(offers.length ? [{ id: "offers", label: "บริการที่เปิดจอง", badge: offers.length, build: () => el("ul", { class: "mp-offers" }, offers.map((o) => el("li", { class: "mp-offer", "data-service": o.id }, el("span", { class: "mp-offer-photo", "aria-hidden": "true" }, ServiceImage({ category: CATEGORY_OF_KEY[taxonomyOf(o.name).key] !== "all-services" && CATEGORY_OF_KEY[taxonomyOf(o.name).key] || CATEGORY_OF_KEY[taxonomyOf({ name: o.category }).key] || "all-services" })),
       el("div", { class: "mp-offer-main" }, el("strong", {}, o.name), o.headline ? el("p", {}, o.headline) : null,
         el("div", { class: "mp-chips" }, el("span", { class: "mp-chip" }, o.category), el("span", { class: "mp-chip alt" }, modeText[o.mode]), el("span", { class: "mp-chip alt" }, `${priceText(o)}${o.price_kind === "QUOTE_ONLY" ? "" : " · " + (o.first_min ? o.first_min + " นาที" : "ตามงาน")}`), o.group ? el("span", { class: "mp-chip" }, o.group) : null)),
       el("div", { class: "row" }, o.instant_available && canBook(d) ? button("จองทันที", () => go(`#/book/${encodeURIComponent(slug)}/${o.id}`), "small primary") : null,
@@ -168,7 +168,7 @@ async function providerView(slug) {
   ], offers.length ? "offers" : "services");
   return shell("#/", el("div", { class: "stack" },
     el("section", { class: "pv-head mp-pv" },
-      el("button", { type: "button", class: "pv-back", onclick: () => go("#/"), "aria-label": "กลับ" }, icon("chevron")),
+      el("button", { type: "button", class: "pv-back", onclick: () => (history.length > 1 ? history.back() : go("#/")), "aria-label": "กลับ" }, icon("chevron")),
       el("span", { class: "mk-avatar big", "aria-hidden": true }, d.name.slice(0, 1)),
       el("div", {}, el("h1", {}, d.name), el("div", { class: "mp-pv-meta" }, d.verified ? verifiedBadge() : null, testChip(d), ratingText(d.reviews), favButton(slug)), d.headline ? el("small", {}, d.headline) : null)),
     t.node,
@@ -201,8 +201,9 @@ function authBox(then) {
       mode === "register" ? el("label", { class: "field", for: "mp-phone" }, "เบอร์โทร (ไม่บังคับ)", phone) : null,
       error ? el("p", { class: "error", role: "alert" }, error) : null,
       el("button", { type: "submit", class: "btn primary block" }, mode === "register" ? "สร้างบัญชีผู้ใช้บริการ" : "เข้าสู่ระบบ"));
-    box.replaceChildren(el("div", { class: "segmented", role: "group", "aria-label": "โหมดบัญชี" }, el("button", { type: "button", "aria-pressed": String(mode === "login"), onclick: () => { mode = "login"; draw(); } }, "เข้าสู่ระบบ"), release.signup_open ? el("button", { type: "button", "aria-pressed": String(mode === "register"), onclick: () => { mode = "register"; draw(); } }, "สมัครใช้งาน") : null), release.channel === "public-beta" && release.signup_open ? el("div", { class: "mp-closed", role: "status", "data-beta": "test-data-only" }, el("strong", {}, "FindFix Beta สำหรับทดสอบ: ใช้ข้อมูลสมมติเท่านั้น"), el("p", {}, "ใช้อีเมลที่ลงท้าย @example.test และเบอร์โทร/เลขประจำตัวที่ขึ้นต้นด้วย 00000 ห้ามใช้ข้อมูลจริง ไม่มีการเรียกเก็บเงินจริง")) : null, release.signup_open ? null : el("div", { class: "mp-closed", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"), el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป")), f,
-      el("p", { class: "hint" }, "บัญชี Marketplace แยกจากบัญชีร้านค้า ใช้เพื่อส่งคำขอและเลือกผู้ให้บริการเท่านั้น"));
+    box.replaceChildren(...[el("div", { class: "mpv2-signin-lead" }, SupportingVisual("support-booking-start"), el("p", {}, "เข้าสู่ระบบบัญชีผู้ใช้บริการ เพื่อส่งคำขอ ดูใบเสนอราคา การจอง และรายการโปรดของคุณ การค้นหาและดูร้านไม่ต้องเข้าสู่ระบบ")),
+      el("div", { class: "segmented", role: "group", "aria-label": "โหมดบัญชี" }, el("button", { type: "button", "aria-pressed": String(mode === "login"), onclick: () => { mode = "login"; draw(); } }, "เข้าสู่ระบบ"), release.signup_open ? el("button", { type: "button", "aria-pressed": String(mode === "register"), onclick: () => { mode = "register"; draw(); } }, "สมัครใช้งาน") : null), release.channel === "public-beta" && release.signup_open ? el("div", { class: "mp-closed", role: "status", "data-beta": "test-data-only" }, el("strong", {}, "FindFix Beta สำหรับทดสอบ: ใช้ข้อมูลสมมติเท่านั้น"), el("p", {}, "ใช้อีเมลที่ลงท้าย @example.test และเบอร์โทร/เลขประจำตัวที่ขึ้นต้นด้วย 00000 ห้ามใช้ข้อมูลจริง ไม่มีการเรียกเก็บเงินจริง")) : null, release.signup_open ? null : el("div", { class: "mp-closed", role: "status", "data-signup": "closed" }, el("strong", {}, "ยังไม่เปิดรับสมัครใช้งาน"), el("p", {}, "FindFix อยู่ในช่วง Public Beta: เปิดให้ชมระบบได้ แต่ยังไม่เปิดให้สมัครและบันทึกข้อมูลจากบุคคลทั่วไป")), f,
+      el("p", { class: "hint" }, "บัญชี Marketplace แยกจากบัญชีร้านค้า ใช้เพื่อส่งคำขอและเลือกผู้ให้บริการเท่านั้น")].filter(Boolean));
   };
   draw();
   return box;

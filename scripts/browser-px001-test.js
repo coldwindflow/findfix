@@ -104,10 +104,15 @@ async function run() {
         await page.locator(".ffv2-tabbar a[href='#/mine']").click();
         await page.locator(".mpv2-seg a[href='#/requests']").waitFor();
         check("390 การจอง tab holds my jobs and quotation requests", (await page.locator(".ffv2-tabbar a[aria-current='page'] > span:last-child").textContent()) === "การจอง");
+        check("390 sign-in box shows no stray \"null\" text", !(await page.locator(".mp-auth").innerText()).includes("null"));
         await page.locator(".ffv2-tabbar a[href='#/account']").click();
         await page.locator(".mpv2-biz").waitFor();
         check("390 บัญชี carries shop, staff and partner sign-in", (await page.locator(".mpv2-biz a[href='/?login']").count()) === 1 && (await page.locator(".mpv2-biz a[href='/portal.html']").count()) === 1);
         await page.screenshot({ path: path.join(dir, "account-390.png"), fullPage: true });
+        await page.goto(origin + `/marketplace.html#/p/${P1.slug}`);
+        await page.locator(".mp-offer").first().waitFor({ timeout: 15000 });
+        check("390 provider profile: White Premium header and a photo per offered service", (await page.locator(".mp-offer .mp-offer-photo img[data-photo]").count()) >= 3);
+        await page.screenshot({ path: path.join(dir, "profile-390.png"), fullPage: true });
       }
       await page.context().close();
     }
@@ -119,6 +124,23 @@ async function run() {
       await page.locator(".ffv2-banner--primary .ffv2-dot").nth(1).click();
       check("motion: B09 effect plays on the campaign slide", await page.waitForFunction(() => document.querySelector(".ffv2-fx.is-playing"), null, { timeout: 5000 }).then(() => true).catch(() => false));
       check("motion: one play, then cleaned up (no loop)", await page.waitForFunction(() => !document.querySelector(".ffv2-fx.is-playing"), null, { timeout: 8000 }).then(() => true).catch(() => false));
+      // R3: the B09 mask effect (FX-008) is a clip reveal of the geometry, never a white overlay on the photograph
+      check("motion: no mask helper is painted over a photograph", await page.evaluate(() => !document.querySelector(".ffv2-fx [data-part='architecture-mask'], .ffv2-fx #architecture-mask")));
+      check("motion: brand geometry is inline (its layers can be revealed)", (await page.locator(".ffv2-banner--primary .ffv2-banner__geometry svg path").count()) > 0);
+      // crossfade (400 ms) on an intentional change
+      await page.locator(".ffv2-banner--primary .ffv2-dot").nth(2).click();
+      check("motion: slide change crossfades", await page.waitForFunction(() => document.querySelector(".ffv2-banner--primary .ffv2-banner__slide.is-entering"), null, { timeout: 1500 }).then(() => true).catch(() => false));
+      // rotation: advances by itself while in view (a click on a dot does not stop it); the pause button stops it
+      const visibleAsset = () => page.evaluate(() => [...document.querySelectorAll(".ffv2-banner--primary .ffv2-banner__slide")].find((x) => !x.hidden && !x.classList.contains("is-entering"))?.dataset.asset);
+      await page.mouse.move(5, 830);
+      const a0 = await visibleAsset();
+      await page.waitForTimeout(7000);
+      check("motion: rotation advances every 6 s while in view", (await visibleAsset()) !== a0);
+      await page.locator(".ffv2-banner--primary .ffv2-banner__pause").click();
+      const a1 = await visibleAsset();
+      await page.mouse.move(5, 830);
+      await page.waitForTimeout(7000);
+      check("motion: the pause control stops rotation", (await visibleAsset()) === a1);
       await page.context().close();
       const rm = watch(await (await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" })).newPage());
       await rm.goto(origin + "/marketplace.html");

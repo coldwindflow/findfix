@@ -140,3 +140,20 @@ body.mp { background: #fbfcfe; }
 @media (prefers-reduced-motion: reduce) {
   .mpv2-shops, .ffv2-cards { scroll-snap-type: none; }
 }
+
+/* FF-V2-PX-001-R3: provider profile in the White Premium language (was the earlier navy block), service photos, sign-in lead */
+.ffv2-shell .mp-pv { background: #fff; color: var(--ffv2-ink); border: 1px solid var(--ffv2-line); box-shadow: var(--ffv2-shadow-1); border-radius: var(--ffv2-r-xl); position: relative; overflow: hidden; }
+.ffv2-shell .mp-pv::after { content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 120px; background: linear-gradient(135deg, var(--ffv2-green), var(--ffv2-blue)); transform: rotate(18deg); opacity: .12; pointer-events: none; }
+.ffv2-shell .mp-pv h1 { color: var(--ffv2-navy); }
+.ffv2-shell .mp-pv small { color: var(--ffv2-ink-2); }
+.ffv2-shell .mp-pv .mk-avatar { background: linear-gradient(135deg, var(--ffv2-navy), var(--ffv2-blue)); color: #fff; }
+.ffv2-shell .mp-pv .pv-back { background: var(--ffv2-soft); color: var(--ffv2-navy); border: 1px solid var(--ffv2-line); }
+.ffv2-shell .mp-pv .mp-rating, .ffv2-shell .mp-pv .mp-norating, .ffv2-shell .mp-pv .mp-rating small { color: var(--ffv2-ink-2); }
+.ffv2-shell .mp-pv .mp-fav { background: #fff; border-color: var(--ffv2-line); color: var(--ffv2-navy); }
+.ffv2-shell .mp-offer { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: start; }
+.ffv2-shell .mp-offer > .mp-offer-photo { grid-row: span 2; border-radius: var(--ffv2-r-md); overflow: hidden; }
+.ffv2-shell .mp-offer-photo .ffv2-media { aspect-ratio: 1; }
+.ffv2-shell .mp-main:has(.pv-cta) { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+.mpv2-signin-lead { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 8px 0; }
+.mpv2-signin-lead p { margin: 0; color: var(--ffv2-ink-2); max-width: 420px; }
+.mpv2-signin-lead .ffv2-support { width: min(200px, 55%); }

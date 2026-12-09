@@ -39,7 +39,12 @@
 /* banners */
 .ffv2-banner { position: relative; border-radius: var(--ffv2-r-xl); overflow: hidden; background: #fff; box-shadow: var(--ffv2-shadow-1); isolation: isolate; }
 .ffv2-banner__slide { position: relative; }
+.ffv2-banner__track { display: grid; }
+.ffv2-banner__track > .ffv2-banner__slide { grid-area: 1 / 1; }
+.ffv2-banner__slide.is-entering { z-index: 1; }
 .ffv2-banner__track.is-swipeable { touch-action: pan-y; }
+.ffv2-banner__geometry svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ffv2-fx.is-persistent { opacity: 1; }
 .ffv2-banner__slide[hidden] { display: none; }
 .ffv2-banner__media { position: relative; display: block; width: 100%; aspect-ratio: 1862 / 845; overflow: hidden; }
 .ffv2-banner--secondary .ffv2-banner__media { aspect-ratio: 1850 / 500; }
@@ -153,6 +158,7 @@
 @media (prefers-reduced-motion: reduce) {
   .ffv2-press, .ffv2-press:active { transition: none; transform: none; }
   .ffv2-fx { display: none; }
+  .ffv2-fx.is-persistent { display: block; } /* the approved tag is part of the static composition */
 }
 
 /* official B00 logo in the application shell: exact export on a light backing on navy, intrinsic proportions (never stretched) */
