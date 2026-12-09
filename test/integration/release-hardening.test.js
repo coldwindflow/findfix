@@ -143,8 +143,11 @@ test("release hardening: explicit unlimited, referral credits, fair exposure, fe
         const prof = await ok("POST", "/api/network/provider", { display_name: name }, s, 201, NET);
         await admin.query("ALTER TABLE provider_profiles DISABLE TRIGGER provider_profiles_guard"); await admin.query("UPDATE provider_profiles SET participation='ACTIVE' WHERE id=$1", [prof.id]); await admin.query("ALTER TABLE provider_profiles ENABLE TRIGGER provider_profiles_guard");
         await ok("PUT", "/api/network/public-profile", { slug: `fair-${i}-${sfx}`, headline: "ช่างทดสอบ", about: "ทดสอบ" }, s, 200, NET);
-        await ok("POST", "/api/network/public-profile/submit", {}, s, 201, NET);
-        await pok(AP, "POST", `/api/platform/moderation/profiles/${prof.id}/decide`, { decision: "APPROVE" });
+        // FF-V5-03: a ready profile (category + area) is published on the owner's consent
+        const cat = (await admin.query("SELECT id FROM service_categories ORDER BY code LIMIT 1")).rows[0]?.id || (await admin.query("INSERT INTO service_categories(code,name) VALUES('rh-fair','ทดสอบ') RETURNING id")).rows[0].id;
+        await admin.query("INSERT INTO provider_capabilities(provider_id,category_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [prof.id, cat]);
+        await admin.query("INSERT INTO provider_territories(provider_id,region_code) VALUES($1,'bangkok') ON CONFLICT DO NOTHING", [prof.id]);
+        assert.equal((await ok("POST", "/api/network/public-profile/submit", { consent: true }, s, 201, NET)).status, "PUBLISHED");
         await admin.query("UPDATE public_profiles SET published_at=now()-($2||' days')::interval WHERE provider_id=$1", [prof.id, String(i)]);
         providers.push({ s, id: prof.id, name });
       }
@@ -163,7 +166,7 @@ test("release hardening: explicit unlimited, referral credits, fair exposure, fe
     await t.test("portfolio images: signature validated, private until approved, served hardened, moderated, scoped, removable", async () => {
       const A = t.providers[0], B = t.providers[1];
       const item = await ok("POST", "/api/network/public-profile/portfolio", { title: "งานตัวอย่าง", description: "ล้างแอร์" }, A.s, 201, NET);
-      await pok(AP, "POST", `/api/platform/moderation/profiles/${A.id}/decide`, { decision: "APPROVE" });
+      assert.equal((await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET)).profile.status, "PUBLISHED", "FF-V5-03: the self-published profile stays published (images are still moderated below)");
       const up = (buf, s = A.s, id = item.id, extra = {}) => req("POST", `/api/network/public-profile/portfolio/${id}/images`, { data_base64: buf.toString("base64"), ...extra }, s, NET);
       assert.equal((await up(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".padEnd(200, " ")))).status, 415, "SVG and scripts are refused");
       assert.equal((await up(Buffer.from("<html><script>x</script></html>".padEnd(200, " ")), A.s, item.id, { content_type: "image/png" })).status, 415, "a claimed content type is ignored: the file signature decides");
@@ -211,7 +214,7 @@ test("release hardening: explicit unlimited, referral credits, fair exposure, fe
     await t.test("profile completeness is a factual checklist (no score) and a missing item is named", async () => {
       const A = t.providers[2];
       const v = await ok("GET", "/api/network/public-profile", undefined, A.s, 200, NET);
-      assert.deepEqual(v.completeness.required_missing.sort(), ["categories", "portfolio", "regions"]);
+      assert.deepEqual(v.completeness.required_missing.sort(), ["portfolio"], "the provider published with a category and an area; the missing portfolio is named");
       assert.equal(v.completeness.items.find((i) => i.key === "headline").done, true);
       assert.equal("score" in v.completeness, false);
     });
