@@ -9,3 +9,6 @@ For each changed screen, implement real working UI and verify responsive layout 
 - Approved library (engineering storage, immutable): C:\Projects\FINDFIX_APP_VISUAL_ASSETS_V2 (B00–B10; MASTER_ASSET_REGISTRY.json, INTEGRATION_GUIDE.md). Runtime subset: assets/v2 (scripts/import-visual-assets.js, checksum-verified) and its registry public/ff-v2-registry.js.
 - Shared components and motion coordinator: public/ff-v2.js, tokens and styles: public/ff-v2.css (platform tokens fixed; tenant accent never recolours platform artwork). Official logo: assets/v2/brand (B00 exports); assets/findfix-logo.jpeg remains the original supplied file.
 - Earlier token note kept: navy #06234D, blue #005BC5, green #169C46, gold #FFC107, white; dark text on gold; WCAG 2.2 AA.
+
+## FF-V2-PX-001 public home (2026-12-09)
+Public home (public/marketplace-home.js, marketplace-v2.css) uses the shared V2 kit: Logo, PrimaryBanner (B03 + BN-xxx campaigns, swipe), SecondaryBanner (PROMO-xxx), CategoryIcon (2 x 4, eighth tile = all categories sheet), ServiceImage, SupportingVisual; four-tab bar with outline/filled B02 icons. Phone: compact listing cards (photo beside facts), recommended and shops rows scroll sideways; >= 640px card grid; >= 900px header aligned to the 1180px content column. Campaign copy and CTAs are HTML only.

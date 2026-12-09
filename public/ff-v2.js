@@ -196,6 +196,14 @@ export function PrimaryBanner(slides, { label = "โปรโมชันแล�
       dots,
       h("button", { type: "button", class: "ffv2-icon-btn", "aria-label": "สไลด์ถัดไป", onclick: () => show(index + 1) }, Icon("chevron-right", { size: 20 })), pause));
   }
+  // FF-V2-PX-001: a horizontal swipe changes slide on touch screens (manual rotation only; vertical scrolling is left to the page).
+  if (views.length > 1) {
+    let x0 = null, y0 = 0;
+    track.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") { x0 = e.clientX; y0 = e.clientY; } }, { passive: true });
+    track.addEventListener("pointerup", (e) => { if (x0 === null) return; const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) show(index + (dx < 0 ? 1 : -1)); }, { passive: true });
+    track.addEventListener("pointercancel", () => { x0 = null; }, { passive: true });
+    track.classList.add("is-swipeable");
+  }
   observeMotionHost(host);
   // one decorative play when the banner first becomes visible (no autoplay of slides)
   const once = io ? new IntersectionObserver((e) => { if (e.some((x) => x.intersectionRatio >= T.global.min_visible_ratio)) { once.disconnect(); setTimeout(play, 0); } }, { threshold: [T.global.min_visible_ratio] }) : null;

@@ -39,6 +39,7 @@
 /* banners */
 .ffv2-banner { position: relative; border-radius: var(--ffv2-r-xl); overflow: hidden; background: #fff; box-shadow: var(--ffv2-shadow-1); isolation: isolate; }
 .ffv2-banner__slide { position: relative; }
+.ffv2-banner__track.is-swipeable { touch-action: pan-y; }
 .ffv2-banner__slide[hidden] { display: none; }
 .ffv2-banner__media { position: relative; display: block; width: 100%; aspect-ratio: 1862 / 845; overflow: hidden; }
 .ffv2-banner--secondary .ffv2-banner__media { aspect-ratio: 1850 / 500; }

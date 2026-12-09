@@ -39,7 +39,18 @@ async function campaignsFor(db, tenantId) {
   return { primary: shown.filter((e) => e.placement === "primary").slice(0, 5), secondary: shown.filter((e) => e.placement === "secondary").slice(0, 1) };
 }
 
+// FF-V2-PX-001: the same owner-authorised entries for the public FindFix home. A campaign is shown only for a category in which the public
+// directory has at least one provider (the visitor never sees a campaign for a service nobody on FindFix offers). categories: [{code,name,providers}].
+async function publicCampaigns(db, categories) {
+  const setting = (await db.query("SELECT value FROM platform_settings WHERE key='customer_home_campaigns'")).rows[0]?.value;
+  const entries = (Array.isArray(setting) ? setting : []).map(clean).filter(Boolean);
+  if (!entries.length) return { primary: [], secondary: [] };
+  const { taxonomyOf: keyOf } = await taxonomyOf();
+  const offered = new Set(categories.filter((c) => c.providers > 0).flatMap((c) => [keyOf(c.code).key, keyOf(c.name).key]));
+  const shown = entries.filter((e) => offered.has(e.category));
+  return { primary: shown.filter((e) => e.placement === "primary").slice(0, 5), secondary: shown.filter((e) => e.placement === "secondary").slice(0, 1) };
+}
 function installCampaigns(route) {
   route("get", "/api/customer-campaigns", ["customer", "owner", "admin", "dispatcher"], async (db, req, ctx) => campaignsFor(db, ctx.tenant_id));
 }
-module.exports = { installCampaigns, campaignsFor, clean, PRIMARY, SECONDARY };
+module.exports = { installCampaigns, campaignsFor, publicCampaigns, clean, PRIMARY, SECONDARY };

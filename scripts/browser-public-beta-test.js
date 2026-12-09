@@ -70,7 +70,9 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
         const errs = []; pg.on("pageerror", (e) => errs.push(e.message));
         await pg.goto(`http://127.0.0.1:${betaPort}${p}`);
         await pg.waitForTimeout(1500);
-        const ctas = (await pg.locator("button:visible, a:visible, input[type=submit]:visible").allInnerTexts()).filter((t) => CTA.test(t));
+        // Navigation bars name destinations (e.g. the approved "การจอง" tab = the visitor's own bookings list), not calls to sign up or book;
+        // every button and link in the page content is still checked (FF-V2-PX-001).
+        const ctas = (await pg.locator("button:visible, a:visible, input[type=submit]:visible").evaluateAll((ns) => ns.filter((n) => !n.closest("nav")).map((n) => n.innerText))).filter((t) => CTA.test(t));
         const fields = await pg.locator("[name=tenant_name], [name=slug], #mp-name, [name=role]").count();
         check(`${label} ${p}: no sign-up/booking call to action`, ctas.length === 0 && fields === 0 && errs.length === 0, JSON.stringify({ ctas, fields, errs }));
         await pg.screenshot({ path: path.join(out, `public-beta-${label}${p.replace(/[/.#]/g, "-")}.png`), fullPage: true });

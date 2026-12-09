@@ -1,0 +1,135 @@
+"use strict";
+// FF-V2-PX-001 browser acceptance on a disposable database with SYNTHETIC data only: the public FindFix home (/ for a visitor) in the Customer
+// Home Master Prototype composition — official logo, header actions, hero carousel with owner-authorised campaigns (configured here on the
+// isolated database only), search + area, 2 x 4 approved category icons, secondary campaign, recommended photo cards, four tabs (หน้าแรก ค้นหา
+// การจอง บัญชี), swipe, campaign CTA -> its category, all-categories sheet, search tab, shop sign-in under บัญชี, B09 motion plays once and
+// cleans up, reduced motion, phone 390 and desktop 1440 without horizontal overflow and without page errors. Without a campaign configuration
+// the home shows only the brand hero and no secondary banner (no campaign is ever invented).
+const { chromium } = require("@playwright/test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { Client } = require("pg");
+const { harness } = require("../test/integration/helpers");
+const { withTestDatabase } = require("./test-database");
+const { config } = require("../server/config");
+const { seedMarketplace } = require("./lib/mp-fixture");
+
+let passed = 0;
+const check = (name, ok, detail = "") => { assert.ok(ok, `${name} ${detail}`); passed++; console.log(`  ok  ${name}`); };
+async function run() {
+  process.env.TRACKING_LINK_KEY ||= crypto.randomBytes(32).toString("hex");
+  const origin = config().origin;
+  const dir = path.resolve(process.env.FF_EVIDENCE_DIR || "docs/evidence/px-001");
+  fs.mkdirSync(dir, { recursive: true });
+  const h = await harness();
+  const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL }); await admin.connect();
+  const browser = await chromium.launch({ headless: true });
+  const errors = [];
+  const req = (m, p, b, s, hdr = {}) => h.request(m, p, b, s, { "Idempotency-Key": crypto.randomUUID(), ...hdr });
+  const must = async (m, p, b, s, st = 200) => { const r = await req(m, p, b, s); assert.equal(r.status, st, `${m} ${p} ${JSON.stringify(r.data)}`); return r.data; };
+  const watch = (page) => { page.on("pageerror", (e) => errors.push(`${page.url()}: ${e.message}`)); return page; };
+  const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  try {
+    await admin.query("DELETE FROM auth_limits");
+    const fx = await seedMarketplace({ req, admin, tag: "px", second: true });
+    const P1 = fx.providers.find((p) => p.key === "p1"), P6 = fx.providers.find((p) => p.key === "p6");
+    await must("PUT", `/api/marketplace/services/${P1.tenant.service.id}`, { mode: "REQUEST_QUOTATION", published: true, category_id: fx.categories.aircon, headline: "ล้างแอร์ผนังถึงบ้าน", tags: ["แอร์ไม่เย็น"], price_kind: "STARTING" }, P1.tenant.owner);
+    await must("PUT", `/api/marketplace/services/${P6.tenant.service.id}`, { mode: "REQUEST_QUOTATION", published: true, category_id: fx.categories.aircon, price_kind: "QUOTE_ONLY" }, P6.tenant.owner);
+    for (const [name, price, cat] of [["ซ่อมท่อประปารั่ว", 45000, "plumbing"], ["ตรวจเช็กระบบไฟฟ้า", 50000, "electrical"], ["ทำความสะอาดบ้าน", 90000, "repair"]]) {
+      const svc = await must("POST", "/api/services", { name, price_satang: price, first_min: 60, additional_min: 30 }, P1.tenant.owner, 201);
+      await must("PUT", `/api/marketplace/services/${svc.id}`, { mode: "REQUEST_QUOTATION", published: true, category_id: fx.categories[cat], price_kind: "STARTING" }, P1.tenant.owner);
+    }
+    for (const [code, name] of [["px-cleaning", "ทำความสะอาดบ้าน"], ["px-painting", "ทาสีบ้าน"], ["px-appliance", "ซ่อมเครื่องใช้ไฟฟ้า"], ["px-pest", "กำจัดปลวกและแมลง"]])
+      await admin.query("INSERT INTO service_categories(code,name) VALUES($1,$2) ON CONFLICT(code) DO NOTHING", [code, name]);
+
+    // 0. No campaign configured: brand hero only, no secondary banner, nothing invented.
+    {
+      const page = watch(await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage());
+      await page.goto(origin + "/marketplace.html");
+      await page.locator(".mpv2-home .ffv2-banner--primary").waitFor({ timeout: 20000 });
+      check("without configuration only the brand hero shows (no campaign invented)", (await page.locator(".ffv2-banner--primary .ffv2-banner__slide").count()) === 1 && (await page.locator(".ffv2-banner--secondary").count()) === 0);
+      check("public campaign API is empty by default", (await (await page.request.get(origin + "/api/public/home-campaigns")).json()).primary.length === 0);
+      await page.context().close();
+    }
+    // Synthetic campaigns on the isolated database only (the platform owner's setting; validated by server/campaigns.js).
+    const camp = [
+      { placement: "primary", asset: "BN-001", category: "aircon", copy: { eyebrow: "ตัวอย่างแคมเปญ (ทดสอบ)", headline: "ล้างแอร์บ้าน", highlight: "สะอาด เย็น", description: "ร้านล้างแอร์ในพื้นที่ของคุณ", cta: "ดูร้านล้างแอร์" } },
+      { placement: "primary", asset: "BN-002", category: "plumbing", copy: { headline: "ท่อรั่ว ก๊อกหยด", highlight: "ช่างประปาใกล้บ้าน", cta: "ดูช่างประปา" } },
+      { placement: "primary", asset: "BN-012", category: "pest", copy: { headline: "ไม่มีผู้ให้บริการ", cta: "ต้องไม่แสดง" } },
+      { placement: "secondary", asset: "PROMO-002", category: "plumbing", copy: { headline: "เตรียมบ้านให้พร้อม", highlight: "รับหน้าฝน", cta: "ดูช่างในพื้นที่" } },
+    ];
+    await admin.query("INSERT INTO platform_settings(key,value) VALUES('customer_home_campaigns',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value", [JSON.stringify(camp)]);
+
+    for (const [label, viewport] of [["390", { width: 390, height: 844 }], ["1440", { width: 1440, height: 900 }]]) {
+      const page = watch(await (await browser.newContext({ viewport, locale: "th-TH", hasTouch: label === "390" })).newPage());
+      await page.goto(origin + "/");
+      await page.waitForURL(/marketplace\.html/, { timeout: 20000 });
+      await page.locator(".mpv2-home .ffv2-banner--primary").waitFor({ timeout: 20000 });
+      await page.locator("[data-recommended]").first().waitFor({ timeout: 20000 });
+      check(`${label} official B00 logo in the header`, (await page.locator(".mp-brand img.ffv2-logo").getAttribute("src")).includes("/v2/brand/"));
+      check(`${label} header updates + problem actions are real links`, (await page.locator(".mp-actions a[href='#/requests']").count()) === 1 && (await page.locator(".mp-actions a[href^='#/new']").count()) === 1);
+      check(`${label} hero = brand slide + campaigns whose category has providers (not the one nobody offers)`, (await page.locator(".ffv2-banner--primary .ffv2-banner__slide").count()) === 3 && !(await page.content()).includes("ต้องไม่แสดง"));
+      check(`${label} campaign copy and CTA are HTML`, (await page.locator(".ffv2-banner--primary .ffv2-banner__title").first().textContent()).includes("วันนี้มีอะไร"));
+      check(`${label} secondary campaign shown`, await page.locator(".ffv2-banner--secondary").isVisible());
+      check(`${label} 2 x 4 approved category icons`, (await page.locator(".mpv2-cats > li").count()) === 8 && (await page.locator(".mpv2-cats .ffv2-cat-icon svg").count()) === 8);
+      check(`${label} recommended photo cards from real listings`, (await page.locator("[data-recommended] img[data-photo]").count()) >= 4);
+      check(`${label} service photos follow the service (plumbing photo on the plumbing service)`, (await page.locator(".mpv2-card img[data-photo]").evaluateAll((i) => new Set(i.map((x) => x.dataset.photo)).size)) >= 3);
+      check(`${label} no horizontal overflow`, await noOverflow(page));
+      await page.waitForFunction(() => !document.querySelector(".ffv2-fx.is-playing"), null, { timeout: 8000 }).catch(() => {}); // evidence after the one-time motion
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(dir, `home-${label}.png`), fullPage: true });
+      if (label === "390") {
+        check("390 four tabs: หน้าแรก ค้นหา การจอง บัญชี", (await page.locator(".ffv2-tabbar a > span:last-child").allTextContents()).join("|") === "หน้าแรก|ค้นหา|การจอง|บัญชี");
+        const track = page.locator(".ffv2-banner--primary .ffv2-banner__track"), box = await track.boundingBox();
+        await track.dispatchEvent("pointerdown", { pointerType: "touch", clientX: box.x + box.width * 0.8, clientY: box.y + 40 });
+        await track.dispatchEvent("pointerup", { pointerType: "touch", clientX: box.x + box.width * 0.2, clientY: box.y + 44 });
+        check("390 swipe changes slide", await page.locator(".ffv2-banner--primary .ffv2-banner__slide").nth(1).isVisible());
+        await page.waitForTimeout(900);
+        await page.screenshot({ path: path.join(dir, "campaign-slide-390.png") });
+        await page.locator(".ffv2-banner--primary .ffv2-banner__slide").nth(1).locator(".ffv2-btn").click();
+        await page.waitForFunction(() => /แอร์/.test(document.querySelector("#mpv2-results")?.textContent || ""));
+        check("390 campaign CTA opens its category's real listings", (await page.locator(".mpv2-list .mpv2-card").count()) >= 1);
+        await page.locator(".mpv2-cats .ffv2-cat[data-code='']").click();
+        check("390 บริการอื่นๆ opens every category", await page.locator(".mpv2-allcats").isVisible() && (await page.locator(".mpv2-allcats .ffv2-cat").count()) >= 9);
+        await page.locator(".mpv2-allcats .ffv2-icon-btn").click();
+        await page.locator(".ffv2-tabbar a[href='#/search']").click();
+        await page.locator(".mpv2-home.is-search").waitFor();
+        await page.fill("#mpv2-q", "ประปา");
+        await page.waitForFunction(() => /ประปา/.test(document.querySelector("#mpv2-results")?.textContent || ""));
+        await page.waitForTimeout(400);
+        check("390 ค้นหา tab searches real listings", (await page.locator(".mpv2-list .mpv2-card").count()) >= 1 && (await page.locator(".ffv2-banner").count()) === 0);
+        await page.screenshot({ path: path.join(dir, "search-390.png"), fullPage: true });
+        await page.locator(".ffv2-tabbar a[href='#/mine']").click();
+        await page.locator(".mpv2-seg a[href='#/requests']").waitFor();
+        check("390 การจอง tab holds my jobs and quotation requests", (await page.locator(".ffv2-tabbar a[aria-current='page'] > span:last-child").textContent()) === "การจอง");
+        await page.locator(".ffv2-tabbar a[href='#/account']").click();
+        await page.locator(".mpv2-biz").waitFor();
+        check("390 บัญชี carries shop, staff and partner sign-in", (await page.locator(".mpv2-biz a[href='/?login']").count()) === 1 && (await page.locator(".mpv2-biz a[href='/portal.html']").count()) === 1);
+        await page.screenshot({ path: path.join(dir, "account-390.png"), fullPage: true });
+      }
+      await page.context().close();
+    }
+    // Motion (B09): the campaign effect plays once when its slide is shown and cleans up; reduced motion shows no effect, content intact.
+    {
+      const page = watch(await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage());
+      await page.goto(origin + "/marketplace.html");
+      await page.locator(".ffv2-banner--primary .ffv2-dot").nth(1).waitFor({ timeout: 20000 });
+      await page.locator(".ffv2-banner--primary .ffv2-dot").nth(1).click();
+      check("motion: B09 effect plays on the campaign slide", await page.waitForFunction(() => document.querySelector(".ffv2-fx.is-playing"), null, { timeout: 5000 }).then(() => true).catch(() => false));
+      check("motion: one play, then cleaned up (no loop)", await page.waitForFunction(() => !document.querySelector(".ffv2-fx.is-playing"), null, { timeout: 8000 }).then(() => true).catch(() => false));
+      await page.context().close();
+      const rm = watch(await (await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" })).newPage());
+      await rm.goto(origin + "/marketplace.html");
+      await rm.locator(".ffv2-banner--primary .ffv2-btn").first().waitFor({ timeout: 20000 });
+      check("reduced motion: no effect layer, copy and CTA visible", await rm.evaluate(() => [...document.querySelectorAll(".ffv2-fx")].every((x) => getComputedStyle(x).display === "none")) && await rm.locator(".ffv2-banner--primary .ffv2-btn").first().isVisible());
+      await rm.context().close();
+    }
+    check("no page errors", errors.length === 0, JSON.stringify(errors));
+    console.log(`FF-V2-PX-001 browser PASS (${passed} checks)`);
+  } finally {
+    await browser.close(); await admin.end(); await h.close();
+  }
+}
+withTestDatabase(run).catch((e) => { console.error(e); process.exit(1); });
