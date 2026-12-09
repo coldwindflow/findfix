@@ -76,6 +76,7 @@ async function run() {
       check(`${label} 2 x 4 approved category icons`, (await page.locator(".mpv2-cats > li").count()) === 8 && (await page.locator(".mpv2-cats .ffv2-cat-icon svg").count()) === 8);
       check(`${label} a short list is not repeated as a 'recommended' row`, (await page.locator("[data-recommended]").count()) === 0 && (await page.locator("[data-listing] img[data-photo]").count()) >= 4);
       check(`${label} service photos follow the service (plumbing photo on the plumbing service)`, (await page.locator(".mpv2-card img[data-photo]").evaluateAll((i) => new Set(i.map((x) => x.dataset.photo)).size)) >= 3);
+      check(`${label} search field and area picker sit inside the pill (no nested boxes)`, await page.evaluate(() => { const i = document.querySelector('#mpv2-q'), s = document.querySelector('.mpv2-area-select'); const ok = (n) => getComputedStyle(n).borderTopWidth === '0px' && getComputedStyle(n).backgroundColor === 'rgba(0, 0, 0, 0)'; return ok(i) && ok(s); }));
       check(`${label} no horizontal overflow`, await noOverflow(page));
       await page.waitForFunction(() => !document.querySelector(".ffv2-fx.is-playing"), null, { timeout: 8000 }).catch(() => {}); // evidence after the one-time motion
       await page.waitForTimeout(400);

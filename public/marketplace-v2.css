@@ -172,7 +172,7 @@ body.mp { background: #fbfcfe; }
 .ffv2-shell .mp-main .btn { border-radius: 999px; min-height: 44px; font-weight: 700; }
 .ffv2-shell .mp-main .btn.primary { background: var(--ffv2-blue); border-color: var(--ffv2-blue); color: #fff; }
 .ffv2-shell .mp-main .btn.primary:hover { background: var(--ffv2-blue-700); }
-.ffv2-shell .mp-main input:not([type=checkbox]):not([type=radio]), .ffv2-shell .mp-main select, .ffv2-shell .mp-main textarea { border-radius: 12px; border: 1px solid #cfd9e6; min-height: 46px; }
+.ffv2-shell .mp-main input:not([type=checkbox]):not([type=radio]):not(.ffv2-search__input), .ffv2-shell .mp-main select:not(.mpv2-area-select), .ffv2-shell .mp-main textarea { border-radius: 12px; border: 1px solid #cfd9e6; min-height: 46px; }
 .ffv2-shell .mp-main :is(input, select, textarea):focus-visible { outline: 3px solid var(--ffv2-blue); outline-offset: 1px; }
 .ffv2-shell .mp-main :is(.mp-card, .mp-quote, .mp-offer, .mp-review, .mini-item, .mk-link, .mp-cmp, .mp-closed) { border-radius: var(--ffv2-r-lg); border: 1px solid var(--ffv2-line); box-shadow: var(--ffv2-shadow-1); background: #fff; }
 .ffv2-shell .mp-main .mp-closed { box-shadow: none; text-align: center; padding: 18px; }
