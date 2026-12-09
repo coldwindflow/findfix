@@ -97,6 +97,9 @@ async function grant() {
     await db.query(
       "GRANT UPDATE(name,timezone,buffer_min,step_min,version,scheduled_enabled,urgent_enabled,zone_filter,published_days_only) ON tenants TO findfix_app",
     );
+    // FF-V5-03 (067): shop booking settings, granted only where the schema has them (grants tolerate an older schema).
+    if ((await db.query("SELECT count(*)::int n FROM information_schema.columns WHERE table_schema='public' AND table_name='tenants' AND column_name IN ('dispatch_mode','request_response_hours')")).rows[0].n === 2)
+      await db.query("GRANT UPDATE(dispatch_mode,request_response_hours) ON tenants TO findfix_app");
     await db.query("REVOKE CREATE ON SCHEMA public FROM PUBLIC");
     const key = process.env.CONTEXT_SIGNING_KEY;
     if (!/^[a-f0-9]{64}$/.test(key || ""))

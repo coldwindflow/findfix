@@ -73,6 +73,8 @@ REVOKE ALL ON FUNCTION allocations_commitment_guard() FROM PUBLIC;
 ALTER TABLE tenants
  ADD COLUMN dispatch_mode text NOT NULL DEFAULT 'AUTO' CHECK(dispatch_mode IN ('AUTO','MANUAL')),
  ADD COLUMN request_response_hours integer NOT NULL DEFAULT 24 CHECK(request_response_hours BETWEEN 1 AND 168);
+-- tenants is column-granted to the application (scripts/grant-app.js); the two new settings are owner/admin-editable through the API.
+GRANT UPDATE(dispatch_mode,request_response_hours) ON tenants TO findfix_app;
 
 -- 4) Marketplace self-publication by readiness and the shop's consent. Identity verification, image moderation, reports and platform
 --    takedown remain; a profile with a platform rejection or takedown, or open reports, still goes to human review.

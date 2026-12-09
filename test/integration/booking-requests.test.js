@@ -93,18 +93,18 @@ test("booking requests: hold, shop decision, counter-proposal, customer answer, 
     });
     await t.test("counter-proposal: the hold moves; the customer accepts (confirmed) or declines (ended)", async () => {
       const r = (await book(customer, site.id, 840)).data;
-      const c = await ok("POST", `/api/jobs/${r.id}/request/counter`, { date, minute: 900, reason: "ช่างว่างบ่ายสาม" }, a);
+      const c = await ok("POST", `/api/jobs/${r.id}/request/counter`, { date, minute: 750, reason: "ช่างว่างก่อนบ่ายโมง" }, a);
       assert.equal(c.state, "REQUESTED"); assert.equal(c.request_status, "COUNTER_PROPOSED");
       assert.equal(new Date(c.requested_start_at).getTime(), new Date(r.start_at).getTime(), "the original requested time is kept");
       assert.notEqual(new Date(c.start_at).getTime(), new Date(r.start_at).getTime());
       assert.equal(await slotFree(customer2, 840), true, "the original slot is released");
-      assert.equal(await slotFree(customer2, 900), false, "the proposed slot is held");
+      assert.equal(await slotFree(customer2, 750), false, "the proposed slot is held");
       await err("POST", `/api/jobs/${r.id}/request/accept`, {}, a, 409, "AWAITING_CUSTOMER");
       await err("POST", `/api/jobs/${r.id}/request/answer`, { accept: true }, customer2, 404);
       const yes = await ok("POST", `/api/jobs/${r.id}/request/answer`, { accept: true }, customer);
       assert.equal(yes.state, "CONFIRMED"); assert.equal(yes.request_status, "ACCEPTED"); assert.equal(yes.technician_id, tech.user_id);
       const r2 = (await book(customer, site.id, 960)).data;
-      await ok("POST", `/api/jobs/${r2.id}/request/counter`, { date, minute: 1020, reason: "เสนอเวลาเย็น" }, a);
+      await ok("POST", `/api/jobs/${r2.id}/request/counter`, { date, minute: 870, reason: "เสนอเวลาบ่าย" }, a);
       const no = await ok("POST", `/api/jobs/${r2.id}/request/answer`, { accept: false }, customer);
       assert.equal(no.state, "CANCELLED"); assert.equal(no.request_status, "COUNTER_DECLINED");
       assert.equal((await alloc(r2.id)).active, false);
@@ -131,7 +131,7 @@ test("booking requests: hold, shop decision, counter-proposal, customer answer, 
     await t.test("manual dispatch: accepted into the unassigned queue with the slot still held, then assigned", async () => {
       await ok("PATCH", "/api/booking-settings", { dispatch_mode: "MANUAL", request_response_hours: 12 }, a, 200);
       await err("PATCH", "/api/booking-settings", { dispatch_mode: "MANUAL", request_response_hours: 12 }, tech, 403);
-      const r = (await book(customer2, site2.id, 660)).data;
+      const r = (await book(customer2, site2.id, 900)).data;
       assert.ok(new Date(r.request_respond_by) <= new Date(Date.now() + 12 * 3600e3 + 60e3));
       const acc = await ok("POST", `/api/jobs/${r.id}/request/accept`, {}, a);
       assert.equal(acc.state, "ADMIN_FALLBACK"); assert.equal(acc.technician_id, null); assert.equal(acc.request_status, "ACCEPTED");
@@ -148,10 +148,11 @@ test("booking requests: hold, shop decision, counter-proposal, customer answer, 
       await ok("POST", `/api/jobs/${r.id}/request/decline`, { reason: "ปิดทดสอบ" }, a);
     });
     await t.test("one slot, two simultaneous requests: exactly one is held", async () => {
+      const minute = (await ok("POST", "/api/availability", { date, items }, customer)).slots[0].minute; // a slot the engine really offers
       const [q1, q2] = await Promise.all([quote(customer), quote(customer2)]);
       const rs = await Promise.all([
-        call("POST", "/api/jobs", { date, minute: 510, site_id: site.id, items, quote_fingerprint: q1 }, customer),
-        call("POST", "/api/jobs", { date, minute: 510, site_id: site2.id, items, quote_fingerprint: q2 }, customer2),
+        call("POST", "/api/jobs", { date, minute, site_id: site.id, items, quote_fingerprint: q1 }, customer),
+        call("POST", "/api/jobs", { date, minute, site_id: site2.id, items, quote_fingerprint: q2 }, customer2),
       ]);
       assert.deepEqual(rs.map((x) => x.status).sort(), [201, 409], JSON.stringify(rs.map((x) => x.data)));
     });

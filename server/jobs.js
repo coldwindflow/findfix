@@ -216,6 +216,13 @@ async function createBooking(db, ctx, b, extra = {}) {
       !(mode === "urgent" ? ctx.urgent_enabled : ctx.scheduled_enabled)
     )
       fail(409, "BOOKING_CLOSED");
+    // How staff-recorded work was agreed (phone, LINE, walk-in...): evidence kept with the job. A customer request is always APP.
+    let intake = (ctx.role === "customer") ? "APP" : null, intakeNote = null;
+    if (!(ctx.role === "customer") && b.intake_channel !== undefined && b.intake_channel !== null && b.intake_channel !== "") {
+      if (!INTAKE.includes(b.intake_channel)) fail(400, "INVALID_INTAKE_CHANNEL");
+      intake = b.intake_channel;
+      if (b.intake_note !== undefined && b.intake_note !== null && b.intake_note !== "") intakeNote = text(b.intake_note, 500);
+    }
     const customer =
    ctx.role === "customer"
      ? (await ownCustomer(db, ctx)).id
@@ -297,13 +304,6 @@ async function createBooking(db, ctx, b, extra = {}) {
     if (rebook_of && source !== "OWN") fail(400, "REBOOK_MUST_BE_OWN");
     if (source !== "OWN" && !(await channelActive(db, ctx, source)))
       fail(403, "CHANNEL_INACTIVE");
-    // How staff-recorded work was agreed (phone, LINE, walk-in...): evidence kept with the job. A customer request is always APP.
-    let intake = isRequest ? "APP" : null, intakeNote = null;
-    if (!isRequest && b.intake_channel !== undefined && b.intake_channel !== null && b.intake_channel !== "") {
-      if (!INTAKE.includes(b.intake_channel)) fail(400, "INVALID_INTAKE_CHANNEL");
-      intake = b.intake_channel;
-      if (b.intake_note !== undefined && b.intake_note !== null && b.intake_note !== "") intakeNote = text(b.intake_note, 500);
-    }
     // Plan quota for every channel that creates a job (staff, contract visit, Network award). A customer request is counted when the
     // shop accepts it (a declined or withdrawn request never consumes the shop's quota).
     if (!isRequest) await require("./subscription").jobQuota(db, ctx);
