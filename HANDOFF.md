@@ -236,3 +236,4 @@ N0-TRUST-BOUNDARY-001: docs/N0_HARDENING.md §11 first. Review report and origin
 
 ## Execution Control V5 — FF-V5-01 deployed (2026-12-09)
 app.findfix.net = 814d8ee (branch feat/v5-01-public-entry, worktree C:ProjectsFindFix-V2); rollback release 9a2d305 (and e499bfb) kept in /opt/findfix-core-uat/releases (symlink + restart, no schema change). Code-only deploys use the B12 procedure (identical migrations, backup, switch, /api/ready, counts). Next: Founder UAT of FF-V5-01, then FF-V5-02. Parallel: FF-MOBILE-01 (branch feat/mobile-01-capacitor, worktree C:ProjectsFindFix-Mobile). The N0 UAT host stays installed and stopped.
+app.findfix.net = 5f29457 (FF-MOBILE-01 web part on top of FF-V5-01; rollback 814d8ee). Mobile builds: Actions "Mobile Android build" (auto on feat/mobile-** pushes, manual for one app/white-label/Play) and "Mobile iOS build" (manual). Founder secrets list: mobile/README.md.
