@@ -245,7 +245,8 @@ FF-V2-B12-DEPLOY-001 | DEPLOYED 2026-12-09 to the synthetic Public Beta https://
 
 ## Execution Control V5 (2026-12-09) — current queue (one active task)
 - SUPERSEDED for the current product: the V3.5 waitlist-first acquisition plan and the SYS-03 pre-registration product as the public onboarding path (FF-SYS03-IMPLEMENT-001, FF-N0-*). Their code, security work and evidence are preserved; nothing is claimed passed that was not. SYS-02 stays CLOSED.
-- FF-V5-01 | ACTIVE | public entry + real shop/partner acquisition + storefront readiness (first coherent vertical slice).
+- FF-V5-01 | DONE-DEPLOYED 2026-12-09 to https://app.findfix.net — release 814d8ee360b966a79716f2ced56756426faa8dce (CI 48278894765; first deploy e499bfb CI 48189765609), rollback 9a2d305 | /join.html = shop and partner sign-up page (no waiting list; CTAs open the real business sign-up `/?signup=business` and partner sign-up `/portal.html?signup=provider`); sign-in screen and Marketplace link the public Marketplace (browse without login) and the sign-up page; pre-registration page kept as /n0-register.html. Live defect found and fixed: a new business saw "null" in its setup guide (814d8ee). Founder UAT pending.
+- FF-MOBILE-01 | ACTIVE (parallel with V5, Founder FF-MOBILE-ARCH-001) | Capacitor shells for customer/business/technician + white-label by package; build workflows for Android and iOS (TestFlight / Play internal testing once the Founder's accounts exist); no store publication without approval.
 - FF-V5-02 | QUEUED | service catalogue + search + marketplace listings/storefront product UX, approved assets, free entitlement/quotas and public trust.
 - FF-V5-03 | QUEUED | store-confirmed booking + pending capacity + multi-shop order boundaries on the shared calendar; correct consumer auto-accept path.
 - FF-V5-04 | QUEUED | FindFix-controlled partner dispatch (no direct origin award/referral reward); credit/fee ledger preparation with synthetic values only.
