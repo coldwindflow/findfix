@@ -4,7 +4,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const zlib = require("node:zlib");
 const http = require("node:http");
-const { randomUUID } = require("node:crypto");
+const crypto = require("node:crypto");
+const { randomUUID } = crypto;
 const { Client } = require("pg");
 const { harness } = require("./helpers");
 const { config } = require("../../server/config");
@@ -222,6 +223,13 @@ test("branding assets and the public storefront", async (t) => {
       await ok("PUT", `/api/storefront/posts/${hidden.id}`, { body: "โพสต์ที่สอง", published: true }, A, 200);
       assert.ok((await page(uname)).html.includes("โพสต์ที่สอง"));
       await ok("DELETE", `/api/storefront/posts/${hidden.id}`, {}, A, 200);
+      // a private SIGNATURE/SEAL image can never become the public cover or logo (database trigger), and the public endpoints serve only their own kind
+      const sigPng = png(400, 200, [1, 2, 3]);
+      const sig = (await admin.query("INSERT INTO tenant_assets(tenant_id,kind,mime,size_bytes,width,height,sha256,data,created_by) VALUES($1,'SIGNATURE','image/png',$2,400,200,encode(sha256($3),'hex'),$3,$4) RETURNING id", [A.tenant_id, sigPng.length, sigPng, A.user_id])).rows[0].id;
+      for (const col of ["cover_asset_id", "logo_asset_id"]) await assert.rejects(admin.query(`UPDATE tenant_branding SET ${col}=$2 WHERE tenant_id=$1`, [A.tenant_id, sig]), /ASSET_KIND_MISMATCH/, col);
+      const servedCover = await get(`/s/${uname}/cover`);
+      assert.notEqual(crypto.createHash("sha256").update(servedCover.body).digest("hex"), crypto.createHash("sha256").update(sigPng).digest("hex"), "the signature is never served as the cover");
+      await admin.query("DELETE FROM tenant_assets WHERE id=$1", [sig]);
       // no invented trust: without a Marketplace profile there are no followers or reviews, and the page says there are no reviews
       html = (await page(uname)).html;
       assert.ok(html.includes("ยังไม่มีรีวิว") && !html.includes("data-followers"));

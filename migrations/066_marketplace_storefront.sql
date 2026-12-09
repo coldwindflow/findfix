@@ -33,6 +33,20 @@ CREATE POLICY issued_assets_kept ON tenant_assets AS RESTRICTIVE FOR DELETE TO f
   kind='COVER' OR (kind='LOGO' AND NOT public.asset_on_issued_document(tenant_assets.tenant_id, tenant_assets.id)));
 ALTER TABLE tenant_branding ADD COLUMN cover_asset_id uuid,
   ADD CONSTRAINT tenant_branding_cover_fk FOREIGN KEY(tenant_id,cover_asset_id) REFERENCES tenant_assets(tenant_id,id);
+-- The public logo and cover can only ever reference an asset of that kind: a private SIGNATURE/SEAL version can never become a public image.
+-- (Runs as the caller; LOGO/COVER rows are visible to every tenant role, so the check never depends on who saves.)
+CREATE FUNCTION public.tenant_branding_asset_kinds() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+ IF NEW.logo_asset_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM tenant_assets a WHERE a.tenant_id=NEW.tenant_id AND a.id=NEW.logo_asset_id AND a.kind='LOGO') THEN
+  RAISE EXCEPTION 'ASSET_KIND_MISMATCH' USING ERRCODE='23514';
+ END IF;
+ IF NEW.cover_asset_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM tenant_assets a WHERE a.tenant_id=NEW.tenant_id AND a.id=NEW.cover_asset_id AND a.kind='COVER') THEN
+  RAISE EXCEPTION 'ASSET_KIND_MISMATCH' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER tenant_branding_asset_kinds BEFORE INSERT OR UPDATE OF logo_asset_id, cover_asset_id ON tenant_branding
+  FOR EACH ROW EXECUTE FUNCTION public.tenant_branding_asset_kinds();
 
 -- Storefront posts: short text updates the shop publishes on its page (owner/admin write; public read only through the projection).
 CREATE TABLE storefront_posts (
@@ -43,7 +57,9 @@ CREATE TABLE storefront_posts (
 );
 CREATE INDEX storefront_posts_recent ON storefront_posts(tenant_id,created_at DESC);
 ALTER TABLE storefront_posts ENABLE ROW LEVEL SECURITY; ALTER TABLE storefront_posts FORCE ROW LEVEL SECURITY;
-CREATE POLICY read_scope ON storefront_posts FOR SELECT USING(tenant_id=public.authenticated_tenant() AND public.request_context()->>'kind'='user');
+-- Drafts are visible to the owner/admin only; other members of the business see published posts only.
+CREATE POLICY read_scope ON storefront_posts FOR SELECT USING(tenant_id=public.authenticated_tenant() AND public.request_context()->>'kind'='user'
+  AND (published OR public.context_role() IN ('owner','admin')));
 CREATE POLICY manage_scope ON storefront_posts FOR ALL USING(tenant_id=public.authenticated_tenant() AND public.context_role() IN ('owner','admin'))
   WITH CHECK(tenant_id=public.authenticated_tenant() AND public.context_role() IN ('owner','admin'));
 CREATE POLICY storefront_helper ON storefront_posts FOR SELECT TO findfix_authz USING(true);
@@ -112,13 +128,13 @@ CREATE OR REPLACE FUNCTION public.storefront_public(p_slug text) RETURNS jsonb L
 $$;
 CREATE FUNCTION public.storefront_cover(p_slug text) RETURNS TABLE(mime text,data bytea,sha256 text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,authz,pg_temp AS $$
  SELECT a.mime,a.data,a.sha256 FROM public.tenants t JOIN public.storefront_settings s ON s.tenant_id=t.id AND s.enabled JOIN public.tenant_branding b ON b.tenant_id=t.id
- JOIN public.tenant_assets a ON a.tenant_id=t.id AND a.id=b.cover_asset_id WHERE (t.slug=p_slug OR s.username=p_slug) AND t.status IN ('trial','active')
+ JOIN public.tenant_assets a ON a.tenant_id=t.id AND a.id=b.cover_asset_id AND a.kind='COVER' WHERE (t.slug=p_slug OR s.username=p_slug) AND t.status IN ('trial','active')
 $$;
 ALTER FUNCTION public.storefront_cover(text) OWNER TO findfix_authz;
 REVOKE ALL ON FUNCTION public.storefront_cover(text) FROM PUBLIC;
 CREATE OR REPLACE FUNCTION public.storefront_logo(p_slug text) RETURNS TABLE(mime text,data bytea,sha256 text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,authz,pg_temp AS $$
  SELECT a.mime,a.data,a.sha256 FROM public.tenants t JOIN public.storefront_settings s ON s.tenant_id=t.id AND s.enabled JOIN public.tenant_branding b ON b.tenant_id=t.id
- JOIN public.tenant_assets a ON a.tenant_id=t.id AND a.id=b.logo_asset_id WHERE (t.slug=p_slug OR s.username=p_slug) AND t.status IN ('trial','active')
+ JOIN public.tenant_assets a ON a.tenant_id=t.id AND a.id=b.logo_asset_id AND a.kind='LOGO' WHERE (t.slug=p_slug OR s.username=p_slug) AND t.status IN ('trial','active')
 $$;
 
 -- Marketplace service listings: published services of providers in the public directory, searchable by service, category, tag, shop name,

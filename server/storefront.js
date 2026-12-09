@@ -364,7 +364,7 @@ function installStorefront(app, db, route, config) {
     return { has_cover: false };
   });
   route("get", "/api/storefront/cover", owner, async (db2, req, ctx) => {
-    const a = (await db2.query("SELECT a.mime,a.data FROM tenant_branding b JOIN tenant_assets a ON a.tenant_id=b.tenant_id AND a.id=b.cover_asset_id WHERE b.tenant_id=$1", [ctx.tenant_id])).rows[0];
+    const a = (await db2.query("SELECT a.mime,a.data FROM tenant_branding b JOIN tenant_assets a ON a.tenant_id=b.tenant_id AND a.id=b.cover_asset_id AND a.kind='COVER' WHERE b.tenant_id=$1", [ctx.tenant_id])).rows[0];
     if (!a) fail(404, "NOT_FOUND");
     return { __raw: { buffer: a.data, type: a.mime, filename: "cover", inline: true } };
   });

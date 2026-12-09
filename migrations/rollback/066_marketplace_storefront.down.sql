@@ -35,6 +35,8 @@ CREATE OR REPLACE FUNCTION public.storefront_logo(p_slug text) RETURNS TABLE(mim
 $$;
 DROP FUNCTION IF EXISTS public.storefront_marketplace(uuid);
 DROP FUNCTION IF EXISTS public.storefront_username_taken(text,uuid);
+DROP TRIGGER IF EXISTS tenant_branding_asset_kinds ON tenant_branding;
+DROP FUNCTION IF EXISTS public.tenant_branding_asset_kinds();
 DROP TABLE IF EXISTS storefront_posts;
 ALTER TABLE tenant_branding DROP CONSTRAINT IF EXISTS tenant_branding_cover_fk, DROP COLUMN IF EXISTS cover_asset_id;
 -- cover images (the table forces row security even for its owner: lifted only for this cleanup, then restored)
