@@ -82,7 +82,7 @@ function shell(active, content) {
       el("div", { class: "ffv2-home__actions mp-actions" },
         el("a", { class: "ffv2-icon-btn ffv2-press", href: "#/requests", "aria-label": updates ? `ใบเสนอราคารอคุณดู ${updates} คำขอ` : "อัปเดตคำขอและงานของฉัน", "data-updates": String(updates) },
           Icon("notification", { size: 26 }), updates ? el("span", { class: "ffv2-badge", "aria-hidden": "true" }, updates > 9 ? "9+" : String(updates)) : null),
-        el("a", { class: "ffv2-icon-btn ffv2-press", href: problemHref(), "aria-label": "เล่าปัญหาให้ร้านและช่างประเมิน" }, Icon("chat", { size: 26 })))),
+        el("a", { class: "ffv2-icon-btn ffv2-press", href: problemHref(), "aria-label": "ขอประเมินราคา", title: "ขอประเมินราคา" }, Icon("document-add", { size: 26 })))),
     el("main", { id: "main", class: "mp-main", tabindex: -1 }, release.test_data_only !== false ? testEnvironmentNotice() : null, sub, content,
       tab === "#/account" ? el("section", { class: "mpv2-biz", "aria-labelledby": "mpv2-biz-t" }, el("h2", { id: "mpv2-biz-t" }, "สำหรับร้านค้าและช่าง"),
         el("div", { class: "ffv2-links" }, [["/join.html", "สำหรับร้านค้าและช่างพาร์ทเนอร์", "storefront"], ["/?login", "เข้าสู่ระบบร้าน พนักงาน และช่างประจำร้าน", "business"], ["/portal.html", "พอร์ทัลช่างพาร์ทเนอร์", "team"]]

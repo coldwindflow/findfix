@@ -154,7 +154,7 @@ export async function marketplaceHome(ctx) {
     for (const b of catGrid.querySelectorAll("[data-code]")) b.setAttribute("aria-pressed", String(Boolean(b.dataset.code) && b.dataset.code === state.category));
     const keys = state.q ? relatedKeys(state.q) : [];
     suggest.hidden = !state.q;
-    suggest.replaceChildren(...(state.q ? [el("a", { class: "mpv2-suggest__main ffv2-press", href: ctx.problemHref(state.q, keys[0] || "") }, Icon("chat", { size: 22 }),
+    suggest.replaceChildren(...(state.q ? [el("a", { class: "mpv2-suggest__main ffv2-press", href: ctx.problemHref(state.q, keys[0] || "") }, Icon("document-add", { size: 22 }),
       el("span", {}, el("strong", {}, `เล่าปัญหา “${state.q}” ให้ร้านประเมิน`), el("small", {}, "ร้านในพื้นที่เสนอราคาให้คุณเลือก ร้านเป็นผู้ยืนยันทุกนัดหมาย")), Icon("chevron-right", { size: 18 }))] : []));
   }
   const pick = (code) => { state.category = state.category === code ? "" : code; load().then(toResults); };

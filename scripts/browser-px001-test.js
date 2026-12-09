@@ -69,7 +69,7 @@ async function run() {
       await page.locator(".mpv2-home .ffv2-banner--primary").waitFor({ timeout: 20000 });
       await page.locator("[data-recommended]").first().waitFor({ timeout: 20000 });
       check(`${label} official B00 logo in the header`, (await page.locator(".mp-brand img.ffv2-logo").getAttribute("src")).includes("/v2/brand/"));
-      check(`${label} header updates + problem actions are real links`, (await page.locator(".mp-actions a[href='#/requests']").count()) === 1 && (await page.locator(".mp-actions a[href^='#/new']").count()) === 1);
+      check(`${label} header updates + quotation-request actions are real links (no chat claimed while no chat exists)`, (await page.locator(".mp-actions a[href='#/requests']").count()) === 1 && (await page.locator(".mp-actions a[href^='#/new'][aria-label='ขอประเมินราคา']").count()) === 1 && (await page.locator("[aria-label*='แชต']").count()) === 0);
       check(`${label} hero = brand slide + campaigns whose category has providers (not the one nobody offers)`, (await page.locator(".ffv2-banner--primary .ffv2-banner__slide").count()) === 3 && !(await page.content()).includes("ต้องไม่แสดง"));
       check(`${label} campaign copy and CTA are HTML`, (await page.locator(".ffv2-banner--primary .ffv2-banner__title").first().textContent()).includes("วันนี้มีอะไร"));
       check(`${label} secondary campaign shown`, await page.locator(".ffv2-banner--secondary").isVisible());

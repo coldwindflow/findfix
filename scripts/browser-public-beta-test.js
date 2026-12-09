@@ -65,7 +65,8 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     // Every public page in Public Beta, desktop and phone: no visible button or link that offers sign-up or booking; no sign-up fields.
     const CTA = /สมัคร|สร้างกิจการ|สร้างบัญชี|จอง/;
     for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]])
-      for (const p of ["/", "/portal.html", "/marketplace.html", "/marketplace.html#/account", "/join.html", "/track.html"]) {
+      // FF-V2-PX-001: every destination the new navigation reaches (tabs ค้นหา/การจอง/บัญชี, header updates and quotation request) is checked too.
+      for (const p of ["/", "/portal.html", "/marketplace.html", "/marketplace.html#/account", "/marketplace.html#/search", "/marketplace.html#/mine", "/marketplace.html#/requests", "/marketplace.html#/new", "/marketplace.html#/compare", "/join.html", "/track.html"]) {
         const pg = await browser.newPage({ viewport });
         const errs = []; pg.on("pageerror", (e) => errs.push(e.message));
         await pg.goto(`http://127.0.0.1:${betaPort}${p}`);

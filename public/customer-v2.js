@@ -29,7 +29,7 @@ function header(ctx, theme, unread) {
     el("div", { class: "ffv2-home__actions" },
       el("button", { type: "button", class: "ffv2-icon-btn ffv2-press", "aria-label": unread ? `การแจ้งเตือน ${unread} รายการที่ยังไม่อ่าน` : "การแจ้งเตือน", onclick: () => ctx.navigate("notifications") },
         Icon("notification", { size: 26 }), unread ? el("span", { class: "ffv2-badge", "aria-hidden": "true" }, unread > 9 ? "9+" : String(unread)) : null),
-      contact ? el("button", { type: "button", class: "ffv2-icon-btn ffv2-press", "aria-label": "ติดต่อร้าน", "aria-haspopup": "dialog", onclick: sheet }, Icon("chat", { size: 26 })) : null));
+      contact ? el("button", { type: "button", class: "ffv2-icon-btn ffv2-press", "aria-label": "ติดต่อร้าน", title: "ติดต่อร้าน", "aria-haspopup": "dialog", onclick: sheet }, Icon("contact", { size: 26 })) : null));
 }
 
 // Search + location strip: the search opens the real service search; the place is the customer's own saved place (or the page to add one).
