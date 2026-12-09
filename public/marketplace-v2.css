@@ -7,7 +7,6 @@ body.mp { background: #fbfcfe; }
 .ffv2-shell .mp-brand .ffv2-logo { height: 34px; width: auto; }
 .mp-actions { margin-left: auto; }
 .mp-actions .ffv2-icon-btn { color: var(--ffv2-navy); }
-.ffv2-shell .mp-entry { margin-left: 0; }
 .ffv2-tabbar { grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--ffv2-line); box-shadow: 0 -6px 20px #06234d0d; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); }
 .ffv2-tabbar a { color: #5a6b82; font-size: 12px; font-weight: 600; gap: 3px; min-height: 54px; }
 .ffv2-tabbar a[aria-current="page"] { background: transparent; color: var(--ffv2-blue); font-weight: 800; }
@@ -18,9 +17,6 @@ body.mp { background: #fbfcfe; }
 .mpv2-seg a { min-height: 40px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 999px; color: var(--ffv2-ink-2); font-weight: 700; font-size: 14px; text-decoration: none; white-space: nowrap; }
 .mpv2-seg a[aria-current="true"] { background: #fff; color: var(--ffv2-navy); box-shadow: var(--ffv2-shadow-1); }
 .mpv2-seg a:focus-visible { outline: 3px solid var(--ffv2-blue); outline-offset: 2px; }
-.mpv2-biz { display: grid; gap: 10px; margin-top: 8px; }
-.mpv2-biz h2 { margin: 0; font-size: 18px; color: var(--ffv2-navy); }
-.mpv2-biz .ffv2-linkrow { text-decoration: none; }
 
 /* home */
 .mpv2-home { display: grid; gap: 22px; min-width: 0; }
@@ -109,9 +105,6 @@ body.mp { background: #fbfcfe; }
 .mpv2-chip:hover { border-color: var(--ffv2-blue); }
 .mpv2-foot { text-align: center; }
 
-@media (max-width: 899px) {
-  .ffv2-shell .mp-entry { display: none; } /* phones: shop/technician sign-in lives in บัญชี (and /?login) */
-}
 @media (max-width: 459px) {
   .mpv2-cats .ffv2-cat { font-size: 12.5px; padding-inline: 0; }
   .mpv2-cats .ffv2-cat span:last-child { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -157,3 +150,40 @@ body.mp { background: #fbfcfe; }
 .mpv2-signin-lead { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 8px 0; }
 .mpv2-signin-lead p { margin: 0; color: var(--ffv2-ink-2); max-width: 420px; }
 .mpv2-signin-lead .ffv2-support { width: min(200px, 55%); }
+
+/* FF-V2-PX-001-R4: commercial polish — footer line, tablet/wide/landscape composition, inner pages in the same language, visible B09 effects */
+.mpv2-foot-note { text-align: center; color: var(--ffv2-muted); font-size: 12px; padding: 4px 16px calc(92px + env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 900px) { .mpv2-foot-note { padding-bottom: 28px; } }
+@media (min-width: 768px) { .mpv2-rec-row { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; } }
+@media (min-width: 1024px) { .mpv2-list { grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); } .mpv2-card__media .ffv2-media { aspect-ratio: 16 / 9; } }
+@media (min-width: 1600px) { .ffv2-shell .mp-main { max-width: 1360px; } .ffv2-shell .mp-top { padding-inline: max(16px, calc((100vw - 1360px) / 2 + 16px)); } .mpv2-home .ffv2-banner--primary .ffv2-banner__media { aspect-ratio: 2.9; } }
+/* phones in landscape: short viewport, compact bar and hero, content first */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 940px) {
+  .ffv2-tabbar a { min-height: 44px; flex-direction: row; gap: 6px; justify-content: center; font-size: 12px; }
+  .ffv2-tabbar { padding-block: 2px; }
+  .ffv2-shell .mp-top { padding-block: 4px; }
+  .ffv2-shell .mp-main { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .mpv2-home .ffv2-banner__media { aspect-ratio: 3.2; }
+  .ffv2-banner--primary .ffv2-banner__desc { display: none; }
+}
+/* inner pages (profile, requests, comparison, my bookings, forms) follow the same surfaces */
+.ffv2-shell .mp-main h1 { color: var(--ffv2-navy); font-size: clamp(22px, 2.4vw, 28px); margin: 0; }
+.ffv2-shell .mp-main h2 { color: var(--ffv2-navy); }
+.ffv2-shell .mp-main .btn { border-radius: 999px; min-height: 44px; font-weight: 700; }
+.ffv2-shell .mp-main .btn.primary { background: var(--ffv2-blue); border-color: var(--ffv2-blue); color: #fff; }
+.ffv2-shell .mp-main .btn.primary:hover { background: var(--ffv2-blue-700); }
+.ffv2-shell .mp-main input:not([type=checkbox]):not([type=radio]), .ffv2-shell .mp-main select, .ffv2-shell .mp-main textarea { border-radius: 12px; border: 1px solid #cfd9e6; min-height: 46px; }
+.ffv2-shell .mp-main :is(input, select, textarea):focus-visible { outline: 3px solid var(--ffv2-blue); outline-offset: 1px; }
+.ffv2-shell .mp-main :is(.mp-card, .mp-quote, .mp-offer, .mp-review, .mini-item, .mk-link, .mp-cmp, .mp-closed) { border-radius: var(--ffv2-r-lg); border: 1px solid var(--ffv2-line); box-shadow: var(--ffv2-shadow-1); background: #fff; }
+.ffv2-shell .mp-main .mp-closed { box-shadow: none; text-align: center; padding: 18px; }
+.ffv2-shell .mp-main .mp-closed strong { color: var(--ffv2-navy); }
+.ffv2-shell .mp-main .segmented { border-radius: 999px; }
+.ffv2-shell .mp-main .mp-chip { border-radius: 999px; background: var(--ffv2-soft); border: 1px solid var(--ffv2-line); color: var(--ffv2-navy); }
+.ffv2-shell .mp-main .hint { color: var(--ffv2-muted); }
+.ffv2-shell .mp-main form.form { max-width: 640px; }
+@media (min-width: 900px) { .ffv2-shell .mp-main > .stack:has(> form.form), .ffv2-shell .mp-main > .stack:has(> .mp-auth) { max-width: 680px; margin-inline: auto; width: 100%; } }
+@media (min-width: 900px) {
+  .ffv2-shell .pv-cta { position: static; padding-top: 14px; display: flex; justify-content: flex-start; }
+  .ffv2-shell .pv-cta .btn { width: auto; min-width: 280px; }
+  .ffv2-shell .mp-offers { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+}

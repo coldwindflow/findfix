@@ -29,8 +29,7 @@ export function createExt(h) {
     try { groups = (await call("/public/marketplace/groups")).groups.filter((g) => g.providers > 0); } catch { return null; }
     if (!groups.length) return null;
     return el("section", { class: "stack", "aria-labelledby": "cmp-h" }, el("h2", { id: "cmp-h" }, "เปรียบเทียบบริการ"),
-      el("p", { class: "hint" }, "เปรียบเทียบเฉพาะบริการที่ผู้ให้บริการระบุว่าเป็นรูปแบบเดียวกัน"),
-      el("ul", { class: "mp-groups" }, groups.map((g) => el("li", {}, el("a", { class: "mk-link", href: `#/compare/${encodeURIComponent(g.code)}`, "data-group": g.code },
+            el("ul", { class: "mp-groups" }, groups.map((g) => el("li", {}, el("a", { class: "mk-link", href: `#/compare/${encodeURIComponent(g.code)}`, "data-group": g.code },
         el("span", { class: "mk-link-ic", "aria-hidden": true }, icon("list")), el("span", {}, el("strong", {}, g.name), el("small", {}, ` ${g.category} · ${g.providers} ผู้ให้บริการ`)), el("span", { class: "mk-chev", "aria-hidden": true }, icon("chevron")))))));
   }
   async function compareIndex() {
@@ -68,7 +67,7 @@ export function createExt(h) {
   async function askView([slug, serviceId]) {
     const me = getMe();
     const title = el("h1", {}, "ขอใบเสนอราคา");
-    if (!me) return shell("#/requests", el("div", { class: "stack" }, title, el("p", { class: "hint" }, "เข้าสู่ระบบหรือสมัครใช้งานก่อนส่งคำขอ"), h.authBox(() => render())));
+    if (!me) return shell("#/requests", el("div", { class: "stack" }, title, el("p", { class: "hint" }, "เข้าสู่ระบบเพื่อส่งคำขอ"), h.authBox(() => render())));
     if (!me.consumer) return shell("#/requests", el("div", { class: "stack" }, title, empty("บัญชีนี้เป็นบัญชีผู้ให้บริการ", "ใช้บัญชีผู้ใช้บริการเพื่อส่งคำขอ")));
     if (!me.network_active) return shell("#/requests", el("div", { class: "stack" }, title, h.closedNotice()));
     const [d, offers] = await Promise.all([call(`/public/providers/${encodeURIComponent(slug)}`), call(`/public/providers/${encodeURIComponent(slug)}/services`)]);
@@ -102,7 +101,7 @@ export function createExt(h) {
       field("ask-name", "ชื่อผู้ติดต่อ", el("input", { id: "ask-name", name: "contact_name", required: true, value: me.name, autocomplete: "name" })),
       field("ask-phone", "เบอร์โทร", el("input", { id: "ask-phone", name: "contact_phone", type: "tel", required: true, autocomplete: "tel" })),
       field("ask-addr", "ที่อยู่ให้บริการ", el("textarea", { id: "ask-addr", name: "address_text", rows: 2, required: true })),
-      el("p", { class: "hint" }, "ที่อยู่และเบอร์โทรจะเปิดให้ผู้ให้บริการที่คุณเลือกเท่านั้น หลังจากคุณเลือกใบเสนอราคา"),
+      el("p", { class: "hint" }, "ที่อยู่และเบอร์โทรเปิดให้เฉพาะร้านที่คุณเลือก"),
       err, el("button", { type: "submit", class: "btn primary block" }, "ส่งคำขอ"));
     return shell("#/requests", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ โปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "ghost small")), title, f));
   }
@@ -122,10 +121,9 @@ export function createExt(h) {
     if (!me.consumer) return shell("#/mine", el("div", { class: "stack" }, title, empty("บัญชีนี้เป็นบัญชีผู้ให้บริการ", "")));
     const providers = (await call("/consumer/my-providers", { auth: true })).providers;
     if (!slug) return shell("#/mine", el("div", { class: "stack" }, title,
-      el("p", { class: "hint" }, "การจอง สถานะงาน เอกสาร การรับประกัน เคลม และการแจ้งเตือนของงานที่คุณจองผ่าน Marketplace"),
       providers.length ? el("ul", { class: "mp-groups" }, providers.map((p) => el("li", {}, el("a", { class: "mk-link", href: `#/mine/${encodeURIComponent(p.slug)}`, "data-mine": p.slug },
         el("span", { class: "mk-link-ic", "aria-hidden": true }, icon("user")), el("span", {}, el("strong", {}, p.name), el("small", {}, " ดูงานและบริการหลังการขาย")), el("span", { class: "mk-chev", "aria-hidden": true }, icon("chevron"))))))
-        : empty("ยังไม่มีงานที่จองผ่าน Marketplace", "เมื่อคุณส่งคำขอผ่าน Marketplace และร้านรับงานแล้ว ผู้ให้บริการจะปรากฏที่นี่พร้อมงานและเอกสารของคุณ")));
+        : empty("ยังไม่มีงานหรือการจอง", "เมื่อร้านรับงานของคุณ จะแสดงที่นี่พร้อมเอกสารและสถานะ")));
     if (!providers.some((p) => p.slug === slug)) return shell("#/mine", el("div", { class: "stack" }, title, empty("ไม่พบข้อมูล", "คุณยังไม่มีงานกับผู้ให้บริการรายนี้")));
     const name = providers.find((p) => p.slug === slug).name;
     const session = await open(slug);
@@ -153,9 +151,9 @@ export function createExt(h) {
   async function reviewsTab(slug, d) {
     let list = [];
     try { list = (await call(`/public/providers/${encodeURIComponent(slug)}/reviews`)).reviews; } catch { list = []; }
-    return el("div", { class: "stack" }, d.reviews ? el("p", {}, ratingText(d.reviews), el("small", { class: "hint" }, " จากรีวิวของงานที่เสร็จสิ้นและผ่านการตรวจสอบ")) : null,
+    return el("div", { class: "stack" }, d.reviews ? el("p", {}, ratingText(d.reviews), el("small", { class: "hint" }, " จากงานที่เสร็จสิ้นจริง")) : null,
       list.length ? el("ul", { class: "mp-reviews" }, list.map((r) => el("li", { class: "mp-review" }, el("div", { class: "row" }, el("strong", {}, "★".repeat(r.rating) + "☆".repeat(5 - r.rating)), el("small", {}, `${r.alias} · ${r.date}`)), el("p", {}, r.body))))
-        : empty("ยังไม่มีข้อความรีวิวที่เผยแพร่", "รีวิวเผยแพร่ได้เฉพาะจากงานที่เสร็จสิ้น ผ่านการตรวจสอบ และลูกค้าอนุญาตให้แสดง"));
+        : empty("ยังไม่มีรีวิว", "รีวิวมาจากลูกค้าที่ใช้บริการเสร็จสิ้นเท่านั้น"));
   }
   function reviewForm(engagementId) {
     const err = el("p", { class: "error", role: "alert", hidden: true });

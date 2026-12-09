@@ -67,14 +67,14 @@ async function run() {
       await page.goto(origin + "/");
       await page.waitForURL(/marketplace\.html/, { timeout: 20000 });
       await page.locator(".mpv2-home .ffv2-banner--primary").waitFor({ timeout: 20000 });
-      await page.locator("[data-recommended]").first().waitFor({ timeout: 20000 });
+      await page.locator("[data-listing]").first().waitFor({ timeout: 20000 });
       check(`${label} official B00 logo in the header`, (await page.locator(".mp-brand img.ffv2-logo").getAttribute("src")).includes("/v2/brand/"));
       check(`${label} header updates + quotation-request actions are real links (no chat claimed while no chat exists)`, (await page.locator(".mp-actions a[href='#/requests']").count()) === 1 && (await page.locator(".mp-actions a[href^='#/new'][aria-label='ขอประเมินราคา']").count()) === 1 && (await page.locator("[aria-label*='แชต']").count()) === 0);
       check(`${label} hero = brand slide + campaigns whose category has providers (not the one nobody offers)`, (await page.locator(".ffv2-banner--primary .ffv2-banner__slide").count()) === 3 && !(await page.content()).includes("ต้องไม่แสดง"));
       check(`${label} campaign copy and CTA are HTML`, (await page.locator(".ffv2-banner--primary .ffv2-banner__title").first().textContent()).includes("วันนี้มีอะไร"));
       check(`${label} secondary campaign shown`, await page.locator(".ffv2-banner--secondary").isVisible());
       check(`${label} 2 x 4 approved category icons`, (await page.locator(".mpv2-cats > li").count()) === 8 && (await page.locator(".mpv2-cats .ffv2-cat-icon svg").count()) === 8);
-      check(`${label} recommended photo cards from real listings`, (await page.locator("[data-recommended] img[data-photo]").count()) >= 4);
+      check(`${label} a short list is not repeated as a 'recommended' row`, (await page.locator("[data-recommended]").count()) === 0 && (await page.locator("[data-listing] img[data-photo]").count()) >= 4);
       check(`${label} service photos follow the service (plumbing photo on the plumbing service)`, (await page.locator(".mpv2-card img[data-photo]").evaluateAll((i) => new Set(i.map((x) => x.dataset.photo)).size)) >= 3);
       check(`${label} no horizontal overflow`, await noOverflow(page));
       await page.waitForFunction(() => !document.querySelector(".ffv2-fx.is-playing"), null, { timeout: 8000 }).catch(() => {}); // evidence after the one-time motion
@@ -106,8 +106,16 @@ async function run() {
         check("390 การจอง tab holds my jobs and quotation requests", (await page.locator(".ffv2-tabbar a[aria-current='page'] > span:last-child").textContent()) === "การจอง");
         check("390 sign-in box shows no stray \"null\" text", !(await page.locator(".mp-auth").innerText()).includes("null"));
         await page.locator(".ffv2-tabbar a[href='#/account']").click();
-        await page.locator(".mpv2-biz").waitFor();
-        check("390 บัญชี carries shop, staff and partner sign-in", (await page.locator(".mpv2-biz a[href='/?login']").count()) === 1 && (await page.locator(".mpv2-biz a[href='/portal.html']").count()) === 1);
+        await page.locator(".mp-auth").waitFor();
+        // R4: the Marketplace is customer-only — no entry for shops, staff, technicians, partners or platform anywhere on any page of it
+        for (const u of ["#/", "#/search", "#/mine", "#/account", "#/compare", `#/p/${P1.slug}`]) {
+          await page.goto(origin + "/marketplace.html" + u); await page.locator(".mp-shell").waitFor(); await page.waitForTimeout(600);
+          const hits = await page.evaluate(() => [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")).filter((h) => /^\/(join|portal|platform)\b|^\/\?(login|app|signup)/.test(h)));
+          assert.deepEqual(hits, [], u);
+          const text = await page.locator("body").innerText();
+          assert.ok(!/สำหรับร้านและช่าง|เข้าสู่ระบบร้าน|ช่างพาร์ทเนอร์|พอร์ทัลเครือข่าย|แพ็กเกจ|Public Beta|Preview|ตัวอย่างแคมเปญ/.test(text), "no business wording on " + u);
+        }
+        check("390 customer-only: no shop/technician/partner/platform entry or business wording on any Marketplace page", true);
         await page.screenshot({ path: path.join(dir, "account-390.png"), fullPage: true });
         await page.goto(origin + `/marketplace.html#/p/${P1.slug}`);
         await page.locator(".mp-offer").first().waitFor({ timeout: 15000 });

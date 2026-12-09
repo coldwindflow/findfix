@@ -247,5 +247,10 @@ Branch feat/v5-03-booking (worktree C:\Projects\FindFix-V503) on ab4810a (live c
 
 ## FF-V2-PX-001 R3 (2026-12-09)
 - Founder UAT R2: changes required. Fixed as one batch (see TEST_EVIDENCE): motion per B03/B04/B05/B09 (FX-008 mask no longer painted white over photographs; inline geometry reveal, photo/copy entrance, 400 ms crossfade, 6 s rotation with pause rules); stray "null" in the sign-in box; guest sign-in explained; provider profile in White Premium with service photos; Marketplace job wording.
-- Preview: `PORT=3461 APP_ORIGIN=http://127.0.0.1:3461 node --env-file=.env scripts/preview/px-preview.js` → http://127.0.0.1:3460 (localhost redirected), all approved banners at /__px/campaigns. Synthetic database only.
+- (Retired 2026-12-10, Founder: Live Server UAT replaces the Local Preview; scripts/preview removed in FF-V2-PX-001-R4.)
 - FF-V5-03 checkpoint now f207a1e.
+
+## FF-V2-PX-001-R4 (2026-12-10)
+- Founder changed PX acceptance to Live Server UAT (direct deploy authorised). Root cause of the "old Marketplace" on the live server: release c29af29 did not contain PX (held for the earlier approval); HTML was no-store and build assets hashed, so no cache fault. PX is now merged into the V5 line (branch feat/px-001-r4 = V5-03 line + PX R3 + R4).
+- Customer-only Marketplace: no shop/technician/partner/platform entries. Business entries remain, separately: shop/staff/technician sign-in /?login, shop and partner registration /join.html, partner portal /portal.html, platform /platform.html; shop customers use their shop's link or storefront.
+- Open V5 work (FF-V5-03-R): Marketplace status sync on customer withdraw/expiry, multi-day, multi-visit and recurring bookings (criteria in TASKS.md).

@@ -29,7 +29,6 @@ function labels(s) {
   const out = [
     s.direct ? el("span", { class: "mpv2-label is-direct", "data-direct": "true" }, "FindFix Direct") : null,
     s.promoted ? el("span", { class: "mpv2-label is-promoted", "data-promoted": "true" }, "โปรโมต") : null,
-    s.test_data ? el("span", { class: "mpv2-label is-test", "data-test-data": "true" }, "ข้อมูลทดสอบ") : null,
   ].filter(Boolean);
   return out.length ? el("div", { class: "mpv2-card__labels" }, out) : null;
 }
@@ -70,8 +69,7 @@ function shopCard(p) {
   return el("li", {}, el("a", { class: "mpv2-shopcard ffv2-press", href: shopHrefOf(p), "data-shop": p.slug },
     el("span", { class: "mpv2-shop__avatar is-lg", "aria-hidden": "true" }, initial(p.name)),
     el("span", { class: "mpv2-shopcard__text" }, el("strong", {}, p.name), el("small", {}, `@${p.slug}`), p.headline ? el("span", { class: "mpv2-shopcard__line" }, p.headline) : null,
-      el("span", { class: "mpv2-card__meta" }, p.test_data ? el("span", { class: "mpv2-label is-test", "data-test-data": "true" }, "ข้อมูลทดสอบ") : null,
-        p.verified ? el("span", { class: "mpv2-verified" }, Icon("shield", { size: 14 }), "ตรวจสอบแล้ว") : null, rating(p.reviews),
+      el("span", { class: "mpv2-card__meta" }, p.verified ? el("span", { class: "mpv2-verified" }, Icon("shield", { size: 14 }), "ตรวจสอบแล้ว") : null, rating(p.reviews),
         ...(p.regions || []).slice(0, 1).map((r) => el("span", { class: "mpv2-area" }, Icon("location", { size: 14 }), PROVINCE_NAME[r] || r))))));
 }
 const sectionHead = (id, title, sub, action) => el("div", { class: "ffv2-section__head mpv2-head" }, el("div", {}, el("h2", { id }, title), sub ? el("p", {}, sub) : null), action || null);
@@ -124,7 +122,7 @@ export async function marketplaceHome(ctx) {
     const listed = new Set(state.items.map((x) => x.provider.slug));
     const rows = (data.items || []).filter((p) => !listed.has(p.slug));
     shops.hidden = !rows.length;
-    shops.replaceChildren(...(rows.length ? [sectionHead("mpv2-shops-t", "ร้านและช่างในพื้นที่", "ดูโปรไฟล์ ผลงาน และพื้นที่ให้บริการก่อนส่งคำขอ"),
+    shops.replaceChildren(...(rows.length ? [sectionHead("mpv2-shops-t", "ร้านและช่างในพื้นที่"),
       el("ul", { class: "mpv2-shops" }, rows.map(shopCard))] : []));
   }
   function paint(hasMore) {
@@ -135,18 +133,18 @@ export async function marketplaceHome(ctx) {
     count.dataset.count = String(regular.length);
     results.replaceChildren(...(regular.length ? regular.map(listingCard) : [el("li", { class: "mpv2-empty" }, SupportingVisual(filtering() || state.region ? "support-empty-search" : "support-booking-start"),
       el("p", {}, filtering() || state.region ? "ยังไม่พบบริการที่ตรงกัน" : "ยังไม่มีบริการที่เผยแพร่บน Marketplace"),
-      el("small", {}, "เล่าปัญหาของคุณ ร้านและช่างในพื้นที่จะประเมินและเสนอราคาให้เลือก"),
+      el("small", {}, "เล่าปัญหาของคุณ ร้านในพื้นที่จะเสนอราคาให้"),
       el("a", { class: "ffv2-btn ffv2-btn--primary ffv2-press", href: ctx.problemHref(state.q, chosen ? taxonomyOf(chosen).key : "") }, "เล่าปัญหาให้ร้านประเมิน"))]));
     more.hidden = !hasMore;
     const directItems = state.items.filter((s) => s.direct);
     direct.hidden = !directItems.length;
-    direct.replaceChildren(...(directItems.length ? [sectionHead("mpv2-direct-t", "FindFix Direct", "บริการที่ FindFix รับงานและรับผิดชอบโดยตรง แยกจากร้านทั่วไป"), el("ul", { class: "mpv2-list" }, directItems.map(listingCard))] : []));
+    direct.replaceChildren(...(directItems.length ? [sectionHead("mpv2-direct-t", "FindFix Direct", "FindFix รับผิดชอบงานโดยตรง"), el("ul", { class: "mpv2-list" }, directItems.map(listingCard))] : []));
     const promo = regular.filter((s) => s.promoted).slice(0, 4);
     promoted.hidden = !promo.length || filtering();
-    promoted.replaceChildren(...(promo.length ? [sectionHead("mpv2-promo-t", "ร้านแนะนำ", "พื้นที่โปรโมต: ร้านที่ซื้อพื้นที่แสดงผล ติดป้าย “โปรโมต” ทุกรายการ"), el("ul", { class: "mpv2-list" }, promo.map(listingCard))] : []));
+    promoted.replaceChildren(...(promo.length ? [sectionHead("mpv2-promo-t", "ร้านแนะนำ", "ร้านที่ซื้อพื้นที่แสดงผล"), el("ul", { class: "mpv2-list" }, promo.map(listingCard))] : []));
     // Recommended (home only, not while searching): the first real listings as the prototype's photo cards.
     // Shown only when there are enough services that it is a real selection (not a repeat of a short list just below).
-    const recs = searchMode || filtering() || regular.length < 4 ? [] : regular.slice(0, regular.length >= 8 ? 8 : 4); // full rows of four on wide screens
+    const recs = searchMode || filtering() || regular.length < 9 ? [] : regular.slice(0, 8); // a selection only when the full list below is longer (never a repeat of a short list)
     recommended.hidden = !recs.length;
     recommended.replaceChildren(...(recs.length ? [sectionHead("mpv2-rec-t", "บริการแนะนำสำหรับคุณ", null,
       el("button", { type: "button", class: "ffv2-link ffv2-press", onclick: toResults }, "ดูทั้งหมด", Icon("chevron-right", { size: 16 }))),
@@ -155,7 +153,7 @@ export async function marketplaceHome(ctx) {
     const keys = state.q ? relatedKeys(state.q) : [];
     suggest.hidden = !state.q;
     suggest.replaceChildren(...(state.q ? [el("a", { class: "mpv2-suggest__main ffv2-press", href: ctx.problemHref(state.q, keys[0] || "") }, Icon("document-add", { size: 22 }),
-      el("span", {}, el("strong", {}, `เล่าปัญหา “${state.q}” ให้ร้านประเมิน`), el("small", {}, "ร้านในพื้นที่เสนอราคาให้คุณเลือก ร้านเป็นผู้ยืนยันทุกนัดหมาย")), Icon("chevron-right", { size: 18 }))] : []));
+      el("span", {}, el("strong", {}, `เล่าปัญหา “${state.q}” ให้ร้านประเมิน`), el("small", {}, "ร้านในพื้นที่จะเสนอราคาให้คุณเลือก")), Icon("chevron-right", { size: 18 }))] : []));
   }
   const pick = (code) => { state.category = state.category === code ? "" : code; load().then(toResults); };
   let timer;
@@ -180,12 +178,12 @@ export async function marketplaceHome(ctx) {
   const campaigns = ctx.campaigns || { primary: [], secondary: [] };
   const toCampaign = (c) => () => { const code = cats.find((x) => taxonomyOf(x).key === c.category)?.code; if (code) { state.category = code; load().then(toResults); } else ctx.go(ctx.problemHref("", c.category)); };
   const hero = searchMode ? null : PrimaryBanner([
-    { asset: "B03-ALL-HOME", copy: { eyebrow: "FindFix", headline: "วันนี้มีอะไร", highlight: "ให้เราช่วย?", description: "ร้านและช่างในพื้นที่ของคุณ ครบทุกเรื่องบ้าน", cta: "เล่าปัญหาของคุณ" }, onCta: () => ctx.go(ctx.problemHref()) },
+    { asset: "B03-ALL-HOME", copy: { headline: "วันนี้มีอะไร", highlight: "ให้เราช่วย?", description: "ร้านและช่างใกล้บ้านคุณ ครบทุกเรื่องบ้าน", cta: "เล่าปัญหาของคุณ" }, onCta: () => ctx.go(ctx.problemHref()) },
     ...campaigns.primary.map((c) => ({ asset: c.asset, copy: c.copy, onCta: toCampaign(c) }))], { label: "FindFix บริการเรื่องบ้าน" });
   const second = !searchMode && campaigns.secondary[0] ? SecondaryBanner({ asset: campaigns.secondary[0].asset, copy: campaigns.secondary[0].copy, onCta: toCampaign(campaigns.secondary[0]) }) : null;
   const problems = searchMode ? null : el("section", { class: "ffv2-section mpv2-problems", "aria-labelledby": "mpv2-pb-t" },
-    sectionHead("mpv2-pb-t", "ไม่แน่ใจว่าต้องเรียกช่างแบบไหน?", "เลือกอาการที่ใกล้เคียง หรือเล่าปัญหาเอง ร้านจะประเมินก่อนเสนอราคา",
-      el("a", { class: "ffv2-link ffv2-press", href: ctx.problemHref() }, "เล่าปัญหาเอง", Icon("chevron-right", { size: 16 }))),
+    sectionHead("mpv2-pb-t", "ไม่แน่ใจว่าเป็นอะไร?", null,
+      el("a", { class: "ffv2-link ffv2-press", href: ctx.problemHref() }, "เล่าปัญหา", Icon("chevron-right", { size: 16 }))),
     el("ul", { class: "mpv2-chips" }, PROBLEMS.slice(0, 6).map((p) => el("li", {}, el("a", { class: "mpv2-chip ffv2-press", href: ctx.problemHref(p.text, p.key) }, p.text)))));
   await load();
   if (searchMode) queueMicrotask(() => input.focus({ preventScroll: true }));
@@ -200,5 +198,5 @@ export async function marketplaceHome(ctx) {
     second, recommended, direct, promoted,
     el("section", { class: "mpv2-section", "aria-labelledby": "mpv2-results" }, count, status, results, more),
     shops, problems,
-    el("p", { class: "ffv2-note mpv2-foot" }, "ราคาและเวลาเป็นข้อมูลที่ร้านกำหนด ร้านเป็นผู้ยืนยันทุกนัดหมาย รีวิวมาจากงานที่ทำเสร็จจริงผ่าน FindFix เท่านั้น"));
+  );
 }

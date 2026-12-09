@@ -155,6 +155,8 @@
   .ffv2-banner__media { aspect-ratio: 2.4; }
   .ffv2-banner--secondary .ffv2-banner__media { aspect-ratio: 4.2; }
 }
+/* B09 effects: the approved strokes are thin; a heavier stroke keeps the same shape and colour but reads on phones (derivative at presentation time, the master SVG is untouched) */
+.ffv2-fx svg g[stroke] { stroke-width: 4.6px; }
 @media (prefers-reduced-motion: reduce) {
   .ffv2-press, .ffv2-press:active { transition: none; transform: none; }
   .ffv2-fx { display: none; }
@@ -180,8 +182,5 @@
 /* FF-V5-01 public entry links */
 .au-public { display: grid; gap: 6px; justify-items: center; margin: 14px 0 4px; }
 .au-public a { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 40px; display: inline-flex; align-items: center; }
-.mp-entry { display: flex; gap: 6px; align-items: center; margin-left: auto; }
-.mp-entry a { min-height: 40px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; font-weight: 700; text-decoration: none; white-space: nowrap; }
-.mp-entry__join { color: var(--ffv2-navy); background: var(--ffv2-blue-soft); }
-.mp-entry__login { color: #fff; background: var(--ffv2-blue); }
-@media (max-width: 520px) { .mp-top .mp-pill { display: none; } .mp-entry { gap: 4px; } .mp-entry a { padding: 0 10px; font-size: 13px; } } /* FF-V5-02: sign-in stays reachable on phones (/ is now the Marketplace) */
+@media (max-width: 520px) { .mp-top .mp-pill { display: none; } /* airflow (FX-001) reads on a white wall: same strands, a deeper blue at presentation time (master SVG untouched) */
+.ffv2-fx linearGradient[data-part="air-fade"] stop:first-child { stop-color: #1f86de; stop-opacity: 1; }
