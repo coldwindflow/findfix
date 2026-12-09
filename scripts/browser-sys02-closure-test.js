@@ -135,8 +135,8 @@ withTestDatabase(async () => {
       await page.getByRole("button", { name: "บันทึกหน้าร้าน", exact: true }).click();
       await page.getByText("บันทึกหน้าร้านแล้ว", { exact: true }).waitFor();
       const online = await publicPage();
-      // FF-V5-02: the shop confirms every booking, so public sign-up-and-book stays closed (server/booking-policy.js) even with the switch on
-      assert.ok(!online.includes('id="store-signup"') && online.includes('data-booking="confirm-first"'));
+      // FF-V5-03: with the switch on, the storefront offers sign-up into a booking REQUEST that the shop confirms (never an instant booking)
+      assert.ok(online.includes('id="store-signup"') && online.includes('data-booking="request"') && online.includes("สมัครและส่งคำขอจอง"));
       await page.reload();
       await guide.locator('.setup-count[aria-label="ตั้งค่าแล้ว 6 จาก 6 ขั้นตอน"]').waitFor();
       assert.equal(await guide.getAttribute("open"), null);

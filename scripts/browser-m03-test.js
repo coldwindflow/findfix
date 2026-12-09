@@ -1,6 +1,5 @@
 "use strict";
 // FF-V5-02: public storefront sign-up-into-booking is paused by default (server/booking-policy.js); this journey tests that mechanism (kept for FF-V5-03).
-process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
 // M03 browser E2E on a real PostgreSQL test database with synthetic data. One continuous commercial journey:
 // platform plan -> tenant registration (UI) -> subscription -> branding and storefront -> storefront sign-up and booking (UI)
 // -> dispatch to a branch technician -> completion, invoice, inventory consumption, profit -> analytics -> leave and branches
