@@ -8,7 +8,9 @@ const toBase64 = (file) => new Promise((resolve, reject) => { const r = new File
 
 async function brandingCard(refresh) {
   const b = await api("/branding");
-  const name = field("ชื่อที่แสดง", "display_name", { value: b.display_name, required: false }), color = el("input", { type: "color", value: b.accent_color || "#06234D", "aria-label": "สีหลักของกิจการ" });
+  const name = field("ชื่อที่แสดง", "display_name", { value: b.display_name, required: false }), color = el("input", { type: "color", value: b.accent_color || "#06234D", "aria-label": "สีหลักของกิจการ", disabled: b.advanced_available !== true });
+  // FF-V5-03: name, logo and contact are basic branding on every plan; the custom colour is advanced branding (server-checked).
+  const colorNote = b.advanced_available ? null : el("small", { class: "hint", "data-advanced-branding": "locked" }, "สีของแบรนด์เป็นสิทธิ์ตกแต่งแบรนด์ขั้นสูงของแพ็กเกจเสียเงิน โลโก้ ชื่อ และข้อมูลติดต่อใช้ได้ทุกแพ็กเกจ");
   const phone = field("โทรศัพท์", "contact_phone", { value: b.contact_phone, required: false }), mail = field("อีเมลติดต่อ", "contact_email", { value: b.contact_email, required: false });
   const address = field("ที่อยู่", "address", { value: b.address, required: false }), tagline = field("คำโปรย", "tagline", { value: b.tagline, required: false });
   const preview = el("div", { class: "brand-preview", "data-brand-preview": "" }, el("strong", { class: "preview-name" }, b.display_name || "ชื่อกิจการของคุณ"), el("span", { class: "hint" }, "ตัวอย่างสีหลัก"));
@@ -31,10 +33,10 @@ async function brandingCard(refresh) {
   };
   return card("แบรนด์ของกิจการ", el("div", { class: "stack" },
     el("p", { class: "hint" }, "ใช้กับเอกสาร PDF หน้าร้านออนไลน์ และพอร์ทัลลูกค้า โลโก้ FindFix ของแพลตฟอร์มไม่ถูกแทนที่"),
-    name, el("label", { class: "field" }, "สีหลัก", color), phone, mail, address, tagline, preview, err,
+    name, el("label", { class: "field" }, "สีหลัก", color), colorNote, phone, mail, address, tagline, preview, err,
     button("บันทึกแบรนด์", async () => {
       err.textContent = "";
-      try { await send("/branding", "PUT", { display_name: name.querySelector("input").value, accent_color: color.value, contact_phone: phone.querySelector("input").value, contact_email: mail.querySelector("input").value, address: address.querySelector("input").value, tagline: tagline.querySelector("input").value }); toast("บันทึกแบรนด์แล้ว"); err.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); await refresh(); } catch (e) { err.textContent = e.message; }
+      try { await send("/branding", "PUT", { display_name: name.querySelector("input").value, accent_color: b.advanced_available ? color.value : b.accent_color || null, contact_phone: phone.querySelector("input").value, contact_email: mail.querySelector("input").value, address: address.querySelector("input").value, tagline: tagline.querySelector("input").value }); toast("บันทึกแบรนด์แล้ว"); err.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); await refresh(); } catch (e) { err.textContent = e.message; }
     }, "primary"),
     el("h3", {}, "โลโก้"), logoBox, el("label", { class: "field" }, "ไฟล์โลโก้ (PNG, JPEG หรือ WebP ไม่เกิน 512 KB)", file),
     button("อัปโหลดโลโก้", async () => {

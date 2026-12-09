@@ -2,7 +2,19 @@
 // Everything shown comes from the server; counts are real; nothing says "verified" unless the server says the verification is real; no benefit amount or promise is invented here.
 import { el, field, select, dialog, list, row, small, when, labelOf, toast, card, confirmDialog } from "./m04kit.js";
 
-const profileStatus = { DRAFT: "ฉบับร่าง (เห็นเฉพาะคุณ)", PENDING_REVIEW: "รอผู้ดูแลตรวจสอบ", PUBLISHED: "เผยแพร่แล้ว", UNPUBLISHED: "ยกเลิกการเผยแพร่", REJECTED: "ไม่ผ่านการตรวจ", TAKEN_DOWN: "ถูกถอดโดยผู้ดูแล" };
+const profileStatus = { DRAFT: "ฉบับร่าง (เห็นเฉพาะคุณ)", PENDING_REVIEW: "รอผู้ดูแลตรวจสอบ (มีประวัติการตรวจหรือมีรายงานค้าง)", PUBLISHED: "เผยแพร่แล้ว", UNPUBLISHED: "ยกเลิกการเผยแพร่", REJECTED: "ไม่ผ่านการตรวจ", TAKEN_DOWN: "ถูกถอดโดยผู้ดูแล" };
+// FF-V5-03: a complete profile is published on the owner's consent; the database checks readiness and sends a profile with a platform
+// rejection, takedown or open report to human review instead. Verification ("ยืนยันแล้ว") is never implied by publishing.
+function publishDialog(io, refresh) {
+  dialog("เผยแพร่โปรไฟล์บน Marketplace", [
+    el("p", {}, "ระบบจะเผยแพร่ทันทีเมื่อข้อมูลพร้อม: หัวข้อ คำแนะนำตัว ประเภทบริการ และพื้นที่ให้บริการ การเผยแพร่ไม่ใช่การยืนยันตัวตน ป้าย “ยืนยันแล้ว” แสดงเฉพาะเมื่อผ่านการตรวจสอบจริงโดยเจ้าหน้าที่"),
+    el("label", { class: "check" }, el("input", { type: "checkbox", name: "consent", required: true }), el("span", {}, "ข้าพเจ้ายืนยันว่าข้อมูลเป็นความจริง ยินยอมให้แสดงข้อมูลสาธารณะของร้านบน FindFix Marketplace และรับทราบว่าผู้ดูแลอาจถอดโปรไฟล์ที่ไม่ถูกต้องหรือถูกรายงาน")),
+  ], async (d) => {
+    if (d.consent !== "on") throw new Error("กรุณายืนยันความยินยอมก่อนเผยแพร่");
+    const r = await io.send("/network/public-profile/submit", { consent: true });
+    return r.status === "PUBLISHED" ? "เผยแพร่แล้ว" : "ส่งให้ผู้ดูแลตรวจก่อนเผยแพร่แล้ว";
+  }, "เผยแพร่", refresh);
+}
 const appStatus = { SUBMITTED: "ส่งใบสมัครแล้ว", UNDER_REVIEW: "กำลังพิจารณา", APPROVED: "อนุมัติแล้ว", REJECTED: "ไม่ผ่าน", WITHDRAWN: "ถอนใบสมัคร" };
 const memberStatus = { ACTIVE: "เป็นสมาชิก", SUSPENDED: "ระงับสิทธิ์ชั่วคราว", ENDED: "สิ้นสุดสิทธิ์" };
 const historyName = { GRANTED: "ได้รับสิทธิ์ตามนโยบายวันที่อนุมัติ", CONSENTED_TO_NEWER: "ยอมรับสิทธิ์ฉบับใหม่", SUSPENDED: "ระงับสิทธิ์", REINSTATED: "คืนสิทธิ์", ENDED: "สิ้นสุดสิทธิ์" };
@@ -25,7 +37,7 @@ export async function publicProfilePanel(io, refresh) {
     p?.review_note ? el("p", { class: "notice", role: "status" }, "หมายเหตุจากผู้ตรวจ: " + p.review_note) : null,
     el("p", { class: "hint" }, "เปิดเผยต่อสาธารณะ: " + v.public_fields.join(", ") + ". ไม่เปิดเผย: " + v.private_fields.join(", ") + ". " + v.note),
     row(small(p ? "แก้ไข" : "สร้างโปรไฟล์", editor, "primary"),
-      p && ["DRAFT", "REJECTED", "UNPUBLISHED"].includes(p.status) ? small("ส่งตรวจเพื่อเผยแพร่", () => io.send("/network/public-profile/submit", {}).then(() => { toast("ส่งให้ผู้ดูแลตรวจแล้ว"); return refresh(); }).catch((e) => toast(e.message)), "primary") : null,
+      p && ["DRAFT", "UNPUBLISHED", "PENDING_REVIEW"].includes(p.status) ? small("เผยแพร่บน Marketplace", () => publishDialog(io, refresh), "primary") : null,
       p && ["PUBLISHED", "PENDING_REVIEW"].includes(p.status) ? small("ยกเลิกการเผยแพร่", () => confirmDialog("ยกเลิกการเผยแพร่?", "โปรไฟล์จะหายจากหน้าสาธารณะทันที ส่งตรวจใหม่ได้ภายหลัง", "ยกเลิกการเผยแพร่", async () => { await io.send("/network/public-profile/unpublish", {}); await refresh(); }), "danger") : null,
       p ? small("เพิ่มผลงาน", () => dialog("เพิ่มผลงาน", [field("ชื่อผลงาน", "title", { maxlength: 120 }), field("รายละเอียด", "description", { required: false, maxlength: 1000 }), field("วันที่ทำงาน", "done_on", { type: "date", required: false })], (d) => io.send("/network/public-profile/portfolio", { title: d.title, description: d.description, done_on: d.done_on || undefined }), "บันทึก", refresh)) : null),
     p ? el("div", { class: "stack", "data-completeness": v.completeness.required_missing.length ? "incomplete" : "complete" }, el("h3", {}, "ความครบถ้วนของโปรไฟล์"),
