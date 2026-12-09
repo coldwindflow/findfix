@@ -4,15 +4,25 @@ const { randomUUID } = require("node:crypto");
 const { harness } = require("./helpers");
 test("CWF availability contracts on real tenant fixtures: strict skills, visibility, daily closure, stepped multi-service timing, manual overrides and strict window fit", async (t) => {
   const h = await harness();
+  let owner;
+  // FF-V5-03: a booking made by a customer is a request (REQUESTED, nobody assigned, no offers sent); the shop then accepts it and the
+  // engine assigns or dispatches exactly as before. Every customer booking below is checked to be a request and then accepted by the owner,
+  // so the CWF availability, dispatch and offer contracts are verified on the accepted job.
   const call = async (method, path, body, session, status = 201) => {
     const r = await h.request(method, path, body, session, {
       "Idempotency-Key": randomUUID(),
     });
     assert.equal(r.status, status, JSON.stringify(r.data));
+    if (method === "POST" && path === "/api/jobs" && status === 201 && r.data.state === "REQUESTED") {
+      assert.equal(r.data.technician_id, null, "a request assigns nobody");
+      const accepted = await h.request("POST", `/api/jobs/${r.data.id}/request/accept`, {}, owner, { "Idempotency-Key": randomUUID() });
+      assert.equal(accepted.status, 201, JSON.stringify(accepted.data));
+      return accepted.data;
+    }
     return r.data;
   };
   try {
-    const owner = await h.register("availability");
+    owner = await h.register("availability");
     await call(
       "PATCH",
       "/api/booking-controls",

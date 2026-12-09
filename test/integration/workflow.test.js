@@ -14,6 +14,9 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
     connectionString: process.env.MIGRATION_DATABASE_URL,
   });
   await admin.connect();
+  let shopOwner;
+  // FF-V5-03: a customer's booking is a request (REQUESTED, nobody assigned); the shop accepts it and the engine assigns or dispatches as
+  // before. Customer bookings made through ok() are checked to be requests and accepted by the owner; the lifecycle is verified after that.
   const ok = async (method, path, body, session, status = 201, key) => {
     const r = await h.request(
       method,
@@ -23,6 +26,14 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
       key ? { "Idempotency-Key": key } : {},
     );
     assert.equal(r.status, status, JSON.stringify(r.data));
+    if (method === "POST" && path === "/api/jobs" && status === 201 && r.data.state === "REQUESTED" && shopOwner) {
+      assert.equal(r.data.technician_id, null, "a request assigns nobody");
+      const accepted = await h.request("POST", `/api/jobs/${r.data.id}/request/accept`, {}, shopOwner, { "Idempotency-Key": randomUUID() });
+      // an idempotent replay of the same booking returns the same request, which the shop has already accepted
+      if (accepted.status === 409 && accepted.data.error === "REQUEST_NOT_OPEN") return (await h.request("GET", `/api/jobs/${r.data.id}`, undefined, shopOwner)).data;
+      assert.equal(accepted.status, 201, JSON.stringify(accepted.data));
+      return accepted.data;
+    }
     return r.data;
   };
   const command = (path, body, session, key = randomUUID()) =>
@@ -30,6 +41,7 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
   try {
     const a = await h.register("ops"),
       b = await h.register("other");
+    shopOwner = a;
     await ok(
       "PATCH",
       "/api/booking-controls",
@@ -155,6 +167,8 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
         );
         assert.equal(results[0].data.id, results[1].data.id);
         job = results[0].data;
+        assert.equal(job.state, "REQUESTED", "FF-V5-03: the customer's booking waits for the shop");
+        job = await command(`/api/jobs/${job.id}/request/accept`, {}, a);
         assert.equal(
           (
             await h.request(
