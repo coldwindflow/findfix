@@ -119,7 +119,7 @@ test("branding assets and the public storefront", async (t) => {
       const r = await page(slugA);
       assert.equal(r.status, 200);
       assert.match(r.headers.get("content-type"), /text\/html/);
-      for (const present of ["ร้านทดสอบแอร์", "ล้างแอร์ผนัง", "ล้างแอร์ผนังทุกขนาด ฟรีตรวจเช็ก", "ล้างแอร์ ซ่อมแอร์ ครบวงจร", "0200000000", "1 ถนนทดสอบ", "ใช้เวลาประมาณ 60 นาที", "เริ่มต้น"]) assert.ok(r.html.includes(present), present);
+      for (const present of ["ร้านทดสอบแอร์", "ล้างแอร์ผนัง", "ล้างแอร์ผนังทุกขนาด ฟรีตรวจเช็ก", "ล้างแอร์ ซ่อมแอร์ ครบวงจร", "0200000000", "1 ถนนทดสอบ", "ประมาณ 1 ชม.", "เริ่มต้น"]) assert.ok(r.html.includes(present), present);
       assert.ok(!r.html.includes("บริการภายในไม่แสดง") && !r.html.includes("บริการของร้านอื่น"), "hidden and other tenants' services never appear");
       assert.ok(!r.html.includes("<script>alert(1)</script>") && !r.html.includes("<img src=x") && !r.html.includes("<b>ไม่ใช่ HTML</b>"), "tenant text is escaped");
       assert.ok(r.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;ซ่อม"));
@@ -144,6 +144,14 @@ test("branding assets and the public storefront", async (t) => {
     await t.test("customer sign-up through the storefront: customer role only, existing accounts need their password, then the shared booking engine (OWN)", async () => {
       const signup = (slug, body) => h.request("POST", `/api/storefront/${slug}/signup`, body);
       const fresh = { name: "คุณลูกค้าหน้าร้าน", email: `store-${randomUUID().slice(0, 8)}@example.test`, password: "Synthetic-password-123" };
+      // FF-V5-02: by default a public visitor cannot sign up into a booking that the shop has not confirmed (paused until FF-V5-03); the page says so.
+      delete process.env.FINDFIX_PUBLIC_INSTANT_BOOKING;
+      assert.equal((await signup(slugA, fresh)).data.error, "PUBLIC_BOOKING_PAUSED");
+      const paused = await page(slugA);
+      assert.ok(!paused.html.includes('id="store-signup"') && paused.html.includes('data-booking="confirm-first"') && paused.html.includes("ร้านเป็นผู้ยืนยันทุกนัดหมาย"), "no sign-up-and-book form while paused");
+      // The mechanism itself (kept for FF-V5-03) when a deployment opens it explicitly:
+      process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
+      t.after?.(() => { delete process.env.FINDFIX_PUBLIC_INSTANT_BOOKING; });
       assert.equal((await signup(slugA, { ...fresh, password: "short" })).data.error, "PASSWORD_12_TO_128");
       assert.equal((await signup(slugA, { ...fresh, email: "nope" })).data.error, "INVALID_EMAIL");
       assert.equal((await signup(slugB, fresh)).status, 404, "a business without a storefront cannot be joined");
@@ -174,6 +182,61 @@ test("branding assets and the public storefront", async (t) => {
       let limited = 0;
       for (let i = 0; i < 14; i++) if ((await signup(slugA, { name: "x", email: `bulk${i}-${randomUUID().slice(0, 6)}@example.test`, password: "Synthetic-password-123" })).status === 429) limited++;
       assert.ok(limited >= 3, `sign-up is throttled (${limited})`);
+    });
+
+    await t.test("FF-V5-02 storefront profile: username, free theme, cover, posts, preview; white-label only with the package", async () => {
+      // username: format, reserved, unique across businesses (and not another business's slug); /@username and /s/username serve the page
+      for (const bad of ["ab", "Bad_Name", "admin", "-x-y-", "a".repeat(40)]) assert.equal((await req("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, username: bad }, A)).data.error, "INVALID_USERNAME", bad);
+      assert.equal((await req("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, username: slugB }, A)).data.error, "USERNAME_TAKEN", "another business's address");
+      const uname = "aircon-" + randomUUID().slice(0, 6);
+      const saved = await ok("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, headline: "ล้างแอร์ ซ่อมแอร์ ครบวงจร", username: uname, theme: "green" }, A, 200);
+      assert.deepEqual([saved.username, saved.theme, saved.hide_platform_brand], [uname, "green", false]);
+      assert.equal((await req("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, theme: "neon" }, A)).data.error, "INVALID_THEME");
+      const viaName = await page(uname);
+      assert.equal(viaName.status, 200);
+      assert.ok(viaName.html.includes(`@${uname}`) && viaName.html.includes("sf-theme-green") && viaName.html.includes(`<link rel="canonical" href="${origin}/s/${uname}">`));
+      const short = await fetch(`${origin}/@${uname}`, { redirect: "manual" });
+      assert.deepEqual([short.status, short.headers.get("location")], [302, `/s/${uname}`]);
+      assert.equal((await page(slugA)).status, 200, "the original address keeps working");
+      // white-label (hide the FindFix mark) needs the branding feature of the package
+      const hide = await req("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, hide_platform_brand: true }, A);
+      const settings = await ok("GET", "/api/storefront/settings", undefined, A, 200);
+      if (settings.white_label_available) assert.equal(hide.status, 200); else assert.deepEqual([hide.status, hide.data.error], [403, "PLAN_FEATURE_REQUIRED"]);
+      assert.ok((await page(uname)).html.includes("หน้าร้านบน"), "without the feature the FindFix mark stays");
+      // cover: validated image, public only while published, replaced without orphans
+      assert.equal((await req("POST", "/api/storefront/cover", { content_type: "image/png", data_base64: png(100, 100).toString("base64") }, A)).data.error, "IMAGE_DIMENSIONS_INVALID");
+      await ok("POST", "/api/storefront/cover", { content_type: "image/png", data_base64: png(800, 300).toString("base64") }, A);
+      await ok("POST", "/api/storefront/cover", { content_type: "image/png", data_base64: png(900, 300, [10, 90, 200]).toString("base64") }, A);
+      assert.equal((await admin.query("SELECT count(*)::int n FROM tenant_assets WHERE tenant_id=$1 AND kind='COVER'", [A.tenant_id])).rows[0].n, 1, "the replaced cover is removed");
+      const cover = await get(`/s/${uname}/cover`);
+      assert.deepEqual([cover.status, cover.headers.get("content-type"), cover.headers.get("content-security-policy")], [200, "image/png", "default-src 'none'; sandbox"]);
+      assert.equal((await req("POST", "/api/storefront/cover", { content_type: "image/png", data_base64: png(800, 300).toString("base64") }, dispatcher)).status, 403, "staff other than owner/admin cannot change it");
+      // posts: owner/admin write, escaped on the page, hidden posts not shown, another business cannot touch them
+      const post = await ok("POST", "/api/storefront/posts", { body: "โปรล้างแอร์ <b>เดือนนี้</b>" }, A);
+      const hidden = await ok("POST", "/api/storefront/posts", { body: "ร่างโพสต์ยังไม่เผยแพร่", published: false }, A);
+      let html = (await page(uname)).html;
+      assert.ok(html.includes("โปรล้างแอร์ &lt;b&gt;เดือนนี้&lt;/b&gt;") && !html.includes("ร่างโพสต์ยังไม่เผยแพร่"));
+      assert.equal((await req("PUT", `/api/storefront/posts/${post.id}`, { body: "x", published: true }, B)).status, 404, "another business cannot edit it");
+      assert.equal((await req("DELETE", `/api/storefront/posts/${hidden.id}`, {}, B)).status, 404);
+      assert.equal((await admin.query("SELECT body FROM storefront_posts WHERE id=$1", [post.id])).rows[0].body, "โปรล้างแอร์ <b>เดือนนี้</b>", "unchanged by the other business");
+      await ok("PUT", `/api/storefront/posts/${hidden.id}`, { body: "โพสต์ที่สอง", published: true }, A, 200);
+      assert.ok((await page(uname)).html.includes("โพสต์ที่สอง"));
+      await ok("DELETE", `/api/storefront/posts/${hidden.id}`, {}, A, 200);
+      // no invented trust: without a Marketplace profile there are no followers or reviews, and the page says there are no reviews
+      html = (await page(uname)).html;
+      assert.ok(html.includes("ยังไม่มีรีวิว") && !html.includes("data-followers"));
+      // preview: the owner sees the unpublished page; the public does not
+      await ok("PUT", "/api/storefront/settings", { enabled: false, signup_enabled: true, show_prices: true }, A, 200);
+      assert.equal((await page(uname)).status, 404);
+      assert.equal((await get(`/s/${uname}/cover`)).status, 404, "the cover is not public while unpublished");
+      const preview = await fetch(origin + "/api/storefront/preview", { headers: { cookie: A.cookie } });
+      const previewHtml = await preview.text();
+      assert.equal(preview.status, 200);
+      assert.ok(previewHtml.includes("data-preview") && previewHtml.includes("ยังไม่เผยแพร่") && previewHtml.includes("noindex"), "owner preview of the unpublished page");
+      assert.equal((await fetch(origin + "/api/storefront/preview", { headers: { cookie: dispatcher.cookie } })).status, 403);
+      await ok("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, headline: "ล้างแอร์ ซ่อมแอร์ ครบวงจร", description: "x", username: null, theme: "white" }, A, 200);
+      assert.equal((await page(uname)).status, 404, "a released username stops resolving");
+      await ok("DELETE", "/api/storefront/cover", {}, A, 200);
     });
 
     await t.test("plan entitlements gate the storefront and custom-domain requests; domain architecture does not route anything", async () => {

@@ -1,4 +1,6 @@
 "use strict";
+// FF-V5-02: public instant booking is paused by default (server/booking-policy.js); this suite tests the engine kept for FF-V5-03, so it opens it explicitly.
+process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
 // FINDFIX-MP-003: structured and targeted quotation requests, cross-provider comparison, the Marketplace customer lifecycle bridge and published review text.
 // SYNTHETIC providers in an isolated test database (the fixture opens the owner switches there only).
 const test = require("node:test");

@@ -12,6 +12,15 @@ const { runner, asEvent, requireActive, snapshot } = require("./network");
 const { feeTermsAt } = require("./monetization");
 const { availabilityFor, createBooking, idempotent } = require("./jobs");
 const { calendarLock } = require("./scheduling/core");
+const { publicInstantBooking } = require("./booking-policy");
+// FF-V5-02: shop-defined search tags (Thai free text) on a published service.
+function tagList(v) {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > 10) fail(400, "INVALID_TAGS");
+  const out = [];
+  for (const t of v) { const x = String(t ?? "").replace(/\s+/g, " ").trim(); if (!x || x.length > 30 || /[<>]/.test(x)) fail(400, "INVALID_TAGS"); if (!out.includes(x)) out.push(x); }
+  return out;
+}
 
 const MODES = ["INSTANT_BOOKING", "REQUEST_QUOTATION", "BOTH"];
 const PRICE_KINDS = ["FIXED", "STARTING", "QUOTE_ONLY"];
@@ -28,7 +37,7 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
   route("get", "/api/marketplace/services", owner, async (client, req, ctx) => {
     const rows = (await client.query(
       `SELECT s.id AS service_id,s.name,s.price_satang,s.active,m.category_id,COALESCE(m.mode,'REQUEST_QUOTATION') AS mode,COALESCE(m.published,false) AS published,COALESCE(m.headline,'') AS headline,
-         COALESCE(m.price_kind,'STARTING') AS price_kind,m.comparison_group,
+         COALESCE(m.price_kind,'STARTING') AS price_kind,m.comparison_group,COALESCE(m.tags,'{}') AS tags,
          public.service_requirement_list(s.tenant_id,s.id) AS attributes
        FROM services s LEFT JOIN marketplace_services m ON m.tenant_id=s.tenant_id AND m.service_id=s.id WHERE s.tenant_id=$1 ORDER BY s.name`, [ctx.tenant_id])).rows;
     const open = (await client.query("SELECT public.marketplace_tenant_open($1) AS o", [ctx.tenant_id])).rows[0].o;
@@ -54,14 +63,15 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
       if (kind === "QUOTE_ONLY") fail(400, "QUOTE_ONLY_NOT_COMPARABLE");
     }
     const attrs = b.attributes === undefined ? null : attributeList(b.attributes);
+    const tags = tagList(b.tags);
     // A price-affecting question cannot be priced by the instant engine: such a service is offered through the quotation workflow only.
     const effective = attrs || (await client.query("SELECT affects FROM marketplace_service_attributes WHERE tenant_id=$1 AND service_id=$2", [ctx.tenant_id, id])).rows;
     if (b.mode !== "REQUEST_QUOTATION" && effective.some((a) => a.affects === "PRICE")) fail(400, "INSTANT_PRICING_UNSUPPORTED");
     const r = (await client.query(
-      `INSERT INTO marketplace_services(tenant_id,service_id,category_id,mode,published,headline,price_kind,comparison_group,published_at,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $5 THEN now() END,$9)
-       ON CONFLICT(tenant_id,service_id) DO UPDATE SET category_id=EXCLUDED.category_id,mode=EXCLUDED.mode,published=EXCLUDED.published,headline=EXCLUDED.headline,price_kind=EXCLUDED.price_kind,comparison_group=EXCLUDED.comparison_group,
+      `INSERT INTO marketplace_services(tenant_id,service_id,category_id,mode,published,headline,price_kind,comparison_group,published_at,updated_by,tags) VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $5 THEN now() END,$9,COALESCE($10,'{}'::text[]))
+       ON CONFLICT(tenant_id,service_id) DO UPDATE SET category_id=EXCLUDED.category_id,mode=EXCLUDED.mode,published=EXCLUDED.published,headline=EXCLUDED.headline,price_kind=EXCLUDED.price_kind,comparison_group=EXCLUDED.comparison_group,tags=COALESCE($10,marketplace_services.tags),
          published_at=CASE WHEN EXCLUDED.published THEN COALESCE(marketplace_services.published_at,now()) END,updated_by=EXCLUDED.updated_by,updated_at=now()
-       RETURNING service_id,category_id,mode,published,headline,price_kind,comparison_group`, [ctx.tenant_id, id, category, b.mode, b.published, headline, kind, group, ctx.user_id])).rows[0];
+       RETURNING service_id,category_id,mode,published,headline,price_kind,comparison_group,tags`, [ctx.tenant_id, id, category, b.mode, b.published, headline, kind, group, ctx.user_id, tags ?? null])).rows[0];
     if (attrs) await saveRequirements(client, ctx.tenant_id, id, attrs);
     await audit(client, ctx, "marketplace.service_saved", id, { published: r.published, mode: r.mode, price_kind: kind, attributes: attrs ? attrs.length : undefined });
     return r;
@@ -72,7 +82,7 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
     try {
       await rateLimit(db.pool, `directory:${req.ip}`, 300, 60, "TOO_MANY_REQUESTS");
       const r = await db.pool.query("SELECT public.marketplace_public_services($1) AS s", [String(req.params.slug).slice(0, 60)]);
-      res.set("Cache-Control", "no-store").json({ services: r.rows[0].s, test_data: trust.testData });
+      res.set("Cache-Control", "no-store").json({ services: (r.rows[0].s || []).map((x) => ({ ...x, instant_available: x.instant_available === true && publicInstantBooking() })), test_data: trust.testData, instant_booking: publicInstantBooking() });
     } catch (e) { next(e); }
   });
 
@@ -90,6 +100,19 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
     const rows = await q1("SELECT public.marketplace_compare($1,$2) AS v", [group, req.query.region ? String(req.query.region).slice(0, 40) : null]);
     return { group, test_data: trust.testData, rows: trust.items(rows, await trust.eligibility((sql, a) => db.pool.query(sql, a), (rows || []).map((r) => r.provider_slug))),
       note: "เปรียบเทียบเฉพาะบริการที่ผู้ให้บริการระบุว่าเป็นรูปแบบเดียวกัน ราคาที่แสดงเป็นราคาที่ผู้ให้บริการแจ้งเอง บริการที่ต้องขอใบเสนอราคาจะไม่แสดงราคา" };
+  });
+  // FF-V5-02: service listings (what the customer searches for), each with its shop. Search text matches service, tag, category, shop name,
+  // username and headline; a symptom search may add the categories the client suggests (shown as suggestions, never as a diagnosis).
+  pub("/api/public/marketplace/listings", async (req) => {
+    const str = (v, n) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+    const codes = (str(req.query.suggested, 400) || "").split(",").map((c) => c.trim()).filter((c) => /^[a-z0-9-]{2,40}$/.test(c)).slice(0, 10);
+    const lim = Math.min(Math.max(Number(req.query.limit) || 24, 1), 60), off = Math.max(Number(req.query.offset) || 0, 0);
+    const open = (await db.pool.query("SELECT public.public_directory_open() AS o")).rows[0].o;
+    if (!open) return { open: false, items: [], test_data: trust.testData };
+    const rows = await q1("SELECT public.marketplace_listings($1,$2,$3,$4,$5,$6) AS v", [str(req.query.q, 80), codes, str(req.query.category, 40), str(req.query.region, 40), lim, off]);
+    const ok = await trust.eligibility((sql, a) => db.pool.query(sql, a), rows.map((r) => r.provider.slug));
+    return { open: true, test_data: trust.testData, instant_booking: publicInstantBooking(), limit: lim, offset: off,
+      items: rows.map((r) => ({ ...r, test_data: trust.testData, provider: { ...trust.item(r.provider, ok.get(r.provider.slug)) } })) };
   });
   pub("/api/public/providers/:slug/reviews", async (req) => ({ reviews: trust.testData ? [] : await q1("SELECT public.marketplace_public_reviews($1,20) AS v", [String(req.params.slug).slice(0, 60)]), test_data: trust.testData }));
 
@@ -135,7 +158,7 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
   const published = async (client, slug, publicId) => {
     const s = (await client.query("SELECT public.marketplace_public_services($1) AS s", [String(slug).slice(0, 60)])).rows[0].s.find((x) => x.id === publicId);
     if (!s) fail(404, "NOT_FOUND");
-    if (!s.instant_available) fail(409, "INSTANT_NOT_AVAILABLE");
+    if (!s.instant_available || !publicInstantBooking()) fail(409, "INSTANT_NOT_AVAILABLE");
     return { ...s, attributes: s.attributes.map((d) => ({ ...d, min: d.min ?? null, max: d.max ?? null })) };
   };
   let active = 0;

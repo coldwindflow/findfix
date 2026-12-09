@@ -9,6 +9,10 @@ const { passwordHash, passwordMatches, rateLimit, newSession } = require("./auth
 const sub = require("./subscription");
 const { context } = require("./auth");
 const geo = require("./geo");
+const { publicInstantBooking } = require("./booking-policy");
+const trustOf = (config) => require("./public-trust").publicTrust(config);
+// FF-V5-02: storefront usernames that would be confusing or reserved.
+const RESERVED = new Set(["admin", "api", "app", "assets", "build", "findfix", "help", "join", "login", "marketplace", "platform", "portal", "s", "shop", "store", "support", "www"]);
 
 const DAYS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -66,47 +70,10 @@ function hoursRows(layer) {
     return [DAYS[d], rule.regular.map(([a, b]) => (a === 0 && b === 1440 ? "เปิดตลอด 24 ชั่วโมง" : `${minutes(a)}–${minutes(b)}`)).join(", ")];
   });
 }
-function renderStorefront(info, origin) {
+// FF-V5-02: the page itself is server/storefront-page.js (business profile layout). Options: testData, bookingOpen, brandAllowed, preview, assets.
+function renderStorefront(info, origin, opts = {}) {
   const { prefix } = require("./release-assets");
-  const b = info.branding, s = info.settings, name = b.display_name || info.name, slug = info.slug;
-  const title = s.meta_title || `${name}${s.headline ? " – " + s.headline : ""}`;
-  const description = s.meta_description || s.description.slice(0, 160) || `บริการจาก ${name}`;
-  const baht = (n) => new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB" }).format(n / 100);
-  const url = `${origin}/s/${encodeURIComponent(slug)}`;
-  const ld = { "@context": "https://schema.org", "@type": "LocalBusiness", name, url, description, ...(b.contact_phone ? { telephone: b.contact_phone } : {}), ...(b.address ? { address: b.address } : {}), ...(b.has_logo ? { image: `${url}/logo` } : {}) };
-  const hours = hoursRows(info.hours);
-  const online = Boolean(s.signup_enabled && info.booking_enabled);
-  const contact = [
-    b.contact_phone && `โทร ${esc(b.contact_phone)}`,
-    b.contact_email && esc(b.contact_email),
-    b.address && esc(b.address),
-  ].filter(Boolean);
-  const directContact = Boolean(b.contact_phone || b.contact_email);
-  const contactText = contact.join(" · ") || (online
-    ? "ติดต่อร้านผ่านการจองออนไลน์"
-    : "ร้านนี้ยังไม่เผยแพร่ช่องทางติดต่อ");
-  const closedText = directContact
-    ? "ร้านนี้ยังไม่เปิดรับจองออนไลน์ในขณะนี้ ติดต่อร้านผ่านช่องทางด้านบนได้"
-    : "ร้านนี้ยังไม่เปิดรับจองออนไลน์ในขณะนี้";
-  return `<!doctype html>
-<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><meta name="robots" content="index,follow"><link rel="canonical" href="${esc(url)}">
-<meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(url)}">${b.has_logo ? `<meta property="og:image" content="${esc(url + "/logo")}">` : ""}
-<link rel="stylesheet" href="${prefix}/styles.css"><link rel="stylesheet" href="/s/${esc(encodeURIComponent(slug))}/theme.css">
-<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>
-<script type="module" src="${prefix}/store.js" data-slug="${esc(slug)}"></script></head>
-<body class="store"><main class="store-main" id="main">
-<header class="store-head">${b.has_logo ? `<img class="store-logo" src="/s/${esc(encodeURIComponent(slug))}/logo" alt="โลโก้ ${esc(name)}" width="72" height="72">` : ""}<div><h1>${esc(name)}</h1>${b.tagline ? `<p class="hint">${esc(b.tagline)}</p>` : ""}</div></header>
-${s.headline ? `<h2>${esc(s.headline)}</h2>` : ""}${s.description ? `<p>${esc(s.description)}</p>` : ""}
-<section aria-labelledby="svc"><h2 id="svc">บริการ</h2>${info.services.length ? `<ul class="store-services">${info.services.map((v) => `<li data-service><strong>${esc(v.name)}</strong>${v.description ? `<p>${esc(v.description)}</p>` : ""}<small>ใช้เวลาประมาณ ${esc(v.duration_min)} นาที${v.price_satang === null || v.price_satang === undefined ? "" : ` · เริ่มต้น ${esc(baht(v.price_satang))}`}</small></li>`).join("")}</ul>` : "<p>ยังไม่มีบริการที่เปิดแสดง</p>"}</section>
-${hours.length ? `<section aria-labelledby="hrs"><h2 id="hrs">เวลาทำการ</h2><dl class="ticket">${hours.map(([d, h]) => `<dt>${esc(d)}</dt><dd>${esc(h)}</dd>`).join("")}</dl></section>` : ""}
-${info.regions.length ? `<section><h2>พื้นที่ให้บริการ</h2><p>${info.regions.map(esc).join(", ")}</p></section>` : ""}
-<section aria-labelledby="ct"><h2 id="ct">ติดต่อ</h2><p>${contactText}</p></section>
-${online ? `<section aria-labelledby="av" class="card"><h2 id="av">ตรวจสอบเวลาว่าง</h2><p class="hint">เลือกบริการและวันที่เพื่อดูเวลาเริ่มที่ว่างโดยไม่ต้องสมัครสมาชิก เวลานี้เป็นข้อมูลเบื้องต้น ระบบจะตรวจซ้ำอีกครั้งตอนจองจริง</p><form id="store-availability" class="form" novalidate><label class="field">บริการ<select name="service_id" required></select></label><label class="field">จำนวน<input name="quantity" type="number" min="1" max="20" value="1" required></label><label class="field">วันที่<input name="date" type="date" required></label><button class="btn primary" type="submit">ดูเวลาว่าง</button></form><p id="store-availability-error" class="error" role="alert"></p><ul id="store-slots" class="slots" aria-live="polite"></ul></section>` : ""}
-<section aria-labelledby="bk" class="card"><h2 id="bk">จองบริการ</h2>${online ? `<p>สมัครสมาชิกเพื่อดูเวลาว่างตามตารางจริงของร้านและจองได้ทันที ติดตามสถานะงาน และจองซ้ำกับร้านเดิม</p>
-<form id="store-signup" class="form" novalidate><label class="field">ชื่อ<input name="name" autocomplete="name" required></label><label class="field">อีเมล<input name="email" type="email" autocomplete="email" required></label><label class="field">รหัสผ่าน (12 ตัวอักษรขึ้นไป)<input name="password" type="password" autocomplete="new-password" minlength="12" required></label><p class="error" id="store-error" role="alert"></p><button class="btn primary" type="submit">สมัครและจองบริการ</button></form>
-<p><a href="/?store=${esc(encodeURIComponent(slug))}">มีบัญชีแล้ว? เข้าสู่ระบบ</a></p>` : `<p>${closedText}</p>`}</section>
-<footer class="hint">ใช้งานผ่านระบบ FindFix · การจองทั้งหมดเป็นการจองกับร้านโดยตรง</footer></main></body></html>`;
+  return require("./storefront-page").renderStorefront(info, origin, { prefix, brandAllowed: info.subscription?.features?.branding === true, ...opts });
 }
 function installStorefront(app, db, route, config) {
   const owner = ["owner", "admin"];
@@ -115,10 +82,8 @@ function installStorefront(app, db, route, config) {
     const a = (await db2.query("SELECT a.mime,a.data FROM tenant_branding b JOIN tenant_assets a ON a.tenant_id=b.tenant_id AND a.id=b.logo_asset_id WHERE b.tenant_id=$1", [ctx.tenant_id])).rows[0];
     return a && ["image/png", "image/jpeg"].includes(a.mime) ? a.data : null;
   });
-  const publicInfo = async (slug) => {
-    if (!/^[a-z0-9][a-z0-9-]{2,49}$/.test(slug)) return null;
-    const info = (await db.pool.query("SELECT public.storefront_public($1) AS v", [slug])).rows[0].v;
-    if (!info || !storefrontAllowed(info)) return null;
+  const trust = trustOf(config);
+  const labelRegions = async (info) => {
     // FF-02-R2-01: internal service-area ids (D1009 ...) become "เขตจอมทอง กรุงเทพมหานคร"; only active areas are in the list already.
     const master = await geo.master(db.pool);
     info.regions = (info.regions || []).map((code) => {
@@ -127,6 +92,13 @@ function installStorefront(app, db, route, config) {
     });
     return info;
   };
+  const publicInfo = async (slug) => {
+    if (!/^[a-z0-9][a-z0-9-]{2,49}$/.test(slug)) return null;
+    const info = (await db.pool.query("SELECT public.storefront_public($1) AS v", [slug])).rows[0].v;
+    if (!info || !info.published || !storefrontAllowed(info)) return null;
+    return labelRegions(info);
+  };
+  const pageOpts = { get testData() { return trust.testData; }, get bookingOpen() { return publicInstantBooking(); } };
   const notFound = (res) => res.status(404).type("text/html; charset=utf-8").send("<!doctype html><html lang=\"th\"><meta charset=\"utf-8\"><title>ไม่พบหน้านี้</title><body><main><h1>ไม่พบหน้านี้</h1></main></body></html>");
   async function guarded(req, res, next, work) {
     try {
@@ -140,12 +112,20 @@ function installStorefront(app, db, route, config) {
   app.get("/s/:slug", (req, res, next) => guarded(req, res, next, async () => {
     const info = await publicInfo(req.params.slug);
     if (!info) return notFound(res);
-    res.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }).send(renderStorefront(info, config.origin));
+    res.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }).send(renderStorefront(info, config.origin, { testData: pageOpts.testData, bookingOpen: pageOpts.bookingOpen }));
+  }));
+  // Short public address: /@username -> the storefront.
+  app.get(/^\/@([a-z0-9][a-z0-9-]{2,29})$/,(req, res) => res.redirect(302, `/s/${req.params[0]}`));
+  app.get("/s/:slug/cover", (req, res, next) => guarded(req, res, next, async () => {
+    const info = await publicInfo(req.params.slug);
+    const row = info ? (await db.pool.query("SELECT * FROM public.storefront_cover($1)", [req.params.slug])).rows[0] : null;
+    if (!row) return res.status(404).end();
+    res.set({ "Content-Type": row.mime, "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=300", ETag: `"${row.sha256}"` }).send(row.data);
   }));
   app.get("/s/:slug/theme.css", (req, res, next) => guarded(req, res, next, async () => {
     const info = await publicInfo(req.params.slug);
     if (!info) return res.status(404).type("text/css").send("");
-    res.set({ "Content-Type": "text/css; charset=utf-8", "Cache-Control": "public, max-age=60" }).send(`:root{--accent:${hex(info.branding.accent_color)}}\n.store-main h1,.store-main h2{color:var(--accent)}\n.store .btn.primary{background:var(--accent);border-color:var(--accent)}\n`);
+    res.set({ "Content-Type": "text/css; charset=utf-8", "Cache-Control": "public, max-age=60" }).send(`:root{--accent:${hex(info.branding.accent_color)};--sf-accent:${hex(info.branding.accent_color)}}\n.store-main h1,.store-main h2{color:var(--accent)}\n.store .btn.primary{background:var(--accent);border-color:var(--accent)}\n`);
   }));
   // FF-MOBILE-01: identity for a white-label app build of this business (mobile/scripts/configure.js --brand). Only a published storefront
   // whose package includes branding gets one; everything returned is already public on the storefront page.
@@ -239,6 +219,8 @@ function installStorefront(app, db, route, config) {
       await rateLimit(db.pool, `store-signup:${req.ip}`, 10, 900);
       await rateLimit(db.pool, `store-signup:${slug}`, 100, 3600);
       if (!(await publicInfo(slug))) fail(404, "NOT_FOUND");
+      // FF-V5-02: a public sign-up continues straight into booking that confirms on the shop's behalf; paused until FF-V5-03 (booking-policy.js).
+      if (!publicInstantBooking()) fail(409, "PUBLIC_BOOKING_PAUSED");
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) || mail.length > 254) fail(400, "INVALID_EMAIL");
       const out = await db.tx(null, async (client) => {
         await signedContext(client, { subject_email: mail }, { kind: "auth", scope: "storefront-signup" });
@@ -315,23 +297,38 @@ function installStorefront(app, db, route, config) {
   });
 
   // --- storefront management ---
-  const settingsOf = async (db2, ctx) => (await db2.query("SELECT enabled,signup_enabled,headline,description,show_prices,meta_title,meta_description,version FROM storefront_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0]
-    || { enabled: false, signup_enabled: true, headline: "", description: "", show_prices: true, meta_title: "", meta_description: "", version: 0 };
+  const settingsOf = async (db2, ctx) => (await db2.query("SELECT enabled,signup_enabled,headline,description,show_prices,meta_title,meta_description,username,theme,hide_platform_brand,version FROM storefront_settings WHERE tenant_id=$1", [ctx.tenant_id])).rows[0]
+    || { enabled: false, signup_enabled: true, headline: "", description: "", show_prices: true, meta_title: "", meta_description: "", username: null, theme: "white", hide_platform_brand: false, version: 0 };
   route("get", "/api/storefront/settings", owner, async (db2, req, ctx) => {
     const settings = await settingsOf(db2, ctx);
     const { slug } = (await db2.query("SELECT slug FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0];
     const projection = settings.enabled
       ? (await db2.query("SELECT public.storefront_public($1) AS v", [slug])).rows[0].v
       : null;
-    return { ...settings, public_available: Boolean(projection && storefrontAllowed(projection)), url: config.origin + "/s/" + slug };
+    const e = await sub.entitlements(db2, ctx);
+    const handle = settings.username || slug;
+    return { ...settings, public_available: Boolean(projection && storefrontAllowed(projection)), url: config.origin + "/s/" + handle, short_url: settings.username ? config.origin + "/@" + settings.username : null,
+      themes: ["white", "navy", "green"], white_label_available: sub.featureOnPublic(e, "branding"),
+      has_cover: Boolean((await db2.query("SELECT cover_asset_id FROM tenant_branding WHERE tenant_id=$1", [ctx.tenant_id])).rows[0]?.cover_asset_id),
+      public_booking: publicInstantBooking() };
   });
   route("put", "/api/storefront/settings", owner, async (db2, req, ctx) => {
     const b = req.body;
     for (const k of ["enabled", "signup_enabled", "show_prices"]) if (typeof b[k] !== "boolean") fail(400, "INVALID_STOREFRONT_SETTINGS");
+    // FF-V5-02: username (optional, unique, not another business's address), a free theme, and hiding the FindFix mark (paid: branding feature).
+    const current = await settingsOf(db2, ctx);
+    const username = b.username === undefined ? current.username : b.username === null || b.username === "" ? null : String(b.username).trim().toLowerCase();
+    if (username !== null && (!/^[a-z0-9][a-z0-9-]{2,28}[a-z0-9]$/.test(username) || RESERVED.has(username))) fail(400, "INVALID_USERNAME");
+    if (username !== null && (await db2.query("SELECT public.storefront_username_taken($1,$2) AS t", [username, ctx.tenant_id])).rows[0].t) fail(409, "USERNAME_TAKEN");
+    const theme = b.theme === undefined ? current.theme : b.theme;
+    if (!["white", "navy", "green"].includes(theme)) fail(400, "INVALID_THEME");
+    const hide = b.hide_platform_brand === undefined ? current.hide_platform_brand : b.hide_platform_brand;
+    if (typeof hide !== "boolean") fail(400, "INVALID_STOREFRONT_SETTINGS");
+    if (hide && !sub.featureOnPublic(await sub.entitlements(db2, ctx), "branding")) fail(403, "PLAN_FEATURE_REQUIRED");
     await db2.query(
-      `INSERT INTO storefront_settings(tenant_id,enabled,signup_enabled,headline,description,show_prices,meta_title,meta_description,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
-       ON CONFLICT(tenant_id) DO UPDATE SET enabled=EXCLUDED.enabled,signup_enabled=EXCLUDED.signup_enabled,headline=EXCLUDED.headline,description=EXCLUDED.description,show_prices=EXCLUDED.show_prices,meta_title=EXCLUDED.meta_title,meta_description=EXCLUDED.meta_description,updated_by=EXCLUDED.updated_by,version=storefront_settings.version+1,updated_at=now()`,
-      [ctx.tenant_id, b.enabled, b.signup_enabled, opt(b.headline, 150), opt(b.description, 2000), b.show_prices, opt(b.meta_title, 70), opt(b.meta_description, 170), ctx.user_id],
+      `INSERT INTO storefront_settings(tenant_id,enabled,signup_enabled,headline,description,show_prices,meta_title,meta_description,updated_by,username,theme,hide_platform_brand) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       ON CONFLICT(tenant_id) DO UPDATE SET enabled=EXCLUDED.enabled,signup_enabled=EXCLUDED.signup_enabled,headline=EXCLUDED.headline,description=EXCLUDED.description,show_prices=EXCLUDED.show_prices,meta_title=EXCLUDED.meta_title,meta_description=EXCLUDED.meta_description,updated_by=EXCLUDED.updated_by,username=EXCLUDED.username,theme=EXCLUDED.theme,hide_platform_brand=EXCLUDED.hide_platform_brand,version=storefront_settings.version+1,updated_at=now()`,
+      [ctx.tenant_id, b.enabled, b.signup_enabled, opt(b.headline, 150), opt(b.description, 2000), b.show_prices, opt(b.meta_title, 70), opt(b.meta_description, 170), ctx.user_id, username, theme, hide],
     );
     await audit(db2, ctx, "storefront.saved", ctx.tenant_id, { enabled: b.enabled });
     return settingsOf(db2, ctx);
@@ -345,6 +342,64 @@ function installStorefront(app, db, route, config) {
     if (!(await db2.query("SELECT 1 FROM services WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, id])).rowCount) fail(404, "NOT_FOUND");
     await db2.query("INSERT INTO storefront_services(tenant_id,service_id,description,visible,sort_order) VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,service_id) DO UPDATE SET description=EXCLUDED.description,visible=EXCLUDED.visible,sort_order=EXCLUDED.sort_order", [ctx.tenant_id, id, opt(req.body.description, 1000), req.body.visible, integer(req.body.sort_order ?? 0, -1000, 1000)]);
     return { id };
+  });
+  // --- FF-V5-02: cover image (public like the logo), posts and owner preview ---
+  route("post", "/api/storefront/cover", owner, async (db2, req, ctx) => {
+    const img = parseLogo(req.body);
+    if (img.width < 600 || img.height < 200) fail(400, "IMAGE_DIMENSIONS_INVALID");
+    const old = (await db2.query("SELECT cover_asset_id FROM tenant_branding WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0]?.cover_asset_id;
+    const asset = (await db2.query("INSERT INTO tenant_assets(tenant_id,kind,mime,size_bytes,width,height,sha256,data,created_by) VALUES($1,'COVER',$2,$3,$4,$5,$6,$7,$8) RETURNING id", [ctx.tenant_id, img.mime, img.data.length, img.width, img.height, img.sha256, img.data, ctx.user_id])).rows[0];
+    await db2.query("INSERT INTO tenant_branding(tenant_id,cover_asset_id,updated_by) VALUES($1,$2,$3) ON CONFLICT(tenant_id) DO UPDATE SET cover_asset_id=EXCLUDED.cover_asset_id,updated_by=EXCLUDED.updated_by,version=tenant_branding.version+1,updated_at=now()", [ctx.tenant_id, asset.id, ctx.user_id]);
+    if (old) await db2.query("DELETE FROM tenant_assets WHERE tenant_id=$1 AND id=$2 AND kind='COVER'", [ctx.tenant_id, old]);
+    await audit(db2, ctx, "storefront.cover_uploaded", asset.id, { mime: img.mime, size: img.data.length });
+    return { has_cover: true, width: img.width, height: img.height };
+  });
+  route("delete", "/api/storefront/cover", owner, async (db2, req, ctx) => {
+    const old = (await db2.query("SELECT cover_asset_id FROM tenant_branding WHERE tenant_id=$1 FOR UPDATE", [ctx.tenant_id])).rows[0]?.cover_asset_id;
+    if (old) {
+      await db2.query("UPDATE tenant_branding SET cover_asset_id=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1", [ctx.tenant_id]);
+      await db2.query("DELETE FROM tenant_assets WHERE tenant_id=$1 AND id=$2 AND kind='COVER'", [ctx.tenant_id, old]);
+      await audit(db2, ctx, "storefront.cover_removed", ctx.tenant_id);
+    }
+    return { has_cover: false };
+  });
+  route("get", "/api/storefront/cover", owner, async (db2, req, ctx) => {
+    const a = (await db2.query("SELECT a.mime,a.data FROM tenant_branding b JOIN tenant_assets a ON a.tenant_id=b.tenant_id AND a.id=b.cover_asset_id WHERE b.tenant_id=$1", [ctx.tenant_id])).rows[0];
+    if (!a) fail(404, "NOT_FOUND");
+    return { __raw: { buffer: a.data, type: a.mime, filename: "cover", inline: true } };
+  });
+  const postOut = "id,body,published,created_at,updated_at";
+  route("get", "/api/storefront/posts", owner, async (db2, req, ctx) => (await db2.query(`SELECT ${postOut} FROM storefront_posts WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 100`, [ctx.tenant_id])).rows);
+  route("post", "/api/storefront/posts", owner, async (db2, req, ctx) => {
+    const body = text(req.body.body, 2000), published = req.body.published === undefined ? true : req.body.published;
+    if (typeof published !== "boolean") fail(400, "INVALID_POST");
+    if ((await db2.query("SELECT count(*)::int n FROM storefront_posts WHERE tenant_id=$1", [ctx.tenant_id])).rows[0].n >= 500) fail(409, "POST_LIMIT_REACHED"); // abuse bound, not a plan quota
+    const r = (await db2.query(`INSERT INTO storefront_posts(tenant_id,body,published,created_by) VALUES($1,$2,$3,$4) RETURNING ${postOut}`, [ctx.tenant_id, body, published, ctx.user_id])).rows[0];
+    await audit(db2, ctx, "storefront.post_created", r.id, { published });
+    return r;
+  });
+  route("put", "/api/storefront/posts/:id", owner, async (db2, req, ctx) => {
+    const id = uuid(req.params.id), body = text(req.body.body, 2000), published = req.body.published;
+    if (typeof published !== "boolean") fail(400, "INVALID_POST");
+    const r = (await db2.query(`UPDATE storefront_posts SET body=$3,published=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING ${postOut}`, [ctx.tenant_id, id, body, published])).rows[0];
+    if (!r) fail(404, "NOT_FOUND");
+    await audit(db2, ctx, "storefront.post_saved", id, { published });
+    return r;
+  });
+  route("delete", "/api/storefront/posts/:id", owner, async (db2, req, ctx) => {
+    const id = uuid(req.params.id);
+    if (!(await db2.query("DELETE FROM storefront_posts WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, id])).rowCount) fail(404, "NOT_FOUND");
+    await audit(db2, ctx, "storefront.post_deleted", id);
+    return { deleted: true };
+  });
+  // Preview: the owner sees the page exactly as customers will, published or not (images through the signed-in endpoints).
+  route("get", "/api/storefront/preview", owner, async (db2, req, ctx) => {
+    const { slug } = (await db2.query("SELECT slug FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0];
+    const info = (await db2.query("SELECT public.storefront_public($1) AS v", [slug])).rows[0].v;
+    if (!info) fail(409, "STOREFRONT_NOT_SAVED");
+    await labelRegions(info);
+    const html = renderStorefront(info, config.origin, { preview: true, testData: pageOpts.testData, bookingOpen: pageOpts.bookingOpen, assets: { logo: "/api/branding/logo", cover: "/api/storefront/cover" } });
+    return { __raw: { buffer: Buffer.from(html, "utf8"), type: "text/html; charset=utf-8", filename: "preview.html", inline: true } };
   });
   // Custom-domain architecture only: records the request and a verification token. No DNS is touched and no request is routed by Host.
   route("get", "/api/storefront/domain", owner, async (db2, req, ctx) => (await db2.query("SELECT domain,status,verify_token,created_at FROM tenant_domains WHERE tenant_id=$1 AND status<>'DISABLED'", [ctx.tenant_id])).rows[0] || null);

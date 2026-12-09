@@ -1,4 +1,6 @@
 "use strict";
+// FF-V5-02: public instant booking is paused by default (server/booking-policy.js); this suite tests the engine kept for FF-V5-03, so it opens it explicitly.
+process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
 // FINDFIX-MULTISERVICE-VISUAL-TRANSFORMATION-001: configurable service requirements in Marketplace INSTANT booking (SYNTHETIC providers, isolated test database).
 // Covers owner configuration rules (multiple choice, quantity driver, price-affecting questions = quotation only), server-side answer validation,
 // changed configuration, quantity -> price/duration/availability through the existing engine, the immutable booking snapshot, concurrency and tenant isolation.

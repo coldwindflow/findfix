@@ -1,4 +1,6 @@
 "use strict";
+// FF-V5-02: public instant booking is paused by default (server/booking-policy.js); this suite tests the engine kept for FF-V5-03, so it opens it explicitly.
+process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
 // FINDFIX-MP-002: tenant-configurable Marketplace services and INSTANT booking, on SYNTHETIC providers in the isolated test database.
 // Covers publication visibility, gates, authoritative price/duration, collisions (sequential and concurrent), idempotency, MARKETPLACE attribution, tenant isolation,
 // customer object authorization through the existing tenant customer role, and favourites isolation.

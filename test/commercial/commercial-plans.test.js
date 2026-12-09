@@ -1,4 +1,6 @@
 "use strict";
+// FF-V5-02: public instant booking is paused by default (server/booking-policy.js); this suite tests the engine kept for FF-V5-03, so it opens it explicitly.
+process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
 // FINDFIX-FINAL-COMMERCIAL-LAUNCH-001 Track A: approved commercial catalogue through the governed policy flow, automatic Free-plan onboarding,
 // Free entitlements (basic finance vs profitability), quotas on every job channel, plan-specific Marketplace commission (12/10/8) fixed at the
 // agreement point, OWN exemption, no self-upgrade. Runs in its own database phase (it changes platform-wide settings and activates policies).

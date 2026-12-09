@@ -55,3 +55,14 @@ if (avail && slug) {
     }
   });
 }
+// FF-V5-02: share the storefront (system share sheet where available, otherwise copy the link).
+for (const btn of document.querySelectorAll("[data-share]")) {
+  btn.addEventListener("click", async () => {
+    const url = btn.dataset.share, title = btn.dataset.shareTitle || document.title;
+    try {
+      if (navigator.share) { await navigator.share({ title, url }); return; }
+      await navigator.clipboard.writeText(url);
+      btn.textContent = "คัดลอกลิงก์แล้ว";
+    } catch { btn.textContent = url; }
+  });
+}
