@@ -180,6 +180,16 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
       await pg.locator('.pj-cta[data-cta="shop"]').click();
       await pg.locator("[name=tenant_name]").waitFor({ timeout: 15000 });
       check(`${label} shop sign-up: business registration form (name, e-mail, password, business name)`, (await pg.locator("[name=tenant_name]").count()) === 1);
+      if (label === "desktop") { // a brand-new business (no services yet) lands on its setup guide, with no stray "null" text
+        const sfx = Date.now().toString(36);
+        await pg.locator("form [name=name]").fill("เจ้าของร้านทดสอบ"); await pg.locator("form [name=tenant_name]").fill("ร้านทดสอบ " + sfx);
+        await pg.locator("form [name=email]").fill(`v5-shop-${sfx}@example.test`); await pg.locator("form [name=password]").fill("Synthetic-password-" + sfx);
+        await pg.getByRole("button", { name: "สร้างกิจการ" }).last().click();
+        await pg.locator(".setup-wizard .setup-next").waitFor({ timeout: 20000 });
+        const guide = await pg.locator(".setup-wizard").innerText();
+        check("new shop from the sign-up page: account created, setup guide shows the next step and no stray text", guide.includes("ขั้นต่อไป · 1/6") && !/\bnull\b|undefined/.test(guide), guide.slice(0, 160).replace(/\s+/g, " "));
+        await pg.context().clearCookies();
+      }
       await pg.goto(`http://127.0.0.1:${synPort}/join.html`);
       await pg.locator('.pj-cta[data-cta="partner"]').click();
       await pg.locator("select[name=role]").waitFor({ timeout: 15000 });

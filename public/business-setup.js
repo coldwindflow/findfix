@@ -163,8 +163,8 @@ function render(root, ctx, status, opts = {}) {
   toggle.addEventListener("click", () => { const open = list.hidden; list.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "ซ่อนรายละเอียด" : `ดูทั้ง ${total} ขั้นตอน`; patch({ expanded: open }); });
   const started = state.mode !== "idle" || status.done > 0;
   const readiness = bookingLine(status.booking);
-  if (!complete) list.append(readiness); // the detail behind "ดูทั้ง 6 ขั้นตอน"; when complete it is the card's own line
-  root.replaceChildren(
+  if (!complete && readiness) list.append(readiness); // the detail behind "ดูทั้ง 6 ขั้นตอน"; when complete it is the card's own line
+  root.replaceChildren(...[ // native replaceChildren turns null into the text "null" (a new business has no booking line yet)
     el("div", { class: "setup-head" },
       el("div", { class: "setup-title" }, el("h2", { id: "setup-title" }, complete ? "ตั้งค่ากิจการครบแล้ว" : "คู่มือตั้งค่ากิจการ"), el("span", { class: "setup-count", "aria-label": `ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน` }, `${status.done}/${total}`)),
       closeButton(() => { patch({ mode: "dismissed" }); root.remove(); })),
@@ -173,7 +173,7 @@ function render(root, ctx, status, opts = {}) {
     next ? el("div", { class: "setup-next", "data-next-step": next.key },
       el("div", { class: "setup-next-text" }, el("span", { class: "hint" }, `ขั้นต่อไป · ${at(next.key) + 1}/${total}`), el("strong", {}, next.label), el("small", { class: "hint" }, next.missing)),
       button(started ? "ทำต่อ" : "เริ่มตั้งค่า", () => goTo(ctx, next), "primary setup-go", { "aria-label": `${started ? "ทำต่อ" : "เริ่มตั้งค่า"}: ${next.label}` })) : null,
-    toggle, list);
+    toggle, list].filter(Boolean));
 }
 
 const fmtDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
