@@ -305,9 +305,9 @@ async function createBooking(db, ctx, b, extra = {}) {
     if (rebook_of && source !== "OWN") fail(400, "REBOOK_MUST_BE_OWN");
     if (source !== "OWN" && !(await channelActive(db, ctx, source)))
       fail(403, "CHANNEL_INACTIVE");
-    // Plan quota for every channel that creates a job (staff, contract visit, Network award). A customer request is counted when the
-    // shop accepts it (a declined or withdrawn request never consumes the shop's quota).
-    if (!isRequest) await require("./subscription").jobQuota(db, ctx);
+    // Plan quota for every channel: a full month refuses new jobs and new customer requests alike (so a customer is told at once); a request
+    // is counted only when the shop accepts it, and the quota is checked again then (a declined or withdrawn request never consumes it).
+    await require("./subscription").jobQuota(db, ctx);
     // Immutable booking snapshot: each line's labels, units, kinds and answers as configured at this moment, with the configuration hash.
     const bookingRequirements = requirementSnapshot.length
       ? { booking: source, lines: requirementSnapshot.map((l) => ({ ...l, name: q.lines[l.line].name })) }

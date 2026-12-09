@@ -73,19 +73,21 @@ test("marketplace listings: search, filters, tags, trust, direct/promoted, insta
       await admin.query("UPDATE platform_settings SET value='true' WHERE key='public_directory_active'");
     });
 
-    await t.test("public instant booking is paused until FF-V5-03 (shop confirms every booking)", async () => {
+    await t.test("public booking is a shop-confirmed request (FF-V5-03); the operations switch closes the public path", async () => {
       await ok("PUT", `/api/marketplace/services/${P1.tenant.service.id}`, { mode: "BOTH", published: true, category_id: fx.categories.aircon, price_kind: "STARTING" }, P1.tenant.owner, 200);
       await admin.query("INSERT INTO tenant_channels(tenant_id,channel,active,reason) VALUES($1,'MARKETPLACE',true,'synthetic test configuration') ON CONFLICT DO NOTHING", [P1.tenant.id]);
       const pub = (await h.request("GET", `/api/public/providers/${P1.slug}/services`)).data;
-      assert.deepEqual([pub.instant_booking, pub.services[0].instant_available], [false, false]);
+      assert.deepEqual([pub.instant_booking, pub.services[0].instant_available], [true, true], "open: every booking it creates is a request the shop confirms");
+      process.env.FINDFIX_PUBLIC_BOOKING = "closed";
+      const closed = (await h.request("GET", `/api/public/providers/${P1.slug}/services`)).data;
+      assert.deepEqual([closed.instant_booking, closed.services[0].instant_available], [false, false]);
       await admin.query("DELETE FROM auth_limits");
       const c = await req("POST", "/api/network/register", { email: `mls-c1-${randomUUID().slice(0, 6)}@example.test`, password: PASSWORD, name: "ลูกค้า", role: "consumer" });
       const consumer = { cookie: c.cookie, csrf: c.data.csrf_token };
       const r = await req("POST", "/api/consumer/instant/availability", { provider_slug: P1.slug, service: pub.services[0].id, date: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10), quantity: 1 }, consumer, NET);
-      assert.deepEqual([r.status, r.data.error], [409, "INSTANT_NOT_AVAILABLE"]);
-      process.env.FINDFIX_PUBLIC_INSTANT_BOOKING = "open";
-      assert.equal((await h.request("GET", `/api/public/providers/${P1.slug}/services`)).data.services[0].instant_available, true, "the engine is kept for FF-V5-03");
-      delete process.env.FINDFIX_PUBLIC_INSTANT_BOOKING;
+      assert.deepEqual([r.status, r.data.error], [409, "INSTANT_NOT_AVAILABLE"], "closed by the operations switch");
+      delete process.env.FINDFIX_PUBLIC_BOOKING;
+      assert.equal((await h.request("GET", `/api/public/providers/${P1.slug}/services`)).data.services[0].instant_available, true);
     });
   } finally {
     delete process.env.FINDFIX_PUBLIC_INSTANT_BOOKING;

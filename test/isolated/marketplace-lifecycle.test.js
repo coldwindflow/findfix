@@ -158,6 +158,9 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       const av = await ok("POST", "/api/consumer/instant/availability", { provider_slug: P.p1.slug, service: s1.id, date, quantity: 1 }, customer, 201, NET);
       const slot = av.slots[0];
       booked = await ok("POST", "/api/consumer/instant/book", { provider_slug: P.p1.slug, service: s1.id, date, quantity: 1, minute: slot.minute, quote_fingerprint: av.quote_fingerprint, attributes: { unit_size: "กลาง", units: 1 }, config_hash: s1.config_hash, after_hours_satang: slot.after_hours_satang, contact_name: "ลูกค้า 3", contact_phone: "0899991111", address: "5 ถนนสมมติ" }, customer, 201, NET);
+      assert.equal(booked.state, "REQUESTED");
+      const bookedJob = (await admin.query("SELECT id FROM jobs WHERE engagement_id=$1", [booked.engagement_id])).rows[0].id;
+      await ok("POST", `/api/jobs/${bookedJob}/request/accept`, {}, P.p1.tenant.owner, 201);
       assert.deepEqual((await ok("GET", "/api/consumer/my-providers", undefined, customer, 200, NET)).providers.map((p) => p.slug), [P.p1.slug]);
       const stranger = await consumer(4);
       assert.deepEqual((await ok("GET", "/api/consumer/my-providers", undefined, stranger, 200, NET)).providers, [], "a stranger has no provider relationships");

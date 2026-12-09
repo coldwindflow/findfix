@@ -109,7 +109,8 @@ async function jobQuota(db, ctx) {
   const limit = limitFor({ limits: e.limits }, "max_jobs_per_month");
   if (limit === null) return;
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`quota:${ctx.tenant_id}:max_jobs_per_month`]);
-  const n = (await db.query("SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)", [ctx.tenant_id])).rows[0].n;
+  // FF-V5-03: a customer's booking request becomes a job only when the shop accepts it; pending, declined, withdrawn or expired requests never count.
+  const n = (await db.query("SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone) AND (j.request_status IS NULL OR j.request_status='ACCEPTED')", [ctx.tenant_id])).rows[0].n;
   if (n >= limit) fail(402, "PLAN_LIMIT_REACHED");
 }
 const featureOnPublic = featureOn;

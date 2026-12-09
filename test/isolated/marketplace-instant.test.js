@@ -92,9 +92,14 @@ test("marketplace instant booking: publication, gates, integrity, collisions, at
       booked = r1.data;
       assert.equal(booked.source, "MARKETPLACE", "never OWN");
       assert.equal(booked.price_satang, quote.price_satang);
-      const j = (await admin.query("SELECT j.source,j.engagement_id,j.price_satang,j.state,j.technician_id,j.customer_id FROM jobs j WHERE j.engagement_id=$1", [booked.engagement_id])).rows[0];
+      let j = (await admin.query("SELECT j.id,j.source,j.engagement_id,j.price_satang,j.state,j.technician_id,j.customer_id FROM jobs j WHERE j.engagement_id=$1", [booked.engagement_id])).rows[0];
       assert.deepEqual([j.source, j.price_satang], ["MARKETPLACE", quote.price_satang]);
-      assert.ok(j.technician_id, "the existing engine assigned a technician from the provider's own team");
+      assert.deepEqual([booked.state, j.state, j.technician_id], ["REQUESTED", "REQUESTED", null], "FF-V5-03: a Marketplace booking is a request the provider confirms");
+      assert.equal((await admin.query("SELECT status FROM engagements WHERE id=$1", [booked.engagement_id])).rows[0].status, "ACCEPTED", "not scheduled before the provider confirms");
+      const acc = await req("POST", `/api/jobs/${j.id}/request/accept`, {}, P1.tenant.owner);
+      assert.equal(acc.status, 201, JSON.stringify(acc.data));
+      j = (await admin.query("SELECT j.id,j.source,j.engagement_id,j.price_satang,j.state,j.technician_id,j.customer_id FROM jobs j WHERE j.engagement_id=$1", [booked.engagement_id])).rows[0];
+      assert.ok(j.technician_id, "on acceptance the existing engine assigned a technician from the provider's own team");
       const lineage = (await admin.query("SELECT original_channel,receiving_channel FROM job_lineage WHERE engagement_id=$1", [booked.engagement_id])).rows[0];
       assert.deepEqual([lineage.original_channel, lineage.receiving_channel], ["MARKETPLACE", "MARKETPLACE"]);
       const e = (await admin.query("SELECT original_channel,receiving_channel,status,price_satang FROM engagements WHERE id=$1", [booked.engagement_id])).rows[0];

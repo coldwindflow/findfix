@@ -132,6 +132,9 @@ test("commercial catalogue: free onboarding, entitlements, quotas on every chann
       const d = await call("POST", "/api/platform/policies", { kind: "PLAN", policy_key: "quota-test", body: { features: { finance: true }, limits: { max_branches: 5, max_technicians: 5, max_jobs_per_month: 1, max_customers: "UNLIMITED" }, price_satang: 0 } }, editor);
       await call("POST", `/api/platform/policies/${d.id}/approve`, {}, approver); await call("POST", `/api/platform/policies/${d.id}/activate`, {}, approver);
       await call("POST", `/api/platform/tenants/${P1.tenant.id}/subscription`, { action: "change_plan", plan_code: "quota-test", reason: "synthetic quota test" }, approver);
+      // FF-V5-03: the earlier Marketplace booking is a request; the provider accepts it, so this month now holds one real job
+      for (const p of await call("GET", "/api/booking-requests", undefined, P1.tenant.owner, 200)) if ((await req("POST", `/api/jobs/${p.id}/request/accept`, {}, P1.tenant.owner)).status === 201) break;
+      assert.ok((await admin.query("SELECT count(*)::int n FROM jobs WHERE tenant_id=$1 AND (request_status IS NULL OR request_status='ACCEPTED')", [P1.tenant.id])).rows[0].n >= 1);
       const c = (await req("POST", "/api/network/register", { email: `cm-q-${randomUUID().slice(0, 6)}@example.test`, password: PASSWORD, name: "ลูกค้า", role: "consumer" }));
       const C = { cookie: c.cookie, csrf: c.data.csrf_token };
       const s = (await h.request("GET", `/api/public/providers/${P1.slug}/services`)).data.services[0];
@@ -141,7 +144,8 @@ test("commercial catalogue: free onboarding, entitlements, quotas on every chann
     });
 
     await t.test("quota boundary: concurrent OWN and Marketplace bookings take the last slot once, without deadlock; an idempotent replay returns the original", async () => {
-      const count = async () => (await admin.query("SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone)", [P1.tenant.id])).rows[0].n;
+      // jobs that count against the plan: staff-recorded work and requests the shop accepted (FF-V5-03)
+      const count = async () => (await admin.query("SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone) AND (j.request_status IS NULL OR j.request_status='ACCEPTED')", [P1.tenant.id])).rows[0].n;
       const k = await count();
       await call("POST", "/api/platform/plans", { code: "quota-edge", name: "Quota edge", description: "synthetic", billing_period: "MONTHLY", price_satang: 0, self_service: false, active: true, features: {}, limits: {} }, editor);
       const d = await call("POST", "/api/platform/policies", { kind: "PLAN", policy_key: "quota-edge", body: { features: { finance: true }, limits: { max_branches: 5, max_technicians: 5, max_jobs_per_month: k + 2, max_customers: "UNLIMITED" }, price_satang: 0 } }, editor);
@@ -163,9 +167,18 @@ test("commercial catalogue: free onboarding, entitlements, quotas on every chann
         req("POST", "/api/jobs", own2, owner),
         req("POST", "/api/consumer/instant/book", { provider_slug: P1.slug, service: s.id, date: day(9), quantity: 1, minute: av.slots[0].minute, quote_fingerprint: av.quote_fingerprint, after_hours_satang: av.slots[0].after_hours_satang, config_hash: s.config_hash, contact_name: "ลูกค้า", contact_phone: "0811110002", address: "3 ถนนสมมติ" }, C, NET),
       ]);
-      assert.deepEqual(race.map((r) => r.status).sort(), [201, 402], JSON.stringify(race.map((r) => r.data)));
-      assert.equal(race.find((r) => r.status === 402).data.error, "PLAN_LIMIT_REACHED", "the loser is refused by the quota (not a deadlock or a calendar error)");
+      // FF-V5-03: the staff job takes the last unit. The Marketplace request is either refused at once (quota already full when it was checked)
+      // or created as a request that the shop then cannot accept; either way never a deadlock or a calendar error, and never over the quota.
+      assert.equal(race[0].status, 201, JSON.stringify(race[0].data));
       assert.equal(await count(), k + 2, "exactly the quota");
+      if (race[1].status === 402) assert.equal(race[1].data.error, "PLAN_LIMIT_REACHED");
+      else {
+        assert.equal(race[1].status, 201, JSON.stringify(race[1].data));
+        const reqJob = (await admin.query("SELECT id FROM jobs WHERE engagement_id=$1", [race[1].data.engagement_id])).rows[0].id;
+        const acceptFull = await req("POST", `/api/jobs/${reqJob}/request/accept`, {}, owner);
+        assert.deepEqual([acceptFull.status, acceptFull.data.error], [402, "PLAN_LIMIT_REACHED"], "the shop cannot take the request beyond the quota");
+      }
+      assert.equal(await count(), k + 2, "still exactly the quota");
       const replay = await req("POST", "/api/jobs", first, owner, { "Idempotency-Key": key });
       assert.deepEqual([replay.status, replay.data.id], [201, accepted.data.id], "replaying an accepted booking returns the original even when the quota is now full");
       assert.equal(await count(), k + 2, "a replay consumes no quota");
