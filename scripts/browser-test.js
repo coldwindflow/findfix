@@ -33,6 +33,26 @@ async function run() {
     page.on("pageerror", (error) => errors.push(error.message));
   // the visible menu, or (customer app) the approved tabs and the Home call to action: scripts/lib/nav.js
   const nav = (page, label) => require("./lib/nav").go(page, label);
+  // FF-V5-03: every customer booking is a request; the shop confirms it in the jobs screen ("คำขอจองใหม่" -> ยืนยันคำขอ -> ยืนยันนัดหมาย).
+  const shopAccepts = async () => {
+    await nav(owner, "งานบริการ");
+    await owner.getByRole("group", { name: "กรองงานตามสถานะ" }).getByRole("button", { name: /^คำขอจองใหม่/ }).click();
+    await owner.getByRole("button", { name: "ดูงาน", exact: true }).first().click();
+    await owner.getByRole("button", { name: "ยืนยันคำขอ", exact: true }).click();
+    await owner.getByRole("button", { name: "ยืนยันนัดหมาย", exact: true }).click();
+    await owner.locator("[data-request='ACCEPTED']").waitFor({ timeout: 15000 }); // the reopened job says the shop confirmed it
+    await owner.keyboard.press("Escape");
+  };
+  const shopDeclines = async (reason) => {
+    await nav(owner, "งานบริการ");
+    await owner.getByRole("group", { name: "กรองงานตามสถานะ" }).getByRole("button", { name: /^คำขอจองใหม่/ }).click();
+    await owner.getByRole("button", { name: "ดูงาน", exact: true }).first().click();
+    await owner.getByRole("button", { name: "ปฏิเสธคำขอ", exact: true }).click();
+    await owner.locator("dialog[open] form").last().locator("[name=reason]").fill(reason);
+    await owner.getByRole("button", { name: "ยืนยันปฏิเสธ", exact: true }).click();
+    await owner.locator("[data-request='DECLINED']").waitFor({ timeout: 15000 });
+    await owner.keyboard.press("Escape");
+  };
   async function fill(page, label, value) {
     await page.getByLabel(label, { exact: true }).fill(String(value));
   }
@@ -177,19 +197,21 @@ async function run() {
     });
     await customer.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
     await customer
-      .getByRole("button", { name: "ยืนยันการจอง", exact: true })
+      .getByRole("button", { name: "ส่งคำขอจอง", exact: true })
       .click();
     await customer.getByRole("dialog").waitFor();
     assert(
       await customer
         .getByRole("dialog")
-        .getByText("ยืนยันคิวแล้ว", { exact: true })
+        .getByText("รอร้านยืนยัน", { exact: true })
+        .first()
         .isVisible(),
+      "the customer's booking is a request the shop confirms",
     );
-    const confirmedArt = customer.getByRole("dialog").locator('img[src*="booking-confirmed"]');
-    await confirmedArt.evaluate(img => img.decode());
+    await customer.getByRole("dialog").locator('img[src*="state-pending-response"]').evaluate(img => img.decode());
     await customer.screenshot({ path: path.join(dir, "booking-confirmation-390.png") });
     await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+    await shopAccepts();
     h.setTime(`${date}T09:00:00+07:00`); // Test-only domain clock; production uses actual time.
     await nav(tech, "งานบริการ");
     await tech.getByRole("button", { name: "ดูงาน", exact: true }).click();
@@ -337,7 +359,7 @@ async function run() {
       } else await route.continue();
     });
     await customer
-      .getByRole("button", { name: "ยืนยันการจอง", exact: true })
+      .getByRole("button", { name: "ส่งคำขอจอง", exact: true })
       .click();
     await customer
       .getByRole("alert")
@@ -361,6 +383,7 @@ async function run() {
       "Lost response/reload must not duplicate booking",
     );
     await customer.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
+    await shopDeclines("ทดสอบการส่งซ้ำ: ปิดคำขอนี้"); // the retried request is answered, so the next request is the only one open
     await tech.reload();
     await nav(tech, "โปรไฟล์");
     const history = tech.locator("section.card").filter({ has: tech.getByRole("heading", { name: "ประวัติงานที่เสร็จแล้ว" }) });
@@ -389,12 +412,13 @@ async function run() {
     await customer.getByRole("button", { name: "09:00", exact: true }).click();
     await customer.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
     await customer
-      .getByRole("button", { name: "ยืนยันการจอง", exact: true })
+      .getByRole("button", { name: "ส่งคำขอจอง", exact: true })
       .click();
     await customer.getByRole("dialog").waitFor();
     await customer.getByRole("dialog").locator('img[src*="state-pending-response"]').evaluate(img => img.decode());
     assert.equal(await customer.getByRole("dialog").locator('img[src*="booking-confirmed"]').count(), 0);
     await customer.screenshot({ path: path.join(dir, "booking-pending-390.png") });
+    await shopAccepts(); // the shop confirms the urgent request; the engine then offers it to ready technicians
     await tech.getByRole("button", { name: "รีเฟรช", exact: true }).click();
     await tech.getByLabel("เสนอวันที่", { exact: true }).waitFor();
     await tech.screenshot({ path: path.join(dir, "technician-offer-mobile.png"), fullPage: true });

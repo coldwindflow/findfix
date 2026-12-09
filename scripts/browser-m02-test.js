@@ -115,8 +115,8 @@ async function run() {
     await customerPage.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
     await customerPage.getByRole("button", { name: "09:00", exact: true }).click();
     await customerPage.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
-    await customerPage.getByRole("button", { name: "ยืนยันการจอง", exact: true }).click();
-    await customerPage.getByRole("dialog").getByText("ยืนยันคิวแล้ว", { exact: true }).waitFor();
+    await customerPage.getByRole("button", { name: "ส่งคำขอจอง", exact: true }).click();
+    await customerPage.getByRole("dialog").getByText("รอร้านยืนยัน", { exact: true }).first().waitFor();
     // The ticket and its tracking link appear in the booking dialog.
     const ticket = customerPage.locator("[data-ticket]");
     await ticket.getByText("หมายเลขอ้างอิง").waitFor();
@@ -125,14 +125,17 @@ async function run() {
     await shot(customerPage, "customer-ticket-mobile.png");
     await noOverflow(customerPage, "customer ticket");
     await customerPage.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
-    const job = (await must("GET", "/api/jobs", undefined, owner, 200)).find((j) => j.state === "CONFIRMED");
+    // FF-V5-03: the shop confirms the customer's request
+    const requested = (await must("GET", "/api/jobs", undefined, owner, 200)).find((j) => j.state === "REQUESTED");
+    await must("POST", `/api/jobs/${requested.id}/request/accept`, {}, owner, 201);
+    const job = (await must("GET", "/api/jobs", undefined, owner, 200)).find((j) => j.id === requested.id && j.state === "CONFIRMED");
     assert.equal(job.source, "OWN");
 
     // --- Notification reaches the customer inbox after the worker runs ---
     step = "notification";
     await deliverDue(h.db);
     await nav(customerPage, "การแจ้งเตือน");
-    await customerPage.getByText("ได้รับการจอง ล้างแอร์ผนัง").first().waitFor();
+    await customerPage.getByText("ยืนยันนัดหมาย ล้างแอร์ผนัง").first().waitFor(); // FF-V5-03: the shop's confirmation of the request reaches the customer
     await noOverflow(customerPage, "customer notifications");
 
     // --- Public tracking in a clean browser context (no session) ---
@@ -287,8 +290,10 @@ async function run() {
     await customerPage.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
     await customerPage.getByRole("button", { name: "10:00", exact: true }).click();
     await customerPage.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
-    await customerPage.getByRole("button", { name: "ยืนยันการจอง", exact: true }).click();
-    await customerPage.getByRole("dialog").getByText("ยืนยันคิวแล้ว", { exact: true }).waitFor();
+    await customerPage.getByRole("button", { name: "ส่งคำขอจอง", exact: true }).click();
+    await customerPage.getByRole("dialog").getByText("รอร้านยืนยัน", { exact: true }).first().waitFor();
+    const repeatReq = (await admin.query("SELECT id FROM jobs WHERE tenant_id=$1 AND id<>$2 ORDER BY created_at DESC LIMIT 1", [owner.tenant_id, job.id])).rows[0];
+    await must("POST", `/api/jobs/${repeatReq.id}/request/accept`, {}, owner, 201); // the repeat visit is booked when the shop confirms it
     const repeat = (await admin.query("SELECT source,rebook_of,marketplace_fee_satang FROM jobs WHERE tenant_id=$1 AND id<>$2 ORDER BY created_at DESC LIMIT 1", [owner.tenant_id, job.id])).rows[0];
     assert.deepEqual([repeat.source, repeat.rebook_of, repeat.marketplace_fee_satang], ["OWN", job.id, 0]);
     assert.equal((await admin.query("SELECT status FROM service_schedules WHERE id=$1", [schedule.id])).rows[0].status, "REBOOKED", "reminders pause while the repeat visit is booked");

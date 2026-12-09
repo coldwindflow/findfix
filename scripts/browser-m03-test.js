@@ -194,7 +194,7 @@ async function run() {
     await publicMobile.locator("#store-signup input[name=name]").fill("คุณลูกค้าหน้าร้าน");
     await publicMobile.locator("#store-signup input[name=email]").fill(customerEmail);
     await publicMobile.locator("#store-signup input[name=password]").fill(PASSWORD);
-    await publicMobile.getByRole("button", { name: "สมัครและจองบริการ" }).click();
+    await publicMobile.getByRole("button", { name: "สมัครและส่งคำขอจอง" }).click();
     await publicMobile.waitForURL((u) => new URL(u).searchParams.get("store") === slug);
     await publicMobile.getByRole("navigation").waitFor();
     const customer = await loginApi(slug, customerEmail);
@@ -211,11 +211,15 @@ async function run() {
     await customerPage.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
     await customerPage.getByRole("button", { name: "09:00", exact: true }).click();
     await customerPage.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
-    await customerPage.getByRole("button", { name: "ยืนยันการจอง", exact: true }).click();
-    await customerPage.getByRole("dialog").getByText("ยืนยันคิวแล้ว", { exact: true }).waitFor();
+    // FF-V5-03: the customer sends a request; the shop confirms it before the job is dispatched
+    await customerPage.getByRole("button", { name: "ส่งคำขอจอง", exact: true }).click();
+    await customerPage.getByRole("dialog").getByText("รอร้านยืนยัน", { exact: true }).first().waitFor();
     await shot(customerPage, "customer-booking-mobile.png");
     await customerPage.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
-    const job = (await must("GET", "/api/jobs", undefined, owner, 200)).find((j) => j.state === "CONFIRMED");
+    const request = (await must("GET", "/api/jobs", undefined, owner, 200)).find((j) => j.state === "REQUESTED");
+    assert.ok(request, "the storefront booking is a request");
+    await must("POST", `/api/jobs/${request.id}/request/accept`, {}, owner, 201);
+    const job = (await must("GET", "/api/jobs", undefined, owner, 200)).find((j) => j.id === request.id && j.state === "CONFIRMED");
     assert.equal(job.source, "OWN", "storefront bookings are OWN");
     assert.equal(job.marketplace_fee_satang, 0, "no commission on an own storefront booking");
     const dispatched = (await admin.query("SELECT j.technician_id,j.branch_id,t.branch_id AS tech_branch FROM jobs j JOIN technicians t ON t.tenant_id=j.tenant_id AND t.id=j.technician_id WHERE j.id=$1", [job.id])).rows[0];
@@ -370,8 +374,8 @@ async function run() {
     await customerPage.getByRole("button", { name: "ค้นหาเวลาว่าง" }).click();
     await customerPage.getByRole("button", { name: "10:00", exact: true }).click();
     await customerPage.getByRole("button", { name: "ถัดไป: ตรวจสอบ" }).click();
-    await customerPage.getByRole("button", { name: "ยืนยันการจอง", exact: true }).click();
-    await customerPage.getByRole("dialog").getByText("ยืนยันคิวแล้ว", { exact: true }).waitFor();
+    await customerPage.getByRole("button", { name: "ส่งคำขอจอง", exact: true }).click();
+    await customerPage.getByRole("dialog").getByText("รอร้านยืนยัน", { exact: true }).first().waitFor();
     await customerPage.getByRole("button", { name: "ปิดหน้าต่าง" }).click();
     const repeat = (await admin.query("SELECT source,marketplace_fee_satang FROM jobs WHERE tenant_id=$1 AND id<>$2 ORDER BY created_at DESC LIMIT 1", [owner.tenant_id, job.id])).rows[0];
     assert.deepEqual([repeat.source, repeat.marketplace_fee_satang], ["OWN", 0], "the repeat visit stays an OWN booking with no commission");

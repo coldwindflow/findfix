@@ -225,7 +225,7 @@ async function run() {
         const raised = { ...current.policy, ot: { ...current.policy.ot, fee: 45000 } };
         const prev = await must("POST", "/api/scheduling-policy/preview", { version: current.version, policy: raised }, owner, 201);
         await must("POST", "/api/scheduling-policy/save", { version: current.version, policy: raised, receipt: prev.receipt }, owner, 201);
-        await cpage.getByRole("button", { name: "ยืนยันการจอง", exact: true }).click();
+        await cpage.getByRole("button", { name: "ส่งคำขอจอง", exact: true }).click();
         await cpage.getByText("ระบบยังไม่เปลี่ยนราคา").waitFor();
         await cpage.getByRole("button", { name: "ค้นหาเวลาว่าง" }).waitFor();
         assert.equal((await must("GET", "/api/jobs", undefined, customer, 200)).length, jobsBefore, "no booking at a price the customer did not see");

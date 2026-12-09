@@ -99,8 +99,8 @@ test("corporate request booked for a chosen technician uses that technician's fi
     assert.equal((await req("POST", `/api/corporate-requests/${corp.id}/book`, { technician_id: t2.user_id }, dispatcher)).status, 201);
     const q4 = await ok("POST", "/api/availability", { date: day(9), items }, owner);
     assert.equal((await req("POST", "/api/jobs", { date: day(9), minute: q4.slots[0].minute, site_id: hs.id, customer_id: home.id, items, quote_fingerprint: q4.quote_fingerprint, technician_id: techs[1].user_id }, scoped)).status, 201);
-    // No technician is ever double-booked.
-    const overlaps = (await admin.query("SELECT count(*)::int n FROM allocations a JOIN allocations b ON a.tenant_id=b.tenant_id AND a.technician_id=b.technician_id AND a.job_id<b.job_id AND a.active AND b.active AND tstzrange(a.start_at,a.busy_end_at) && tstzrange(b.start_at,b.busy_end_at)")).rows[0].n;
+    // No technician is ever double-booked by accident.
+    const overlaps = (await admin.query("SELECT count(*)::int n FROM allocations a JOIN allocations b ON a.tenant_id=b.tenant_id AND a.technician_id=b.technician_id AND a.job_id<b.job_id AND a.active AND b.active AND tstzrange(a.start_at,a.busy_end_at) && tstzrange(b.start_at,b.busy_end_at) AND a.tenant_id=$1 AND NOT (a.overlap_override OR b.overlap_override)", [owner.tenant_id])).rows[0].n; // FF-V5-03: an owner's reasoned, audited overlap override is not an accidental double booking (the suite shares one database)
     assert.equal(overlaps, 0);
   } finally {
     await admin.end();

@@ -99,7 +99,7 @@ async function run() {
       check(`${label} storefront at /@username: cover, name, @username`, s.cover && s.name.includes("สมชายแอร์") && s.handle === `@${uname}`, JSON.stringify(s));
       check(`${label} services, post, contacts and share on the page`, html.includes("ล้างแอร์") && html.includes("เปิดคิวล้างแอร์เดือนนี้") && (await page.locator("[data-share]").count()) === 1 && html.includes("tel:0200000000"));
       check(`${label} trust is real only: no reviews yet, real follower count`, html.includes("ยังไม่มีรีวิว") && (await page.locator("[data-followers='0']").count()) === 1);
-      check(`${label} booking is confirm-first (no instant sign-up-and-book while paused)`, (await page.locator("[data-booking='confirm-first']").count()) === 1 && (await page.locator("#store-signup").count()) === 0);
+      check(`${label} booking is a request the shop confirms (FF-V5-03): sign-up leads to a request, never an instant booking`, (await page.locator("[data-booking='request']").count()) === 1 && (await page.locator("#store-signup").count()) === 1 && (await page.locator("#store-signup button[type=submit]").innerText()).includes("ส่งคำขอจอง"));
       check(`${label} storefront has no horizontal overflow`, await noOverflow(page));
       await page.screenshot({ path: path.join(dir, `storefront-${label}.png`), fullPage: true });
       await page.context().close();

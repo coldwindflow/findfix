@@ -126,7 +126,7 @@ const staffRoles = ["owner", "admin", "dispatcher"];
 // FF-V5-03: warnings the server computes for the shared calendar (never shown to customers).
 export function warnBadges(j) {
   return [
-    j.state === "REQUESTED" ? el("span", { class: "badge gold", "data-warn": "request" }, j.request_status === "COUNTER_PROPOSED" ? "รอลูกค้าตอบเวลาใหม่" : "คำขอจอง") : null,
+    j.state === "REQUESTED" && j.request_status === "COUNTER_PROPOSED" ? el("span", { class: "badge gold", "data-warn": "request" }, "รอลูกค้าตอบเวลาใหม่") : null,
     j.overlap ? el("span", { class: "badge red", "data-warn": "overlap", title: "งานนี้ซ้อนเวลากับงานอื่นของช่างคนเดียวกัน (เจ้าของร้านอนุมัติให้ซ้อน)" }, "คิวซ้อน") : null,
     j.late_start ? el("span", { class: "badge red", "data-warn": "late", title: "เลยเวลานัดแล้วแต่ช่างยังไม่เริ่มเดินทาง" }, "ล่าช้า") : null,
     j.overrun ? el("span", { class: "badge gold", "data-warn": "overrun", title: "ทำงานเกินเวลาที่วางแผนไว้ อาจกระทบงานถัดไป" }, "เกินเวลา") : null,
@@ -139,7 +139,7 @@ export function agendaItem(j, ctx, open, { showDate = false, history = false } =
     el("div", { class: "ag-time" }, el("strong", {}, time(j.start_at, tz)), el("small", {}, showDate ? thaiDate(dayKeyOf(j.start_at, tz), { day: "numeric", month: "short" }) : `${j.duration_min} นาที`)),
     el("div", { class: "ag-main" },
       el("strong", {}, lineName(j)),
-      el("div", { class: "ag-meta" }, el("span", {}, j.customer_name || "ลูกค้า"), history ? null : el("span", { class: unassigned ? "ag-tech none" : "ag-tech" }, j.technician_name || "รอจัดช่าง")),
+      el("div", { class: "ag-meta" }, el("span", {}, j.customer_name || "ลูกค้า"), history ? null : el("span", { class: unassigned ? "ag-tech none" : "ag-tech" }, j.technician_name || (j.state === "REQUESTED" ? "ร้านยังไม่ยืนยัน" : "รอจัดช่าง"))),
       el("small", { class: "hint" }, history ? `${money(j.price_satang || 0)} · ${channelLabel(j.source)}` : `${time(j.start_at, tz)}–${time(end, tz)} · ${j.duration_min} นาที · เผื่อเดินทาง ${j.buffer_min ?? 0} นาที · ${channelLabel(j.source)}`)),
     el("div", { class: "ag-side" }, badge(j.state), ...warnBadges(j), button("ดูงาน", () => open(j), canAssign ? "small primary" : "small")));
   // The whole card opens the job (a large tap target on a phone); the "ดูงาน" button stays for keyboard and screen-reader users.
