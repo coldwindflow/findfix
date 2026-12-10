@@ -60,7 +60,7 @@ async function audit(db, ctx, action, entityId, detail = {}) {
     [ctx.tenant_id, action, entityId],
   );
   // Same transaction as the business change: a notification is planned if and only if the change commits.
-  await require("./notify").planFor(db, ctx, action, entityId);
+  await require("./notify").planFor(db, ctx, action, entityId, { detail });
 }
 // ---- Service requirements (FINDFIX-SHARED-SERVICE-REQUIREMENTS-001): business-defined questions per service, used by OWN, staff, storefront and Marketplace bookings.
 const ATTRIBUTE_KINDS = ["TEXT", "NUMBER", "SELECT", "MULTISELECT", "BOOLEAN"];

@@ -54,7 +54,7 @@ async function expireRequests(db, ctx, { customerId = null, branches = null } = 
   return r.rowCount;
 }
 // Confirms a request (shop acceptance, or the customer accepting the shop's proposed time). technicianId: the shop's explicit choice.
-async function confirm(db, ctx, job, { technicianId = null, assign = null }) {
+async function confirm(db, ctx, job, { technicianId = null, assign = null, branches = null }) {
   await require("./subscription").jobQuota(db, ctx); // a request is counted against the plan when the shop takes it
   const mode = assign || (await db.query("SELECT dispatch_mode FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].dispatch_mode;
   const when = await dateMinute(db, ctx, job.start_at);
@@ -68,7 +68,8 @@ async function confirm(db, ctx, job, { technicianId = null, assign = null }) {
     for (const t of eligible) await db.query("INSERT INTO offers(tenant_id,job_id,technician_id,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes')", [ctx.tenant_id, job.id, t.id]);
   } else {
     const eligible = (await candidates(db, { ...ctx, buffer_min: job.buffer_min }, when.date, when.minute, { ...job, lines: job.snapshot.lines },
-      { ignoreJob: job.id, publicOnly: false, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone })).filter((t) => t.after_hours_satang === (job.after_hours_satang || 0));
+      { ignoreJob: job.id, publicOnly: false, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone }))
+      .filter((t) => t.after_hours_satang === (job.after_hours_satang || 0) && (!branches || branches.includes(t.branch_id)));
     if (technicianId) {
       await require("./jobs").technicianInScope(db, ctx, technicianId);
       if (!eligible.some((t) => t.id === technicianId)) fail(409, "TECHNICIAN_BUSY");
@@ -96,6 +97,17 @@ async function confirm(db, ctx, job, { technicianId = null, assign = null }) {
     [ctx.tenant_id, job.id, state, tech, auto, ctx.user_id]))).rows[0];
   await db.query("SELECT public.record_usage('jobs',$1,1)", [job.id]);
   return r;
+}
+
+async function acceptRequest(db, ctx, job, options) {
+  const r = await confirm(db, ctx, job, options);
+  await audit(db, ctx, "booking.request_accepted", job.id, { state: r.state, technician_id: r.technician_id,
+    assign: options.technicianId ? "TECHNICIAN" : options.assign || "SHOP_SETTING" });
+  return r;
+}
+
+function declineRequest(db, ctx, job, reason) {
+  return closeRequest(db, ctx, job, "DECLINED", "booking.request_declined", { reason });
 }
 
 function installBookingRequests(route) {
@@ -126,12 +138,10 @@ function installBookingRequests(route) {
   command("accept", staffRoles, async (db, req, ctx, job) => {
     if (job.request_status !== "PENDING") fail(409, "AWAITING_CUSTOMER");
     const assign = req.body.assign === undefined ? null : ["AUTO", "MANUAL"].includes(req.body.assign) ? req.body.assign : fail(400, "INVALID_ASSIGN");
-    const r = await confirm(db, ctx, job, { technicianId: req.body.technician_id ? uuid(req.body.technician_id) : null, assign });
-    await audit(db, ctx, "booking.request_accepted", job.id, { state: r.state, technician_id: r.technician_id, assign: req.body.technician_id ? "TECHNICIAN" : assign || "SHOP_SETTING" });
-    return r;
+    return acceptRequest(db, ctx, job, { technicianId: req.body.technician_id ? uuid(req.body.technician_id) : null, assign });
   });
   command("decline", staffRoles, (db, req, ctx, job) => {
-    return closeRequest(db, ctx, job, "DECLINED", "booking.request_declined", { reason: text(req.body.reason, 500) });
+    return declineRequest(db, ctx, job, text(req.body.reason, 500));
   });
   command("counter", staffRoles, async (db, req, ctx, job) => {
     const date = dateText(req.body.date), minute = integer(req.body.minute, 0, 1439), reason = text(req.body.reason, 500);
@@ -186,4 +196,4 @@ function installBookingRequests(route) {
     return r;
   });
 }
-module.exports = { installBookingRequests, expireRequests, withdrawRequest };
+module.exports = { installBookingRequests, expireRequests, withdrawRequest, acceptRequest, declineRequest };

@@ -239,7 +239,7 @@ async function createBooking(db, ctx, b, extra = {}) {
       fail(404, "SITE_NOT_FOUND");
     const q = await quote(db, ctx, b.items, extra.prices);
     if (
-      ctx.role === "customer" &&
+      (ctx.role === "customer" || (extra.series && b.quote_fingerprint !== undefined)) &&
       b.quote_fingerprint !== hash(JSON.stringify(canonical(q)))
     )
       fail(409, "QUOTE_CHANGED");
@@ -267,6 +267,7 @@ async function createBooking(db, ctx, b, extra = {}) {
       urgentGroup: group,
       zone: await dispatchZone(db, ctx, site),
     });
+    if (extra.branchScope) eligible = eligible.filter((t) => extra.branchScope.includes(t.branch_id));
     // FF-V5-03: every booking a CUSTOMER makes (own app, storefront, Marketplace, invited customer, mobile app) is a request the shop
     // confirms. The job is written as REQUESTED and the slot is held for the engine's first candidate (a temporary capacity hold) until the
     // shop accepts, declines or proposes another time. Staff record already-agreed work directly (CWF workflow) with its intake evidence.
@@ -293,7 +294,7 @@ async function createBooking(db, ctx, b, extra = {}) {
     if (mode === "scheduled" && !eligible.length)
       fail(409, "CUSTOMER_SLOT_STALE");
     const fee=eligible[0]?.after_hours_satang||0;
-    if(ctx.role==="customer" && fee !== (b.after_hours_satang??0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
+    if((ctx.role==="customer" || (extra.series && b.after_hours_satang !== undefined)) && fee !== (b.after_hours_satang??0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
     eligible=eligible.filter(t=>t.after_hours_satang===fee);
     const candidate = mode === "scheduled" ? eligible[0].id : null;
     const tech = isRequest ? null : candidate;
@@ -316,9 +317,9 @@ async function createBooking(db, ctx, b, extra = {}) {
     const job = (
       await db.query(
    `INSERT INTO jobs(tenant_id,customer_id,site_id,technician_id,source,mode,state,start_at,duration_min,buffer_min,units,price_satang,snapshot,urgent_group,allow_time_proposal,after_hours_satang,rebook_of,booking_requirements,
-     request_status,requested_start_at,request_respond_by,intake_channel,intake_note)
+     request_status,requested_start_at,request_respond_by,intake_channel,intake_note,booking_series_id,visit_number)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CASE WHEN $19::text IS NULL THEN NULL ELSE $8::timestamptz END,
-     CASE WHEN $19::text IS NULL THEN NULL ELSE LEAST($8::timestamptz, now()+$20::int*interval '1 hour') END,$21,$22) RETURNING *`,
+     CASE WHEN $19::text IS NULL THEN NULL ELSE LEAST($8::timestamptz, now()+$20::int*interval '1 hour') END,$21,$22,$23,$24) RETURNING *`,
    [
      ctx.tenant_id,
      customer,
@@ -347,6 +348,8 @@ async function createBooking(db, ctx, b, extra = {}) {
      respondHours,
      intake,
      intakeNote,
+     extra.series?.id ?? null,
+     extra.series?.number ?? null,
    ],
       )
     ).rows[0];
@@ -377,6 +380,33 @@ async function createBooking(db, ctx, b, extra = {}) {
     job.auto_assigned = autoAssigned;
     return job;
 }
+async function cancelJob(db, ctx, job, reason) {
+  const args = [ctx.tenant_id, job.id];
+  const { rows: [cancelled] } = await db.query(
+    "UPDATE jobs SET state='CANCELLED',version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *", args);
+  await db.query("UPDATE allocations SET active=false WHERE tenant_id=$1 AND job_id=$2 AND active", args);
+  await db.query("UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'", args);
+  await audit(db, ctx, "job.cancel", job.id, { from: job.state, to: "CANCELLED", reason });
+  return cancelled;
+}
+
+async function rescheduleSlot(db, ctx, job, date, minute, proposedBy = null, branches = null) {
+  const eligible = (await candidates(db, { ...ctx, buffer_min: job.buffer_min }, date, minute, { ...job, lines: job.snapshot.lines }, {
+    ignoreJob: job.id, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone: await dispatchZone(db, ctx, job.site_id),
+  })).filter((t) => !branches || branches.includes(t.branch_id));
+  const chosen = proposedBy ? eligible.find((t) => t.id === proposedBy) : eligible.find((t) => t.id === job.technician_id) || eligible[0];
+  if (!chosen) fail(409, "CUSTOMER_SLOT_STALE");
+  return chosen;
+}
+
+async function applyReschedule(db, ctx, job, chosen, fee, acceptedByTech = false) {
+  if (chosen.after_hours_satang !== fee) fail(409, "AFTER_HOURS_QUOTE_CHANGED");
+  await allocate(db, ctx, { ...job, start_at: chosen.start_at, after_hours_satang: fee }, chosen.id);
+  await db.query(
+    "UPDATE jobs SET start_at=$3,technician_id=$4,price_satang=price_satang-after_hours_satang+$6,after_hours_satang=$6,state='CONFIRMED',technician_accepted=$5,arrival_acknowledged_at=NULL,arrival_acknowledged_by=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
+    [ctx.tenant_id, job.id, chosen.start_at, chosen.id, acceptedByTech, fee]);
+}
+
 function installJobs(route, { now = () => new Date(), pool = null, limits = {} } = {}) {
   const actorPerMinute = limits.availabilityPerActorPerMinute ?? 60;
   const tenantPerMinute = limits.availabilityPerTenantPerMinute ?? 600;
@@ -689,41 +719,8 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
         if (typeof req.body.accept !== "boolean")
           fail(400, "DECISION_REQUIRED");
         if (req.body.accept) {
-          const eligible = await candidates(
-            db,
-            { ...ctx, buffer_min: job.buffer_min },
-            p.date,
-            p.proposed_minute,
-            { ...job, lines: job.snapshot.lines },
-            {
-              ignoreJob: job.id,
-              urgent: job.mode==="urgent",
-              urgentGroup: job.urgent_group,
-              zone: await dispatchZone(db, ctx, job.site_id),
-            },
-          );
-          if (!eligible.length) fail(409, "CUSTOMER_SLOT_STALE");
-          const chosen = p.proposed_by_tech
-            ? eligible.find((t) => t.id === p.proposed_by_tech)
-            : eligible.find((t) => t.id === job.technician_id) || eligible[0];
-          if (!chosen) fail(409, "CUSTOMER_SLOT_STALE");
-          if(chosen.after_hours_satang!==p.after_hours_satang)fail(409,"AFTER_HOURS_QUOTE_CHANGED");
-          await allocate(
-            db,
-            ctx,
-            { ...job, start_at: chosen.start_at,after_hours_satang:p.after_hours_satang },
-            chosen.id,
-          );
-          await db.query(
-            "UPDATE jobs SET start_at=$3,technician_id=$4,price_satang=price_satang-after_hours_satang+$6,after_hours_satang=$6,state='CONFIRMED',technician_accepted=$5,arrival_acknowledged_at=NULL,arrival_acknowledged_by=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
-            [
-              ctx.tenant_id,
-              job.id,
-              chosen.start_at,
-              chosen.id,
-              Boolean(p.proposed_by_tech),p.after_hours_satang,
-            ],
-          );
+          const chosen = await rescheduleSlot(db, ctx, job, p.date, p.proposed_minute, p.proposed_by_tech);
+          await applyReschedule(db, ctx, job, chosen, p.after_hours_satang, Boolean(p.proposed_by_tech));
         }
         await db.query(
           "UPDATE reschedule_proposals SET status=$4 WHERE tenant_id=$1 AND job_id=$2 AND id=$3",
@@ -826,7 +823,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
             fail(409, "INVALID_TRANSITION");
           text(req.body.reason, 1000);
           if (job.state === "REQUESTED") return require("./booking-requests").withdrawRequest(db, ctx, job, req.body.reason);
-          next = "CANCELLED";
+          return cancelJob(db, ctx, job, req.body.reason);
         } else {
           const pair = transitions[action];
           if (!pair || job.state !== pair[0]) fail(409, "INVALID_TRANSITION");
@@ -876,16 +873,6 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
             : "UPDATE jobs SET state=$3,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *",
           next === "ACCEPTED" ? [ctx.tenant_id, job.id, next, ctx.user_id] : [ctx.tenant_id, job.id, next],
         );
-        if (next === "CANCELLED") {
-          await db.query(
-            "UPDATE allocations SET active=false WHERE tenant_id=$1 AND job_id=$2",
-            [ctx.tenant_id, job.id],
-          );
-          await db.query(
-            "UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'",
-            [ctx.tenant_id, job.id],
-          );
-        }
         // Completion/approval deliberately retain the booked travel buffer.
         await audit(db, ctx, `job.${action}`, job.id, {
           from: job.state,
@@ -1306,4 +1293,4 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     },
   );
 }
-module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking, technicianInScope, dispatchZone };
+module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking, technicianInScope, dispatchZone, cancelJob, rescheduleSlot, applyReschedule };

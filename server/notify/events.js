@@ -17,6 +17,7 @@ const EVENTS = {
   "booking.request_expired": { ...tx, purpose: "booking_service", audience: "customer", subject: "คำขอจองหมดเวลา", body: "{{tenant_name}}: คำขอจอง {{service}} เวลา {{when}} หมดเวลาโดยยังไม่ได้รับการยืนยัน" },
   "booking.request_staff": { ...tx, purpose: "workforce_operations", legal_basis: "legitimate_interest", audience: "staff", subject: "คำขอจอง: {{status_text}}", body: "{{status_text}} — {{service}} เวลา {{when}} ({{customer_name}})" },
   "job.rescheduled": { ...tx, purpose: "booking_service", audience: "customer", subject: "เปลี่ยนเวลานัดหมาย", body: "{{tenant_name}}: นัดหมาย {{service}} เปลี่ยนเป็นเวลา {{when}} {{tracking_url}}" },
+  "booking.series_reschedule_proposed": { ...tx, purpose: "booking_service", audience: "customer", subject: "ร้านเสนอเลื่อนชุดนัด", body: "{{tenant_name}}: มีข้อเสนอเกี่ยวกับนัด {{service}} เวลาเดิม {{when}} กรุณาตรวจสถานะล่าสุดของชุดนัดในแอป" },
   "job.cancelled": { ...tx, purpose: "booking_service", audience: "customer", subject: "ยกเลิกนัดหมาย", body: "{{tenant_name}}: นัดหมาย {{service}} เวลา {{when}} ถูกยกเลิกแล้ว" },
   "job.assigned_customer": { ...tx, purpose: "booking_service", audience: "customer", subject: "มอบหมายช่างแล้ว", body: "{{tenant_name}}: มอบหมายช่างสำหรับ {{service}} เวลา {{when}} แล้ว {{tracking_url}}" },
   "job.assigned_technician": { ...tx, purpose: "workforce_operations", legal_basis: "legitimate_interest", audience: "technician", subject: "ได้รับมอบหมายงาน", body: "ได้รับมอบหมายงาน {{service}} เวลา {{when}}" },

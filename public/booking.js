@@ -18,6 +18,7 @@ import { api, post, command } from "./api.js";
 import { head } from "./workspace.js";
 import { visual } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
+import { newBookingSeries } from "./booking-series.js";
 import { normalizePublicSlots, hhmmToMinutes } from "./availability.js";
 import { assetHistory, myHistoryCard } from "./history.js";
 import { requirementFields, collectAnswers, quantityAttr } from "./requirements-form.js";
@@ -726,6 +727,19 @@ export async function booking(ctx) {
             stage = 1;
             render();
           }),
+          mode === "scheduled" ? button("นัดหลายครั้ง / นัดประจำ", () => {
+            const site = sites.find((s) => s.id === siteId);
+            newBookingSeries(ctx, {
+              base: { site_id: siteId, ...(!customer && { customer_id: site.customer_id }), items },
+              date: date || todayKey,
+              onCreated: async (result) => {
+                sessionStorage.removeItem(draftKey);
+                sessionStorage.removeItem(rebookKey);
+                await ctx.navigate("jobs");
+                await showJob(result.visits[0].id, ctx, { fromBooking: customer });
+              },
+            });
+          }) : null,
           next,
         ),
       ].filter(Boolean));

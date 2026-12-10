@@ -119,11 +119,15 @@ const REQUEST_EVENTS = {
   "booking.counter_accepted": ["booking.request_accepted", "ลูกค้ายอมรับเวลาที่ร้านเสนอ"],
   "booking.counter_declined": [null, "ลูกค้าปฏิเสธเวลาที่ร้านเสนอ"],
 };
-async function planFor(db, ctx, action, entityId, { includeTracking = true } = {}) {
-  const known = ["booking.created", "job.assigned", "reschedule.applied", "job.cancel", "job.travel", "job.checkin", "job.approve", ...Object.keys(REQUEST_EVENTS)];
+async function planFor(db, ctx, action, entityId, { includeTracking = true, detail } = {}) {
+  const known = ["booking.created", "booking.series_reschedule_proposed", "job.assigned", "reschedule.applied", "job.cancel", "job.travel", "job.checkin", "job.approve", ...Object.keys(REQUEST_EVENTS)];
   if (!known.includes(action)) return;
   const job = await loadJob(db, ctx.tenant_id, entityId);
   if (!job) return;
+  if (action === "booking.series_reschedule_proposed") {
+    await enqueue(db, ctx, { type: action, job, vars: variables(job), key: `${action}:${entityId}:${detail.series_proposal_id}` });
+    return;
+  }
   const retention = require("../retention");
   if (action === "booking.created" || ((action === "booking.request_accepted" || action === "booking.counter_accepted") && job.state !== "REQUESTED")) await retention.onBooked(db, ctx, job);
   else if (action === "job.cancel") await retention.onCancelled(db, ctx, job);

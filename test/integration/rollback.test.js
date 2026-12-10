@@ -49,7 +49,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
   const live = path.resolve("migrations");
   const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "ff-schema-067-"));
   const baselineFiles = fs.readdirSync(live).filter((file) => file.endsWith(".sql") && file < "068_");
-  const catalogue = "068_service_catalog.sql", bookingLifecycle = "069_booking_request_lifecycle.sql";
+  const catalogue = "068_service_catalog.sql", bookingLifecycle = "069_booking_request_lifecycle.sql", bookingSeries = "070_booking_series.sql";
   const down = (name) => fs.readFileSync(path.join(live, "rollback", name.replace(/\.sql$/, ".down.sql")), "utf8");
   const exists = async (t) => (await db.query("SELECT to_regclass($1) AS t", [t])).rows[0].t !== null;
   try {
@@ -70,7 +70,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
     assert.equal(manifest.tables.service_categories.rows, 2);
     await migrate(ownerUrl.href, live);
     const installed = await installedMigrations();
-    assert.deepEqual(installed.slice(0, 3).map((row) => row.name), [bookingLifecycle, catalogue, "067_booking_requests.sql"]);
+    assert.deepEqual(installed.slice(0, 4).map((row) => row.name), [bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
     assert.deepEqual(await originalCategories(), original);
     const seeded = async () => (await db.query("SELECT category_id FROM authz.service_catalog_068_insertions ORDER BY category_id")).rows.map((r) => r.category_id);
     const insertedIds = await seeded();
@@ -79,19 +79,24 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
     assert.equal((await db.query("SELECT has_table_privilege('findfix_app','authz.service_catalog_068_insertions','INSERT,UPDATE,DELETE') AS write")).rows[0].write, false);
     await assertBookingLifecycleSchema(db, true);
     const tables = { "067": ["marketplace_publication_consents"], "066": ["storefront_posts"], "065": [], "064": [], "063": ["geo_areas"], "062": [], "061": [], "060": [], "059": [], "058": [], "057": [], "056": [], "055": ["service_comparison_groups", "marketplace_service_attributes"], "054": ["marketplace_services", "consumer_favorites"], "053": ["waitlist_switch_history","waitlist_challenges"], "052": ["public_portfolio_images"], "051": ["public_profiles", "profile_reports", "public_portfolio_items", "profile_moderation_events"], "050": ["founding_programs", "founding_applications", "founding_members", "founding_entitlement_history"], "049": ["policy_versions", "policy_events", "terms_consents", "usage_events", "promotion_redemptions"], "048": ["waitlist_entries", "waitlist_consents", "privacy_notices", "platform_admin_scopes"], "047": ["migration_batches", "migration_rows", "migrated_history"], "046": ["webhook_endpoints", "webhook_events", "otp_challenges"], "045": ["campaigns", "conversions", "reward_eligibility", "acquisition_attributions"], "044": ["corporate_requests", "representative_sites", "representative_activity"], "043": ["worker_runs", "work_alerts", "automation_settings"], "042": ["cdp_profiles", "cdp_consents", "attribution_events", "crm_imports"], "041": ["claims", "claim_resolutions", "reviews"], "040": [], "039": [], "038": ["engagements", "job_transfers", "responsibility_snapshots", "job_lineage", "provider_commitments"], "037": ["provider_profiles", "network_sessions", "provider_suspensions", "service_categories"], "036": ["skills", "technician_certifications", "teams", "membership_events"], "035": ["service_agreements", "agreement_prices", "sla_breaches", "billing_statements", "customer_representatives"], "034": [], "033": ["plan_change_requests"], "032": [], "031": ["inventory_items", "inventory_locations", "stock_balances", "stock_movements", "purchases", "purchase_lines", "suppliers"], "030": ["leave_requests", "holidays", "branch_services", "branch_regions", "membership_branches"], "029": ["tenant_assets", "tenant_branding", "storefront_settings", "storefront_services", "tenant_domains"], "028": ["plans", "subscriptions", "platform_admins", "platform_audit", "billing_invoices", "support_grants"], "027": [], "026": ["service_schedules", "service_recurrence_rules"], "025": ["warranties", "warranty_requests", "warranty_events", "warranty_policies"], "024": ["job_costs", "compensation_records"], "023": ["documents", "payments", "document_events", "document_sequences", "finance_settings"], "022": ["tracking_links"], "021": ["notifications", "notification_attempts", "notification_sandbox", "notification_templates", "notification_channel_settings", "contact_preferences"], "020": ["tenant_channels"] };
+    tables["070"] = ["booking_series", "booking_series_reschedules"];
     for (const t of Object.values(tables).flat()) assert.ok(await exists(t), `${t} exists after migrating`);
     for (const { name } of installed.filter(({ name }) => name >= "020_")) {
       if (name === catalogue) {
         await db.query("INSERT INTO service_comparison_groups(code,name,category_id) VALUES('rollback-fixture','Synthetic category in use',$1)", [insertedIds[0]]);
         await assert.rejects(db.query(down(name)), { code: "23503" });
         assert.deepEqual(await seeded(), insertedIds);
-        assert.deepEqual(await installedMigrations(), installed.slice(1));
+        assert.deepEqual(await installedMigrations(), installed.filter(({ name }) => name <= catalogue));
         await db.query("DELETE FROM service_comparison_groups WHERE code='rollback-fixture'");
       }
       await db.query(down(name));
       for (const t of tables[name.slice(0, 3)] ?? []) assert.equal(await exists(t), false, `${t} dropped by rollback ${name}`);
       assert.equal((await db.query("SELECT 1 FROM schema_migrations WHERE name=$1", [name])).rowCount, 0, `rollback ${name} forgets the migration`);
       if (name === bookingLifecycle) await assertBookingLifecycleSchema(db, false);
+      if (name === bookingSeries) {
+        assert.equal((await db.query("SELECT 1 FROM information_schema.columns WHERE table_name='jobs' AND column_name IN ('booking_series_id','visit_number')")).rowCount, 0);
+        assert.equal((await db.query("SELECT to_regprocedure('public.booking_series_visit_guard()') fn")).rows[0].fn, null);
+      }
       if (name === catalogue) {
         assert.equal(await exists("authz.service_catalog_068_insertions"), false);
         assert.equal((await db.query("SELECT 1 FROM service_categories WHERE id=ANY($1)", [insertedIds])).rowCount, 0);

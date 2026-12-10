@@ -23,6 +23,7 @@ import { visual, supportVisual } from "./app-visuals.js";
 import { financeActions } from "./finance.js";
 import { head, satang } from "./workspace.js";
 import { bookingCard } from "./customerhome.js";
+import { manageBookingSeries } from "./booking-series.js";
 import { tzOf, dayKeyOf, addDays, thaiDate, lineName, chips, agendaItem } from "./kit.js";
 const staff = (role) => ["owner", "admin", "dispatcher"].includes(role);
 export async function jobs(ctx) {
@@ -173,6 +174,16 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
       dialog.close();
       await showJob(id, ctx);
     };
+    if (job.booking_series_id && ["owner", "admin", "dispatcher", "customer"].includes(role)) {
+      body.append(el("div", { class: "row spread" }, el("span", {}, `นัดที่ ${job.visit_number} ในชุดนัด`),
+        button("ดูและจัดการชุดนัด", async () => {
+          dialog.close();
+          await manageBookingSeries(ctx, job.booking_series_id, {
+            openVisit: (visitId) => showJob(visitId, ctx),
+            afterMutation: () => ctx.navigate("jobs"),
+          });
+        })));
+    }
     async function transition(action, reason) {
       await mutate(`/jobs/${id}/transition`, {
         action,

@@ -102,7 +102,7 @@ const featureOn = (e, feature) => !e.managed || (feature === "profitability" && 
 // Monthly job quota, enforced by the single booking engine for EVERY channel (customer app, staff, storefront customers, Marketplace, contracts,
 // Network awards), not only on POST /api/jobs. Same rules as enforce(): a governed version must state the key; the advisory lock serializes counting.
 // Existing jobs are never touched: reaching the quota only blocks NEW jobs (accepted work, history, warranty and export stay available).
-async function jobQuota(db, ctx) {
+async function jobQuota(db, ctx, additional = 1) {
   const e = await entitlements(db, ctx);
   if (!e.managed) return;
   if (e.terms_version !== null && e.limits?.max_jobs_per_month === undefined) fail(402, "QUOTA_NOT_CONFIGURED");
@@ -111,7 +111,7 @@ async function jobQuota(db, ctx) {
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`quota:${ctx.tenant_id}:max_jobs_per_month`]);
   // FF-V5-03: a customer's booking request becomes a job only when the shop accepts it; pending, declined, withdrawn or expired requests never count.
   const n = (await db.query("SELECT count(*)::int n FROM jobs j JOIN tenants t ON t.id=j.tenant_id WHERE j.tenant_id=$1 AND (j.created_at AT TIME ZONE t.timezone)>=date_trunc('month',now() AT TIME ZONE t.timezone) AND (j.request_status IS NULL OR j.request_status='ACCEPTED')", [ctx.tenant_id])).rows[0].n;
-  if (n >= limit) fail(402, "PLAN_LIMIT_REACHED");
+  if (n + additional > limit) fail(402, "PLAN_LIMIT_REACHED");
 }
 const featureOnPublic = featureOn;
 // Called by the route wrapper for every authenticated tenant request.
