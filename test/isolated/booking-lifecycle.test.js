@@ -39,6 +39,9 @@ async function exercise(t) {
   };
   const tally = async (table, column, key, event) => (await sql(
     `SELECT count(*)::int AS n FROM ${table} WHERE entity_id=$1 AND ${column}=$2`, [key, event]))[0].n;
+  const history = (j) => sql(`SELECT version,created_by,performers,awarded_provider_id,contracting_party,
+    payee_kind,payee_provider_id,warranty_party,price_satang,terms
+    FROM responsibility_snapshots WHERE engagement_id=$1 ORDER BY version`, [j.engagementId]);
   const action = (job, verb) => `/api/jobs/${job.id}/request/${verb}`;
   const cancel = (job) => `/api/jobs/${job.id}/transition`;
   try {
@@ -138,6 +141,8 @@ async function exercise(t) {
       const first = await ok("POST", action(j, "answer"), yes, customer, 201, key);
       assert.deepEqual((await ok("POST", action(j, "answer"), yes, customer, 201, key)).data, first.data);
       await check(j, { state: "CONFIRMED", request_status: "ACCEPTED", active: true, hold: false, engagement: "SCHEDULED", award: "ACCEPTED", snapshots: 3 });
+      const [, before, after] = await history(j);
+      assert.deepEqual(after, { ...before, version: 3, created_by: c.data.user_id, performers: [{ user_id: first.data.technician_id }] });
       assert.equal(await tally("audit_log", "action", j.id, "booking.counter_accepted"), 1);
       assert.equal((await sql("SELECT count(*)::int AS n FROM usage_events WHERE source_ref=$1 AND meter='jobs'", [j.id]))[0].n, 1);
     });
@@ -154,6 +159,23 @@ async function exercise(t) {
       assert.equal(await tally("audit_log", "action", j.id, event), 1);
       if (results[0].status === 201) await check(j, { request_status: "ACCEPTED", hold: false, active: true, engagement: "SCHEDULED" });
       else await ended(j, "DECLINED");
+    });
+
+    await t.test("manual assignment keeps the hold and appends responsibility only when a technician is assigned", async () => {
+      const j = await book(12);
+      const before = await history(j);
+      const accepted = (await ok("POST", action(j, "accept"), { assign: "MANUAL", expected_version: j.version }, owner)).data;
+      await check(j, { state: "ADMIN_FALLBACK", request_status: "ACCEPTED", active: true, hold: true, engagement: "SCHEDULED", snapshots: 2 });
+      assert.deepEqual(await history(j), before);
+      const [{ technician_id }] = await sql("SELECT technician_id FROM allocations WHERE tenant_id=$1 AND job_id=$2 AND active", [tenant.id, j.id]);
+      const path = `/api/jobs/${j.id}/assign`, body = { technician_id, expected_version: accepted.version };
+      assert.equal((await req("POST", path, body, otherTenant)).status, 404);
+      const assigned = (await ok("POST", path, body, owner)).data;
+      assert.equal(assigned.technician_id, technician_id);
+      const after = await history(j);
+      assert.deepEqual(after.slice(0, 2), before);
+      assert.deepEqual(after[2], { ...before[1], version: 3, created_by: assigned.request_decided_by, performers: [{ user_id: technician_id }] });
+      await check(j, { state: "CONFIRMED", active: true, hold: false, engagement: "SCHEDULED", snapshots: 3 });
     });
 
     await t.test("a due appointment expires under the worker without reading a request list", async () => {
@@ -184,10 +206,17 @@ async function exercise(t) {
       await admin.query("UPDATE engagements SET status='CANCELLED' WHERE id=$1", [k.engagementId]);
       await admin.query("UPDATE service_requests SET status='OPEN' WHERE id=$1", [k.serviceRequest]);
       await migrate();
-      const closed = await ended(j, "WITHDRAWN");
+      await ended(j, "WITHDRAWN");
       await ended(k, "DECLINED");
+      const persisted = async () => ({
+        withdrawn: await read(j), declined: await read(k),
+        withdrawalHistory: await history(j), declineHistory: await history(k),
+      });
+      const reconciled = await persisted();
+      await admin.query(readFileSync("migrations/rollback/069_booking_request_lifecycle.down.sql", "utf8"));
+      assert.deepEqual(await persisted(), reconciled);
       await migrate();
-      assert.equal((await ended(j, "WITHDRAWN")).engagement_version, closed.engagement_version);
+      assert.deepEqual(await persisted(), reconciled);
     });
   } finally {
     await admin.end();

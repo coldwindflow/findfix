@@ -15,6 +15,11 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
   });
   await admin.connect();
   let shopOwner;
+  const acceptRequest = (job) => h.request(
+    "POST", `/api/jobs/${job.id}/request/accept`,
+    { expected_version: job.version }, shopOwner,
+    { "Idempotency-Key": `workflow-accept-${job.id}` },
+  );
   // FF-V5-03: a customer's booking is a request (REQUESTED, nobody assigned); the shop accepts it and the engine assigns or dispatches as
   // before. Customer bookings made through ok() are checked to be requests and accepted by the owner; the lifecycle is verified after that.
   const ok = async (method, path, body, session, status = 201, key) => {
@@ -28,9 +33,7 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
     assert.equal(r.status, status, JSON.stringify(r.data));
     if (method === "POST" && path === "/api/jobs" && status === 201 && r.data.state === "REQUESTED" && shopOwner) {
       assert.equal(r.data.technician_id, null, "a request assigns nobody");
-      const accepted = await h.request("POST", `/api/jobs/${r.data.id}/request/accept`, {}, shopOwner, { "Idempotency-Key": randomUUID() });
-      // an idempotent replay of the same booking returns the same request, which the shop has already accepted
-      if (accepted.status === 409 && accepted.data.error === "REQUEST_NOT_OPEN") return (await h.request("GET", `/api/jobs/${r.data.id}`, undefined, shopOwner)).data;
+      const accepted = await acceptRequest(r.data);
       assert.equal(accepted.status, 201, JSON.stringify(accepted.data));
       return accepted.data;
     }
@@ -554,14 +557,28 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
         await ok("POST", "/api/technicians/ready", { ready: true }, tech);
         await ok("POST", "/api/technicians/ready", { ready: true }, tech2);
         const body = { ...booking, date: future(6), mode: "urgent" };
-        const key = randomUUID();
-        const rs = await Promise.all([
-          command("/api/jobs", body, customer, key),
-          command("/api/jobs", body, customer, key),
-        ]);
-        assert.equal(rs[0].id, rs[1].id);
-        const urgent = rs[0];
+        // Measure the two HTTP booking replies before submitting a separate shop decision.
+        const headers = { "Idempotency-Key": randomUUID() };
+        const rs = await Promise.all(Array.from({ length: 2 }, () => h.request("POST", "/api/jobs", body, customer, headers)));
+        assert.deepEqual(rs.map((r) => r.status), [201, 201]);
+        assert.deepEqual(rs[0].data, rs[1].data);
+        const pending = rs[0].data;
+        assert.equal(pending.state, "REQUESTED");
+        const conflicting = await h.request("POST", "/api/jobs", { ...body, minute: 900 }, customer, headers);
+        assert.deepEqual([conflicting.status, conflicting.data.error], [409, "IDEMPOTENCY_CONFLICT"]);
+        const counts = async () => (await admin.query(`SELECT
+          (SELECT count(*)::int FROM jobs WHERE tenant_id=$1 AND mode='urgent' AND start_at=$2) AS jobs,
+          (SELECT count(*)::int FROM allocations WHERE tenant_id=$1 AND job_id=$3 AND active) AS allocations,
+          (SELECT COALESCE(sum(qty),0)::int FROM usage_events WHERE tenant_id=$1 AND meter='jobs' AND source_ref=$3::text) AS usage`,
+          [a.tenant_id, pending.start_at, pending.id])).rows[0];
+        assert.deepEqual(await counts(), { jobs: 1, allocations: 0, usage: 0 });
+        const confirmations = await Promise.all([acceptRequest(pending), acceptRequest(pending)]);
+        assert.deepEqual(confirmations.map((r) => r.status), [201, 201]);
+        assert.deepEqual(confirmations[0].data, confirmations[1].data);
+        const urgent = confirmations[0].data;
+        assert.equal(urgent.id, pending.id);
         assert.equal(urgent.state, "SEARCHING");
+        assert.deepEqual(await counts(), { jobs: 1, allocations: 0, usage: 1 });
         const offers = await ok("GET", "/api/offers", undefined, tech, 200);
         assert(offers.some((o) => o.job_id === urgent.id));
         assert.deepEqual(
@@ -574,6 +591,7 @@ test("real booking, isolation, concurrency, dispatch, field evidence, customer a
           h.request("POST", `/api/jobs/${urgent.id}/offer`, { accept: true, expected_version: offers.find(o => o.job_id === urgent.id).job_version }, [tech, tech2][i % 2], { "Idempotency-Key": randomUUID() })
         );
         assert.equal(results.filter((r) => r.status === 201).length, 1);
+        assert.deepEqual(await counts(), { jobs: 1, allocations: 1, usage: 1 });
         assert.equal(
           (
             await admin.query(
