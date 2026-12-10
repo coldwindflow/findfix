@@ -55,6 +55,13 @@ async function runDb(db, task, tenantId, sql, args = []) {
     return null;
   }
 }
+async function sweepBookingRequests(db, tenantId) {
+  return db.tx(null, async (client) => {
+    const ctx = { tenant_id: tenantId };
+    await signedContext(client, ctx, { kind: "system", scope: "notify" });
+    return require("./booking-requests").expireRequests(client, ctx);
+  });
+}
 // One pass over every task. Returns a summary (used by the periodic timer and by tests).
 async function runOnce(db) {
   const summary = {};
@@ -65,6 +72,7 @@ async function runOnce(db) {
   const add = (k, v) => { if (v !== null) summary[k] = (summary[k] || 0) + Math.max(v, 0); };
   for (const t of tenants) {
     try { add("offer_expiry", await sweepTenant(db, t.id)); } catch (e) { await record(db, "offer_expiry", t.id, "ERROR", 0, codeOf(e)); }
+    try { add("booking_request_expiry", await sweepBookingRequests(db, t.id)); } catch (e) { await record(db, "booking_request_expiry", t.id, "ERROR", 0, codeOf(e)); }
     add("tenant_alerts", await runDb(db, "tenant_alerts", t.id, "SELECT public.worker_tenant_alerts($1) AS n", [t.id]));
   }
   add("subscription_lifecycle", await runDb(db, "subscription_lifecycle", null, "SELECT public.worker_subscription_lifecycle() AS n"));
