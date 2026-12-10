@@ -113,8 +113,13 @@ async function run() {
         await page.waitForFunction(() => /แอร์/.test(document.querySelector("#mpv2-results")?.textContent || ""));
         check("390 campaign CTA opens its category's real listings", (await page.locator(".mpv2-list .mpv2-card").count()) >= 1);
         await page.locator(".mpv2-cats .ffv2-cat[data-code='']").click();
-        check("390 บริการอื่นๆ opens every category", await page.locator(".mpv2-allcats").isVisible() && (await page.locator(".mpv2-allcats .ffv2-cat").count()) >= 9);
-        await page.locator(".mpv2-allcats .ffv2-icon-btn").click();
+        const sheet = page.locator(".mpv2-allcats");
+        const allCodes = (await (await page.request.get(origin + "/api/public/categories")).json()).items.map((c) => c.code).sort();
+        assert.deepEqual(await sheet.locator("[data-code]:not([data-code=''])").evaluateAll((items) => items.map((b) => b.dataset.code).sort()), allCodes);
+        check("390 บริการอื่นๆ keeps every catalogue ID, including categories sharing a type", await sheet.isVisible());
+        await sheet.locator(".ffv2-cat[data-code='aircon']").click();
+        await page.locator("[data-category-panel='aircon']").waitFor();
+        check("390 an older category is still independently selectable", (await page.locator("[data-category-panel='aircon'] [data-request-category]").getAttribute("href")).includes("category=aircon"));
         await page.locator(".ffv2-tabbar a[href='#/search']").click();
         await page.locator(".mpv2-home.is-search").waitFor();
         await page.fill("#mpv2-q", "ประปา");
@@ -159,12 +164,16 @@ async function run() {
       // crossfade (400 ms) on an intentional change
       await page.locator(".ffv2-banner--primary .ffv2-dot").nth(2).click();
       check("motion: slide change crossfades", await page.waitForFunction(() => document.querySelector(".ffv2-banner--primary .ffv2-banner__slide.is-entering"), null, { timeout: 1500 }).then(() => true).catch(() => false));
-      // rotation: advances by itself while in view (a click on a dot does not stop it); the pause button stops it
-      const visibleAsset = () => page.evaluate(() => [...document.querySelectorAll(".ffv2-banner--primary .ffv2-banner__slide")].find((x) => !x.hidden && !x.classList.contains("is-entering"))?.dataset.asset);
+      const activeDot = page.locator(".ffv2-banner--primary .ffv2-dot[aria-selected=true]");
+      const visibleAsset = () => activeDot.getAttribute("aria-label");
       await page.mouse.move(5, 830);
       const a0 = await visibleAsset();
       await page.waitForTimeout(7000);
-      check("motion: rotation advances every 6 s while in view", (await visibleAsset()) !== a0);
+      check("motion: B09 carousel stays on the selected slide by default", (await visibleAsset()) === a0);
+      await page.locator(".ffv2-banner--primary .ffv2-banner__pause").click();
+      await page.mouse.move(5, 830);
+      await page.waitForFunction((initial) => document.querySelector(".ffv2-banner--primary .ffv2-dot[aria-selected=true]")?.getAttribute("aria-label") !== initial, a0, { timeout: 10000 });
+      check("motion: Play explicitly starts rotation while visible", (await visibleAsset()) !== a0);
       await page.locator(".ffv2-banner--primary .ffv2-banner__pause").click();
       const a1 = await visibleAsset();
       await page.mouse.move(5, 830);
@@ -175,12 +184,97 @@ async function run() {
       await rm.goto(origin + "/marketplace.html");
       await rm.locator(".ffv2-banner--primary .ffv2-btn").first().waitFor({ timeout: 20000 });
       check("reduced motion: no effect layer, copy and CTA visible", await rm.evaluate(() => [...document.querySelectorAll(".ffv2-fx")].every((x) => getComputedStyle(x).display === "none")) && await rm.locator(".ffv2-banner--primary .ffv2-btn").first().isVisible());
+      assert.ok(await rm.locator(".ffv2-banner--primary .ffv2-banner__pause").isDisabled());
+      await rm.locator(".ffv2-banner--primary .ffv2-dot").nth(1).click();
+      assert.ok(await rm.locator(".ffv2-banner--primary .ffv2-banner__slide").nth(1).isVisible());
       await rm.context().close();
     }
+    // Delay one real SVG response. The previous route must not hydrate or animate its detached banner.
+    {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      let resume;
+      const wait = new Promise((resolve) => { resume = resolve; });
+      await context.route("**/effect-airflow.svg*", async (route) => { await wait; await route.continue(); });
+      try {
+        const page = watch(await context.newPage());
+        const requested = page.waitForRequest((r) => r.url().includes("/effect-airflow.svg"), { timeout: 20000 });
+        await page.goto(origin + "/marketplace.html");
+        const banner = page.locator(".ffv2-banner--primary");
+        await banner.waitFor();
+        await requested;
+        const old = await banner.elementHandle();
+        await banner.locator(".ffv2-dot").nth(1).click();
+        await page.locator(".ffv2-tabbar a[href='#/search']").click();
+        await page.locator(".mpv2-home.is-search").waitFor();
+        const received = page.waitForResponse((r) => r.url().includes("/effect-airflow.svg"));
+        resume();
+        assert.equal((await received).status(), 200);
+        check("motion: route change cancels motion and a late SVG cannot animate or rehydrate the detached banner", await old.evaluate(
+          (host) => !host.isConnected && !host.querySelector(".ffv2-fx.is-playing, .ffv2-fx[data-effect='FX-001'] svg") && host.getAnimations({ subtree: true }).length === 0));
+        await old.dispose();
+      } finally { resume(); await context.close(); }
+    }
+    await verifyUnservedRequest(browser, h.db, admin, watch);
     check("no page errors", errors.length === 0, JSON.stringify(errors));
     console.log(`FF-V2-PX-001 browser PASS (${passed} checks)`);
   } finally {
     await browser.close(); await admin.end(); await h.close();
   }
+}
+async function verifyUnservedRequest(browser, db, admin, watch) {
+  const settings = config(), port = settings.port + 34, origin = `http://127.0.0.1:${port}`;
+  const { createApp } = require("../server/app");
+  const server = createApp(db, {
+    ...settings, mode: "staging", port, origin, secureCookies: true, trustProxy: "loopback", noindex: true, syntheticOnly: true,
+    publicBeta: true, betaSignup: "synthetic", betaMaxDbMb: 2048,
+    access: { team: "https://x.cloudflareaccess.com", aud: "0".repeat(64), scope: "platform" },
+  }, { accessKeys: async () => null }).listen(port, "127.0.0.1");
+  try {
+    await new Promise((resolve, reject) => server.once("listening", resolve).once("error", reject));
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = watch(await context.newPage());
+    const [{ id }] = (await admin.query("SELECT id FROM service_categories WHERE code='smart-home'")).rows;
+    const data = { category_id: id, title: "Synthetic smart home request", region_code: "bangkok", preferred_window: "ANY",
+      contact_name: "Synthetic customer", contact_phone: "0000000001", address_text: "Synthetic address" };
+    const headers = { Origin: origin, "X-Actor": "network" };
+    const submit = (data, csrf) => context.request.post(origin + "/api/consumer/requests", {
+      data, headers: { ...headers, ...(csrf ? { "X-CSRF-Token": csrf } : {}) },
+    });
+    assert.equal((await submit(data)).status(), 401);
+    const signup = await context.request.post(origin + "/api/network/register", { headers, data: {
+      email: "px-r5-consumer@example.test", name: data.contact_name, password: "Synthetic-password-123", role: "consumer",
+    } });
+    assert.equal(signup.status(), 201);
+    const { csrf_token, user_id } = await signup.json();
+    const blocked = await submit({ ...data, contact_phone: "9999999999" }, csrf_token);
+    assert.equal(blocked.status(), 403);
+    assert.equal((await blocked.json()).error, "REAL_DATA_NOT_APPROVED");
+    await admin.query("UPDATE platform_settings SET value='false' WHERE key='network_active'");
+    try {
+      const closed = await submit(data, csrf_token);
+      assert.equal(closed.status(), 403);
+      assert.equal((await closed.json()).error, "NETWORK_INACTIVE");
+    } finally { await admin.query("UPDATE platform_settings SET value='true' WHERE key='network_active'"); }
+    assert.equal((await admin.query("SELECT count(*)::int n FROM service_requests WHERE consumer_user_id=$1", [user_id])).rows[0].n, 0);
+    await page.goto(origin + "/marketplace.html");
+    await page.locator(".mpv2-cats [data-code='smart-home']").click();
+    await page.locator("[data-category-panel='smart-home'][data-providers='0'] [data-request-category]").click();
+    await page.locator("#rq-title").fill(data.title);
+    assert.equal(await page.locator("#rq-cat").inputValue(), id);
+    await page.locator("#rq-region").selectOption(data.region_code);
+    await page.locator("#rq-phone").fill(data.contact_phone);
+    await page.locator("#rq-addr").fill(data.address_text);
+    const created = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/consumer/requests"));
+    await page.getByRole("button", { name: "ส่งคำขอ", exact: true }).click();
+    const response = await created;
+    assert.equal(response.status(), 201);
+    const request = await response.json();
+    await page.waitForURL((url) => url.hash === `#/requests/${request.id}`);
+    const stored = (await admin.query("SELECT category_id,consumer_user_id,status FROM service_requests WHERE id=$1", [request.id])).rows[0];
+    assert.deepEqual(stored, { category_id: id, consumer_user_id: user_id, status: "OPEN" });
+    assert.equal((await admin.query("SELECT count(*)::int n FROM engagements WHERE request_id=$1", [request.id])).rows[0].n, 0);
+    check("Public Beta: zero-provider category saves a real OPEN request only after login and policy checks", true);
+    await context.close();
+  } finally { await new Promise((resolve) => server.close(resolve)); }
 }
 withTestDatabase(run).catch((e) => { console.error(e); process.exit(1); });

@@ -136,6 +136,7 @@ async function run() {
       await page.evaluate(() => window.dispatchEvent(new Event("ffv2:route")));
       const after = await page.evaluate(() => ({ playing: document.querySelectorAll(".ffv2-fx.is-playing").length, anims: document.getAnimations().filter((a) => a.playState === "running" && a.effect?.target?.closest?.(".ffv2-fx")).length }));
       check("motion: a route change cancels it and restores the static state", after.playing === 0 && after.anims === 0, JSON.stringify(after));
+      await page.locator(".ffv2-banner__pause").click(); // opt in before testing Pause
       await page.locator(".ffv2-banner__pause").click();
       await page.locator(".ffv2-banner--primary .ffv2-dot").nth(0).click(); await page.locator(".ffv2-banner--primary .ffv2-dot").nth(1).click();
       await page.waitForTimeout(400);

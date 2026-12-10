@@ -104,15 +104,17 @@ function providerCard(p) {
 const closedNotice = () => el("div", { class: "mp-closed", role: "status", "data-marketplace": "closed" }, el("strong", {}, "Marketplace ยังไม่เปิดให้บริการ"), el("p", {}, "เรากำลังเตรียมร้านและช่างในพื้นที่ของคุณ กลับมาใหม่เร็ว ๆ นี้"));
 
 // ---------- home / discovery (problem first: start from a service or from a problem)
-const problemHref = (text = "", key = "") => `#/new?${new URLSearchParams({ problem: text, ...(key ? { cat: key } : {}) })}`;
+const problemHref = (text = "", key = "", code = "") => `#/new?${new URLSearchParams({ problem: text, ...(key ? { cat: key } : {}), ...(code ? { category: code } : {}) })}`;
 async function homeView() {
+  const route = location.hash;
   // FF-V5-02: the home lists SERVICES with their shops (public/marketplace-home.js); the closed state is unchanged.
   const [catList, campaigns] = await Promise.all([call("/public/categories").catch(() => ({ open: false, items: [] })), call("/public/home-campaigns").catch(() => ({ primary: [], secondary: [] }))]);
+  if (location.hash !== route) return;
   if (!catList.open) return shell("#/", el("div", { class: "stack" }, el("section", { class: "mp-intro" }, el("h1", {}, "วันนี้มีอะไรให้เราช่วย?"), el("p", {}, "ทุกปัญหาเรื่องบ้าน มีทางแก้")), closedNotice()));
   let region = "";
   try { region = localStorage.getItem("ff.mp.region") || ""; } catch { /* optional */ }
   const content = await marketplaceHome({ call, go, problemHref, categories: catList.items, region, campaigns });
-  return shell("#/", el("div", { class: "stack mp-home" }, content));
+  if (location.hash === route) return shell("#/", el("div", { class: "stack mp-home" }, content));
 }
 // FF-V2-PX-001: the ค้นหา tab — the same search, area, categories and results, without the home's banners.
 async function searchView(params) {
@@ -228,7 +230,8 @@ async function newRequestView(params) {
   // Problem-first entry (#/new?problem=…&cat=…): the category is only a suggestion from the example the customer picked; they can change it.
   const problem = params.has("problem") || params.has("cat"), problemText = (params.get("problem") || "").slice(0, 160), suggestedKey = params.get("cat") || "";
   const inspection = cats.find((c) => taxonomyOf(c).key === "inspection");
-  const suggested = suggestedKey ? [suggestedKey, ...(NEAR[suggestedKey] || [])].map((k) => cats.find((c) => taxonomyOf(c).key === k)).find(Boolean) || inspection || null : null;
+  const exactCategory = cats.find((c) => c.code === params.get("category"));
+  const suggested = exactCategory || (suggestedKey ? [suggestedKey, ...(NEAR[suggestedKey] || [])].map((k) => cats.find((c) => taxonomyOf(c).key === k)).find(Boolean) || inspection || null : null);
   const preCat = prov && prov.categories.length === 1 ? cats.find((c) => prov.categories.includes(c.name)) : suggested; // several categories: the customer chooses
   const field = (id, label, node) => el("label", { class: "field", for: id }, label, node);
   const category = el("select", { id: "rq-cat", name: "category_id", required: true, onchange: () => safety() }, el("option", { value: "" }, "เลือกหมวดบริการ"), cats.map((c) => el("option", { value: c.id, selected: preCat?.id === c.id }, c.name)));
@@ -247,7 +250,7 @@ async function newRequestView(params) {
     const v = Object.fromEntries(new FormData(f));
     try {
       const r = await call("/consumer/requests", { method: "POST", body: { category_id: v.category_id, title: v.title, description: v.description || undefined, region_code: v.region_code, preferred_date: v.preferred_date || undefined, preferred_window: v.preferred_window, contact_name: v.contact_name, contact_phone: v.contact_phone, address_text: v.address_text } });
-      toast("ส่งคำขอแล้ว ผู้ให้บริการที่ตรงเงื่อนไขจะเสนอราคา"); go(`#/requests/${r.id}`);
+      toast("ส่งคำขอแล้ว ติดตามสถานะและใบเสนอราคาได้ในรายการคำขอ"); go(`#/requests/${r.id}`);
     } catch (x) { err.textContent = x.message; err.hidden = false; }
   } },
     prov ? el("div", { class: "mp-from" }, el("strong", {}, `จากโปรไฟล์ ${prov.name}`), el("small", {}, "คำขอจะเปิดให้ผู้ให้บริการที่ผ่านการตรวจสอบและตรงหมวดกับพื้นที่ทุกรายเสนอราคา ไม่ได้ส่งถึงรายเดียว")) : null,
@@ -265,7 +268,7 @@ async function newRequestView(params) {
     el("p", { class: "hint" }, "ที่อยู่และเบอร์โทรเปิดให้เฉพาะร้านที่คุณเลือก"),
     err, el("button", { type: "submit", class: "btn primary block" }, "ส่งคำขอ"));
   return shell("#/requests", el("div", { class: "stack" }, el("div", { class: "row spread visual-request-heading" },
-    el("div", {}, el("h1", {}, problem ? "บอกปัญหาของคุณ" : "ขอใบเสนอราคา"), problem ? el("p", { class: "hint" }, "ไม่ต้องรู้ว่าต้องใช้ช่างประเภทไหน เล่าอาการ แล้วผู้ให้บริการที่ตรงหมวดและพื้นที่จะเสนอราคาหรือขอเข้าตรวจหน้างาน") : null),
+    el("div", {}, el("h1", {}, problem ? "บอกปัญหาของคุณ" : "ขอใบเสนอราคา"), problem ? el("p", { class: "hint" }, "เล่าอาการเพื่อเปิดให้ผู้ให้บริการที่ตรงหมวดและพื้นที่เสนอราคาหรือขอเข้าตรวจหน้างาน") : null),
     visual("marketplace-request")), f));
 }
 
@@ -395,6 +398,7 @@ function favList() {
 
 // ---------- router
 async function render() {
+  window.dispatchEvent(new Event("ffv2:route"));
   const [path, query = ""] = (location.hash.slice(1) || "/").split("?"), params = new URLSearchParams(query);
   root.replaceChildren(el("p", { class: "loading", role: "status" }, "กำลังโหลด…"));
   try {

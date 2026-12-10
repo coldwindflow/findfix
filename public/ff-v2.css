@@ -37,7 +37,7 @@
 .ffv2-home__actions { display: flex; gap: 4px; }
 
 /* banners */
-.ffv2-banner { position: relative; border-radius: var(--ffv2-r-xl); overflow: hidden; background: #fff; box-shadow: var(--ffv2-shadow-1); isolation: isolate; }
+.ffv2-banner { display: block; position: relative; border-radius: var(--ffv2-r-xl); overflow: hidden; background: #fff; box-shadow: var(--ffv2-shadow-1); isolation: isolate; }
 .ffv2-banner__slide { position: relative; }
 .ffv2-banner__track { display: grid; }
 .ffv2-banner__track > .ffv2-banner__slide { grid-area: 1 / 1; }

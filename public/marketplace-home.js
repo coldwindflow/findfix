@@ -94,18 +94,22 @@ const sectionHead = (id, title, sub, action) => el("div", { class: "ffv2-section
  */
 export async function marketplaceHome(ctx) {
   const searchMode = ctx.mode === "search";
-  const cats = [];
-  const seen = new Set();
+  const cats = [], catalogue = [];
+  const byCode = new Map();
   // one tile per service type: if the platform has two categories of the same type, the one with providers (then the most) represents it
   const byType = new Map();
   for (const c of ctx.categories || []) {
-    if (seen.has(c.code)) continue; seen.add(c.code);
+    if (byCode.has(c.code)) continue;
+    byCode.set(c.code, c);
+    catalogue.push(c);
     const k = taxonomyOf(c).key, other = k && k !== "other" ? byType.get(k) : null;
     if (!other) { if (k && k !== "other") byType.set(k, c); cats.push(c); }
     else if ((c.providers || 0) > (other.providers || 0)) { cats[cats.indexOf(other)] = c; byType.set(k, c); }
   }
   // Categories with providers first (then the approved display order), so the eight tiles lead somewhere.
-  cats.sort((a, b) => homeRank(a) - homeRank(b) || a.name.localeCompare(b.name, "th"));
+  const rank = (a, b) => homeRank(a) - homeRank(b) || a.name.localeCompare(b.name, "th");
+  cats.sort(rank);
+  catalogue.sort(rank);
   const state = { q: ctx.q || "", category: "", region: ctx.region || "", offset: 0, items: [] };
   const filtering = () => Boolean(state.q || state.category);
   const results = el("ul", { class: "mpv2-list", "aria-live": "polite" });
@@ -119,7 +123,7 @@ export async function marketplaceHome(ctx) {
   const shops = el("section", { class: "ffv2-section mpv2-shops-sec", "aria-labelledby": "mpv2-shops-t", hidden: true });
   const toResults = () => count.scrollIntoView({ block: "start", behavior: "smooth" });
 
-  const suggestedCodes = (q) => { const keys = relatedKeys(q); return cats.filter((c) => keys.includes(taxonomyOf(c).key)).map((c) => c.code); };
+  const suggestedCodes = (q) => { const keys = relatedKeys(q); return catalogue.filter((c) => keys.includes(taxonomyOf(c).key)).map((c) => c.code); };
   async function load(append = false) {
     if (!append) state.offset = 0;
     const codes = state.q ? suggestedCodes(state.q) : [];
@@ -136,7 +140,7 @@ export async function marketplaceHome(ctx) {
   }
   // Shops and technicians in the public directory (same search, area and category), each with its own profile or storefront.
   async function loadShops() {
-    const chosen = cats.find((c) => c.code === state.category);
+    const chosen = byCode.get(state.category);
     const qs = new URLSearchParams({ limit: "12", ...(state.q ? { q: state.q } : {}), ...(state.region ? { region: state.region } : {}), ...(chosen ? { category: chosen.code } : {}) });
     let data;
     try { data = await ctx.call(`/public/providers?${qs}`); } catch { shops.hidden = true; return; }
@@ -154,13 +158,13 @@ export async function marketplaceHome(ctx) {
       el("div", { class: "mpv2-catpanel__body" },
         el("span", { class: "mpv2-catpanel__icon" }, CategoryIcon(catOfCode(c), 40)),
         el("h3", {}, c.name),
-        el("p", {}, none ? "ยังไม่มีร้านที่รับงานหมวดนี้ในขณะนี้ ส่งความต้องการไว้ได้ FindFix จะช่วยหาร้านในพื้นที่ให้ (ยังไม่รับประกันว่าจะมีร้านรับงาน)"
+        el("p", {}, none ? "ยังไม่มีร้านในหมวดนี้ ส่งความต้องการไว้ให้ผู้ให้บริการที่ตรงหมวดและพื้นที่เห็นได้ (ยังไม่รับประกันว่าจะมีร้านรับงาน)"
           : "ร้านในหมวดนี้ยังไม่ได้เผยแพร่บริการ ส่งความต้องการให้ร้านเสนอราคา หรือดูร้านด้านล่าง"),
-        el("a", { class: "ffv2-btn ffv2-btn--primary ffv2-press", href: ctx.problemHref("", key), "data-request-category": key }, "ส่งความต้องการ", Icon("chevron-right", { size: 18 }))));
+        el("a", { class: "ffv2-btn ffv2-btn--primary ffv2-press", href: ctx.problemHref("", key, c.code), "data-request-category": key }, "ส่งความต้องการ", Icon("chevron-right", { size: 18 }))));
   }
   function paint(hasMore) {
     const regular = state.items.filter((s) => !s.direct);
-    const chosen = cats.find((c) => c.code === state.category);
+    const chosen = byCode.get(state.category);
     const where = state.region ? ` · ${PROVINCE_NAME[state.region] || state.region}` : "";
     count.textContent = state.q ? `ผลการค้นหา “${state.q}”${where}` : chosen ? `${chosen.name}${where}` : `บริการทั้งหมด${where}`;
     count.dataset.count = String(regular.length);
@@ -199,8 +203,8 @@ export async function marketplaceHome(ctx) {
   const allSheet = () => {
     const d = el("dialog", { class: "ffv2-sheet mpv2-allcats", "aria-labelledby": "mpv2-all-t" },
       el("div", { class: "mpv2-sheet-head" }, el("h2", { id: "mpv2-all-t" }, "หมวดหมู่บริการทั้งหมด"), el("button", { type: "button", class: "ffv2-icon-btn", "aria-label": "ปิด", onclick: () => d.close() }, Icon("close", { size: 22 }))),
-      el("ul", { class: "ffv2-cats" }, [{ code: "", name: "ทั้งหมด" }, ...cats].map((c) => el("li", {}, el("button", { type: "button", class: "ffv2-cat ffv2-press", "aria-pressed": String(c.code === state.category),
-        onclick: () => { d.close(); state.category = c.code; load().then(toResults); } }, CategoryIcon(c.code ? catOfCode(c) : "all-services", 44), el("span", {}, c.code ? shortName(c) : "ทั้งหมด"))))));
+      el("ul", { class: "ffv2-cats" }, [{ code: "", name: "ทั้งหมด" }, ...catalogue].map((c) => el("li", {}, el("button", { type: "button", class: "ffv2-cat ffv2-press", "data-code": c.code, "aria-pressed": String(c.code === state.category),
+        onclick: () => { d.close(); state.category = c.code; load().then(toResults); } }, CategoryIcon(c.code ? catOfCode(c) : "all-services", 44), el("span", {}, c.name))))));
     d.addEventListener("close", () => d.remove());
     document.body.append(d); d.showModal();
   };

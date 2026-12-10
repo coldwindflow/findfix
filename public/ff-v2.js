@@ -107,8 +107,7 @@ export function ServiceImage({ category, tenantImage = null, eager = false }) {
 //  - one decorative effect at a time: "fade" effects play once on their own transparent overlay inside the approved photo-space bounds;
 //    "mask" effects (FX-008) are a clip-path reveal of the GEOMETRY wrapper (never a white fill over the photograph); "persistent" (FX-015,
 //    the approved gold tag) stays visible after its entrance;
-//  - carousel crossfade 400 ms; rotation advances every 6 s only while the banner is in view, the page is visible, the pointer/focus is not
-//    on it and the person has not paused it; prefers-reduced-motion shows the final state with no transitions and no rotation;
+//  - carousel crossfade 400 ms; six-second rotation is opt-in and runs only while visible, unpaused and without pointer or keyboard focus;
 //  - everything is cancelled on route change, when hidden or off-screen; text and CTA stay visible and usable throughout.
 // FF-V2-PX-001-R5 root-cause corrections (B09 INTEGRATION_GUIDE "Photo-space mapping" and "Scheduling"):
 //  - effect bounds and the brand geometry are placed in the space of the UNCROPPED production image: the rendered image rectangle is computed
@@ -120,15 +119,14 @@ export function ServiceImage({ category, tenantImage = null, eager = false }) {
 //  - at most one decorative effect at a time, primary before secondary.
 const T = V2.tokens;
 const PRIORITY = { primary: 1, secondary: 2 };
-const motion = { active: null, paused: false };
+const motion = { active: null, pausedBy: null };
 const visible = new WeakMap();
-const onVisible = new WeakMap();
 const io = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
   for (const e of entries) {
+    if (!e.target.isConnected) continue;
     const v = e.intersectionRatio >= T.global.min_visible_ratio;
     visible.set(e.target, v);
-    if (!v && motion.active?.host === e.target) cancelDecorative();
-    if (v) onVisible.get(e.target)?.();
+    e.target._visibility?.(v);
   }
 }, { threshold: [0, T.global.min_visible_ratio, 1] }) : null;
 document.addEventListener("visibilitychange", () => { if (document.hidden) cancelDecorative(); });
@@ -136,9 +134,11 @@ export function cancelDecorative() {
   const a = motion.active; motion.active = null;
   if (a) { for (const an of a.animations) an.cancel(); a.cleanup?.(); }
 }
-export const setMotionPaused = (p) => { motion.paused = p; if (p) cancelDecorative(); };
-export const observeMotionHost = (host) => io?.observe(host);
-const allowed = (host) => !reducedMotion() && !motion.paused && !document.hidden && host.isConnected && (io ? visible.get(host) === true : true);
+function setMotionPaused(host, paused) {
+  if (paused) { motion.pausedBy = host; cancelDecorative(); }
+  else if (motion.pausedBy === host) motion.pausedBy = null;
+}
+const allowed = (host) => !reducedMotion() && !motion.pausedBy && !document.hidden && host.isConnected && (io ? visible.get(host) === true : true);
 const keyframesOf = (fx) => fx.keyframes.map(({ offset, ...k }) => ({ offset, ...k }));
 // Play one decorative effect of the registry on its overlay layer (fade / persistent) or on the geometry wrapper (mask). Returns false when not
 // allowed, when its layer is not ready or was suppressed by the photo-space check, or when a higher-priority effect is running.
@@ -170,7 +170,7 @@ export function playDecorative(host, layer, effectId, geometry = null, priority 
 }
 // Entrance of one banner slide (UI transition, not decorative): content is visible from the start; skipped with reduced motion or when paused.
 function entrance(slide, { photoToo }) {
-  if (reducedMotion() || motion.paused || !slide.animate) return;
+  if (reducedMotion() || motion.pausedBy || !slide.animate) return;
   const ease = T.easing.enter;
   const photo = slide.querySelector(".ffv2-banner__photo");
   if (photoToo && photo) photo.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.duration_ms.photo, easing: ease });
@@ -227,19 +227,30 @@ function layoutSlide(slide) {
 function photo(set, alt = "", eager = false) {
   return h("img", { class: "ffv2-banner__photo", src: assetUrl(set[1280]), srcset: `${assetUrl(set[640])} 640w, ${assetUrl(set[1280])} 1280w`, sizes: "(min-width: 1024px) 1180px, 100vw", alt, loading: eager ? "eager" : "lazy", decoding: "async" });
 }
-// Inline SVG layers resolve `ready` once the SVG is in the document (or failed and was removed): motion waits for it, the page never does.
-function geometryLayer(rel) {
-  const box = h("span", { class: "ffv2-banner__geometry", "aria-hidden": "true" });
-  box.ready = fetchSvg(rel).then((t) => { const svg = instantiateSvg(t); svg.setAttribute("preserveAspectRatio", "none"); box.replaceChildren(svg); return true; }).catch(() => { box.remove(); return false; });
+// The fetch is shared, but only a mounted banner can attach an instance or start motion.
+function inlineLayer(box, rel, aspect) {
+  const source = fetchSvg(rel).catch(() => null);
+  box.hydrate = async (signal) => {
+    const text = await source;
+    if (signal.aborted || !box.isConnected || box.firstChild) return;
+    try {
+      if (!text) { box.remove(); return; }
+      const svg = instantiateSvg(text);
+      svg.setAttribute("preserveAspectRatio", aspect);
+      box.append(svg);
+    } catch { box.remove(); }
+  };
   return box;
+}
+function geometryLayer(rel) {
+  return inlineLayer(h("span", { class: "ffv2-banner__geometry", "aria-hidden": "true" }), rel, "none");
 }
 function effectLayer(def) {
   const m = def.motion, fx = m && V2.effects[m.effect];
   if (!m || !m.enabled || !fx || fx.kind === "mask" || !m.bounds) return null;
   const layer = h("span", { class: `ffv2-fx${fx.kind === "persistent" ? " is-persistent" : ""}`, "aria-hidden": "true", "data-effect": m.effect, "data-fx": "pending" });
   // the effect keeps its own proportions inside the mapped bounds (viewBox fitted with "meet"), never stretched
-  layer.ready = fetchSvg(fx.svg).then((t) => { const svg = instantiateSvg(t); svg.setAttribute("preserveAspectRatio", "xMidYMid meet"); layer.replaceChildren(svg); return true; }).catch(() => { layer.remove(); return false; });
-  return layer;
+  return inlineLayer(layer, fx.svg, "xMidYMid meet");
 }
 function copyBlock(c, onCta) {
   return h("div", { class: "ffv2-banner__copy" },
@@ -254,21 +265,79 @@ function makeSlide(host, def, s, extra = {}) {
   const img = photo(def.photo, "", extra.eager);
   const media = h("div", { class: "ffv2-banner__media" }, img, extra.panel || null, g, fx);
   const slide = h("div", { class: "ffv2-banner__slide", "data-asset": s.asset, ...(extra.attrs || {}) }, media, copyBlock(s.copy, s.onCta));
-  img.addEventListener("load", () => { if (!slide.hidden) layoutSlide(slide); });
-  Object.assign(slide, { _host: host, _photo: img, _media: media, _size: def.size, _geo: g, _fx: fx, _bounds: def.motion?.bounds || null, _effect: def.motion?.enabled ? def.motion.effect : null,
-    _ready: Promise.all([g?.ready, fx?.ready].filter(Boolean)) });
+  img.addEventListener("load", () => { if (slide.isConnected && !slide.hidden) layoutSlide(slide); });
+  Object.assign(slide, { _host: host, _photo: img, _media: media, _size: def.size, _geo: g, _fx: fx, _bounds: def.motion?.bounds || null, _effect: def.motion?.enabled ? def.motion.effect : null });
   return slide;
 }
-function watchLayout(host, current) {
+
+class BannerElement extends HTMLElement {
+  connectedCallback() { this._connect(); }
+  disconnectedCallback() { this._disconnect(); }
+}
+customElements.define("ffv2-banner", BannerElement);
+
+function bannerLifecycle(host, views, current, showMotion, cancel) {
   const relayout = () => { const v = current(); if (v && !v.hidden) layoutSlide(v); };
-  if ("ResizeObserver" in window) new ResizeObserver(relayout).observe(host);
-  else window.addEventListener("resize", relayout);
+  let hooks, resize;
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  host._visibility = (v) => v ? showMotion() : cancel(false);
+  host._connect = () => {
+    hooks = new AbortController();
+    const { signal } = hooks;
+    for (const slide of views) slide._ready = Promise.all([slide._geo, slide._fx].filter(Boolean).map((layer) => layer.hydrate(signal)))
+      .then(() => { if (!signal.aborted && slide.isConnected && !slide.hidden) layoutSlide(slide); });
+    if ("ResizeObserver" in window) { resize = new ResizeObserver(relayout); resize.observe(host); }
+    else window.addEventListener("resize", relayout, { signal });
+    window.addEventListener("ffv2:route", () => cancel(true), { signal });
+    document.addEventListener("visibilitychange", () => document.hidden ? cancel(false) : showMotion(), { signal });
+    reduce?.addEventListener("change", () => {
+      if (reduce.matches) cancel(true); else showMotion();
+      host.querySelector(".ffv2-banner__pause")?.toggleAttribute("disabled", reduce.matches);
+    }, { signal });
+    relayout();
+    if (io) io.observe(host); else showMotion();
+  };
+  host._disconnect = () => {
+    hooks.abort();
+    resize?.disconnect();
+    io?.unobserve(host);
+    visible.delete(host);
+    cancel(true);
+    setMotionPaused(host, false);
+  };
   return relayout;
 }
+
+function bannerPlayback(host, priority) {
+  let played = null, waiting = null;
+  return {
+    play(slide, photoToo) {
+      if (!allowed(host) || played === slide || waiting?.slide === slide) return;
+      const token = { slide };
+      waiting = token;
+      slide._ready.then(() => {
+        if (waiting !== token) return;
+        waiting = null;
+        if (!allowed(host) || slide.hidden) return;
+        layoutSlide(slide);
+        played = slide;
+        entrance(slide, { photoToo });
+        if (slide._effect) playDecorative(host, slide._fx, slide._effect, slide._geo, priority);
+      });
+    },
+    cancel(replay = false) {
+      waiting = null;
+      if (replay) played = null;
+      if (motion.active?.host === host) cancelDecorative();
+      for (const a of host.getAnimations?.({ subtree: true }) || []) a.cancel();
+    },
+  };
+}
+
 const ROTATE_MS = 6000;
 // slides: [{ asset: "B03-ALL-HOME"|"BN-xxx", copy, onCta }]
 export function PrimaryBanner(slides, { label = "โปรโมชันและบริการ" } = {}) {
-  const host = h("section", { class: "ffv2-banner ffv2-banner--primary", "aria-roledescription": "carousel", "aria-label": label });
+  const host = h("ffv2-banner", { class: "ffv2-banner ffv2-banner--primary", role: "region", "aria-roledescription": "carousel", "aria-label": label });
   const track = h("div", { class: "ffv2-banner__track", "aria-live": "off" });
   const views = slides.map((s, i) => {
     const def = s.asset === "B03-ALL-HOME" ? V2.hero : V2.primary[s.asset];
@@ -278,41 +347,61 @@ export function PrimaryBanner(slides, { label = "โปรโมชันแล�
   });
   track.append(...views);
   host.append(track);
-  let index = 0, last = Date.now(), userPaused = false, hover = false, focusIn = false, playedFor = null;
-  const relayout = watchLayout(host, () => views[index]);
+  let index = 0, last = 0, timer = null, hover = false, focusIn = false, transition = null, pause;
+  const playback = bannerPlayback(host, PRIORITY.primary);
   const dots = h("div", { class: "ffv2-dots", role: "tablist", "aria-label": "เลือกสไลด์" });
-  // Plays the entrance and the effect of slide v once its layers are ready, if it is still the shown slide and motion is allowed then.
-  const play = (v) => v._ready.then(() => {
-    if (views[index] !== v || !host.isConnected) return;
-    layoutSlide(v);
-    if (!allowed(host)) return;
-    playedFor = v;
-    entrance(v, { photoToo: v._campaign });
-    if (v._effect) playDecorative(host, v._fx, v._effect, v._geo, PRIORITY.primary);
+  const play = () => playback.play(views[index], views[index]._campaign);
+  const settle = () => {
+    transition = null;
+    for (const [n, view] of views.entries()) { view.hidden = n !== index; view.classList.remove("is-entering"); }
+  };
+  const showRotationState = () => {
+    if (!pause) return;
+    const running = timer !== null;
+    pause.disabled = reducedMotion();
+    pause.setAttribute("aria-pressed", String(running));
+    pause.setAttribute("aria-label", running ? "หยุดภาพเคลื่อนไหวและการเลื่อนแบนเนอร์" : "เล่นภาพเคลื่อนไหวและการเลื่อนแบนเนอร์");
+    pause.replaceChildren(Icon(running ? "pause" : "arrow-right", { size: 18 }));
+  };
+  const stopRotation = () => { if (timer !== null) { clearInterval(timer); timer = null; showRotationState(); } };
+  const relayout = bannerLifecycle(host, views, () => views[index], play, (stop) => {
+    playback.cancel();
+    settle();
+    if (stop) stopRotation();
   });
   const show = (i) => {
     const next = (i + views.length) % views.length;
     if (next === index) return;
-    cancelDecorative();
+    playback.cancel(true);
+    settle();
     const prev = views[index], cur = views[next];
     index = next; last = Date.now();
     cur.hidden = false;
     relayout();
     for (const [n, d] of [...dots.children].entries()) d.setAttribute("aria-selected", String(n === index));
-    if (reducedMotion() || !cur.animate) prev.hidden = true;
+    if (!allowed(host) || !cur.animate) prev.hidden = true;
     else {
       cur.classList.add("is-entering");
       const a = cur.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.duration_ms.carousel, easing: T.easing.standard });
-      a.finished.catch(() => {}).then(() => { cur.classList.remove("is-entering"); if (views[index] !== prev) prev.hidden = true; });
+      transition = a;
+      a.finished.catch(() => {}).then(() => { if (transition === a) settle(); });
     }
-    play(cur);
+    play();
   };
   if (views.length > 1) {
     views.forEach((_, n) => dots.append(h("button", { type: "button", role: "tab", class: "ffv2-dot", "aria-label": `สไลด์ ${n + 1}`, "aria-selected": String(n === 0), onclick: () => show(n) })));
-    const pause = h("button", { type: "button", class: "ffv2-icon-btn ffv2-banner__pause", "aria-pressed": "false", "aria-label": "หยุดภาพเคลื่อนไหวและการเลื่อนแบนเนอร์", onclick: () => {
-      userPaused = !userPaused; setMotionPaused(userPaused); pause.setAttribute("aria-pressed", String(userPaused));
-      pause.setAttribute("aria-label", userPaused ? "เล่นภาพเคลื่อนไหวและการเลื่อนแบนเนอร์" : "หยุดภาพเคลื่อนไหวและการเลื่อนแบนเนอร์");
-      pause.replaceChildren(Icon(userPaused ? "arrow-right" : "pause", { size: 18 })); } }, Icon("pause", { size: 18 }));
+    pause = h("button", { type: "button", class: "ffv2-icon-btn ffv2-banner__pause", onclick: () => {
+      if (timer !== null) { stopRotation(); setMotionPaused(host, true); playback.cancel(); settle(); return; }
+      if (reducedMotion()) return;
+      setMotionPaused(host, false);
+      last = Date.now();
+      timer = setInterval(() => {
+        if (!allowed(host) || hover || focusIn) { last = Date.now(); return; }
+        if (Date.now() - last >= ROTATE_MS) show(index + 1);
+      }, 500);
+      showRotationState();
+    } });
+    showRotationState();
     host.append(h("div", { class: "ffv2-banner__controls" },
       h("button", { type: "button", class: "ffv2-icon-btn", "aria-label": "สไลด์ก่อนหน้า", onclick: () => show(index - 1) }, Icon("chevron-left", { size: 20 })),
       dots,
@@ -327,42 +416,19 @@ export function PrimaryBanner(slides, { label = "โปรโมชันแล�
     host.addEventListener("pointerleave", () => { hover = false; });
     host.addEventListener("focusin", (e) => { focusIn = e.target.matches?.(":focus-visible") === true; }); // keyboard focus pauses rotation; a tap or click on a dot does not
     host.addEventListener("focusout", () => { focusIn = false; });
-    // Rotation: only in view, page visible, not hovered/focused, not paused, never with reduced motion; stops when the banner leaves the page.
-    let started = false;
-    const timer = setInterval(() => {
-      if (!host.isConnected) { if (document.readyState === "complete" && started) clearInterval(timer); return; }
-      started = true;
-      if (userPaused || motion.paused || reducedMotion() || document.hidden || hover || focusIn || (io && visible.get(host) !== true)) { last = Math.max(last, Date.now() - ROTATE_MS + 1500); return; }
-      if (Date.now() - last >= ROTATE_MS) show(index + 1);
-    }, 500);
-    window.addEventListener("ffv2:route", () => clearInterval(timer), { once: true });
   }
-  observeMotionHost(host);
-  // first visible entry of the shown slide (and a later one if it could not play then): never on every render, never before its layers exist
-  onVisible.set(host, () => { if (playedFor !== views[index]) play(views[index]); });
   return host;
 }
 export function SecondaryBanner({ asset, copy, onCta }) {
   const def = V2.secondary[asset];
   if (!def) return null;
   const navy = /navy/i.test(def.style || "");
-  const host = h("section", { class: `ffv2-banner ffv2-banner--secondary ${navy ? "is-navy" : "is-white"}`, "aria-label": copy.headline, "data-asset": asset });
+  const host = h("ffv2-banner", { class: `ffv2-banner ffv2-banner--secondary ${navy ? "is-navy" : "is-white"}`, role: "region", "aria-label": copy.headline, "data-asset": asset });
   const panel = def.panel ? h("img", { class: "ffv2-banner__panel", src: assetUrl(def.panel), alt: "", "aria-hidden": "true" }) : null;
   const slide = makeSlide(host, def, { asset, copy, onCta }, { panel });
   host.append(slide);
-  watchLayout(host, () => slide);
-  observeMotionHost(host);
-  let played = false;
-  onVisible.set(host, () => {
-    if (played) return;
-    slide._ready.then(() => {
-      layoutSlide(slide);
-      if (played || !allowed(host)) return;
-      played = true;
-      entrance(slide, { photoToo: true });
-      if (slide._effect) playDecorative(host, slide._fx, slide._effect, slide._geo, PRIORITY.secondary);
-    });
-  });
+  const playback = bannerPlayback(host, PRIORITY.secondary);
+  bannerLifecycle(host, [slide], () => slide, () => playback.play(slide, true), () => playback.cancel());
   return host;
 }
 

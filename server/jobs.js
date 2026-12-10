@@ -404,7 +404,8 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     async (db, req, ctx) => {
       const customer =
         ctx.role === "customer" ? (await ownCustomer(db, ctx)).id : null;
-      if (ctx.role !== "technician") await require("./booking-requests").expireRequests(db, ctx);
+      const branches = await require("./branches").branchScope(db, ctx);
+      if (ctx.role !== "technician") await require("./booking-requests").expireRequests(db, ctx, { customerId: customer, branches });
       // FF-V5-03 calendar warnings: overlap (an owner override sharing the technician's time), late start, overrun past the planned end.
       return (
         await db.query(
@@ -422,7 +423,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
             ctx.tenant_id,
             customer,
             ctx.role === "technician" ? ctx.user_id : null,
-            await require("./branches").branchScope(db, ctx),
+            branches,
           ],
         )
       ).rows;
@@ -824,6 +825,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
           )
             fail(409, "INVALID_TRANSITION");
           text(req.body.reason, 1000);
+          if (job.state === "REQUESTED") return require("./booking-requests").withdrawRequest(db, ctx, job, req.body.reason);
           next = "CANCELLED";
         } else {
           const pair = transitions[action];
@@ -883,12 +885,6 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
             "UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'",
             [ctx.tenant_id, job.id],
           );
-        }
-        if (job.state === "REQUESTED") {
-          // FF-V5-03: the customer withdraws an open request; its hold is released above and the shop is told.
-          r.rows[0] = (await db.query("UPDATE jobs SET request_status='WITHDRAWN',request_decided_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *", [ctx.tenant_id, job.id])).rows[0];
-          await audit(db, ctx, "booking.request_withdrawn", job.id, { reason: req.body.reason || null });
-          return r.rows[0];
         }
         // Completion/approval deliberately retain the booked travel buffer.
         await audit(db, ctx, `job.${action}`, job.id, {
