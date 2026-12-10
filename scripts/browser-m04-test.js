@@ -232,6 +232,7 @@ async function run() {
     await tab(portal, "คำขอของฉัน");
     await portal.getByRole("button", { name: "สร้างคำขอ" }).click();
     d = dlg(portal, "สร้างคำขอใช้บริการ");
+    await d.getByLabel("ประเภทบริการ").selectOption({ label: "งานแอร์" }); // the catalogue now has other categories first (migration 068)
     await d.getByLabel("หัวข้อ").fill("ล้างแอร์ 2 เครื่อง");
     await d.getByLabel("ชื่อผู้ติดต่อ").fill("สมชาย ทดสอบ");
     await d.getByLabel("โทรศัพท์").fill("0811112222");

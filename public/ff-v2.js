@@ -370,10 +370,10 @@ export function SecondaryBanner({ asset, copy, onCta }) {
 // Explicit application-side mapping (integration guide §2): the taxonomy keys come from public/service-taxonomy.js; a category is shown only when the business offers it.
 export const CATEGORY_OF_KEY = {
   aircon: "air-conditioning", plumbing: "plumbing", electrical: "electrical", cleaning: "cleaning", "deep-cleaning": "cleaning", appliance: "appliance-repair",
-  repair: "general-repair", handyman: "home-services", painting: "painting", carpentry: "carpentry", "doors-locks": "door", roofing: "roofing", renovation: "renovation",
+  repair: "general-repair", handyman: "general-repair", painting: "painting", carpentry: "carpentry", "doors-locks": "door", roofing: "roofing", renovation: "renovation",
   pest: "pest-control", garden: "gardening", security: "cctv", "smart-home": "smart-home", moving: "moving", inspection: "home-inspection", other: "all-services", "": "all-services",
 };
-export const categoryLabel = { "air-conditioning": "แอร์", plumbing: "ประปา", electrical: "ไฟฟ้า", cleaning: "ทำความสะอาด", "appliance-repair": "เครื่องใช้ไฟฟ้า", "general-repair": "ซ่อมทั่วไป", "home-services": "ช่างทั่วไป",
+export const categoryLabel = { "air-conditioning": "แอร์", plumbing: "ประปา", electrical: "ไฟฟ้า", cleaning: "ทำความสะอาด", "appliance-repair": "เครื่องใช้ไฟฟ้า", "general-repair": "ซ่อมทั่วไป",
   painting: "ทาสี", carpentry: "งานไม้", door: "ประตู หน้าต่าง", roofing: "หลังคา", renovation: "ต่อเติม", "pest-control": "กำจัดแมลง", gardening: "สวน", cctv: "กล้องวงจรปิด",
   "smart-home": "สมาร์ทโฮม", moving: "ขนย้าย", "home-inspection": "ตรวจเช็ก", "all-services": "บริการอื่นๆ" };
 window.addEventListener("ffv2:route", () => cancelDecorative());

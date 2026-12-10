@@ -25,7 +25,8 @@ const DISCOVERY = [
   { asset: "BN-004", key: "cleaning", copy: { headline: "บ้านสะอาด", highlight: "พร้อมอยู่ทุกวัน", description: "ทำความสะอาดบ้าน คอนโด สำนักงาน", cta: "ดูบริการ" } },
   { asset: "BN-012", key: "pest", copy: { headline: "ปลวก มด แมลง", highlight: "กำจัดและป้องกัน", description: "บ้าน คอนโด และอาคาร", cta: "ดูบริการ" } },
 ];
-const catOfCode = (c) => CATEGORY_OF_KEY[taxonomyOf(c).key] || "all-services";
+// "ซ่อมทั่วไป" (repair) and "ช่างทั่วไป" (handyman) are two service types of the catalogue: each gets its own approved icon on the Marketplace grid
+const catOfCode = (c) => { const k = taxonomyOf(c).key; return k === "handyman" ? "home-services" : CATEGORY_OF_KEY[k] || "all-services"; };
 // Photo of a listing: the service's own name decides (ซ่อมท่อ -> plumbing) before its Marketplace category, so each service shows its approved photo.
 const photoOf = (s) => { const byName = CATEGORY_OF_KEY[taxonomyOf(s.name || "").key]; return byName && byName !== "all-services" ? byName : catOfCode({ code: s.category_code, name: s.category }); };
 const hours = (m) => (m >= 60 ? `${Math.floor(m / 60)} ชม.${m % 60 ? ` ${m % 60} นาที` : ""}` : `${m} นาที`);
@@ -33,7 +34,7 @@ export const listingPrice = (s) => (s.price_kind === "QUOTE_ONLY" || s.price_sat
 const initial = (name) => Array.from(String(name || "").trim())[0] || "F";
 const shopHrefOf = (p) => (p.storefront ? `/s/${encodeURIComponent(p.storefront)}` : `#/p/${encodeURIComponent(p.slug)}`);
 // The short, familiar category name of the approved icon set (แอร์, ประปา...) where one exists; otherwise the platform's own name.
-const shortName = (c) => { const k = catOfCode(c); return k !== "all-services" && categoryLabel[k] ? categoryLabel[k] : c.name; };
+const shortName = (c) => { const k = catOfCode(c); return k === "home-services" ? "ช่างทั่วไป" : k !== "all-services" && categoryLabel[k] ? categoryLabel[k] : c.name; };
 
 function rating(r) {
   return r ? el("span", { class: "mpv2-rating", "data-reviews": r.count }, Icon("star", { size: 14, filled: true }), ` ${Number(r.average).toFixed(1)} (${r.count})`)
