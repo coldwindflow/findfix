@@ -68,7 +68,7 @@ async function run() {
       await page.locator(`[data-shop="${P3.slug}"]`).waitFor({ timeout: 15000 });
       check(`${label} shops without a published service are still found in the shops section (directory data)`, (await page.locator(`[data-shop="${P3.slug}"]`).getAttribute("href")) === `#/p/${P3.slug}` && (await page.locator(`.mpv2-shops [data-shop="${P1.slug}"]`).count()) === 0);
       check(`${label} no FindFix Direct or promoted section without platform configuration`, await page.locator(".mpv2-direct").isHidden() && await page.locator(".mpv2-promoted").isHidden());
-      check(`${label} hero, categories and search use the approved assets`, (await page.locator(".ffv2-banner__photo").count()) === 1 && (await page.locator(".mpv2-cats .ffv2-cat svg").count()) > 0 && (await page.locator("header img[src*='/v2/brand/']").count()) === 1);
+      check(`${label} hero, categories and search use the approved assets`, (await page.locator(".ffv2-banner--primary .ffv2-banner__slide:not([hidden]) .ffv2-banner__photo").count()) === 1 && (await page.locator(".mpv2-cats .ffv2-cat svg").count()) > 0 && (await page.locator("header img[src*='/v2/brand/']").count()) === 1);
       const wide = await page.evaluate(() => [...document.querySelectorAll("body *")].filter((n) => n.getBoundingClientRect().right > innerWidth + 1).slice(0, 6).map((n) => n.tagName + "." + String(n.className).slice(0, 40) + ":" + Math.round(n.getBoundingClientRect().right)));
       await page.screenshot({ path: path.join(dir, `marketplace-home-${label}.png`), fullPage: true });
       check(`${label} no horizontal overflow`, await noOverflow(page), JSON.stringify(wide));

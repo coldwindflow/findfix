@@ -11,6 +11,20 @@ import { Icon, CategoryIcon, PrimaryBanner, SecondaryBanner, ServiceImage, Suppo
 import { taxonomyOf, relatedKeys, rankOf, PROBLEMS } from "./service-taxonomy.js";
 
 const PAGE = 24;
+// FF-V2-PX-001-R5: the home shows every catalogue category in the Customer Home prototype order (not "providers first", which reorders the grid
+// whenever a shop joins); how many tiles fit per row is decided by the stylesheet, and the last tile opens the full list.
+const HOME_ORDER = ["aircon", "plumbing", "electrical", "cleaning", "appliance", "repair", "painting", "handyman", "inspection", "carpentry", "doors-locks", "roofing", "renovation", "pest", "garden", "security", "smart-home", "moving", "deep-cleaning", "other"];
+const homeRank = (c) => { const i = HOME_ORDER.indexOf(taxonomyOf(c).key); return i < 0 ? HOME_ORDER.length + rankOf(c) : i; };
+// Service discovery (not advertising): approved B04 service photography that tells a customer which needs they can send. No price, discount,
+// availability or campaign claim; shown only when no campaign is configured and only for categories in the catalogue. Effects follow the
+// approved campaign motion map (each slide's default-enabled effect).
+const DISCOVERY = [
+  { asset: "BN-001", key: "aircon", copy: { headline: "แอร์ไม่เย็น", highlight: "ล้าง ซ่อม ติดตั้ง", description: "แอร์บ้าน คอนโด และสำนักงาน", cta: "ดูบริการ" } },
+  { asset: "BN-002", key: "plumbing", copy: { headline: "ท่อรั่ว ก๊อกหยด", highlight: "งานประปาในบ้าน", description: "ซ่อมท่อ สุขภัณฑ์ ปั๊มน้ำ", cta: "ดูบริการ" } },
+  { asset: "BN-003", key: "electrical", copy: { headline: "ไฟตก ปลั๊กเสีย", highlight: "งานไฟฟ้าในบ้าน", description: "ตรวจเช็ก ซ่อม ติดตั้งระบบไฟ", cta: "ดูบริการ" } },
+  { asset: "BN-004", key: "cleaning", copy: { headline: "บ้านสะอาด", highlight: "พร้อมอยู่ทุกวัน", description: "ทำความสะอาดบ้าน คอนโด สำนักงาน", cta: "ดูบริการ" } },
+  { asset: "BN-012", key: "pest", copy: { headline: "ปลวก มด แมลง", highlight: "กำจัดและป้องกัน", description: "บ้าน คอนโด และอาคาร", cta: "ดูบริการ" } },
+];
 const catOfCode = (c) => CATEGORY_OF_KEY[taxonomyOf(c).key] || "all-services";
 // Photo of a listing: the service's own name decides (ซ่อมท่อ -> plumbing) before its Marketplace category, so each service shows its approved photo.
 const photoOf = (s) => { const byName = CATEGORY_OF_KEY[taxonomyOf(s.name || "").key]; return byName && byName !== "all-services" ? byName : catOfCode({ code: s.category_code, name: s.category }); };
@@ -81,9 +95,16 @@ export async function marketplaceHome(ctx) {
   const searchMode = ctx.mode === "search";
   const cats = [];
   const seen = new Set();
-  for (const c of ctx.categories || []) if (!seen.has(c.code)) { seen.add(c.code); cats.push(c); }
+  // one tile per service type: if the platform has two categories of the same type, the one with providers (then the most) represents it
+  const byType = new Map();
+  for (const c of ctx.categories || []) {
+    if (seen.has(c.code)) continue; seen.add(c.code);
+    const k = taxonomyOf(c).key, other = k && k !== "other" ? byType.get(k) : null;
+    if (!other) { if (k && k !== "other") byType.set(k, c); cats.push(c); }
+    else if ((c.providers || 0) > (other.providers || 0)) { cats[cats.indexOf(other)] = c; byType.set(k, c); }
+  }
   // Categories with providers first (then the approved display order), so the eight tiles lead somewhere.
-  cats.sort((a, b) => (b.providers > 0) - (a.providers > 0) || rankOf(a) - rankOf(b));
+  cats.sort((a, b) => homeRank(a) - homeRank(b) || a.name.localeCompare(b.name, "th"));
   const state = { q: ctx.q || "", category: "", region: ctx.region || "", offset: 0, items: [] };
   const filtering = () => Boolean(state.q || state.category);
   const results = el("ul", { class: "mpv2-list", "aria-live": "polite" });
@@ -125,13 +146,24 @@ export async function marketplaceHome(ctx) {
     shops.replaceChildren(...(rows.length ? [sectionHead("mpv2-shops-t", "ร้านและช่างในพื้นที่"),
       el("ul", { class: "mpv2-shops" }, rows.map(shopCard))] : []));
   }
+  function categoryPanel(c) {
+    const key = taxonomyOf(c).key, none = !(c.providers > 0);
+    return el("li", { class: "mpv2-catpanel", "data-category-panel": c.code, "data-providers": String(c.providers || 0) },
+      el("span", { class: "mpv2-catpanel__media" }, ServiceImage({ category: catOfCode(c), eager: true })),
+      el("div", { class: "mpv2-catpanel__body" },
+        el("span", { class: "mpv2-catpanel__icon" }, CategoryIcon(catOfCode(c), 40)),
+        el("h3", {}, c.name),
+        el("p", {}, none ? "ยังไม่มีร้านที่รับงานหมวดนี้ในขณะนี้ ส่งความต้องการไว้ได้ FindFix จะช่วยหาร้านในพื้นที่ให้ (ยังไม่รับประกันว่าจะมีร้านรับงาน)"
+          : "ร้านในหมวดนี้ยังไม่ได้เผยแพร่บริการ ส่งความต้องการให้ร้านเสนอราคา หรือดูร้านด้านล่าง"),
+        el("a", { class: "ffv2-btn ffv2-btn--primary ffv2-press", href: ctx.problemHref("", key), "data-request-category": key }, "ส่งความต้องการ", Icon("chevron-right", { size: 18 }))));
+  }
   function paint(hasMore) {
     const regular = state.items.filter((s) => !s.direct);
     const chosen = cats.find((c) => c.code === state.category);
     const where = state.region ? ` · ${PROVINCE_NAME[state.region] || state.region}` : "";
     count.textContent = state.q ? `ผลการค้นหา “${state.q}”${where}` : chosen ? `${chosen.name}${where}` : `บริการทั้งหมด${where}`;
     count.dataset.count = String(regular.length);
-    results.replaceChildren(...(regular.length ? regular.map(listingCard) : [el("li", { class: "mpv2-empty" }, SupportingVisual(filtering() || state.region ? "support-empty-search" : "support-booking-start"),
+    results.replaceChildren(...(regular.length ? regular.map(listingCard) : chosen && !state.q ? [categoryPanel(chosen)] : [el("li", { class: "mpv2-empty" }, SupportingVisual(filtering() || state.region ? "support-empty-search" : "support-booking-start"),
       el("p", {}, filtering() || state.region ? "ยังไม่พบบริการที่ตรงกัน" : "ยังไม่มีบริการที่เผยแพร่บน Marketplace"),
       el("small", {}, "เล่าปัญหาของคุณ ร้านในพื้นที่จะเสนอราคาให้"),
       el("a", { class: "ffv2-btn ffv2-btn--primary ffv2-press", href: ctx.problemHref(state.q, chosen ? taxonomyOf(chosen).key : "") }, "เล่าปัญหาให้ร้านประเมิน"))]));
@@ -171,15 +203,16 @@ export async function marketplaceHome(ctx) {
     d.addEventListener("close", () => d.remove());
     document.body.append(d); d.showModal();
   };
-  const tiles = cats.slice(0, 7);
-  const catGrid = el("ul", { class: "ffv2-cats mpv2-cats", "data-count": String(tiles.length + 1) }, tiles.map((c) => el("li", {}, el("button", { type: "button", class: "ffv2-cat ffv2-press", "data-code": c.code, "aria-pressed": "false", title: c.name, onclick: () => pick(c.code) },
+  const tiles = cats;
+  const catGrid = el("ul", { class: "ffv2-cats mpv2-cats", "data-count": String(Math.min(tiles.length + 1, 9)) }, tiles.map((c) => el("li", {}, el("button", { type: "button", class: "ffv2-cat ffv2-press", "data-code": c.code, "aria-pressed": "false", title: c.name, onclick: () => pick(c.code) },
     CategoryIcon(catOfCode(c), 48), el("span", {}, shortName(c))))),
-    el("li", {}, el("button", { type: "button", class: "ffv2-cat ffv2-press", "data-code": "", "aria-haspopup": "dialog", onclick: allSheet }, CategoryIcon("all-services", 48), el("span", {}, categoryLabel["all-services"]))));
+    el("li", { class: "mpv2-cat-all" }, el("button", { type: "button", class: "ffv2-cat ffv2-press", "data-code": "", "aria-haspopup": "dialog", onclick: allSheet }, CategoryIcon("all-services", 48), el("span", {}, categoryLabel["all-services"]))));
   const campaigns = ctx.campaigns || { primary: [], secondary: [] };
   const toCampaign = (c) => () => { const code = cats.find((x) => taxonomyOf(x).key === c.category)?.code; if (code) { state.category = code; load().then(toResults); } else ctx.go(ctx.problemHref("", c.category)); };
   const hero = searchMode ? null : PrimaryBanner([
     { asset: "B03-ALL-HOME", copy: { headline: "วันนี้มีอะไร", highlight: "ให้เราช่วย?", description: "ร้านและช่างใกล้บ้านคุณ ครบทุกเรื่องบ้าน", cta: "เล่าปัญหาของคุณ" }, onCta: () => ctx.go(ctx.problemHref()) },
-    ...campaigns.primary.map((c) => ({ asset: c.asset, copy: c.copy, onCta: toCampaign(c) }))], { label: "FindFix บริการเรื่องบ้าน" });
+    ...(campaigns.primary.length ? campaigns.primary.map((c) => ({ asset: c.asset, copy: c.copy, onCta: toCampaign(c) }))
+      : DISCOVERY.filter((d) => cats.some((c) => taxonomyOf(c).key === d.key)).map((d) => ({ asset: d.asset, copy: d.copy, onCta: toCampaign({ category: d.key }) })))], { label: "FindFix บริการเรื่องบ้าน" });
   const second = !searchMode && campaigns.secondary[0] ? SecondaryBanner({ asset: campaigns.secondary[0].asset, copy: campaigns.secondary[0].copy, onCta: toCampaign(campaigns.secondary[0]) }) : null;
   const problems = searchMode ? null : el("section", { class: "ffv2-section mpv2-problems", "aria-labelledby": "mpv2-pb-t" },
     sectionHead("mpv2-pb-t", "ไม่แน่ใจว่าเป็นอะไร?", null,

@@ -49,7 +49,19 @@ async function run() {
       const page = watch(await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage());
       await page.goto(origin + "/marketplace.html");
       await page.locator(".mpv2-home .ffv2-banner--primary").waitFor({ timeout: 20000 });
-      check("without configuration only the brand hero shows (no campaign invented)", (await page.locator(".ffv2-banner--primary .ffv2-banner__slide").count()) === 1 && (await page.locator(".ffv2-banner--secondary").count()) === 0);
+      // R5: without a campaign the hero is the brand slide + service discovery slides (approved B04 photography, no price, discount or availability claim)
+      await page.waitForTimeout(800);
+      const assets = await page.locator(".ffv2-banner--primary .ffv2-banner__slide").evaluateAll((n) => n.map((x) => x.dataset.asset));
+      const bannerText = await page.locator(".ffv2-banner--primary").evaluate((n) => n.textContent);
+      check("without configuration: brand hero + service discovery slides, no campaign invented", JSON.stringify(assets) === JSON.stringify(["B03-ALL-HOME", "BN-001", "BN-002", "BN-003", "BN-004", "BN-012"]) && !/฿|%|ส่วนลด|ลดราคา|โปรโมชัน|ฟรี/.test(bannerText) && (await page.locator(".ffv2-banner--secondary").count()) === 0, JSON.stringify(assets));
+      // R5: the platform catalogue covers the 18 service types; one tile per type
+      const catCodes = (await (await page.request.get(origin + "/api/public/categories")).json()).items.map((c) => c.code);
+      const types = ["aircon", "plumbing", "electrical", "cleaning", "appliance", "repair", "handyman", "painting", "carpentry", "doors-locks", "roofing", "renovation", "pest", "garden", "security", "smart-home", "moving", "inspection"];
+      check("catalogue: all 18 service types are active categories", types.every((k) => catCodes.some((c) => c === k || new RegExp("^[a-z0-9]+-" + k + "$").test(c))));
+      // R5 photo space: the hero geometry lies exactly on the rendered photo rectangle (object-fit cover, right centre)
+      const geo = await page.evaluate(() => { const s = document.querySelector(".ffv2-banner--primary .ffv2-banner__slide"); const m = s.querySelector(".ffv2-banner__media").getBoundingClientRect(), img = s.querySelector("img"), g = s.querySelector(".ffv2-banner__geometry").getBoundingClientRect();
+        const k = Math.max(m.width / img.naturalWidth, m.height / img.naturalHeight); return [Math.abs(g.left - m.left - (m.width - img.naturalWidth * k)), Math.abs(g.width - img.naturalWidth * k), Math.abs(g.height - img.naturalHeight * k)]; });
+      check("photo space: hero geometry on the rendered photo rectangle (±1.5 px)", geo.every((d) => d <= 1.5), JSON.stringify(geo));
       check("public campaign API is empty by default", (await (await page.request.get(origin + "/api/public/home-campaigns")).json()).primary.length === 0);
       await page.context().close();
     }
@@ -73,7 +85,15 @@ async function run() {
       check(`${label} hero = brand slide + campaigns whose category has providers (not the one nobody offers)`, (await page.locator(".ffv2-banner--primary .ffv2-banner__slide").count()) === 3 && !(await page.content()).includes("ต้องไม่แสดง"));
       check(`${label} campaign copy and CTA are HTML`, (await page.locator(".ffv2-banner--primary .ffv2-banner__title").first().textContent()).includes("วันนี้มีอะไร"));
       check(`${label} secondary campaign shown`, await page.locator(".ffv2-banner--secondary").isVisible());
-      check(`${label} 2 x 4 approved category icons`, (await page.locator(".mpv2-cats > li").count()) === 8 && (await page.locator(".mpv2-cats .ffv2-cat-icon svg").count()) === 8);
+      const tilesShown = await page.locator(".mpv2-cats > li").evaluateAll((l) => l.filter((x) => getComputedStyle(x).display !== "none").length);
+      check(`${label} category grid: full rows of approved icons, one tile per service type, last tile opens all`, tilesShown === (label === "390" ? 8 : 18) && (await page.locator(".mpv2-cats > li").count()) === 19 && (await page.locator(".mpv2-cats > li:last-child.mpv2-cat-all").count()) === 1, String(tilesShown));
+      if (label === "1440") {
+        // a service type no provider offers yet: an honest panel and a real request entry (no price, shop or availability invented)
+        await page.locator(".mpv2-cats .ffv2-cat[title='อินเทอร์เน็ตและสมาร์ทโฮม']").click();
+        await page.locator("[data-category-panel]").waitFor();
+        check("1440 category without providers: honest panel + request entry", (await page.locator("[data-category-panel]").getAttribute("data-providers")) === "0" && /ยังไม่รับประกัน/.test(await page.locator("[data-category-panel]").innerText()) && (await page.locator("[data-request-category='smart-home']").getAttribute("href")).includes("cat=smart-home"));
+        await page.locator(".mpv2-cats .ffv2-cat[title='อินเทอร์เน็ตและสมาร์ทโฮม']").click(); await page.waitForTimeout(600);
+      }
       check(`${label} a short list is not repeated as a 'recommended' row`, (await page.locator("[data-recommended]").count()) === 0 && (await page.locator("[data-listing] img[data-photo]").count()) >= 4);
       check(`${label} service photos follow the service (plumbing photo on the plumbing service)`, (await page.locator(".mpv2-card img[data-photo]").evaluateAll((i) => new Set(i.map((x) => x.dataset.photo)).size)) >= 3);
       check(`${label} search field and area picker sit inside the pill (no nested boxes)`, await page.evaluate(() => { const i = document.querySelector('#mpv2-q'), s = document.querySelector('.mpv2-area-select'); const ok = (n) => getComputedStyle(n).borderTopWidth === '0px' && getComputedStyle(n).backgroundColor === 'rgba(0, 0, 0, 0)'; return ok(i) && ok(s); }));

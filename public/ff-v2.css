@@ -53,6 +53,7 @@
 .ffv2-banner__panel { object-fit: cover; object-position: left center; }
 .ffv2-fx { position: absolute; pointer-events: none; opacity: 0; }
 .ffv2-fx.is-playing { opacity: 1; }
+.ffv2-fx[data-fx="pending"], .ffv2-fx[data-fx="suppressed"] { display: none; } /* not placed in photo space (yet), or its place is cropped/covers the copy */
 .ffv2-fx svg { width: 100%; height: 100%; display: block; }
 .ffv2-banner__copy { position: absolute; left: 4.5%; top: 0; bottom: 0; width: 48%; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 6px; z-index: 2; }
 .ffv2-banner--secondary .ffv2-banner__copy { width: 50%; gap: 4px; }
@@ -155,8 +156,6 @@
   .ffv2-banner__media { aspect-ratio: 2.4; }
   .ffv2-banner--secondary .ffv2-banner__media { aspect-ratio: 4.2; }
 }
-/* B09 effects: the approved strokes are thin; a heavier stroke keeps the same shape and colour but reads on phones (derivative at presentation time, the master SVG is untouched) */
-.ffv2-fx svg g[stroke] { stroke-width: 4.6px; }
 @media (prefers-reduced-motion: reduce) {
   .ffv2-press, .ffv2-press:active { transition: none; transform: none; }
   .ffv2-fx { display: none; }
@@ -182,5 +181,4 @@
 /* FF-V5-01 public entry links */
 .au-public { display: grid; gap: 6px; justify-items: center; margin: 14px 0 4px; }
 .au-public a { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 40px; display: inline-flex; align-items: center; }
-@media (max-width: 520px) { .mp-top .mp-pill { display: none; } /* airflow (FX-001) reads on a white wall: same strands, a deeper blue at presentation time (master SVG untouched) */
-.ffv2-fx linearGradient[data-part="air-fade"] stop:first-child { stop-color: #1f86de; stop-opacity: 1; }
+@media (max-width: 520px) { .mp-top .mp-pill { display: none; } 

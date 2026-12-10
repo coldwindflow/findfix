@@ -19,7 +19,12 @@ function install(proute, audit, trust) {
   const read = ["admin", "support"], write = ["admin"];
   const log = (client, id, event, ctx, detail = {}) => client.query("INSERT INTO provider_events(provider_id,event,actor_kind,actor_id,detail) VALUES($1,$2,'platform',$3,$4)", [id, event, ctx.user_id, detail]);
   proute("get", "/api/platform/network/settings", read, async (client) => Object.fromEntries((await client.query("SELECT key,value FROM platform_settings WHERE key IN ('network_active','kyc_process_approved','max_transfer_hops','synthetic_verification_allowed')")).rows.map((r) => [r.key, r.value])));
-  proute("get", "/api/platform/network/categories", read, async (client) => (await client.query("SELECT id,code,name,active FROM service_categories ORDER BY name")).rows);
+  // FF-V2-PX-001-R5: with each category, aggregate demand only (open Marketplace requests) and how many providers offer it, so FindFix sees
+  // which service types customers ask for where no provider is available yet and can source providers. Counts only, no customer data.
+  proute("get", "/api/platform/network/categories", read, async (client) => (await client.query(`SELECT c.id,c.code,c.name,c.active,
+    (SELECT count(*) FROM provider_capabilities pc WHERE pc.category_id=c.id)::int AS providers,
+    (SELECT count(*) FROM service_requests r WHERE r.category_id=c.id AND r.status='OPEN')::int AS open_requests
+    FROM service_categories c ORDER BY c.name`)).rows);
   proute("post", "/api/platform/network/categories", write, async (client, req, ctx) => {
     const r = await client.query("INSERT INTO service_categories(code,name) VALUES($1,$2) RETURNING id,code,name,active", [code(req.body.code), text(req.body.name, 120)]);
     await audit(client, ctx, "network.category_created", null, { code: r.rows[0].code });

@@ -110,7 +110,16 @@ export function ServiceImage({ category, tenantImage = null, eager = false }) {
 //  - carousel crossfade 400 ms; rotation advances every 6 s only while the banner is in view, the page is visible, the pointer/focus is not
 //    on it and the person has not paused it; prefers-reduced-motion shows the final state with no transitions and no rotation;
 //  - everything is cancelled on route change, when hidden or off-screen; text and CTA stay visible and usable throughout.
+// FF-V2-PX-001-R5 root-cause corrections (B09 INTEGRATION_GUIDE "Photo-space mapping" and "Scheduling"):
+//  - effect bounds and the brand geometry are placed in the space of the UNCROPPED production image: the rendered image rectangle is computed
+//    from the source size, the banner box, object-fit: cover and object-position (right center), then the normalized bounds are converted to
+//    pixels, intersected with the visible photo and checked against the copy/CTA area; an effect whose place is cropped away or would cover the
+//    copy is suppressed (never stretched, never guessed per breakpoint). Recomputed on resize/orientation change;
+//  - a slide plays only once its SVG layers are in the document (the first-visible trigger is not consumed before the assets are ready);
+//  - every activation carries its own token, so the completion of an earlier animation can never clean up a newer one on the same banner;
+//  - at most one decorative effect at a time, primary before secondary.
 const T = V2.tokens;
+const PRIORITY = { primary: 1, secondary: 2 };
 const motion = { active: null, paused: false };
 const visible = new WeakMap();
 const onVisible = new WeakMap();
@@ -130,28 +139,33 @@ export function cancelDecorative() {
 export const setMotionPaused = (p) => { motion.paused = p; if (p) cancelDecorative(); };
 export const observeMotionHost = (host) => io?.observe(host);
 const allowed = (host) => !reducedMotion() && !motion.paused && !document.hidden && host.isConnected && (io ? visible.get(host) === true : true);
-// Play one decorative effect of the registry on its overlay layer (fade / persistent) or on the geometry wrapper (mask). Returns false when not allowed.
-export function playDecorative(host, layer, effectId, geometry = null) {
+const keyframesOf = (fx) => fx.keyframes.map(({ offset, ...k }) => ({ offset, ...k }));
+// Play one decorative effect of the registry on its overlay layer (fade / persistent) or on the geometry wrapper (mask). Returns false when not
+// allowed, when its layer is not ready or was suppressed by the photo-space check, or when a higher-priority effect is running.
+export function playDecorative(host, layer, effectId, geometry = null, priority = PRIORITY.primary) {
   const fx = V2.effects[effectId];
   if (!fx || !allowed(host)) return false;
-  cancelDecorative();
+  if (motion.active && motion.active.host !== host && motion.active.priority < priority) return false;
   const animations = [];
   let cleanup = null;
   if (fx.kind === "mask") {
-    if (!geometry?.animate) return false;
-    animations.push(geometry.animate(fx.keyframes.map(({ offset, ...k }) => ({ offset, ...k })), { duration: fx.duration, delay: fx.delay, easing: fx.easing, iterations: 1, fill: "none" }));
+    if (!geometry?.animate || !geometry.firstChild) return false;
+    cancelDecorative();
+    animations.push(geometry.animate(keyframesOf(fx), { duration: fx.duration, delay: fx.delay, easing: fx.easing, iterations: 1, fill: "none" }));
   } else {
     const svg = layer?.querySelector("svg");
-    if (!svg) return false;
+    if (!svg || layer.dataset.fx !== "placed") return false;
+    cancelDecorative();
     for (const part of fx.targets) for (const t of svg.querySelectorAll(`[data-part="${part}"]`)) {
       t.style.transformBox = "fill-box"; t.style.transformOrigin = fx.origin || "center";
-      if (fx.keyframes.length) animations.push(t.animate(fx.keyframes.map(({ offset, ...k }) => ({ offset, ...k })), { duration: fx.duration, delay: fx.delay, easing: fx.easing, iterations: 1, fill: "none" }));
+      if (fx.keyframes.length) animations.push(t.animate(keyframesOf(fx), { duration: fx.duration, delay: fx.delay, easing: fx.easing, iterations: 1, fill: "none" }));
     }
     if (fx.kind === "persistent") animations.push(layer.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: T.duration_ms.tag, easing: T.easing.enter }));
     else { layer.classList.add("is-playing"); cleanup = () => layer.classList.remove("is-playing"); }
   }
-  motion.active = { host, animations, cleanup };
-  Promise.all(animations.map((a) => a.finished.catch(() => {}))).then(() => { if (motion.active?.host === host) { motion.active = null; cleanup?.(); } });
+  const token = { host, animations, cleanup, priority };
+  motion.active = token;
+  Promise.all(animations.map((a) => a.finished.catch(() => {}))).then(() => { if (motion.active === token) { motion.active = null; cleanup?.(); } });
   return true;
 }
 // Entrance of one banner slide (UI transition, not decorative): content is visible from the start; skipped with reduced motion or when paused.
@@ -169,22 +183,62 @@ export function enter(node, kind = "photo") {
   node.animate([{ opacity: 0.001 }, { opacity: 1 }], { duration: T.duration_ms[kind] || 400, easing: T.easing.enter });
 }
 
+// ---------------------------------------------------------------- photo space
+// object-position of .ffv2-banner__photo (ff-v2.css): right center. Kept here and in the stylesheet together.
+const PHOTO_POSITION = [1, 0.5];
+export function photoRect(media, size) {
+  const W = media.clientWidth, H = media.clientHeight;
+  if (!W || !H || !size) return null;
+  const s = Math.max(W / size[0], H / size[1]);
+  return { W, H, x: (W - size[0] * s) * PHOTO_POSITION[0], y: (H - size[1] * s) * PHOTO_POSITION[1], w: size[0] * s, h: size[1] * s };
+}
+const place = (n, r) => { for (const [k, v] of [["left", r.x], ["top", r.y], ["width", r.w], ["height", r.h]]) n.style.setProperty(k, `${v.toFixed(2)}px`); };
+const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+// Lays out one slide: geometry over the rendered photo rectangle (same image-space placement as the photo composition at every breakpoint);
+// the effect in its approved bounds, or suppressed when less than 90 % of it is on the visible photo or when it would cover the copy or CTA.
+function layoutSlide(slide) {
+  // the loaded export's own pixel size (640/1280 exports round the master ratio), the master size until it has loaded
+  const img = slide._photo, size = img?.naturalWidth ? [img.naturalWidth, img.naturalHeight] : slide._size;
+  const media = slide._media, r = photoRect(media, size);
+  if (!r) return;
+  if (slide._geo) place(slide._geo, r);
+  const fx = slide._fx;
+  if (!fx || !slide._bounds) return;
+  const [bx, by, bw, bh] = slide._bounds;
+  const e = { x: r.x + bx * r.w, y: r.y + by * r.h, w: bw * r.w, h: bh * r.h };
+  const box = { x: 0, y: 0, w: r.W, h: r.H };
+  const m = media.getBoundingClientRect();
+  // the copy's real extent: line boxes of its text and the CTA button (a block heading's empty right side is not copy)
+  const copy = [...slide.querySelectorAll(".ffv2-banner__copy > *")].flatMap((n) => {
+    if (n.matches("button, a, .ffv2-chip")) return [n.getBoundingClientRect()];
+    const range = document.createRange(); range.selectNodeContents(n); return [...range.getClientRects()];
+  }).filter((b) => b.width && b.height).map((b) => ({ x: b.left - m.left - 8, y: b.top - m.top - 8, w: b.width + 16, h: b.height + 16 }));
+  const onPhoto = overlap(e, box) / (e.w * e.h || 1);
+  const reason = onPhoto < 0.9 ? "crop" : copy.some((c) => overlap(e, c) > 0) ? "copy" : e.w < 24 || e.h < 16 ? "size" : "";
+  place(fx, e);
+  fx.dataset.fx = reason ? "suppressed" : "placed";
+  if (reason) fx.dataset.reason = reason; else delete fx.dataset.reason;
+  const ok = !reason;
+  if (!ok && motion.active?.host === slide._host && fx.classList.contains("is-playing")) cancelDecorative();
+}
+
 // ---------------------------------------------------------------- banners
 // One slide = photo (640/1280), the approved geometry inline (so its layers can be revealed), optional effect overlay in photo space, HTML copy + a real CTA.
 function photo(set, alt = "", eager = false) {
   return h("img", { class: "ffv2-banner__photo", src: assetUrl(set[1280]), srcset: `${assetUrl(set[640])} 640w, ${assetUrl(set[1280])} 1280w`, sizes: "(min-width: 1024px) 1180px, 100vw", alt, loading: eager ? "eager" : "lazy", decoding: "async" });
 }
+// Inline SVG layers resolve `ready` once the SVG is in the document (or failed and was removed): motion waits for it, the page never does.
 function geometryLayer(rel) {
   const box = h("span", { class: "ffv2-banner__geometry", "aria-hidden": "true" });
-  fetchSvg(rel).then((t) => { const svg = instantiateSvg(t); svg.setAttribute("preserveAspectRatio", "none"); box.replaceChildren(svg); }).catch(() => box.remove());
+  box.ready = fetchSvg(rel).then((t) => { const svg = instantiateSvg(t); svg.setAttribute("preserveAspectRatio", "none"); box.replaceChildren(svg); return true; }).catch(() => { box.remove(); return false; });
   return box;
 }
 function effectLayer(def) {
   const m = def.motion, fx = m && V2.effects[m.effect];
   if (!m || !m.enabled || !fx || fx.kind === "mask" || !m.bounds) return null;
-  const [x, y, w, hgt] = m.bounds;
-  const layer = h("span", { class: `ffv2-fx${fx.kind === "persistent" ? " is-persistent" : ""}`, "aria-hidden": "true", style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${hgt * 100}%` });
-  fetchSvg(fx.svg).then((t) => layer.replaceChildren(instantiateSvg(t))).catch(() => layer.remove());
+  const layer = h("span", { class: `ffv2-fx${fx.kind === "persistent" ? " is-persistent" : ""}`, "aria-hidden": "true", "data-effect": m.effect, "data-fx": "pending" });
+  // the effect keeps its own proportions inside the mapped bounds (viewBox fitted with "meet"), never stretched
+  layer.ready = fetchSvg(fx.svg).then((t) => { const svg = instantiateSvg(t); svg.setAttribute("preserveAspectRatio", "xMidYMid meet"); layer.replaceChildren(svg); return true; }).catch(() => { layer.remove(); return false; });
   return layer;
 }
 function copyBlock(c, onCta) {
@@ -194,6 +248,23 @@ function copyBlock(c, onCta) {
     c.description ? h("p", { class: "ffv2-banner__desc" }, c.description) : null,
     c.cta && onCta ? h("button", { type: "button", class: "ffv2-btn ffv2-btn--primary ffv2-press", onclick: onCta }, c.cta, Icon("chevron-right", { size: 18 })) : null);
 }
+function makeSlide(host, def, s, extra = {}) {
+  const geoRel = def.motion?.geometry?.[0] || def.geometry;
+  const g = geoRel ? geometryLayer(geoRel) : null, fx = effectLayer(def);
+  const img = photo(def.photo, "", extra.eager);
+  const media = h("div", { class: "ffv2-banner__media" }, img, extra.panel || null, g, fx);
+  const slide = h("div", { class: "ffv2-banner__slide", "data-asset": s.asset, ...(extra.attrs || {}) }, media, copyBlock(s.copy, s.onCta));
+  img.addEventListener("load", () => { if (!slide.hidden) layoutSlide(slide); });
+  Object.assign(slide, { _host: host, _photo: img, _media: media, _size: def.size, _geo: g, _fx: fx, _bounds: def.motion?.bounds || null, _effect: def.motion?.enabled ? def.motion.effect : null,
+    _ready: Promise.all([g?.ready, fx?.ready].filter(Boolean)) });
+  return slide;
+}
+function watchLayout(host, current) {
+  const relayout = () => { const v = current(); if (v && !v.hidden) layoutSlide(v); };
+  if ("ResizeObserver" in window) new ResizeObserver(relayout).observe(host);
+  else window.addEventListener("resize", relayout);
+  return relayout;
+}
 const ROTATE_MS = 6000;
 // slides: [{ asset: "B03-ALL-HOME"|"BN-xxx", copy, onCta }]
 export function PrimaryBanner(slides, { label = "โปรโมชันและบริการ" } = {}) {
@@ -201,19 +272,24 @@ export function PrimaryBanner(slides, { label = "โปรโมชันแล�
   const track = h("div", { class: "ffv2-banner__track", "aria-live": "off" });
   const views = slides.map((s, i) => {
     const def = s.asset === "B03-ALL-HOME" ? V2.hero : V2.primary[s.asset];
-    const geo = def.motion?.geometry?.[0] || def.geometry;
-    const g = geo ? geometryLayer(geo) : null, fx = effectLayer(def);
-    const slide = h("div", { class: "ffv2-banner__slide", role: "group", "aria-roledescription": "slide", "aria-label": `${i + 1} จาก ${slides.length}`, hidden: i !== 0, "data-asset": s.asset },
-      h("div", { class: "ffv2-banner__media" }, photo(def.photo, "", i === 0), g, fx),
-      copyBlock(s.copy, s.onCta));
-    slide._fx = fx; slide._geo = g; slide._effect = def.motion?.enabled ? def.motion.effect : null; slide._campaign = s.asset !== "B03-ALL-HOME";
+    const slide = makeSlide(host, def, s, { eager: i === 0, attrs: { role: "group", "aria-roledescription": "slide", "aria-label": `${i + 1} จาก ${slides.length}`, hidden: i !== 0 } });
+    slide._campaign = s.asset !== "B03-ALL-HOME";
     return slide;
   });
   track.append(...views);
   host.append(track);
-  let index = 0, last = Date.now(), userPaused = false, hover = false, focusIn = false;
+  let index = 0, last = Date.now(), userPaused = false, hover = false, focusIn = false, playedFor = null;
+  const relayout = watchLayout(host, () => views[index]);
   const dots = h("div", { class: "ffv2-dots", role: "tablist", "aria-label": "เลือกสไลด์" });
-  const play = () => { const v = views[index]; entrance(v, { photoToo: v._campaign }); if (v._effect) playDecorative(host, v._fx, v._effect, v._geo); };
+  // Plays the entrance and the effect of slide v once its layers are ready, if it is still the shown slide and motion is allowed then.
+  const play = (v) => v._ready.then(() => {
+    if (views[index] !== v || !host.isConnected) return;
+    layoutSlide(v);
+    if (!allowed(host)) return;
+    playedFor = v;
+    entrance(v, { photoToo: v._campaign });
+    if (v._effect) playDecorative(host, v._fx, v._effect, v._geo, PRIORITY.primary);
+  });
   const show = (i) => {
     const next = (i + views.length) % views.length;
     if (next === index) return;
@@ -221,6 +297,7 @@ export function PrimaryBanner(slides, { label = "โปรโมชันแล�
     const prev = views[index], cur = views[next];
     index = next; last = Date.now();
     cur.hidden = false;
+    relayout();
     for (const [n, d] of [...dots.children].entries()) d.setAttribute("aria-selected", String(n === index));
     if (reducedMotion() || !cur.animate) prev.hidden = true;
     else {
@@ -228,7 +305,7 @@ export function PrimaryBanner(slides, { label = "โปรโมชันแล�
       const a = cur.animate([{ opacity: 0 }, { opacity: 1 }], { duration: T.duration_ms.carousel, easing: T.easing.standard });
       a.finished.catch(() => {}).then(() => { cur.classList.remove("is-entering"); if (views[index] !== prev) prev.hidden = true; });
     }
-    queueMicrotask(play);
+    play(cur);
   };
   if (views.length > 1) {
     views.forEach((_, n) => dots.append(h("button", { type: "button", role: "tab", class: "ffv2-dot", "aria-label": `สไลด์ ${n + 1}`, "aria-selected": String(n === 0), onclick: () => show(n) })));
@@ -251,19 +328,18 @@ export function PrimaryBanner(slides, { label = "โปรโมชันแล�
     host.addEventListener("focusin", (e) => { focusIn = e.target.matches?.(":focus-visible") === true; }); // keyboard focus pauses rotation; a tap or click on a dot does not
     host.addEventListener("focusout", () => { focusIn = false; });
     // Rotation: only in view, page visible, not hovered/focused, not paused, never with reduced motion; stops when the banner leaves the page.
+    let started = false;
     const timer = setInterval(() => {
       if (!host.isConnected) { if (document.readyState === "complete" && started) clearInterval(timer); return; }
       started = true;
       if (userPaused || motion.paused || reducedMotion() || document.hidden || hover || focusIn || (io && visible.get(host) !== true)) { last = Math.max(last, Date.now() - ROTATE_MS + 1500); return; }
       if (Date.now() - last >= ROTATE_MS) show(index + 1);
     }, 500);
-    let started = false;
     window.addEventListener("ffv2:route", () => clearInterval(timer), { once: true });
   }
   observeMotionHost(host);
-  // the active slide's entrance + effect on first visible entry (no repeat on every render)
-  let first = true;
-  onVisible.set(host, () => { if (first) { first = false; setTimeout(play, 0); } });
+  // first visible entry of the shown slide (and a later one if it could not play then): never on every render, never before its layers exist
+  onVisible.set(host, () => { if (playedFor !== views[index]) play(views[index]); });
   return host;
 }
 export function SecondaryBanner({ asset, copy, onCta }) {
@@ -271,12 +347,22 @@ export function SecondaryBanner({ asset, copy, onCta }) {
   if (!def) return null;
   const navy = /navy/i.test(def.style || "");
   const host = h("section", { class: `ffv2-banner ffv2-banner--secondary ${navy ? "is-navy" : "is-white"}`, "aria-label": copy.headline, "data-asset": asset });
-  const fx = effectLayer(def), geo = def.geometry || def.motion?.geometry?.[0], g = geo ? geometryLayer(geo) : null;
-  const slide = h("div", { class: "ffv2-banner__slide" }, h("div", { class: "ffv2-banner__media" }, photo(def.photo), def.panel ? h("img", { class: "ffv2-banner__panel", src: assetUrl(def.panel), alt: "", "aria-hidden": "true" }) : null, g, fx), copyBlock(copy, onCta));
+  const panel = def.panel ? h("img", { class: "ffv2-banner__panel", src: assetUrl(def.panel), alt: "", "aria-hidden": "true" }) : null;
+  const slide = makeSlide(host, def, { asset, copy, onCta }, { panel });
   host.append(slide);
+  watchLayout(host, () => slide);
   observeMotionHost(host);
-  let first = true;
-  onVisible.set(host, () => { if (!first) return; first = false; setTimeout(() => { entrance(slide, { photoToo: true }); if (def.motion?.enabled) playDecorative(host, fx, def.motion.effect, g); }, 0); });
+  let played = false;
+  onVisible.set(host, () => {
+    if (played) return;
+    slide._ready.then(() => {
+      layoutSlide(slide);
+      if (played || !allowed(host)) return;
+      played = true;
+      entrance(slide, { photoToo: true });
+      if (slide._effect) playDecorative(host, slide._fx, slide._effect, slide._geo, PRIORITY.secondary);
+    });
+  });
   return host;
 }
 
@@ -284,10 +370,10 @@ export function SecondaryBanner({ asset, copy, onCta }) {
 // Explicit application-side mapping (integration guide §2): the taxonomy keys come from public/service-taxonomy.js; a category is shown only when the business offers it.
 export const CATEGORY_OF_KEY = {
   aircon: "air-conditioning", plumbing: "plumbing", electrical: "electrical", cleaning: "cleaning", "deep-cleaning": "cleaning", appliance: "appliance-repair",
-  repair: "general-repair", handyman: "general-repair", painting: "painting", carpentry: "carpentry", "doors-locks": "door", roofing: "roofing", renovation: "renovation",
+  repair: "general-repair", handyman: "home-services", painting: "painting", carpentry: "carpentry", "doors-locks": "door", roofing: "roofing", renovation: "renovation",
   pest: "pest-control", garden: "gardening", security: "cctv", "smart-home": "smart-home", moving: "moving", inspection: "home-inspection", other: "all-services", "": "all-services",
 };
-export const categoryLabel = { "air-conditioning": "แอร์", plumbing: "ประปา", electrical: "ไฟฟ้า", cleaning: "ทำความสะอาด", "appliance-repair": "เครื่องใช้ไฟฟ้า", "general-repair": "ซ่อมทั่วไป",
+export const categoryLabel = { "air-conditioning": "แอร์", plumbing: "ประปา", electrical: "ไฟฟ้า", cleaning: "ทำความสะอาด", "appliance-repair": "เครื่องใช้ไฟฟ้า", "general-repair": "ซ่อมทั่วไป", "home-services": "ช่างทั่วไป",
   painting: "ทาสี", carpentry: "งานไม้", door: "ประตู หน้าต่าง", roofing: "หลังคา", renovation: "ต่อเติม", "pest-control": "กำจัดแมลง", gardening: "สวน", cctv: "กล้องวงจรปิด",
   "smart-home": "สมาร์ทโฮม", moving: "ขนย้าย", "home-inspection": "ตรวจเช็ก", "all-services": "บริการอื่นๆ" };
 window.addEventListener("ffv2:route", () => cancelDecorative());

@@ -50,7 +50,7 @@ test("public profiles: private draft, ownership, moderation, public/private isol
       await setProvider(A.id, "participation='DRAFT'");
       const caps = (await admin.query("SELECT count(*)::int n FROM provider_capabilities WHERE provider_id=$1", [A.id])).rows[0].n;
       if (!caps) assert.equal((await req("POST", "/api/network/public-profile/submit", { consent: true }, A.s, NET)).data.error, "PROFILE_INCOMPLETE");
-      const cat = (await admin.query("SELECT id FROM service_categories ORDER BY code LIMIT 1")).rows[0].id;
+      // the test's own category (a catalogue seeded by migration 068 sorts before it, so "the first category" is no longer this one)
       for (const id of [A.id, B.id]) {
         await admin.query("INSERT INTO provider_capabilities(provider_id,category_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [id, cat]);
         await admin.query("INSERT INTO provider_territories(provider_id,region_code) VALUES($1,'bangkok') ON CONFLICT DO NOTHING", [id]);
