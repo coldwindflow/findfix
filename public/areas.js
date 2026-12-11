@@ -145,26 +145,44 @@ export async function nearestDistricts(lat, lng, province, { max = 3, withinKm =
 export function areaLocator(onPick, provinceOf) {
   const msg = el("p", { class: "hint", role: "status" });
   const list = el("div", { class: "locate-picks row" });
-  const locate = button("📍 ใช้ตำแหน่งปัจจุบัน", async () => {
+  const announce = (state, text) => { msg.dataset.locate = state; msg.textContent = text; };
+  const stillSelected = (province) => {
+    if (provinceOf() === province) return true;
+    list.replaceChildren();
+    announce("province-changed", "จังหวัดเปลี่ยนแล้ว กดใช้ตำแหน่งอีกครั้งเพื่อดูเขตในจังหวัดที่เลือก");
+    return false;
+  };
+  const locate = button("ใช้ตำแหน่งปัจจุบัน", async () => {
     list.replaceChildren();
     const province = provinceOf();
-    if (!province) { msg.dataset.locate = "need-province"; msg.textContent = "เลือกจังหวัดก่อน ระบบไม่ใช้ตำแหน่งระบุจังหวัดหรือเขตให้ แล้วจึงกดเพื่อเรียงเขตที่อยู่ใกล้"; return; }
-    const { geo, centres } = await centresOf(province).catch(() => ({ centres: [] }));
-    const pname = geo?.byCode.get(province)?.th || "จังหวัดนี้";
-    if (!centres.length) { msg.dataset.locate = "no-coordinates"; msg.textContent = `${pname} ยังไม่มีข้อมูลพิกัดเขต จึงไม่ใช้ตำแหน่ง เลือกเขตเองด้านบน แล้วดูกลุ่มพื้นที่แนะนำด้านล่าง`; return; }
-    if (!navigator.geolocation) { msg.dataset.locate = "unsupported"; msg.textContent = "อุปกรณ์นี้ระบุตำแหน่งไม่ได้ เลือกเขตเองด้านบนได้เลย"; return; }
-    locate.disabled = true; msg.dataset.locate = "asking"; msg.textContent = "กำลังขอสิทธิ์และระบุตำแหน่งบนอุปกรณ์นี้…";
-    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
-      locate.disabled = false;
-      const near = await nearestDistricts(coords.latitude, coords.longitude, province).catch(() => []);
-      if (!near.length) { msg.dataset.locate = "none-near"; msg.textContent = `ไม่พบเขตของ${pname}ที่อยู่ใกล้ตำแหน่งนี้ เลือกเขตเองด้านบนได้เลย`; return; }
-      msg.dataset.locate = "picks";
-      msg.textContent = `เขตใน${pname}ที่จุดกึ่งกลางอยู่ใกล้ตำแหน่งนี้ (โดยประมาณ ไม่ได้ยืนยันว่าร้านอยู่ในเขตนั้น) เลือกแล้วกด “เพิ่มพื้นที่” เพื่อยืนยัน · พิกัดไม่ถูกบันทึก`;
-      list.replaceChildren(...near.map((d) => button(`${d.name} · ~${d.km} กม.`, () => onPick(d), "small ghost")));
-    }, (error) => {
-      locate.disabled = false; msg.dataset.locate = "denied";
-      msg.textContent = error.code === 1 ? "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง เลือกเขตเองด้านบนได้เลย" : "ระบุตำแหน่งไม่ได้ในขณะนี้ เลือกเขตเองด้านบนได้เลย";
-    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    if (!province) return announce("need-province", "เลือกจังหวัดก่อน แล้วกดเพื่อเรียงเขตในจังหวัดนั้นตามระยะทาง");
+    locate.disabled = true;
+    let { geo, centres } = { centres: [] };
+    try {
+      announce("loading", "กำลังตรวจข้อมูลพื้นที่…");
+      try { ({ geo, centres } = await centresOf(province)); }
+      catch { return announce("unavailable", "โหลดข้อมูลพื้นที่ไม่สำเร็จ ลองอีกครั้งหรือเลือกเขตเอง"); }
+      if (!stillSelected(province)) return;
+      const pname = geo.byCode.get(province)?.th || "จังหวัดนี้";
+      if (!centres.length) return announce("no-coordinates", `${pname} ยังไม่มีข้อมูลพิกัดเขต จึงไม่ใช้ตำแหน่ง เลือกเขตเองด้านบน แล้วดูกลุ่มพื้นที่แนะนำด้านล่าง`);
+      if (!navigator.geolocation || !globalThis.isSecureContext) return announce("unsupported", "อุปกรณ์นี้ระบุตำแหน่งไม่ได้ เลือกเขตเองด้านบนได้เลย");
+      announce("asking", "กำลังขอสิทธิ์และระบุตำแหน่งบนอุปกรณ์นี้…");
+      const { coords } = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject,
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
+      if (!stillSelected(province)) return;
+      const near = await nearestDistricts(coords.latitude, coords.longitude, province);
+      if (!stillSelected(province)) return;
+      if (!near.length) return announce("none-near", `ไม่พบเขตของ${pname}ที่อยู่ใกล้ตำแหน่งนี้ เลือกเขตเองด้านบนได้เลย`);
+      announce("picks", `เขตใน${pname}ที่จุดกึ่งกลางอยู่ใกล้ (โดยประมาณ ไม่ได้ยืนยันว่าร้านอยู่ในเขตนั้น) เลือกแล้วกด “เพิ่มพื้นที่” เพื่อยืนยัน · พิกัดไม่ถูกบันทึก`);
+      list.replaceChildren(...near.map(d => button(`${d.name} · ~${d.km} กม.`, () => {
+        if (stillSelected(province)) onPick(d);
+      }, "small ghost")));
+    } catch (error) {
+      if (!stillSelected(province)) return;
+      if (error.code === 1) announce("denied", "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง เลือกเขตเองด้านบนได้เลย");
+      else if (error.code === 3) announce("timeout", "รอตำแหน่งนานเกินไป ลองอีกครั้งหรือเลือกเขตเอง");
+      else announce("unavailable", "ระบุตำแหน่งไม่ได้ในขณะนี้ เลือกเขตเองด้านบนได้เลย");
+    } finally { locate.disabled = false; }
   }, "small");
   return el("div", { class: "area-locate-picks stack" }, locate, msg, list);
 }

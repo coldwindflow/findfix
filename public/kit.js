@@ -149,7 +149,7 @@ export function agendaItem(j, ctx, open, { showDate = false, history = false } =
 
 // Progressive disclosure for module pages built as a stack of cards: moves the cards whose heading starts with one of the given titles
 // into tabs (all handlers stay attached); everything else (hints, KPI strips) stays above. Does nothing unless two or more groups have content.
-export function regroup(root, groups, initial, { deep = false } = {}) {
+export function regroup(root, groups, initial, { deep = false, showSectionCount = true } = {}) {
   const titleOf = (n) => n.querySelector?.("h2")?.textContent?.trim() || "";
   const buckets = groups.map((g) => ({ ...g, nodes: [] }));
   const pool = deep ? [...root.querySelectorAll(".card")].filter((c) => !c.parentElement.closest(".card")) : [...root.children];
@@ -164,7 +164,7 @@ export function regroup(root, groups, initial, { deep = false } = {}) {
   const parents = new Set();
   live.forEach((b) => b.nodes.forEach((n) => { if (n.parentElement && n.parentElement !== root) parents.add(n.parentElement); n.remove(); }));
   for (let p of parents) while (p && p !== root && !p.children.length) { const up = p.parentElement; p.remove(); p = up; }
-  const t = tabs(live.map((b) => ({ id: b.id, label: b.label, badge: b.nodes.length > 1 ? b.nodes.length : undefined, build: () => el("div", { class: "stack" }, b.nodes) })), initial && live.some((b) => b.id === initial) ? initial : live[0].id);
+  const t = tabs(live.map((b) => ({ id: b.id, label: b.label, badge: b.badge ?? (showSectionCount && b.nodes.length > 1 ? b.nodes.length : undefined), build: () => el("div", { class: "stack" }, b.nodes) })), initial && live.some((b) => b.id === initial) ? initial : live[0].id);
   root.append(t.node);
   return root;
 }

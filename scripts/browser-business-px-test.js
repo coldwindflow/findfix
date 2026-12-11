@@ -1,0 +1,183 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("@playwright/test");
+const { Client } = require("pg");
+const { harness } = require("../test/integration/helpers");
+const { withTestDatabase } = require("./test-database");
+const { buildFixtures } = require("./lib/px-fixtures");
+
+withTestDatabase(async () => {
+  const h = await harness();
+  const admin = new Client({ connectionString: process.env.MIGRATION_DATABASE_URL });
+  await admin.connect();
+  const browser = await chromium.launch();
+  const origin = process.env.APP_ORIGIN;
+  const errors = [], evidence = process.env.FF_EVIDENCE_DIR;
+  if (evidence) fs.mkdirSync(evidence, { recursive: true });
+  const shot = async (page, label) => {
+    if (evidence) await page.screenshot({ path: path.join(evidence, label + ".png"), animations: "disabled" });
+  };
+  const open = async (who, width, height, route = "") => {
+    const context = await browser.newContext({ viewport: { width, height }, locale: "th-TH", timezoneId: "Asia/Bangkok" });
+    await context.addCookies([{ name: "ff_session", value: who.cookie.split("=")[1], url: origin }]);
+    const page = await context.newPage();
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("response", r => { if (r.status() >= 400 && /\.(css|js|svg)$/.test(new URL(r.url()).pathname)) errors.push(r.status() + " " + r.url()); });
+    await page.goto(origin + "/?login" + route);
+    await page.locator("nav[data-plan-access=ok]").waitFor();
+    return { page, context };
+  };
+  const click = (page, name, scope = page) => scope.getByRole("button", { name, exact: true }).click();
+  const noOverflow = async page => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, page.url());
+  try {
+    const f = await buildFixtures({ admin, h });
+    for (const [width, height] of [[360, 640], [768, 1024], [844, 390], [1440, 900]]) {
+      const { page, context } = await open(f.ops, width, height);
+      await page.locator("[data-dashboard=operating] .business-metrics").waitFor();
+      await page.locator("[data-kpi=cash]").waitFor();
+      assert.ok(await page.locator(".business-work").evaluate(n => n.getBoundingClientRect().top < document.querySelector(".cc").getBoundingClientRect().top));
+      assert.match(await page.locator("[data-kpi=cash]").innerText(), /1,100\.00/);
+      assert.ok(await page.getByRole("heading", { name: /งานวันนี้/ }).evaluate(n => n.getBoundingClientRect().top < innerHeight), `${width}x${height} work above fold`);
+      await noOverflow(page);
+      await shot(page, "dashboard-" + width);
+      if (width === 360) {
+        await click(page, "เพิ่มเติม");
+        const menu = page.getByRole("dialog");
+        assert.ok(await menu.locator(".more-sheet").evaluate(n => !n.querySelector(".upgrade-section") || n.lastElementChild.matches(".upgrade-section")));
+        await shot(page, "menu-360");
+        await page.keyboard.press("Escape");
+        await page.locator(".business-metric").first().click();
+        await page.waitForURL(url => url.hash === "#/work/jobs?filter=req");
+        await page.reload();
+        await page.locator("#main[data-view=jobs]").waitFor();
+        assert.equal(await page.getByRole("button", { name: /คำขอจองใหม่/ }).getAttribute("aria-pressed"), "true");
+        await noOverflow(page);
+      }
+      await page.goto(origin + "/?login#/work/subscription");
+      await page.locator(".plan-quick-compare").waitFor();
+      const sub = (await h.request("GET", "/api/subscription", undefined, f.ops)).data;
+      const plans = sub.self_service_plans;
+      assert.equal(await page.locator(".plan-grid [data-plan]").count(), plans.length);
+      for (const plan of plans) {
+        const amount = plan.terms_price_satang ?? plan.price_satang;
+        if (amount !== null) assert.ok((await page.locator(`[data-plan=${plan.code}] .plan-price`).innerText()).includes((amount / 100).toLocaleString("th-TH")));
+      }
+      const readiness = (await h.request("GET", "/api/marketplace/services", undefined, f.ops)).data;
+      assert.equal(await page.locator(".plan-readiness").getAttribute("data-marketplace-readiness"), String(readiness.marketplace_open));
+      await noOverflow(page);
+      await shot(page, "plans-" + width);
+      await context.close();
+    }
+    const { page, context } = await open(f.fresh, 390, 844);
+    await page.locator("[data-dashboard=new] .setup-go").waitFor();
+    await shot(page, "setup-390");
+    for (const [goal, title] of [
+      ["own", "บริหารกิจการของตัวเอง"], ["marketplace", "เตรียมรับงานจาก Marketplace"],
+      ["combined", "บริหารกิจการและรับงาน Marketplace"], ["migration", "ย้ายข้อมูลจากระบบเดิม"],
+    ]) {
+      await click(page, goal === "own" ? "เลือกเป้าหมาย" : "เปลี่ยนเป้าหมาย");
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("radio", { name: new RegExp(title) }).check();
+      await dialog.locator("select[name=duration]").selectOption({ index: 1 });
+      await click(page, "ใช้แนวทางนี้", dialog);
+      await page.locator(`[data-setup-goal=${goal}]`).waitFor();
+      assert.equal((await h.request("GET", "/api/services", undefined, f.fresh)).data.length, 0);
+    }
+    await page.reload();
+    await page.locator("[data-setup-goal=migration]").waitFor();
+    await click(page, "ตรวจและนำเข้ารายชื่อลูกค้า");
+    await click(page, "นำเข้าลูกค้า");
+    const importer = page.getByRole("dialog");
+    await importer.locator("[name=source_label]").fill("Synthetic table");
+    await importer.locator("textarea[name=data]").fill('email,name,phone\npx-import@example.test,"Synthetic, customer",0000000019\npx-import@example.test,Duplicate,0000000019');
+    await click(page, "ตรวจข้อมูลก่อนนำเข้า", importer);
+    assert.match(await importer.locator("[data-crm-import-review]").innerText(), /ข้ามข้อมูลซ้ำ 1 แถว/);
+    assert.equal((await h.request("GET", "/api/customers", undefined, f.fresh)).data.length, 0);
+    await click(page, "ยืนยันนำเข้าลูกค้า", importer);
+    await importer.waitFor({ state: "hidden" });
+    const customers = (await h.request("GET", "/api/customers", undefined, f.fresh)).data;
+    assert.deepEqual(customers.map(c => c.name), ["Synthetic, customer"]);
+    await page.goto(origin + "/?login#/work/catalog");
+    await click(page, "ตรวจร่างบริการแรก");
+    const editor = page.getByRole("dialog");
+    assert.ok(await editor.locator("[name=name]").inputValue());
+    await editor.locator("[name=price]").fill("600");
+    await click(page, "บันทึก", editor);
+    await editor.waitFor({ state: "hidden" });
+    const saved = (await h.request("GET", "/api/services", undefined, f.fresh)).data;
+    assert.equal(saved[0].price_satang, 60000);
+    assert.ok(saved[0].first_min > 0);
+    assert.equal((await h.request("GET", "/api/marketplace/services", undefined, f.fresh)).data.services[0].published, false);
+    await page.goto(origin + "/?login#/work/dashboard");
+    await click(page, "เปลี่ยนเป้าหมาย");
+    const preset = page.getByRole("dialog");
+    await preset.getByRole("radio", { name: /บริหารกิจการและรับงาน Marketplace/ }).check();
+    const suggestedCategory = (await preset.locator("select[name=category]").selectOption({ index: 1 }))[0];
+    await click(page, "ใช้แนวทางนี้", preset);
+    await click(page, "ตรวจร่างบริการ Marketplace");
+    await page.locator("[data-marketplace-draft]").waitFor();
+    assert.equal(await page.locator("select[name=category_id]").inputValue(), suggestedCategory);
+    assert.equal(await page.locator("input[name=published]").isChecked(), false);
+    await click(page, "บันทึก", page.locator("#main [role=tabpanel]"));
+    await page.getByText("บันทึกการตั้งค่า Marketplace แล้ว", { exact: true }).waitFor();
+    const marketplaceDraft = (await h.request("GET", "/api/marketplace/services", undefined, f.fresh)).data;
+    assert.deepEqual([marketplaceDraft.services[0].category_id, marketplaceDraft.services[0].published, marketplaceDraft.marketplace_open], [suggestedCategory, false, false]);
+    await page.goto(origin + "/?login#/work/service");
+    const warranty = page.getByRole("tab", { name: "ใบรับประกัน", exact: true });
+    await warranty.waitFor();
+    assert.match(await page.locator("#main").innerText(), /ยังไม่มีใบรับประกัน/);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator("[data-nav=settings]").click();
+    const email = page.locator(".settings-page input[name=email]");
+    await email.fill("unsaved-business-px@example.test");
+    await page.goBack();
+    const guard = page.getByRole("dialog", { name: "คุณมีข้อมูลที่ยังไม่ได้บันทึก" });
+    await click(page, "กลับไปแก้ไขต่อ", guard);
+    assert.equal(await email.inputValue(), "unsaved-business-px@example.test");
+    await page.waitForURL(url => url.hash === "#/work/settings");
+    const profile = (await h.request("GET", "/api/business-profile", undefined, f.fresh)).data;
+    assert.notEqual(profile.email, "unsaved-business-px@example.test");
+    await context.close();
+
+    const gps = await open(f.fresh, 390, 844, "#/work/settings?tab=areas");
+    const before = (await h.request("GET", "/api/service-areas", undefined, f.fresh)).data;
+    await gps.page.evaluate(() => {
+      Object.defineProperty(navigator.geolocation, "getCurrentPosition", { configurable: true, value: (success) => {
+        window.deliverTestPosition = () => success({ coords: { latitude: 13.602, longitude: 100.599 } });
+      } });
+    });
+    const picker = gps.page.locator(".area-add");
+    await picker.locator("select[name=province_code]").selectOption("11");
+    await click(gps.page, "ใช้ตำแหน่งปัจจุบัน", picker);
+    await picker.locator("[data-locate=asking]").waitFor();
+    await picker.locator("select[name=province_code]").selectOption("50");
+    await gps.page.evaluate(() => window.deliverTestPosition());
+    await picker.locator("[data-locate=province-changed]").waitFor();
+    assert.equal(await picker.locator(".locate-picks button").count(), 0);
+    assert.deepEqual((await h.request("GET", "/api/service-areas", undefined, f.fresh)).data, before);
+    await gps.context.close();
+
+    const accountant = await open(f.ops.accountant, 1440, 900, "#/work/settings?tab=data");
+    await accountant.page.locator("#main[data-view=dashboard] [data-kpi=cash]").waitFor();
+    assert.equal(await accountant.page.locator(".settings-page").count(), 0);
+    await accountant.context.close();
+    const upgrade = await open(f.freebiz, 390, 844, "#/work/subscription");
+    await click(upgrade.page, "อัปเกรดเป็น Business");
+    const consent = upgrade.page.getByRole("dialog", { name: /ขอเปลี่ยนเป็น/ });
+    await consent.getByRole("checkbox").check();
+    await click(upgrade.page, "ส่งคำขอ", consent);
+    await upgrade.page.locator("[data-plan=business] .is-pending").waitFor();
+    const requested = (await h.request("GET", "/api/subscription", undefined, f.freebiz)).data;
+    assert.equal(requested.plan.code, "free");
+    assert.ok(requested.plan_requests.some(r => r.to_plan === "business" && r.status === "PENDING"));
+    await upgrade.context.close();
+    assert.deepEqual(errors, []);
+    console.log("PASS Business UX on phone, tablet, landscape and desktop: finance, routing/dirty state, role scope, governed plans, all presets, reviewed CRM import, GPS race and warranty count");
+  } finally {
+    await browser.close();
+    await admin.end();
+    await h.close();
+  }
+}).catch(e => { console.error(e.stack); process.exitCode = 1; });

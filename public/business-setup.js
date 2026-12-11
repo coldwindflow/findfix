@@ -8,8 +8,9 @@
 // - Setup progress is kept apart from booking readiness (whether customers can actually book online now), which has its own line.
 // - The guide never opens the public storefront or a booking by itself.
 import { api, post, session } from "./api.js";
-import { el, button, help } from "./ui.js";
+import { el, button, help, form, select, modal } from "./ui.js";
 import { leaveAllowed } from "./unsaved.js";
+import { Icon, SupportingVisual } from "./ff-v2.js";
 
 const activeTechIds = members => new Set(members.filter(m => m.active && m.role === "technician").map(m => m.user_id));
 const hasWorkWeek = tech => tech.work_days?.length && tech.work_start !== tech.work_end;
@@ -116,9 +117,51 @@ export function guideState() {
 }
 function saveState(next) { try { localStorage.setItem(storeKey(), JSON.stringify(next)); } catch { /* private mode: the guide still works for this page */ } return next; }
 const patch = (changes) => saveState({ ...guideState(), ...changes });
+const goals = {
+  own: { title: "บริหารกิจการของตัวเอง", icon: "business", detail: "เริ่มที่ข้อมูลกิจการ บริการแรก และปฏิทินสำหรับลูกค้าของร้าน" },
+  marketplace: { title: "เตรียมรับงานจาก Marketplace", icon: "storefront", detail: "เตรียมบริการ พื้นที่และเวลาทำงาน แล้วตรวจร่างก่อนเผยแพร่" },
+  combined: { title: "บริหารกิจการและรับงาน Marketplace", icon: "workflow", detail: "ตั้งค่างานของร้านก่อน แล้วใช้บริการ ทีม และปฏิทินเดียวกันรับงานเพิ่ม" },
+  migration: { title: "ย้ายข้อมูลจากระบบเดิม", icon: "upload-cloud", detail: "ตรวจและนำเข้ารายชื่อลูกค้า แล้วตั้งค่าบริการและเวลาทำงานต่อ" },
+};
+const tracks = {
+  own: ["profile", "services", "hours", "technician", "areas", "storefront"],
+  marketplace: ["services", "areas", "hours", "technician", "profile", "storefront"],
+  combined: ["profile", "services", "hours", "technician", "areas", "storefront"],
+  migration: ["profile", "services", "hours", "technician", "areas", "storefront"],
+};
+export const businessPreset = () => guideState().preset || null;
+const ordered = (steps, state) => (tracks[state.preset?.goal] || []).map(key => steps.find(r => r.key === key)).filter(Boolean);
+
+async function choosePreset(ctx, onSave) {
+  const previous = businessPreset();
+  const choices = el("div", { class: "preset-options", role: "radiogroup", "aria-label": "เป้าหมายการใช้งาน" },
+    Object.entries(goals).map(([id, info]) => el("label", { class: "preset-choice" },
+      el("input", { type: "radio", name: "goal", value: id, required: true, checked: (previous?.goal || "own") === id }),
+      Icon(info.icon), el("span", {}, el("strong", {}, info.title), el("small", {}, info.detail)))));
+  const optionLoad = el("p", { class: "hint", role: "status" }, "กำลังโหลดตัวเลือกร่างจากระบบ…");
+  const optional = (label, name, options, value) => select(label, name, [{ value: "", label: "เลือกภายหลัง" }, ...options], value || "", false);
+  let dialog;
+  dialog = modal("เลือกเป้าหมายการตั้งค่า", form([
+    choices, optionLoad, el("p", { class: "hint" }, "บันทึกเฉพาะเป้าหมายและค่าร่างบนเบราว์เซอร์นี้ ตรวจและยืนยันในแต่ละหน้าก่อนบันทึกเข้ากิจการหรือเผยแพร่"),
+  ], async (values) => {
+    if (!goals[values.goal]) throw new Error("เลือกเป้าหมายการใช้งานก่อน");
+    patch({ preset: { goal: values.goal, duration: values.duration || "", category: values.category || "" }, step: null });
+    dialog.close();
+    onSave();
+  }, "ใช้แนวทางนี้", { notifySaved: false }));
+  const [durations, categories] = await Promise.allSettled([api("/duration-presets"), api("/network/categories")]);
+  if (!dialog.open || !ctx.isCurrent()) return;
+  const fields = [];
+  if (durations.status === "fulfilled") fields.push(optional("ระยะเวลาสำหรับร่างบริการแรก", "duration",
+    durations.value.map(p => ({ value: p.name, label: `${p.name} · ${p.first_min}/${p.additional_min} นาที` })), previous?.duration));
+  if (categories.status === "fulfilled") fields.push(optional("หมวดสำหรับร่าง Marketplace", "category",
+    categories.value.map(c => ({ value: c.id, label: c.name })), previous?.category));
+  optionLoad.replaceWith(...fields, ...(fields.length < 2 ? [el("p", { class: "hint" }, "บางตัวเลือกยังโหลดไม่ได้ คุณกำหนดเองในหน้าตั้งค่าได้")] : []));
+}
 // next step to work on: the remembered one if still open, else the first open step not skipped, else the first open step
 function nextStep(status, state = guideState()) {
-  const open = status.steps.filter(s => s.status !== true);
+  const preference = ordered(status.steps, state);
+  const open = (preference.length ? preference : status.steps).filter(s => s.status !== true);
   if (!open.length) return null;
   return open.find(s => s.key === state.step) || open.find(s => !state.skipped.includes(s.key)) || open[0];
 }
@@ -129,7 +172,7 @@ const goTo = (ctx, step) => { patch({ mode: "active", step: step.key }); ctx.nav
 // next step with one primary action, and a visible close (X). The six steps and the booking-readiness detail open only on request.
 // Closing hides the guide everywhere (this browser, this business and user) until it is opened again from the account menu; it never
 // changes what is complete (completion is always read from the backend) and never leaves a "guide hidden" card behind.
-export const reopenGuide = () => patch({ mode: "paused" });
+export const reopenGuide = () => patch({ mode: "paused", showGoals: true });
 export function businessSetupGuide(ctx, opts = {}) {
   if (guideState().mode === "dismissed") return null;
   const root = el("section", { class: "card setup-guide setup-wizard", "aria-labelledby": "setup-title", "data-setup-state": "loading" },
@@ -146,12 +189,13 @@ function render(root, ctx, status, opts = {}) {
   root.dataset.setupState = complete ? "complete" : "incomplete";
   // A closed guide leaves nothing behind. An operating business that finished setup needs no guide. A business that finished setup but has
   // no job yet keeps a short "done" card whose only content is whether customers can book online now (SYS02-PX-CLOSURE FIX 03).
-  if (state.mode === "dismissed" || (complete && opts.operating)) { root.remove(); return; }
+  if (state.mode === "dismissed" || (complete && opts.operating && !state.showGoals)) { root.remove(); return; }
   const listId = "setup-steps";
   const expanded = !complete && Boolean(state.expanded); // a finished guide always starts collapsed
   const toggle = el("button", { type: "button", class: "link-btn setup-toggle", "aria-expanded": String(expanded), "aria-controls": listId }, expanded ? "ซ่อนรายละเอียด" : `ดูทั้ง ${total} ขั้นตอน`);
+  const orderedSteps = ordered(status.steps, state);
   const list = el("div", { class: "setup-detail", id: listId, hidden: expanded ? undefined : true },
-    el("ol", { class: "setup-items" }, status.steps.map((row, i) => {
+    el("ol", { class: "setup-items" }, (orderedSteps.length ? orderedSteps : status.steps).map((row, i) => {
       const skipped = row.status !== true && state.skipped.includes(row.key);
       const isNext = next && row.key === next.key;
       return el("li", { "data-setup-status": row.status === null ? "unknown" : row.status ? "done" : "pending", "data-step": row.key, class: isNext ? "is-next" : "", "aria-current": isNext ? "step" : undefined },
@@ -162,16 +206,29 @@ function render(root, ctx, status, opts = {}) {
     })));
   toggle.addEventListener("click", () => { const open = list.hidden; list.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "ซ่อนรายละเอียด" : `ดูทั้ง ${total} ขั้นตอน`; patch({ expanded: open }); });
   const started = state.mode !== "idle" || status.done > 0;
+  const selectedGoal = goals[state.preset?.goal];
+  const showMarketplace = ["marketplace", "combined"].includes(state.preset?.goal);
+  const goalTools = el("div", { class: "business-goal", "data-setup-goal": state.preset?.goal || "" },
+    !opts.operating && !selectedGoal ? SupportingVisual("support-business-onboarding") : null,
+    el("div", { class: "stack" }, el("strong", {}, selectedGoal?.title || "คุณอยากเริ่มจากอะไร"),
+      el("small", { class: "hint" }, selectedGoal?.detail || "เลือกแนวทางเพื่อดูขั้นตอนที่ตรงกับงานของคุณ")),
+    button(selectedGoal ? "เปลี่ยนเป้าหมาย" : "เลือกเป้าหมาย", () => choosePreset(ctx, () => render(root, ctx, status, opts)), "small"));
+  const goalLinks = el("div", { class: "row setup-goal-links" },
+    state.preset?.goal === "migration" ? button("ตรวจและนำเข้ารายชื่อลูกค้า", () => ctx.navigate("business", { section: "import" }), "small") : null,
+    showMarketplace ? button("เตรียมโปรไฟล์ Marketplace", () => ctx.navigate("network"), "small") : null,
+    showMarketplace ? button("ตรวจร่างบริการ Marketplace", () => ctx.navigate("catalog", { section: "marketplace" }), "small") : null);
   const readiness = bookingLine(status.booking);
   if (!complete && readiness) list.append(readiness); // the detail behind "ดูทั้ง 6 ขั้นตอน"; when complete it is the card's own line
   root.replaceChildren(...[ // native replaceChildren turns null into the text "null" (a new business has no booking line yet)
     el("div", { class: "setup-head" },
       el("div", { class: "setup-title" }, el("h2", { id: "setup-title" }, complete ? "ตั้งค่ากิจการครบแล้ว" : "คู่มือตั้งค่ากิจการ"), el("span", { class: "setup-count", "aria-label": `ตั้งค่าแล้ว ${status.done} จาก ${total} ขั้นตอน` }, `${status.done}/${total}`)),
-      closeButton(() => { patch({ mode: "dismissed" }); root.remove(); })),
+      closeButton(() => { patch({ mode: "dismissed", showGoals: false }); root.remove(); })),
     bar(status.done, total),
+    !complete || state.showGoals ? goalTools : null,
+    (!complete || state.showGoals) && goalLinks.children.length ? goalLinks : null,
     complete ? readiness : null,
     next ? el("div", { class: "setup-next", "data-next-step": next.key },
-      el("div", { class: "setup-next-text" }, el("span", { class: "hint" }, `ขั้นต่อไป · ${at(next.key) + 1}/${total}`), el("strong", {}, next.label), el("small", { class: "hint" }, next.missing)),
+      el("div", { class: "setup-next-text" }, el("span", { class: "hint" }, "ขั้นต่อไป"), el("strong", {}, next.label), el("small", { class: "hint" }, next.missing)),
       button(started ? "ทำต่อ" : "เริ่มตั้งค่า", () => goTo(ctx, next), "primary setup-go", { "aria-label": `${started ? "ทำต่อ" : "เริ่มตั้งค่า"}: ${next.label}` })) : null,
     toggle, list].filter(Boolean));
 }
@@ -214,12 +271,14 @@ export function mountSetupBar(ctx, view, section, main) {
   if (i < 0) return;
   const [key, label, hint, stepView, stepSection] = STEPS[i];
   if (stepView !== view || (stepSection && section && stepSection !== section)) return;
+  const order = (tracks[state.preset?.goal] || STEPS.map(s => s[0])).map(at);
+  const position = order.indexOf(i);
   const message = el("p", { class: "setup-bar-msg", role: "status", "aria-live": "polite" });
   // one question, asked once: after "ออกจากหน้าโดยไม่บันทึก" the marks are cleared so navigate() does not ask again
   const leave = async (fn) => { if (!(await leaveAllowed())) return; if (session === ctx.session) fn(); };
   const go = (j) => { const s = STEPS[j]; patch({ mode: "active", step: s[0] }); ctx.navigate(s[3], { section: s[4] }); };
   const finish = () => { patch({ mode: "idle", step: null }); ctx.navigate("dashboard"); };
-  const saveNext = button(i === STEPS.length - 1 ? "บันทึกและเสร็จสิ้น" : "บันทึกและถัดไป", async () => {
+  const saveNext = button(position === order.length - 1 ? "บันทึกและเสร็จสิ้น" : "บันทึกและถัดไป", async () => {
     saveNext.disabled = true; message.textContent = "กำลังตรวจข้อมูลที่บันทึก…";
     try {
       const form = dirtyForm(main);
@@ -233,7 +292,7 @@ export function mountSetupBar(ctx, view, section, main) {
       if (row.status !== true) { message.textContent = `ขั้นนี้ยังไม่ครบตามข้อมูลที่บันทึกไว้: ${row.missing}`; return; }
       const state2 = guideState();
       patch({ skipped: state2.skipped.filter((k) => k !== key) });
-      const after = status.steps.slice(i + 1).find((s) => s.status !== true) || status.steps.find((s) => s.status !== true);
+      const after = [...order.slice(position + 1), ...order.slice(0, position)].map(j => status.steps[j]).find(s => s.status !== true);
       if (after) go(at(after.key)); else finish();
     } catch { message.textContent = "ตรวจสถานะการตั้งค่าไม่สำเร็จ ข้อมูลที่บันทึกแล้วยังอยู่ ลองอีกครั้ง"; }
     finally { saveNext.disabled = false; }
@@ -243,18 +302,18 @@ export function mountSetupBar(ctx, view, section, main) {
   // the person finishes the step. Closing removes both and leaves the page and its draft exactly as they are.
   const head = el("section", { class: "setup-bar", "aria-label": "คู่มือตั้งค่ากิจการ", "data-setup-bar": key },
     el("div", { class: "setup-bar-head" },
-      el("div", { class: "setup-bar-text" }, el("span", { class: "setup-bar-step" }, `คู่มือตั้งค่า · ขั้นตอนที่ ${i + 1}/${STEPS.length}`),
+      el("div", { class: "setup-bar-text" }, el("span", { class: "setup-bar-step" }, `คู่มือตั้งค่า · ขั้นตอนที่ ${position + 1}/${order.length}`),
         el("span", { class: "setup-bar-title" }, el("strong", {}, label), help(hint, `ขั้นตอนนี้คืออะไร: ${label}`))),
       closeButton(() => { patch({ mode: "dismissed" }); head.remove(); foot.remove(); })),
-    el("div", { class: "setup-bar-row" }, bar(i, STEPS.length, "ขั้นตอนของคู่มือตั้งค่า"),
+    el("div", { class: "setup-bar-row" }, bar(position, order.length, "ขั้นตอนของคู่มือตั้งค่า"),
       el("button", { type: "button", class: "link-btn setup-pause", onclick: () => leave(() => { patch({ mode: "paused" }); ctx.navigate("dashboard"); }) }, "พักการตั้งค่า")));
   const foot = el("nav", { class: "setup-foot", "aria-label": "ไปขั้นตอนอื่นของคู่มือตั้งค่า", "data-setup-foot": key },
     el("div", { class: "setup-foot-row" },
-      i > 0 ? button("‹ ย้อนกลับ", () => leave(() => go(i - 1)), "ghost", { "aria-label": "ย้อนกลับ" }) : el("span"),
+      position > 0 ? button("‹ ย้อนกลับ", () => leave(() => go(order[position - 1])), "ghost", { "aria-label": "ย้อนกลับ" }) : el("span"),
       el("span", { class: "setup-foot-main" },
         button("ข้ามไว้ก่อน", () => leave(() => {
           const s = guideState(); patch({ skipped: [...new Set([...s.skipped, key])] });
-          if (i < STEPS.length - 1) go(i + 1); else finish();
+          if (position < order.length - 1) go(order[position + 1]); else finish();
         }), "ghost"),
         saveNext)),
     message);

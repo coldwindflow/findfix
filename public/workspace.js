@@ -26,12 +26,13 @@ import {
 } from "./ui.js";
 import { zoneChooser } from "./areas.js";
 import { api, post, command } from "./api.js";
-import { businessSetupGuide } from "./business-setup.js";
+import { businessPreset, businessSetupGuide } from "./business-setup.js";
 import { visual } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { dispatchBoard } from "./scheduler.js";
 import { moneyCenter } from "./command-center.js";
 import { tabs, facts, regroup } from "./kit.js";
+import { Geometry, Icon, SupportingVisual } from "./ff-v2.js";
 export const head = (title, subtitle, action) =>
   el(
     "div",
@@ -79,10 +80,6 @@ export async function dashboard(ctx) {
   api("/portal-theme").then(theme => { if (theme.has_logo) identity.prepend(el("img", { src: "/api/branding/logo", alt: "", width: 40, height: 40 })); }).catch(() => {});
   const tz = ctx.session.timezone || "Asia/Bangkok";
   const dayKey = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: tz });
-  const minuteOf = (d) => {
-    const [h, m] = new Date(d).toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
-    return h * 60 + m;
-  };
   const addDays = (key, n) => new Date(new Date(key + "T12:00:00Z").getTime() + n * 86400000).toISOString().slice(0, 10);
   const today = dayKey(Date.now());
   const waitingStates = ["SEARCHING", "ADMIN_FALLBACK"];
@@ -90,11 +87,11 @@ export async function dashboard(ctx) {
   const live = data.filter((j) => j.state !== "CANCELLED");
   const active = live.filter((j) => j.state !== "ACCEPTED");
   const todays = live.filter((j) => dayKey(j.start_at) === today);
-  const kpi = (icon, tone, label, value, note, onclick) =>
-    el(onclick ? "button" : "div", { class: "kpi", type: onclick ? "button" : undefined, onclick },
-      el("span", { class: `kpi-icon ${tone}`, "aria-hidden": true }, icon),
-      el("span", { class: "kpi-label" }, label), el("span", { class: "kpi-value" }, String(value)),
-      note ? el("span", { class: "kpi-note" }, note) : null);
+  const metric = (glyph, tone, label, value, view, params) =>
+    el("button", { class: `business-metric ${tone}`, type: "button", onclick: () => ctx.navigate(view, { params }) },
+      el("span", { class: "business-icon" }, Icon(glyph, { size: 20 })),
+      el("span", {}, el("span", { class: "business-metric-label" }, label), el("strong", {}, String(value))),
+      Icon("chevron-right", { size: 16 }));
   const lineName = (j) => (j.snapshot?.lines || []).map((l) => l.name).join(", ") || "งานบริการ";
   const range = (j) => `${time(j.start_at, tz)}–${time(new Date(new Date(j.start_at).getTime() + j.duration_min * 60000), tz)}`;
   // Today's jobs with a state filter (every row is a real job from the same shared calendar).
@@ -110,13 +107,13 @@ export async function dashboard(ctx) {
           el("div", { class: "when" }, time(j.start_at, tz), el("small", {}, `${j.duration_min} นาที`)),
           el("div", {}, el("strong", {}, lineName(j)), el("div", { class: "hint" }, `${j.customer_name || "-"} · ${j.technician_name || "ยังไม่จัดช่าง"}`)),
           el("div", { class: "row" }, badge(j.state), button("ดูงาน", () => showJob(j.id, ctx), "small")))))
-      : empty("ไม่มีงานในมุมมองนี้", key === "all" ? "วันนี้ยังไม่มีงานในปฏิทิน" : "เปลี่ยนตัวกรองเพื่อดูงานอื่น"));
+      : empty("ไม่มีงานในมุมมองนี้", key === "all" ? "วันนี้ยังไม่มีงานในปฏิทิน" : "เปลี่ยนตัวกรองเพื่อดูงานอื่น",
+        key === "all" ? button("เปิดปฏิทินงาน", () => ctx.navigate("calendar"), "small") : null));
   };
   for (const [key, label, fn] of filters) seg.append(el("button", { type: "button", "data-key": key, onclick: () => paintList(key) }, `${label} ${todays.filter(fn).length}`));
   paintList("all");
 
   // Dispatch day-board: lanes per technician; block position = real start time and duration. Opening a block opens the real job.
-  const FROM = 7 * 60, TO = 21 * 60, hours = (TO - FROM) / 60;
   // keep the chosen day while the dashboard refreshes after a job dialog closes
   let boardDay = savedBoardDay && savedBoardDay.at === today ? savedBoardDay.day : today;
   const boardBox = el("div", { class: "board" });
@@ -136,37 +133,45 @@ export async function dashboard(ctx) {
   paintBoard();
 
   // Team availability today: a fact from the schedule (jobs assigned today), never a guess.
-  const nowMin = minuteOf(Date.now());
   const teamRows = techs.map((t) => {
     const mine = todays.filter((j) => j.technician_id === t.id && j.state !== "ACCEPTED");
-    const busy = mine.some((j) => minuteOf(j.start_at) <= nowMin && nowMin < minuteOf(j.start_at) + j.duration_min);
+    const busy = active.some((j) => j.technician_id === t.id && j.state !== "REQUESTED" &&
+      +new Date(j.start_at) <= Date.now() && Date.now() < +new Date(j.start_at) + j.duration_min * 60000);
     return el("li", { class: "next-item" }, el("span", { class: "avatar", "aria-hidden": true }, t.name.replace(/^ช่าง/, "").slice(0, 1)),
       el("div", {}, el("strong", {}, t.name), el("div", { class: "hint" }, `งานวันนี้ ${mine.length} งาน`)),
-      el("span", { class: `status-chip${busy ? " busy" : ""}` }, busy ? "กำลังทำงาน" : "ว่างตอนนี้"));
+      el("span", { class: `status-chip${busy ? " busy" : ""}` }, busy ? "มีงานในช่วงนี้" : "ไม่มีงานในช่วงนี้"));
   });
-  // FINDFIX-SYS02-FOUNDER-PX-V2 WP01: one dashboard for every business, new or operating. Order: page head with "create job", the
-  // business figures (owner/admin, from /api/dashboard/money: zeros only when the backend says zero), the day at a glance, the compact
-  // setup guide (secondary and closable), today's jobs and the team, then the dispatch board. Nothing is estimated in the browser.
   const manager = ["owner", "admin"].includes(ctx.session.role);
-  const isNew = data.length === 0;
-  const awaiting = active.filter((j) => waitingStates.includes(j.state) || !j.technician_id);
-  const ready = techs.filter((t) => t.visible && t.work_days?.length && t.work_start !== t.work_end);
+  const isNew = manager && data.length === 0;
+  const requests = active.filter((j) => j.state === "REQUESTED");
+  const awaiting = active.filter((j) => j.state !== "REQUESTED" && (waitingStates.includes(j.state) || !j.technician_id));
+  const attention = active.filter((j) => j.state !== "REQUESTED" && (awaiting.includes(j) || j.overlap || j.late_start));
+  const next = active.filter((j) => j.state === "CONFIRMED" && +new Date(j.start_at) >= Date.now())
+    .sort((a, b) => +new Date(a.start_at) - +new Date(b.start_at))[0];
+  const todayCard = card(`งานวันนี้ (${todays.length})`, el("div", { class: "stack" }, seg, listBox),
+    button("ดูงานทั้งหมด", () => ctx.navigate("jobs"), "ghost small"));
+  const guide = manager ? businessSetupGuide(ctx, { operating: !isNew }) : null;
+  const work = el("section", { class: "business-work", "aria-label": "คิวและสิ่งที่ต้องทำ" },
+    el("div", { class: "business-metrics" },
+      metric("booking-confirmed", "blue", "คำขอจองใหม่", requests.length, "jobs", { filter: "req" }),
+      metric("team", "gold", "รอจัดช่าง", awaiting.length, "jobs", { filter: "assign" }),
+      metric("checklist", "green", "ต้องดำเนินการ", attention.length, "jobs", { filter: "act" })),
+    el("div", { class: "business-work-grid" }, todayCard, next ? card("นัดหมายถัดไป",
+      el("div", { class: "stack business-next" }, Icon("calendar"), el("strong", {}, lineName(next)),
+        el("span", { class: "hint" }, `${new Date(next.start_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", timeZone: tz })} · ${range(next)}`),
+        button("ดูรายละเอียดนัดหมาย", () => showJob(next.id, ctx), "small"))) : card("นัดหมายถัดไป",
+      empty("ยังไม่มีนัดที่ยืนยันแล้ว", "นัดที่ร้านยืนยันจะแสดงที่นี่", null, SupportingVisual("support-empty-assigned-jobs")))));
   return el(
     "div",
-    { class: "stack dash", "data-dashboard": isNew ? "new" : "operating" },
-    head("ภาพรวมกิจการ", identity, el("div", { class: "row dash-actions" },
-      manager ? button("ตั้งค่ากิจการ", () => ctx.navigate("settings"), "ghost small") : null,
-      button("＋ สร้างงาน", () => ctx.navigate("booking"), "primary"))),
-    manager ? moneyCenter(ctx) : null,
-    el("section", { class: "kpi-row", "aria-label": "งานวันนี้โดยสรุป" },
-      kpi("▤", "", "งานวันนี้", todays.length, `เสร็จแล้ว ${todays.filter((j) => j.state === "ACCEPTED").length} · กำลังทำ ${todays.filter((j) => runningStates.includes(j.state)).length}`, () => ctx.navigate("jobs")),
-      kpi("◷", awaiting.length ? "gold" : "green", "รอจัดช่าง", awaiting.length, awaiting.length ? "งานที่ยังไม่มีช่างรับ" : "ทุกงานมีช่างรับแล้ว", () => ctx.navigate("calendar")),
-      kpi("▥", "", "งานที่ยังไม่ปิด", active.length, "ยืนยันคิวแล้ว ยังไม่ปิดงาน", () => ctx.navigate("jobs")),
-      kpi("♧", ready.length ? "green" : techs.length ? "red" : "", "ทีมพร้อมรับงาน", `${ready.length}/${techs.length}`, techs.length ? "แสดงในระบบและมีวันทำงาน" : "ยังไม่มีช่างในทีม", () => ctx.navigate("team"))),
-    manager ? businessSetupGuide(ctx, { operating: !isNew }) : null,
-    el("div", { class: "grid two-col" },
-      card(`งานวันนี้ (${todays.length})`, el("div", { class: "stack" }, seg, listBox), button("ดูงานทั้งหมด", () => ctx.navigate("jobs"), "ghost small")),
-      card("ความพร้อมทีมช่าง", teamRows.length ? el("ul", { class: "next-list" }, teamRows) : empty("ยังไม่มีช่างในทีม", "เชิญช่างเพื่อเริ่มรับและจัดงาน"), button("จัดการทีมช่าง", () => ctx.navigate("team"), "ghost small"))),
+    { class: "stack dash business-dash", "data-dashboard": isNew ? "new" : "operating" },
+    el("section", { class: "business-hero" }, Geometry("GEO-007", "business-fold"),
+      head("ภาพรวมกิจการ", identity,
+        el("button", { class: "btn primary", type: "button", onclick: () => ctx.navigate("booking") }, Icon("plus", { size: 18 }), "สร้างงาน"))),
+    isNew ? guide : null,
+    isNew ? todayCard : work,
+    manager ? moneyCenter(ctx, { compact: true, initiallyOpen: !isNew }) : null,
+    !isNew ? guide : null,
+    card("ความพร้อมทีมช่าง", teamRows.length ? el("ul", { class: "next-list" }, teamRows) : empty("ยังไม่มีช่างในทีม", "เชิญช่างเพื่อเริ่มรับและจัดงาน"), button("จัดการทีมช่าง", () => ctx.navigate("team"), "ghost small")),
     el("details", { class: "card dash-board", open: (!isNew && window.matchMedia?.("(min-width: 900px)").matches) || undefined },
       el("summary", {}, el("strong", {}, "ปฏิทินมอบหมายงาน")), boardBox, button("เปิดปฏิทินงานเต็มรูปแบบ", () => ctx.navigate("calendar"), "ghost small")),
   );
@@ -249,9 +254,11 @@ export async function catalog(ctx) {
     api("/services"),
     api("/duration-presets"),
   ]);
-  function edit(service) {
+  const setupPreset = businessPreset();
+  const suggestion = services.length === 0 ? presets.find(p => p.name === setupPreset?.duration) : null;
+  function edit(service, draft = null) {
     const fields = [
-      field("ชื่อบริการ", "name", { value: service?.name || "" }),
+      field("ชื่อบริการ", "name", { value: service?.name || (draft ? draft.name : "") }),
       field("ราคาต่อหน่วย (บาท)", "price", {
         type: "number",
         min: 0,
@@ -261,7 +268,7 @@ export async function catalog(ctx) {
       select("รูปแบบระยะเวลา", "preset", [
         { value: "custom", label: "กำหนดเอง" },
         ...presets.map((p, i) => ({ value: i, label: p.name })),
-      ]),
+      ], draft ? String(presets.indexOf(draft)) : "custom"),
       el(
         "div",
         { class: "form-grid" },
@@ -269,13 +276,13 @@ export async function catalog(ctx) {
           type: "number",
           min: 0,
           max: 1440,
-          value: service?.first_min ?? 60,
+          value: service?.first_min ?? draft?.first_min ?? 60,
         }),
         field("หน่วยถัดไป (นาที)", "additional_min", {
           type: "number",
           min: 0,
           max: 1440,
-          value: service?.additional_min ?? 30,
+          value: service?.additional_min ?? draft?.additional_min ?? 30,
         }),
       ),
       el(
@@ -334,7 +341,8 @@ export async function catalog(ctx) {
         s.requirements?.length ? el("small", { class: "hint" }, `คำถามสำหรับลูกค้า ${s.requirements.length} ข้อ`) : null,
         el("div", { class: "row" }, button("แก้ไข", () => edit(s), "small"),
           ["owner", "admin"].includes(ctx.session.role) ? button("คำถามสำหรับลูกค้า", () => editRequirements(s), "small") : null))))
-    : empty("เริ่มจากบริการแรกของคุณ", "ระบุราคาและระยะเวลาเพื่อให้ระบบคำนวณคิวได้ถูกต้อง", button("เพิ่มบริการ", () => edit(), "primary"));
+    : empty("เริ่มจากบริการแรกของคุณ", "ระบุราคาและระยะเวลาเพื่อให้ระบบคำนวณคิวได้ถูกต้อง",
+      button(suggestion ? "ตรวจร่างบริการแรก" : "เพิ่มบริการ", () => edit(null, suggestion), "primary"));
   const link = (title, text, view, label) => el("div", { class: "cfg-row" }, el("div", {}, el("strong", {}, title), el("div", { class: "hint" }, text)), button(label, () => ctx.navigate(view), "small"));
   const t = tabs([
     { id: "services", label: "บริการและราคา", badge: services.length, build: serviceCards },
@@ -348,7 +356,9 @@ export async function catalog(ctx) {
           cfg.marketplace_open ? "ช่องทาง Marketplace เปิดสำหรับกิจการนี้ บริการที่เผยแพร่จะแสดงต่อลูกค้า" : "ช่องทาง Marketplace ยังไม่เปิดสำหรับกิจการนี้ การเผยแพร่จะมีผลเมื่อแพลตฟอร์มและกิจการเปิดช่องทาง (บริการไม่ถูกเผยแพร่โดยอัตโนมัติ)"),
         cfg.services.filter((s) => s.active).length ? cfg.services.filter((s) => s.active).map((s) => {
           const mode = select("รูปแบบการรับงาน", "mode", Object.entries(modeLabel).map(([value, label]) => ({ value, label })), s.mode);
-          const cat = select("หมวดบริการ", "category_id", cats.map((c) => ({ value: c.id, label: c.name })), s.category_id || "", true);
+          const draftCategory = !s.published && !s.category_id && ["marketplace", "combined"].includes(setupPreset?.goal)
+            ? cats.find(c => c.id === setupPreset.category)?.id : null;
+          const cat = select("หมวดบริการ", "category_id", cats.map((c) => ({ value: c.id, label: c.name })), s.category_id || draftCategory || "", true);
           const head = field("ข้อความแนะนำ (ไม่บังคับ)", "headline", { value: s.headline, required: false, maxlength: 160 });
           const pub = check("เผยแพร่บน Marketplace", "published", s.published);
           // FF-V5-02: shop-defined search tags (comma separated, up to 10): what customers type, e.g. อาการเสีย ยี่ห้อ ขนาด
@@ -357,7 +367,9 @@ export async function catalog(ctx) {
           const kind = select("ความหมายของราคาที่แสดง", "price_kind", Object.entries(kindLabel).map(([value, label]) => ({ value, label })), s.price_kind);
           const groupSel = select("กลุ่มเปรียบเทียบ (เทียบราคาเฉพาะบริการรูปแบบเดียวกัน)", "comparison_group", [{ value: "", label: "ไม่เข้าร่วมการเปรียบเทียบราคา" }, ...cfg.groups.map((g) => ({ value: g.id, label: g.name }))], s.comparison_group || "", false);
           const editor = requirementEditor(s.attributes);
-          return card(s.name, el("div", { class: "stack" }, el("p", { class: "hint" }, `ราคาต่อหน่วย ${money(s.price_satang)} · ราคาและระยะเวลาจริงคำนวณจากบริการเดิมของกิจการ`), mode, cat, head, tags, kind, groupSel, editor.node, pub,
+          return card(s.name, el("div", { class: "stack" }, el("p", { class: "hint" }, `ราคาต่อหน่วย ${money(s.price_satang)} · ราคาและระยะเวลาจริงคำนวณจากบริการเดิมของกิจการ`),
+            draftCategory ? el("p", { class: "hint", "data-marketplace-draft": "" }, "เลือกหมวดไว้จากคู่มือตั้งค่า คุณตรวจและเปลี่ยนได้ก่อนบันทึก") : null,
+            mode, cat, head, tags, kind, groupSel, editor.node, pub,
             button("บันทึก", async () => {
               try {
                 const m = mode.querySelector("select").value;
@@ -373,7 +385,7 @@ export async function catalog(ctx) {
       link("เวลาทำการ ช่วงงานด่วน และเวลาเผื่อเดินทาง", "กำหนดเวลาทำการ ค่าล่วงเวลา และการจัดคิวของกิจการ", "hours", "ตั้งค่าเวลา"),
       link("เขตบริการ", "กำหนดเขตบริการต่อสถานที่ของลูกค้า", "business", "จัดการเขต"),
       link("ใบรับประกันและหลังการขาย", "ระยะรับประกันและข้อกำหนดต่อบริการ", "service", "ตั้งค่า")) },
-  ], "services");
+  ], "services", undefined, { section: ctx.section });
   return el(
     "div",
     { class: "stack" },

@@ -16,6 +16,7 @@ import { business } from "./crm.js";
 import { booking, locations } from "./booking.js";
 import { jobs, offers } from "./jobs.js";
 const root = document.querySelector("#app");
+import { Icon as BusinessIcon } from "./ff-v2.js";
 let current = "dashboard";
 let renderVersion = 0;
 import {hours} from "./hours.js";
@@ -107,6 +108,7 @@ const labels = {
 };
 // Staff create a job from the same booking flow customers use; for them it is "สร้างงาน".
 const STAFF = ["owner", "admin", "dispatcher"];
+const BUSINESS_ROLES = [...STAFF, "accountant"];
 const labelOf = (key) => (key === "booking" && STAFF.includes(session?.role) ? ["＋", "สร้างงาน"] : labels[key]);
 const menus = {
   owner: [
@@ -171,11 +173,40 @@ const menus = {
   accountant: ["dashboard", "finance", "inventory", "analytics", "subscription", "automation", "notifications"],
   representative: ["rep", "repjobs", "repassets", "repbilling", "documents", "claims", "repactivity"],
 };
+const businessPath = /^#\/work\/([a-z]+)(?:\?(.*))?$/;
+const routeValue = (value) => typeof value === "string" && /^[a-z-]{1,32}$/.test(value) ? value : undefined;
+function routeFromHash() {
+  const match = businessPath.exec(location.hash);
+  if (!match || !BUSINESS_ROLES.includes(session?.role) || !menus[session.role]?.includes(match[1])) return null;
+  const query = new URLSearchParams(match[2] || "");
+  return { view: match[1], section: routeValue(query.get("tab")), params: { filter: routeValue(query.get("filter")) } };
+}
+function saveRoute(view, options, replace = false) {
+  if (!BUSINESS_ROLES.includes(session?.role) || !menus[session.role]?.includes(view)) return;
+  const q = new URLSearchParams();
+  const section = routeValue(options.section), filter = routeValue(options.params?.filter);
+  if (section) q.set("tab", section);
+  if (view === "jobs" && filter && filter !== "all") q.set("filter", filter);
+  const hash = `#/work/${view}${q.size ? "?" + q : ""}`;
+  if (location.hash === hash) return;
+  history[replace ? "replaceState" : "pushState"](null, "", hash);
+}
+let activeRoute = {};
+window.addEventListener("popstate", async () => {
+  if (!BUSINESS_ROLES.includes(session?.role) || !document.querySelector(".app-shell")) return;
+  const route = routeFromHash();
+  await navigate(route?.view || menus[session.role][0], { ...route, fromHistory: true });
+});
 export async function navigate(view = current, options = {}) {
   // Fix B: leaving a page with unsaved input asks first (menu, shortcuts, guide buttons and re-renders all pass through here).
-  if (!(await leaveAllowed())) return;
+  if (!(await leaveAllowed())) {
+    if (options.fromHistory) saveRoute(current, activeRoute, true);
+    return;
+  }
   if (view !== current) document.querySelector("#toast").textContent = "";
   current = view;
+  activeRoute = options;
+  saveRoute(view, options, options.replace || options.fromHistory);
   const version = ++renderVersion;
   document
     .querySelectorAll("[data-nav]")
@@ -189,7 +220,14 @@ export async function navigate(view = current, options = {}) {
   );
   try {
     window.dispatchEvent(new Event("ffv2:route")); // FF-V2-B12: decorative motion never survives a route change
-    const viewCtx = { navigate, session, section: options.section, params: options.params, from: view, plan: planAccess, isCurrent: () => version === renderVersion };
+    const viewCtx = { navigate, session, section: options.section, params: options.params, from: view, plan: planAccess,
+      isCurrent: () => version === renderVersion,
+      saveFilter(filter) {
+        if (version !== renderVersion) return;
+        activeRoute = { ...options, params: { ...options.params, filter } };
+        saveRoute(view, activeRoute, true);
+      },
+    };
     const content = await views[view](viewCtx);
     if (version === renderVersion) { main.replaceChildren(content); mountSetupBar(viewCtx, view, options.section, main); }
   } catch (error) {
@@ -212,15 +250,14 @@ export async function navigate(view = current, options = {}) {
 // owner thinks in. Pages the plan does not include are not mixed into these groups: for roles that can change the plan they appear in
 // Upgrade Discovery (icon, function, one-line benefit, the real plan, a way to the page that explains it); roles that cannot buy do not
 // see them at all. Locks come from the backend (plan-access.js); the API enforces them regardless.
-const UPGRADE_GROUP = "เครื่องมือเพิ่มเติมและการอัปเกรด";
 const navigationGroups = [
   ["งานประจำวัน", ["dashboard", "calendar", "jobs", "booking"]],
-  ["งานและลูกค้า", ["business", "catalog", "storefront", "corporate", "b2b"]],
+  ["ลูกค้าและบริการ", ["business", "catalog", "storefront"]],
   ["ทีมช่าง", ["team", "workforce", "branches"]],
-  ["การบริหารกิจการ", ["settings", "hours", "notifications", "insights", "network"]],
+  ["ตั้งค่ากิจการ", ["settings", "hours", "notifications"]],
   ["การเงินและเอกสาร", ["finance", "inventory", "analytics"]],
   ["หลังการขาย", ["service", "claims", "growth"]],
-  [UPGRADE_GROUP, ["automation", "integrations", "subscription"]],
+  ["เครื่องมือเพิ่มเติม", ["corporate", "b2b", "insights", "network", "automation", "integrations", "subscription"]],
 ];
 let planAccess = { status: "pending", locked: {}, partial: {}, upgrades: [] };
 let planAccessToken = 0;
@@ -246,7 +283,7 @@ function upgradeDialog() {
     button("ดูแพ็กเกจและราคา", () => { dialog.close(); navigate("subscription"); }, "primary")));
   return dialog;
 }
-// Desktop / tablet: a short card at the foot of the sidebar, always in view (the menu above it scrolls).
+// Upgrade discovery follows daily tools in the same scroll container.
 function upgradeCard() {
   const items = discoverable();
   if (!items.length) return el("div", { class: "upgrade-card", hidden: true });
@@ -255,13 +292,21 @@ function upgradeCard() {
     upgradeList(items.slice(0, 3), openUpgrade, { compact: true }),
     el("button", { type: "button", class: "upgrade-more", "aria-haspopup": "dialog", onclick: upgradeDialog }, `ดูทั้งหมด ${items.length} ฟีเจอร์ ›`));
 }
-// Phone sheet: Upgrade Discovery first (the four most useful, the rest one tap away), then every page this business uses, by group.
+const businessIcons = {
+  dashboard: "dashboard", calendar: "calendar", jobs: "briefcase", booking: "plus", business: "customers",
+  catalog: "pricing-tag", storefront: "storefront", corporate: "business", b2b: "document-approved",
+  team: "team", workforce: "wrench", branches: "business", settings: "settings", hours: "clock",
+  notifications: "notification", finance: "financial-report", inventory: "warehouse", analytics: "analytics",
+  service: "shield", claims: "flag", growth: "revenue-growth", insights: "activity",
+  network: "partnership", automation: "workflow", integrations: "server", subscription: "credit-card",
+};
+const businessNavIcon = key => BusinessIcon(businessIcons[key] || "list", { size: 20 });
 function moreSheet(menu) {
   const grouped = STAFF.includes(session.role);
   const groups = grouped ? menuGroups(menu) : [[null, menu.filter((key) => !lockedKey(key))]];
   const pinned = pinnedKeys(menu);
   const item = (key) => el("button", { class: "more-item", "data-more": key, onclick: () => { dialog.close(); navigate(key); } },
-    el("span", { class: "nav-icon", "aria-hidden": true }, labelOf(key)[0]), labelOf(key)[1]);
+    el("span", { class: "nav-icon", "aria-hidden": true }, BUSINESS_ROLES.includes(session.role) ? businessNavIcon(key) : labelOf(key)[0]), labelOf(key)[1]);
   const section = ([title, keys]) => el("section", {}, title ? el("h3", {}, title) : null, el("div", { class: "more-grid" }, keys.map(item)));
   const ups = discoverable();
   const rest = ups.slice(4);
@@ -273,7 +318,7 @@ function moreSheet(menu) {
     upgradeList(ups.slice(0, 4), openUpgrade), restList, showRest) : null;
   // pages already in the bottom bar are not repeated in the sheet
   const body = groups.map(([title, keys]) => [title, keys.filter((k) => !pinned.includes(k))]).filter(([, keys]) => keys.length).map(section);
-  const dialog = modal("เมนูทั้งหมด", el("div", { class: "more-sheet" }, ...[discovery, ...body].filter(Boolean)));
+  const dialog = modal("เมนูทั้งหมด", el("div", { class: "more-sheet" }, ...[...body, discovery].filter(Boolean)));
   return dialog;
 }
 // Phone-app tab icons for the Partner and customer apps (line icons that look the same on every device).
@@ -294,7 +339,8 @@ function v2Tabs(nav) {
 function appNavigation(menu, personal) {
   const pinned = personal ? [] : pinnedKeys(menu);
   const pick = key => el("button", { "data-nav": key, class: pinned.includes(key) ? "nav-pin" : undefined, "aria-current": key === current ? "page" : "false", onclick: () => navigate(key) },
-    el("span", { class: "nav-icon", "aria-hidden": true }, personal && navIcons[key] ? icon(navIcons[key]) : labelOf(key)[0]), el("span", { class: "nav-label" }, (session.role === "customer" && v2NavLabels[key]) || labelOf(key)[1]));
+    el("span", { class: "nav-icon", "aria-hidden": true }, !personal && BUSINESS_ROLES.includes(session.role) ? businessNavIcon(key)
+      : personal && navIcons[key] ? icon(navIcons[key]) : labelOf(key)[0]), el("span", { class: "nav-label" }, (session.role === "customer" && v2NavLabels[key]) || labelOf(key)[1]));
   const group = (links, title, className = "nav-group") => links.length
     ? el("div", { class: className }, title ? el("p", { class: "nav-caption" }, title) : null, links.map(pick))
     : null;
@@ -304,8 +350,8 @@ function appNavigation(menu, personal) {
     : grouped ? menuGroups(menu).map(([title, keys]) => group(keys, title))
     : [group(menu.filter(key => !lockedKey(key)))];
   const more = personal ? null : el("button", { class: "nav-more", "aria-haspopup": "dialog", onclick: () => moreSheet(menu) },
-    el("span", { class: "nav-icon", "aria-hidden": true }, "☰"), "เพิ่มเติม");
-  const nav = el("nav", { class: "nav", "aria-label": "เมนูหลัก", "data-plan-access": personal ? undefined : planAccess.status, "data-pins": personal ? undefined : pinned.length }, sections.filter(Boolean), more);
+    el("span", { class: "nav-icon", "aria-hidden": true }, BusinessIcon("menu", { size: 20 })), "เพิ่มเติม");
+  const nav = el("nav", { class: "nav", "aria-label": "เมนูหลัก", "data-plan-access": personal ? undefined : planAccess.status, "data-pins": personal ? undefined : pinned.length }, sections.filter(Boolean), personal ? null : upgradeCard(), more);
   v2Tabs(nav);
   return nav;
 }
@@ -314,6 +360,7 @@ async function signOut() {
   try {
     await post("/logout", {});
     clearUnsaved(); // signed out for real: the draft is no longer protected (a failed sign-out keeps it guarded)
+    if (businessPath.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     if ("caches" in window) await caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("findfix-shell-")).map(k => caches.delete(k)))).catch(() => {});
     navigator.serviceWorker?.controller?.postMessage("clear-caches");
     setSession(null);
@@ -336,7 +383,13 @@ const bizMark = (b) => {
 async function enterBusiness() {
   if ("caches" in window) await caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("findfix-shell-")).map(k => caches.delete(k)))).catch(() => {});
   navigator.serviceWorker?.controller?.postMessage("clear-caches");
-  setSession(await api("/session"));
+  const incoming = await api("/session");
+  if (incoming.tenant_id !== session?.tenant_id) {
+    current = "dashboard";
+    activeRoute = {};
+    if (businessPath.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  }
+  setSession(incoming);
   shell();
 }
 // Inline password confirmation shared by "switch" and "add business"; one request at a time, errors under the field.
@@ -441,7 +494,6 @@ async function refreshPlanAccess(menu, personal) {
   if (token !== planAccessToken || session?.slug !== slug) return;
   planAccess = access;
   document.querySelector(".sidebar nav.nav")?.replaceWith(appNavigation(menu, personal));
-  document.querySelector(".sidebar .upgrade-card")?.replaceWith(upgradeCard());
   document.querySelector(".plan-banner")?.remove();
   const text = inactiveText[access.state];
   if (text) document.querySelector("#main")?.before(el("div", { class: "plan-banner", role: "status", "data-plan-state": access.state },
@@ -464,7 +516,6 @@ function shell() {
           el("span", { class: "workspace-tag" }, personal?.label || "กิจการ"),
         ),
         appNavigation(menu, personal),
-        personal ? null : upgradeCard(),
       ),
       el(
         "div",
@@ -499,7 +550,8 @@ function shell() {
   // A customer arriving from a storefront (?store=slug) lands directly in the booking flow.
   if (session.role === "customer" && new URLSearchParams(location.search).get("store") && menu.includes("booking")) current = "booking";
   trackUnsaved(document.querySelector("#main")); // the shell (and #main) is rebuilt on sign-in and business switch
-  navigate(current);
+  const route = routeFromHash();
+  navigate(route?.view || current, { ...route, replace: true });
   refreshPlanAccess(menu, personal);
   applyTheme();
   if (session.role === "customer" && menu.includes("notifications")) api("/notifications").then((rows) => {
@@ -538,7 +590,7 @@ function auth(mode = "login", inviteToken = null) {
 }
 async function start() {
   const hash = location.hash;
-  history.replaceState(null, "", location.pathname + location.search);
+  if (!businessPath.test(hash)) history.replaceState(null, "", location.pathname + location.search);
   // The release channel matters only for the sign-in screens: fetch it in parallel so a signed-in start is not delayed.
   const channel = fetch("/api/public/release", { credentials: "same-origin" })
     .then((r) => (r.ok ? r.json() : null))

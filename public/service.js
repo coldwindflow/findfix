@@ -119,6 +119,8 @@ export async function serviceView(ctx) {
     const active = services.filter((s) => s.active);
     root.append(rules ? rulesCard(active, rules, refresh) : lockedPart(ctx, "retention", "กฎรอบบริการ", "กำหนดรอบบริการซ้ำตามบริการ"), policiesCard(active, policies, refresh));
   }
-  regroup(root, [{"id":"warranty","label":"ใบรับประกัน","titles":["ใบรับประกัน","เรื่องแจ้งรับประกัน"]},{"id":"schedule","label":"รอบบริการ","titles":["รอบบริการ","บริการที่ใกล้ครบกำหนด","ใบเสนอราคาที่ยังรอ","กฎรอบบริการ"]},{"id":"policy","label":"นโยบายรับประกัน","titles":["นโยบายการรับประกัน"]}]);
+  regroup(root, [{ id: "warranty", label: "ใบรับประกัน", badge: warranties.length || undefined, titles: ["ใบรับประกัน", "เรื่องแจ้งรับประกัน"] },
+    { id: "schedule", label: "รอบบริการ", titles: ["รอบบริการ", "บริการที่ใกล้ครบกำหนด", "ใบเสนอราคาที่ยังรอ", "กฎรอบบริการ"] },
+    { id: "policy", label: "นโยบายรับประกัน", titles: ["นโยบายการรับประกัน"] }], ctx.section, { showSectionCount: false });
   return root;
 }

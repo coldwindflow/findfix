@@ -61,18 +61,25 @@ export async function jobs(ctx) {
   ] : [
     ["all", "ทั้งหมด", () => true],
     ["req", "คำขอจองใหม่", (x) => x.state === "REQUESTED"],
-    ["act", "ต้องดำเนินการ", (x) => ["SEARCHING", "ADMIN_FALLBACK"].includes(x.state) || (isStaff && !x.technician_id && !["CANCELLED", "REQUESTED"].includes(x.state)) || x.overlap || x.late_start],
+    ...(isStaff ? [["assign", "รอจัดช่าง", (x) => !["CANCELLED", "REQUESTED", "ACCEPTED"].includes(x.state) &&
+      (["SEARCHING", "ADMIN_FALLBACK"].includes(x.state) || !x.technician_id)]] : []),
+    ["act", "ต้องดำเนินการ", (x) => !["REQUESTED", "CANCELLED", "ACCEPTED"].includes(x.state) &&
+      (["SEARCHING", "ADMIN_FALLBACK"].includes(x.state) || (isStaff && !x.technician_id) || x.overlap || x.late_start)],
     ["run", "กำลังดำเนินการ", (x) => ["EN_ROUTE", "IN_PROGRESS", "PAUSED", "COMPLETION_SUBMITTED"].includes(x.state)],
     ["next", "นัดหมายที่จะถึง", (x) => x.state === "CONFIRMED"],
     ["done", "เสร็จสิ้น", (x) => x.state === "ACCEPTED"],
     ["cancel", "ยกเลิก", (x) => x.state === "CANCELLED"],
   ];
-  let filter = "all", term = "";
+  let filter = groups.some(([key]) => key === ctx.params?.filter) ? ctx.params.filter : "all", term = "";
   const search = el("input", { type: "search", class: "ld-search", placeholder: "ค้นหาชื่อลูกค้า บริการ ช่าง หรือสถานะ", "aria-label": "ค้นหางาน", oninput: (e) => { term = e.target.value.trim().toLowerCase(); paint(); } });
   const chipBox = el("div"), out = el("div", { class: "stack" });
   const text = (x) => `${x.customer_name} ${x.technician_name || ""} ${lineName(x)} ${x.state}`.toLowerCase();
   function paint() {
-    chipBox.replaceChildren(chips("กรองงานตามสถานะ", groups.map(([value, label, fn]) => ({ value, label, count: data.filter(fn).length })), filter, (v) => { filter = v; paint(); }));
+    chipBox.replaceChildren(chips("กรองงานตามสถานะ", groups.map(([value, label, fn]) => ({ value, label, count: data.filter(fn).length })), filter, (v) => {
+      filter = v;
+      if (isStaff) ctx.saveFilter?.(v);
+      paint();
+    }));
     const fn = groups.find((g) => g[0] === filter)[2];
     const rows = data.filter((x) => fn(x) && (!term || text(x).includes(term)));
     if (isCustomer) {
@@ -98,7 +105,7 @@ export async function jobs(ctx) {
       ctx.session.role === "technician" ? "งานของฉัน" : isCustomer ? "การจองของฉัน" : "งานบริการ",
       "สถานะปัจจุบันและข้อมูลการให้บริการ",
       ctx.session.role !== "technician"
-        ? button("＋ จองบริการ", () => ctx.navigate("booking"), "primary")
+        ? button(isStaff ? "สร้างงาน" : "＋ จองบริการ", () => ctx.navigate("booking"), "primary")
         : null,
     ),
     el("div", { class: "sched-toolbar" }, search, chipBox),

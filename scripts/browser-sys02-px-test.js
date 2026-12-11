@@ -55,6 +55,11 @@ withTestDatabase(async () => {
         return { ctx, page, errors, shot: (name) => page.screenshot({ path: path.join(out, `${name}-${width}.png`), fullPage: true }) };
       };
       const text = async (page, sel) => (await page.locator(sel).first().innerText()).replace(/\s+/g, " ");
+      const openBreakdown = async page => {
+        const d = page.locator(".cc-breakdown");
+        await d.waitFor({ state: "attached" });
+        if (!await d.evaluate(node => node.open)) await d.locator("summary").click();
+      };
       // PX-V2: removed areas fold away under their count; a person opens the fold to see or restore them
       const openRemoved = async (page) => { const d = page.locator("details.area-removed"); await d.waitFor({ state: "attached" }); if (!(await d.evaluate((n) => n.open))) await d.locator("summary").click(); };
 
@@ -73,6 +78,7 @@ withTestDatabase(async () => {
           ok(!(await page.locator("#main").innerText()).includes("มูลค่างานที่ลูกค้ายืนยัน"), "job value is not shown as money");
         });
         await check(`${width} WP01 chart and donut drawn from the same figures, with a table view`, async () => {
+          await openBreakdown(page);
           ok(await page.locator(".cc-chart").count() === 1, "chart");
           ok(await page.locator(".cc-donut").count() === 1, "donut");
           await page.locator(".cc-table summary").click();
@@ -143,15 +149,15 @@ withTestDatabase(async () => {
       }
       {
         const { ctx, page, shot } = await open(f.fresh);
-        await check(`${width} PX-V2 new business: the same dashboard as an operating one; figures first, the guide below them`, async () => {
+        await check(`${width} V5 new business: setup first, financial details available on demand`, async () => {
           await page.locator("[data-dashboard=new]").waitFor();
-          await page.locator("[data-kpi=net_revenue]").waitFor();
           await page.locator(".setup-guide[data-setup-state=incomplete]").waitFor();
-          ok(await page.locator(".kpi-row").count() === 1, "operations row");
+          ok(await page.locator(".business-metrics").count() === 0, "no empty operations metrics");
           const order = await page.evaluate(() => { const y = (s) => document.querySelector(s)?.getBoundingClientRect().top ?? -1; return [y(".cc"), y(".setup-guide")]; });
-          ok(order[0] >= 0 && order[0] < order[1], `figures above the guide ${order}`);
-          const first = await page.locator(".cc").boundingBox();
-          ok(first && first.y < 900, "figures start in the first screen");
+          ok(order[1] >= 0 && order[1] < order[0] && order[1] < 900, `guide above the figures ${order}`);
+          ok(await page.locator(".cc-compact").evaluate(n => !n.open), "money is folded");
+          await page.locator(".cc-compact > summary").click();
+          await page.locator("[data-kpi=net_revenue]").waitFor();
           ok(await page.locator(".setup-guide .setup-items").evaluate((n) => n.closest("[hidden]") !== null), "six steps folded by default");
           ok(await page.locator("[data-guide-close]").isVisible(), "visible close");
         });
@@ -173,6 +179,7 @@ withTestDatabase(async () => {
         await page.locator("[data-kpi=net_revenue]").waitFor();
         await period(page, f.neg.from, f.neg.to);
         await check(`${width} FIX 01 a refund-heavy day is drawn below a marked zero line, with a baht scale, and matches the table`, async () => {
+          await openBreakdown(page);
           await page.locator("svg.cc-chart").waitFor();
           ok(await page.locator("svg.cc-chart rect[data-bar=cash][data-neg]").count() === 1, "one negative cash bar");
           ok(await page.locator("svg.cc-chart [data-tick='0']").count() === 1, "zero line labelled");
@@ -199,6 +206,7 @@ withTestDatabase(async () => {
         await check(`${width} FIX 01 long ranges are grouped (week, month) so bars never overlap`, async () => {
           for (const [days, unit] of [[100, "week"], [200, "month"]]) {
             await period(page, day(-days), day(0));
+            await openBreakdown(page);
             const chart = page.locator("svg.cc-chart");
             await chart.waitFor();
             ok(await chart.getAttribute("data-unit") === unit, `${days} days -> ${await chart.getAttribute("data-unit")}`);
@@ -641,7 +649,7 @@ withTestDatabase(async () => {
             const r = b.getBoundingClientRect(); return [...b.querySelectorAll(".nav-label, .nav-lock")].some((n) => { const q = n.getBoundingClientRect(); return q.right > r.right + 0.5 || q.left < r.left - 0.5 || n.scrollWidth > n.clientWidth + 1; });
           }).map((b) => b.textContent));
           ok(bad.length === 0, "clipped: " + bad.join(" | "));
-          ok(await page.locator(".sidebar .nav-caption", { hasText: "เครื่องมือเพิ่มเติมและการอัปเกรด" }).count() === 1, "groups kept");
+          ok(await page.locator(".sidebar .nav-caption", { hasText: "เครื่องมือเพิ่มเติม" }).count() === 1, "groups kept");
           ok((await page.locator(".workspace-tag").innerText()) === "กิจการ", "workspace label no longer reads like a plan");
         });
         await page.locator(".sidebar nav.nav").evaluate((n) => { n.scrollTop = n.scrollHeight; n.closest(".sidebar").scrollTop = 1e6; });
@@ -667,17 +675,16 @@ withTestDatabase(async () => {
         const { ctx, page, shot } = await open(f.freebiz);
         await navReady(page);
         if (width >= 1024) {
-          await check(`${width} PX-V2 Free owner: Upgrade Discovery always in view (icon, function, real plan); paid pages are not mixed into daily groups`, async () => {
+          await check(`${width} V5 Free owner: Upgrade Discovery follows daily groups in the same scroll region`, async () => {
             const nav = page.locator(".sidebar nav.nav");
             for (const k of ["inventory", "analytics", "growth", "branches", "b2b"]) ok(await nav.locator(`[data-nav=${k}]`).count() === 0, `${k} not in the daily groups`);
             for (const k of ["storefront", "claims", "network", "finance", "service"]) ok(await nav.locator(`[data-nav=${k}]`).count() === 1, `${k} is in Free`);
-            for (const [cap, keys] of [["งานประจำวัน", ["dashboard", "booking"]], ["งานและลูกค้า", ["catalog", "storefront"]], ["การเงินและเอกสาร", ["finance"]], ["การบริหารกิจการ", ["settings", "hours"]], ["หลังการขาย", ["service"]]])
+            for (const [cap, keys] of [["งานประจำวัน", ["dashboard", "booking"]], ["ลูกค้าและบริการ", ["catalog", "storefront"]], ["การเงินและเอกสาร", ["finance"]], ["ตั้งค่ากิจการ", ["settings", "hours"]], ["หลังการขาย", ["service"]]])
               for (const k of keys) ok(await nav.locator(".nav-group", { has: page.locator(".nav-caption", { hasText: cap }) }).locator(`[data-nav=${k}]`).count() === 1, `${k} in ${cap}`);
             ok((await nav.locator("[data-nav=booking]").innerText()).includes("สร้างงาน"), "create job is a daily entry");
             const card = page.locator(".sidebar .upgrade-card");
             ok(await card.isVisible(), "upgrade card visible");
-            const box = await card.boundingBox();
-            ok(box && box.y + box.height <= 900, "in the first screen without scrolling the menu");
+            ok(await card.evaluate(n => n.parentElement.matches("nav.nav") && n.previousElementSibling.matches(".nav-group")), "inside the menu, after workflows");
             const items = await card.locator("[data-upgrade]").evaluateAll((n) => n.map((b) => b.dataset.upgrade));
             ok(JSON.stringify(items) === JSON.stringify(["profitability", "inventory", "retention"]), `most useful first: ${items}`);
             ok(await card.getByRole("button", { name: "คลังและจัดซื้อ", exact: true }).count() === 1, "named like its page");
@@ -692,14 +699,14 @@ withTestDatabase(async () => {
           });
           await page.locator(".sidebar").screenshot({ path: path.join(out, `wp02-menu-free-top-${width}.png`) });
         } else {
-          await check(`${width} PX-V2 Free owner (phone): Upgrade Discovery opens the sheet, not folded away; benefit and plan on every item`, async () => {
+          await check(`${width} V5 Free owner (phone): everyday tools precede Upgrade Discovery`, async () => {
             await page.getByRole("navigation", { name: "เมนูหลัก" }).getByRole("button", { name: "เพิ่มเติม", exact: true }).click();
             const sheet = page.getByRole("dialog");
             ok(await sheet.locator("details.more-locked").count() === 0, "no collapsed upgrade row");
             const section = sheet.locator(".upgrade-section");
             ok(await section.isVisible(), "upgrade section visible at once");
-            const first = await section.boundingBox(), group = await sheet.locator(".more-sheet section").nth(1).boundingBox();
-            ok(first.y < group.y, "upgrade section comes first");
+            const upgrade = await section.boundingBox(), group = await sheet.locator(".more-sheet section").first().boundingBox();
+            ok(upgrade.y > group.y, "daily groups come first");
             ok(await section.locator("[data-upgrade]:visible").count() === 4, "four most useful");
             ok((await section.locator("[data-upgrade=profitability] .upgrade-plan").innerText()).includes("Business"), "plan badge");
             ok((await section.locator("[data-upgrade=profitability] small").innerText()).length > 10, "benefit");
@@ -1312,7 +1319,7 @@ withTestDatabase(async () => {
           const box = page.locator(".area-add");
           for (const [lat, lng] of [[13.708, 100.583], [13.702, 100.601], [13.717, 100.694]]) {
             await page.evaluate(([la, lo]) => { window.__gpsCalls = 0; navigator.geolocation.getCurrentPosition = (ok) => { window.__gpsCalls++; ok({ coords: { latitude: la, longitude: lo, accuracy: 20 } }); }; }, [lat, lng]);
-            await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+            await box.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
             await box.locator("[data-locate=no-coordinates]").waitFor();
             ok(await page.evaluate(() => window.__gpsCalls) === 0, "no permission asked when the province has no coordinates");
             ok(await box.locator(".locate-picks .btn").count() === 0, "no district offered");
@@ -1323,13 +1330,13 @@ withTestDatabase(async () => {
           const box = page.locator(".area-add");
           await box.locator("select[name=province_code]").selectOption("11");
           await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 13.599, longitude: 100.597, accuracy: 20 } }); });
-          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
           await box.locator("[data-locate=picks]").waitFor();
           ok((await text(page, "[data-locate]")).includes("ไม่ได้ยืนยันว่าร้านอยู่ในเขตนั้น"), "approximate, not proof of location");
           await box.locator(".locate-picks .btn").first().click();
           ok((await box.locator("select[name=district_code]").inputValue()).startsWith("11"), "a Samut Prakan district");
           await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 13.2, longitude: 100.6, accuracy: 20 } }); });
-          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
           await box.locator("[data-locate=none-near]").waitFor();
           ok(await box.locator(".locate-picks .btn").count() === 0, "nothing guessed far from every district");
         });
@@ -1357,7 +1364,7 @@ withTestDatabase(async () => {
           const box = page.locator(".area-add");
           ok(await page.locator(".settings-page .tab-panel").evaluate((n) => { const a = n.querySelector(".area-add"), l = n.querySelector(".area-active, .empty"); return !!(a && l && (a.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING)); }), "add box above the area list");
           await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: 18.79, longitude: 98.985, accuracy: 30 } }); });
-          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
           const picks = box.locator(".locate-picks .btn");
           await picks.first().waitFor();
           ok((await picks.count()) <= 3 && (await picks.first().innerText()).includes("กม."), "up to three approximate picks");
@@ -1369,7 +1376,7 @@ withTestDatabase(async () => {
           await page.locator(".area-active [data-area]").first().waitFor();
           ok((await h.request("GET", "/api/service-areas", undefined, owner)).data.filter((r) => r.active).length === 1, "added after confirming");
           await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (ok, fail) => fail({ code: 1 }); });
-          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
           await box.getByText("ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง").waitFor();
           ok(await box.locator("select[name=province_code]").isEnabled(), "manual choice still works");
         });
@@ -1384,7 +1391,7 @@ withTestDatabase(async () => {
           await page.locator(".settings-page").getByRole("tab", { name: "พื้นที่ให้บริการ", exact: true }).click();
           const box = page.locator(".area-add");
           await page.evaluate(() => { window.__gpsCalls = 0; navigator.geolocation.getCurrentPosition = () => { window.__gpsCalls++; }; });
-          await box.getByRole("button", { name: "📍 ใช้ตำแหน่งปัจจุบัน" }).click();
+          await box.getByRole("button", { name: "ใช้ตำแหน่งปัจจุบัน" }).click();
           await box.locator("[data-locate=need-province]").waitFor();
           ok(await page.evaluate(() => window.__gpsCalls) === 0, "no permission asked");
         });

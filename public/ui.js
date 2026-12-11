@@ -65,7 +65,7 @@ export const area = (label, name, value = "") =>
     label,
     el("textarea", { name, required: true, maxlength: 4000 }, value),
   );
-export function form(children, save, label = "บันทึก") {
+export function form(children, save, label = "บันทึก", { notifySaved = true } = {}) {
   const error = el("div", { role: "alert", hidden: true }),
     submit = el("button", { type: "submit", class: "btn primary" }, label);
   const node = el(
@@ -82,7 +82,7 @@ export function form(children, save, label = "บันทึก") {
     error.hidden = true;
     try {
       await save(Object.fromEntries(new FormData(node)), node);
-      node.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true })); // WP03: the save was confirmed by the API
+      if (notifySaved) node.dispatchEvent(new CustomEvent("ff:saved", { bubbles: true }));
     } catch (err) {
       error.textContent = err.message;
       error.className = "error";

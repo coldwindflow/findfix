@@ -122,8 +122,8 @@ async function upgradeHint(ctx) {
   } catch { /* the lock itself stays: the API already withheld the figures */ }
   return box;
 }
-export function moneyCenter(ctx) {
-  const root = el("section", { class: "card cc", "aria-labelledby": "cc-title" });
+export function moneyCenter(ctx, { compact = false, initiallyOpen = true } = {}) {
+  const root = el(initiallyOpen ? "section" : "details", { class: `card cc${compact ? " cc-compact" : ""}`, "aria-labelledby": "cc-title" });
   const body = el("div", { class: "stack", "aria-live": "polite" });
   const seg = el("div", { class: "segmented cc-period", role: "group", "aria-label": "ช่วงเวลา" });
   const from = el("input", { type: "date", "aria-label": "ตั้งแต่วันที่", value: saved.from });
@@ -136,7 +136,7 @@ export function moneyCenter(ctx) {
     if (key === "custom") { from.focus(); return; }
     saved = { period: key, from: "", to: "" }; load();
   } }, label));
-  let seq = 0; // a slower answer for an earlier period never overwrites the current one
+  let seq = 0, breakdownOpen = false;
   const load = async () => {
     const mine = ++seq;
     body.replaceChildren(el("p", { class: "hint" }, "กำลังโหลดตัวเลขจากบัญชีของร้าน…"));
@@ -181,13 +181,20 @@ export function moneyCenter(ctx) {
     const empty = quiet ? el("div", { class: "cc-chart-empty", "data-money-empty": "" },
       el("p", {}, el("strong", {}, "ยังไม่มีรายการในช่วงนี้"), " · กราฟจะแสดงเมื่อมีใบแจ้งหนี้หรือการรับเงิน"),
       ["owner", "admin", "accountant"].includes(ctx.session.role) ? button("ไปที่การเงินและเอกสาร", () => ctx.navigate("finance"), "ghost small") : null) : null;
+    const visuals = empty || (chart || split ? el("div", { class: `cc-visuals${chart && split?.tagName === "FIGURE" ? "" : " single"}` }, chart, split) : null);
+    const detail = [costs, visuals].filter(Boolean);
+    const breakdown = compact && detail.length
+      ? el("details", { class: "cc-breakdown", open: breakdownOpen || undefined,
+        ontoggle: event => { if (event.currentTarget.isConnected) breakdownOpen = event.currentTarget.open; } },
+        el("summary", {}, "ดูกราฟและรายละเอียดบัญชี"), ...detail) : null;
     body.replaceChildren(...[
       el("p", { class: "hint cc-range" }, `${label} · เวลาตาม ${m.timezone}${m.branch_scoped ? " · เฉพาะสาขาที่คุณดูแล" : ""}`),
-      tiles, costs, ...warnings,
-      empty || (chart || split ? el("div", { class: `cc-visuals${chart && split?.tagName === "FIGURE" ? "" : " single"}` }, chart, split) : null),
-    ].filter(Boolean));
+      tiles, ...warnings, ...(breakdown ? [breakdown] : detail),
+    ]);
   };
-  root.append(el("div", { class: "row spread cc-head" }, el("h2", { id: "cc-title" }, "ผลประกอบการ"), seg), custom, body);
+  if (initiallyOpen) root.append(el("div", { class: "row spread cc-head" }, el("h2", { id: "cc-title" }, "ผลประกอบการ"), seg));
+  else root.append(el("summary", { id: "cc-title" }, "ผลประกอบการ"), seg);
+  root.append(custom, body);
   load();
   return root;
 }

@@ -170,10 +170,15 @@ function installSubscription(route) {
       // The governed terms in force for this plan (what a tenant would actually get), e.g. max_customers "UNLIMITED".
       const terms = (await db.query("SELECT body FROM public.policy_versions_for_plan($1)", [o.code])).rows[0]?.body;
       o.terms_limits = terms?.limits ?? null;
+      if (terms) {
+        o.terms_price_satang = terms.price_satang ?? null;
+        o.terms_billing_period = terms.billing_period ?? "MONTHLY";
+      }
       const candidate = { managed: true, features: terms ? terms.features || {} : o.features };
       o.available_features = FEATURES.filter(feature => featureOn(candidate, feature));
     }
-    return { ...e, usage: await usage(db, ctx.tenant_id), events, invoices, plan_requests, self_service_plans: options, known_features: FEATURES, known_limits: LIMITS,
+    const customerCount = (await db.query("SELECT count(*)::int n FROM customers WHERE tenant_id=$1", [ctx.tenant_id])).rows[0].n;
+    return { ...e, usage: { ...await usage(db, ctx.tenant_id), customers: customerCount }, events, invoices, plan_requests, self_service_plans: options, known_features: FEATURES, known_limits: LIMITS,
       marketplace_rate_bp: e.plan ? rateFor(e.plan.code) : null, own_commission_bp: 0 };
   });
   // M04: a tenant only SELECTS (requests) a plan. Entitlements change when the platform activates it: verified manual payment, approved trial

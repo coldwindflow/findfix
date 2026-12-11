@@ -1,5 +1,5 @@
 // UI-001 Phase B: customer workspace (list-detail). Data: /customers, /sites, /assets, /customers/:id/history, /finance/receivables (when allowed).
-import { el, button, field, select, area, form, modal, toast, empty, money, badge, coordinateFields, siteCoordinates } from "./ui.js";
+import { el, button, field, select, area, form, modal, toast, empty, money, badge, table, coordinateFields, siteCoordinates } from "./ui.js";
 import { addressPicker } from "./areas.js";
 import { api, post, command } from "./api.js";
 import { showJob } from "./jobs.js";
@@ -22,9 +22,19 @@ export function parseCustomerRows(textValue, existing = []) {
   const seen = new Set(existing.flatMap((c) => [digits(c.phone), String(c.email || "").toLowerCase()]).filter(Boolean));
   const out = [], problems = []; let skipped = 0;
   const lines = String(textValue || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const split = line => (line.includes("\t") ? line.split("\t") : line.match(/(?:^|,)(?:"(?:[^"]|"")*"|[^,]*)/g)?.map(cell => cell.replace(/^,/, "")) || [])
+    .map(x => x.trim().replace(/^"|"$/g, "").replace(/""/g, '"'));
+  const headers = split(lines[0] || "").map(v => v.toLowerCase());
+  const indices = [
+    headers.findIndex(v => ["name", "ชื่อ", "ชื่อลูกค้า"].includes(v)),
+    headers.findIndex(v => ["phone", "โทรศัพท์", "เบอร์โทร"].includes(v)),
+    headers.findIndex(v => ["email", "e-mail", "อีเมล"].includes(v)),
+  ];
+  const hasHeader = indices[0] >= 0;
   lines.forEach((line, i) => {
-    const [name = "", phone = "", email = ""] = line.split(/\t|,/).map((x) => x.trim().replace(/^"|"$/g, ""));
-    if (i === 0 && /^(name|ชื่อ)/i.test(name)) return;
+    if (i === 0 && hasHeader) return;
+    const cells = split(line);
+    const [name, phone, email] = (hasHeader ? indices : [0, 1, 2]).map(index => cells[index] || "");
     if (!name) return problems.push(`แถว ${i + 1}: ไม่มีชื่อ`);
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return problems.push(`แถว ${i + 1}: อีเมลไม่ถูกต้อง`);
     const keys = [digits(phone), email.toLowerCase()].filter(Boolean);
@@ -32,7 +42,7 @@ export function parseCustomerRows(textValue, existing = []) {
     keys.forEach((k) => seen.add(k));
     out.push({ name, phone, email });
   });
-  return { rows: out, problems, skipped };
+  return { rows: out, problems, skipped, mapping: hasHeader ? indices.map(i => headers[i] || null) : null };
 }
 const list = (rows, map, none) => rows.length ? el("ul", { class: "mini-list" }, rows.map(map)) : empty(none[0], none[1]);
 
@@ -47,17 +57,44 @@ export async function business(ctx) {
     async (data) => { await post("/customers", data); refresh(); });
   const importCustomers = () => {
     let dialog;
-    dialog = modal("นำเข้ารายชื่อลูกค้า", form([
-      el("p", { class: "hint" }, "วางข้อมูลหนึ่งแถวต่อลูกค้า: ชื่อ, เบอร์โทร, อีเมล (คั่นด้วยจุลภาคหรือ Tab คัดลอกจาก Excel ได้) สูงสุด 500 แถวต่อครั้ง ลูกค้าที่นำเข้าเป็นข้อมูลของกิจการคุณเท่านั้น ไม่มีสิทธิ์รับการตลาดจากแพลตฟอร์ม แถวที่เบอร์โทรหรืออีเมลซ้ำกับที่มีอยู่จะถูกข้าม"),
-      field("แหล่งข้อมูล (เช่น ไฟล์ลูกค้าเดิม)", "source_label"), area("รายชื่อลูกค้า", "data")],
+    const rowsField = area("รายชื่อลูกค้า", "data"), file = el("input", { type: "file", accept: ".csv,.tsv,.txt,text/csv,text/tab-separated-values" });
+    const fileMessage = el("p", { role: "status", class: "hint" });
+    const preview = el("div", { class: "stack", "data-crm-import-review": "" });
+    file.addEventListener("change", async () => {
+      const chosen = file.files[0];
+      if (!chosen) return;
+      if (chosen.size > 512 * 1024) { fileMessage.textContent = "แบ่งไฟล์ให้เล็กกว่า 512 KB ก่อนนำเข้า"; return; }
+      try {
+        const data = await chosen.text();
+        if (file.files[0] !== chosen) return;
+        rowsField.querySelector("textarea").value = data;
+        preview.replaceChildren();
+        fileMessage.textContent = "อ่านไฟล์แล้ว กดตรวจข้อมูลก่อนนำเข้า";
+      } catch { fileMessage.textContent = "อ่านไฟล์ไม่ได้ ลองวางข้อมูลจากตารางแทน"; }
+    });
+    const entry = form([
+      el("p", { class: "hint" }, "เลือก CSV หรือวางข้อมูลจาก Excel สูงสุด 500 แถว ใช้หัวคอลัมน์ ชื่อ, เบอร์โทร, อีเมล เพื่อจับคู่คอลัมน์อัตโนมัติ"),
+      field("แหล่งข้อมูล (เช่น ไฟล์ลูกค้าเดิม)", "source_label"),
+      el("label", { class: "field" }, el("span", {}, "ไฟล์รายชื่อลูกค้า"), file), fileMessage, rowsField],
     async (data) => {
       const r = parseCustomerRows(data.data, customers);
       if (r.problems.length) throw new Error(r.problems.slice(0, 5).join(" · ") + (r.problems.length > 5 ? ` และอีก ${r.problems.length - 5} แถว` : ""));
       if (!r.rows.length) throw new Error(r.skipped ? "ทุกแถวซ้ำกับลูกค้าที่มีอยู่แล้ว" : "ไม่พบข้อมูลที่นำเข้าได้");
       if (r.rows.length > 500) throw new Error("นำเข้าได้ครั้งละไม่เกิน 500 แถว");
-      const done = await command("/crm/import", { source_label: data.source_label, rows: r.rows });
-      dialog.close(); toast(`นำเข้าลูกค้า ${done.imported} ราย${r.skipped ? ` (ข้ามที่ซ้ำ ${r.skipped} แถว)` : ""}`); refresh();
-    }, "นำเข้า"));
+      preview.replaceChildren(el("h3", {}, "ตรวจรายการก่อนนำเข้า"),
+        el("p", { class: "hint" }, `นำเข้าได้ ${r.rows.length} รายการ · ข้ามข้อมูลซ้ำ ${r.skipped} แถว`),
+        el("p", { class: "hint" }, `จับคู่คอลัมน์: ${r.mapping ? r.mapping.map(x => x || "เว้นว่าง").join(" → ") : "ชื่อ → เบอร์โทร → อีเมล ตามลำดับ"}`),
+        table(["ชื่อ", "เบอร์โทร", "อีเมล"], r.rows.slice(0, 5).map(row => [row.name, row.phone, row.email])),
+        form([], async () => {
+          const done = await command("/crm/import", { source_label: data.source_label, rows: r.rows });
+          dialog.close();
+          const skipped = r.skipped + (done.skipped || 0);
+          toast(`นำเข้าลูกค้า ${done.imported} ราย${skipped ? ` (ข้ามที่ซ้ำ ${skipped} แถว)` : ""}`);
+          await refresh();
+        }, "ยืนยันนำเข้าลูกค้า"));
+    }, "ตรวจข้อมูลก่อนนำเข้า", { notifySaved: false });
+    entry.addEventListener("input", () => preview.replaceChildren());
+    dialog = modal("นำเข้ารายชื่อลูกค้า", el("div", { class: "stack" }, entry, preview));
   };
   const addSite = (customer) => editor("เพิ่มสถานที่", [
     select("ลูกค้า", "customer_id", option(customers), customer?.id), field("ชื่อสถานที่", "name"), area("ที่อยู่", "address"),
@@ -115,7 +152,7 @@ export async function business(ctx) {
   }
 
   return el("div", { class: "stack" },
-    head("ลูกค้าและสถานที่", "ลูกค้า สถานที่ให้บริการ อุปกรณ์ ประวัติงาน เอกสาร และใบรับประกันในที่เดียว", el("div", { class: "row" }, ["owner", "admin"].includes(ctx.session.role) ? button("นำเข้าลูกค้า", importCustomers) : null, button("＋ เพิ่มลูกค้า", addCustomer, "primary"))),
+    head("ลูกค้าและสถานที่", "ลูกค้า สถานที่ให้บริการ อุปกรณ์ ประวัติงาน เอกสาร และใบรับประกันในที่เดียว", el("div", { class: "row" }, ["owner", "admin"].includes(ctx.session.role) ? button("นำเข้าลูกค้า", importCustomers, ctx.section === "import" ? "primary" : "", { "data-import-action": "" }) : null, button("＋ เพิ่มลูกค้า", addCustomer, "primary"))),
     listDetail({
       items: customers, searchLabel: "ค้นหาชื่อ เบอร์โทร หรืออีเมล", emptyTitle: "ยังไม่มีลูกค้า", emptyHint: "เพิ่มลูกค้าเพื่อเริ่มจัดการงานบริการ",
       searchText: (c) => `${c.name} ${c.phone || ""} ${c.email || ""}`,
