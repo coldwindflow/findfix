@@ -113,11 +113,11 @@ async function run() {
       await a11y(c, `${name}/import dialog`); await shot(c, `customers-import-${name}`);
       const tag = name === "desktop" ? "d" : "p";
       await d.getByLabel("แหล่งข้อมูล (เช่น ไฟล์ลูกค้าเดิม)").fill("ไฟล์เดิม " + tag);
-      await d.getByLabel("รายชื่อลูกค้า").fill(`ชื่อ,เบอร์โทร,อีเมล\nคุณใหม่ ${tag}1,08200000${tag === "d" ? 1 : 3}1,new1${tag}@example.test\nคุณอีเมลเสีย,0830000000,ไม่ใช่อีเมล`);
+      await d.getByLabel("รายชื่อลูกค้า", { exact: true }).fill(`ชื่อ,เบอร์โทร,อีเมล\nคุณใหม่ ${tag}1,08200000${tag === "d" ? 1 : 3}1,new1${tag}@example.test\nคุณอีเมลเสีย,0830000000,ไม่ใช่อีเมล`);
       await d.getByRole("button", { name: "ตรวจข้อมูลก่อนนำเข้า", exact: true }).click();
       await d.getByText(/อีเมลไม่ถูกต้อง/).waitFor();
       assert.equal((await must("GET", "/api/customers", undefined, owner, 200)).filter((x) => x.name.startsWith("คุณใหม่")).length, name === "desktop" ? 0 : 2, "a problem in the paste imports nothing");
-      await d.getByLabel("รายชื่อลูกค้า").fill(`ชื่อ,เบอร์โทร,อีเมล\nคุณใหม่ ${tag}1,08200000${tag === "d" ? 1 : 3}1,new1${tag}@example.test\nคุณใหม่ ${tag}2,08200000${tag === "d" ? 2 : 4}2,\nคุณซ้ำ,081-111-1111,\nคุณซ้ำอีเมล,,EXISTS@example.test\nคุณใหม่ ${tag}1 ซ้ำในไฟล์,08200000${tag === "d" ? 1 : 3}1,`);
+      await d.getByLabel("รายชื่อลูกค้า", { exact: true }).fill(`ชื่อ,เบอร์โทร,อีเมล\nคุณใหม่ ${tag}1,08200000${tag === "d" ? 1 : 3}1,new1${tag}@example.test\nคุณใหม่ ${tag}2,08200000${tag === "d" ? 2 : 4}2,\nคุณซ้ำ,081-111-1111,\nคุณซ้ำอีเมล,,EXISTS@example.test\nคุณใหม่ ${tag}1 ซ้ำในไฟล์,08200000${tag === "d" ? 1 : 3}1,`);
       await d.getByRole("button", { name: "ตรวจข้อมูลก่อนนำเข้า", exact: true }).click();
       await d.getByRole("button", { name: "ยืนยันนำเข้าลูกค้า", exact: true }).click();
       await c.getByText(/นำเข้าลูกค้า 2 ราย \(ข้ามที่ซ้ำ 3 แถว\)/).first().waitFor();

@@ -2,6 +2,11 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-05-BUSINESS-PX-001 (2026-12-12 ICT)
+
+- Base `da2902285bfd7a9c48eb7ab104c86ac6c1ef0126`. Browser acceptance against a disposable PostgreSQL database passed at 360×640, 768×1024, 844×390 and 1440×900. Verified dashboard ordering and posted financial values, reload and dirty-state protection, the four setup goals, unpublished Marketplace drafts, CRM import preview and persistence, package terms and pending requests, GPS province changes, and the warranty empty state. Screenshots are produced by `scripts/browser-business-px-test.js`.
+- SYS-02 Browser Regression passed 187/187. The existing ACCEPTANCE-001 browser journey passed its CRM import and remaining checks at phone and desktop widths. The candidate has no schema migration.
+
 ## FF-V5-03-R-MP-SERIES-RELEASE-001 (2026-12-12 ICT)
 
 - Controlled Synthetic Public Beta. Host release marker, public Release API, HTML, account menu and versioned Service Worker matched `42b51b40243636cde9b2443eb1bce84de65f272e`. CI 48797123948 succeeded. The same persistent Chromium profile moved from `5345fb7` to the approved SHA, preserving its session and local storage through reload. All 54 observed JavaScript and CSS resources used the new asset prefix. Zero observed asset errors.
