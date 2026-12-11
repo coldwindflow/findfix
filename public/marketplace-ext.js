@@ -3,6 +3,7 @@
 // Nothing here invents data: every price, option, warranty and review comes from the API; a quotation-only service shows no price.
 import { el, button, toast, icon, money, empty } from "./ui.js";
 import { tabs } from "./kit.js";
+import { marketplaceSeriesCards } from "./marketplace-series.js";
 import { setSession } from "./api.js";
 import { requirementFields, collectAnswers, quantityAttr } from "./requirements-form.js";
 import { customerHomeView } from "./customer-v2.js";
@@ -120,7 +121,7 @@ export function createExt(h) {
     if (!me) return shell("#/mine", el("div", { class: "stack" }, title, h.authBox(() => render())));
     if (!me.consumer) return shell("#/mine", el("div", { class: "stack" }, title, empty("บัญชีนี้เป็นบัญชีผู้ให้บริการ", "")));
     const providers = (await call("/consumer/my-providers", { auth: true })).providers;
-    if (!slug) return shell("#/mine", el("div", { class: "stack" }, title,
+    if (!slug) return shell("#/mine", el("div", { class: "stack" }, title, marketplaceSeriesCards({ call, go }),
       providers.length ? el("ul", { class: "mp-groups" }, providers.map((p) => el("li", {}, el("a", { class: "mk-link", href: `#/mine/${encodeURIComponent(p.slug)}`, "data-mine": p.slug },
         el("span", { class: "mk-link-ic", "aria-hidden": true }, icon("user")), el("span", {}, el("strong", {}, p.name), el("small", {}, " ดูงานและบริการหลังการขาย")), el("span", { class: "mk-chev", "aria-hidden": true }, icon("chevron"))))))
         : empty("ยังไม่มีงานหรือการจอง", "เมื่อร้านรับงานของคุณ จะแสดงที่นี่พร้อมเอกสารและสถานะ")));

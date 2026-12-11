@@ -50,6 +50,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
   const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "ff-schema-067-"));
   const baselineFiles = fs.readdirSync(live).filter((file) => file.endsWith(".sql") && file < "068_");
   const catalogue = "068_service_catalog.sql", bookingLifecycle = "069_booking_request_lifecycle.sql", bookingSeries = "070_booking_series.sql";
+  const marketplaceSeries = "071_marketplace_booking_series.sql";
   const down = (name) => fs.readFileSync(path.join(live, "rollback", name.replace(/\.sql$/, ".down.sql")), "utf8");
   const exists = async (t) => (await db.query("SELECT to_regclass($1) AS t", [t])).rows[0].t !== null;
   try {
@@ -70,7 +71,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
     assert.equal(manifest.tables.service_categories.rows, 2);
     await migrate(ownerUrl.href, live);
     const installed = await installedMigrations();
-    assert.deepEqual(installed.slice(0, 4).map((row) => row.name), [bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
+    assert.deepEqual(installed.slice(0, 5).map((row) => row.name), [marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
     assert.deepEqual(await originalCategories(), original);
     const seeded = async () => (await db.query("SELECT category_id FROM authz.service_catalog_068_insertions ORDER BY category_id")).rows.map((r) => r.category_id);
     const insertedIds = await seeded();
@@ -93,6 +94,11 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
       for (const t of tables[name.slice(0, 3)] ?? []) assert.equal(await exists(t), false, `${t} dropped by rollback ${name}`);
       assert.equal((await db.query("SELECT 1 FROM schema_migrations WHERE name=$1", [name])).rowCount, 0, `rollback ${name} forgets the migration`);
       if (name === bookingLifecycle) await assertBookingLifecycleSchema(db, false);
+      if (name === marketplaceSeries) {
+        assert.equal((await db.query("SELECT 1 FROM information_schema.columns WHERE table_name='booking_series' AND column_name='source'")).rowCount, 0);
+        assert.equal((await db.query("SELECT to_regprocedure('public.marketplace_series_visit_lineage()') fn")).rows[0].fn, null);
+        assert.equal(await exists("public.marketplace_series_engagement_lookup"), false);
+      }
       if (name === bookingSeries) {
         assert.equal((await db.query("SELECT 1 FROM information_schema.columns WHERE table_name='jobs' AND column_name IN ('booking_series_id','visit_number')")).rowCount, 0);
         assert.equal((await db.query("SELECT to_regprocedure('public.booking_series_visit_guard()') fn")).rows[0].fn, null);

@@ -5,12 +5,14 @@
 // The job is recorded with source MARKETPLACE and the engagement/award/lineage records the quotation flow already uses, so acquisition attribution is identical in both paths.
 // Gates (all must be open): platform network switch, directory visibility, provider eligibility (manual verification), tenant Marketplace channel, service explicitly published with an instant mode.
 const crypto = require("node:crypto");
-const { fail, text, integer, uuid, audit } = require("./lib");
-const { signedContext } = require("./security-context");
+const { fail, text, integer, uuid, audit, hash } = require("./lib");
+const { signedContext, withEvent } = require("./security-context");
 const { newSession, context, rateLimit } = require("./auth");
 const { runner, asEvent, requireActive, snapshot } = require("./network");
 const { feeTermsAt } = require("./monetization");
-const { availabilityFor, createBooking, idempotent } = require("./jobs");
+const { availabilityFor, createBooking, idempotent, cancelJob, decideReschedule } = require("./jobs");
+const seriesBookings = require("./booking-series");
+const { withdrawRequest, answerRequest } = require("./booking-requests");
 const { calendarLock } = require("./scheduling/core");
 const { publicInstantBooking } = require("./booking-policy");
 // FF-V5-02: shop-defined search tags (Thai free text) on a published service.
@@ -156,7 +158,8 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
   };
   // The published service as the public sees it: its current requirement definitions, their hash and whether instant booking is allowed.
   const published = async (client, slug, publicId) => {
-    const s = (await client.query("SELECT public.marketplace_public_services($1) AS s", [String(slug).slice(0, 60)])).rows[0].s.find((x) => x.id === publicId);
+    const services = (await client.query("SELECT public.marketplace_public_services($1) AS s", [String(slug).slice(0, 60)])).rows[0].s || [];
+    const s = services.find((x) => x.id === publicId);
     if (!s) fail(404, "NOT_FOUND");
     if (!s.instant_available || !publicInstantBooking()) fail(409, "INSTANT_NOT_AVAILABLE");
     return { ...s, attributes: s.attributes.map((d) => ({ ...d, min: d.min ?? null, max: d.max ?? null })) };
@@ -178,101 +181,207 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
     } finally { active--; }
   });
 
-  // ---- confirmation: one transaction. Network side (request, engagement, award) and tenant side (membership, customer, site, job) are written together or not at all.
-  net("post", "/api/consumer/instant/book", async (client, req, ctx) => {
-    try { return await book(client, req, ctx); } catch (e) { if (process.env.MP_DEBUG) console.error("MP_ERR", e.code, e.message, String(e.stack).split("\n").slice(1, 4).join(" | ")); throw e; }
-  });
-  const book = async (client, req, ctx) => {
-    await requireActive(client);
-    const b = req.body || {};
-    if (b.visits !== undefined || b.recurrence !== undefined || ["MULTI_VISIT","RECURRING","MULTI_DAY_PROJECT"].includes(b.kind))
-      fail(400, "MARKETPLACE_SERIES_UNAVAILABLE");
-    const date = dateText(b.date), minute = integer(b.minute, 0, 1439);
-    const name = text(b.contact_name, 120), phone = text(b.contact_phone, 40), address = text(b.address, 500), notes = b.notes ? text(b.notes, 1000) : "";
-    if (typeof b.quote_fingerprint !== "string" || b.quote_fingerprint.length < 32) fail(400, "QUOTE_REQUIRED");
-    const fee = integer(b.after_hours_satang ?? 0, 0, 100000000);
-    const t = await target(client, b.provider_slug, b.service);
-    // Requirements: the form the customer answered must be the business's current configuration; answers are validated here, never trusted from the client.
-    const svc = await published(client, b.provider_slug, b.service);
-    if (svc.attributes.length && b.config_hash !== svc.config_hash) fail(409, "ATTRIBUTES_CHANGED");
-    const given = svc.attributes.length ? answers(svc.attributes, b.attributes) : (b.attributes && Object.keys(b.attributes).length ? fail(400, "ATTRIBUTE_UNKNOWN") : []);
-    const qDef = quantityDef(svc.attributes);
-    const qty = qDef ? bookingQuantity(svc.attributes, given.find((a) => a.key === qDef.key)?.value) : bookingQuantity([], b.quantity);
-    if (qDef && b.quantity !== undefined && Number(b.quantity) !== qty) fail(400, "QUANTITY_MISMATCH");
-    const requirements = { booking: "INSTANT", service: { id: svc.id, name: svc.name, price_kind: svc.price_kind }, quantity: qty, attributes: given, config_hash: svc.config_hash };
-    if (!(await client.query("SELECT 1 FROM consumer_profiles WHERE user_id=$1", [ctx.user_id])).rowCount) fail(403, "CONSUMER_PROFILE_REQUIRED");
-    const netCtx = () => signedContext(client, { user_id: ctx.user_id, session_hash: ctx.session_hash }, { kind: "network", scope: "request" });
-    const tenantCtx = async () => {
-      await signedContext(client, { tenant_id: t.tenant_id, user_id: ctx.user_id, grant_role: "customer" }, { kind: "auth", scope: "marketplace-member" });
-      // A repeat booking finds the membership already there (unique violation is expected and ignored; any other failure surfaces).
+  const networkContext = (client, ctx) => signedContext(client, { user_id: ctx.user_id, session_hash: ctx.session_hash }, { kind: "network", scope: "request" });
+
+  // A one-transaction customer context. Joining is only available after finding a published target for a verified network consumer.
+  async function asCustomer(client, network, tenant, work, { join = false } = {}) {
+    if (join) {
+      await signedContext(client, { tenant_id: tenant, user_id: network.user_id, grant_role: "customer" }, { kind: "auth", scope: "marketplace-member" });
       await client.query("SAVEPOINT mp_member");
-      try { await client.query("INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,'customer')", [t.tenant_id, ctx.user_id]); await client.query("RELEASE SAVEPOINT mp_member"); }
-      catch (e) { await client.query("ROLLBACK TO SAVEPOINT mp_member"); if (e.code !== "23505") throw e; }
-      const holder = { locals: {} };
-      await newSession(client, holder, { id: ctx.user_id }, t.tenant_id);
-      const c = await context(client, { headers: { cookie: `ff_session=${holder.locals.sessionSecret}` }, method: "GET", path: "/api/availability" });
-      if (c.role !== "customer") fail(409, "ACCOUNT_NOT_CUSTOMER"); // a staff member of that business cannot book itself through the Marketplace
-      return c;
-    };
-    // 1) tenant side: the customer relationship, the address, the authoritative quote for the chosen slot
-    let tctx = await tenantCtx();
-    // The provider's plan at the agreement point selects its commission schedule (Free 12% / Business 10% / Team 8% when configured).
-    const providerPlan = (await require("./subscription").entitlements(client, tctx)).plan?.code ?? null;
-    await calendarLock(client, tctx);
-    return idempotent(client, req, tctx, async () => {
-    const items = [{ service_id: t.service_id, quantity: qty }];
-    const av = await availabilityFor(client, tctx, { mode: "scheduled", date, items });
+      try {
+        await client.query("INSERT INTO memberships(tenant_id,user_id,role) VALUES($1,$2,'customer')", [tenant, network.user_id]);
+      } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT mp_member");
+        if (error.code !== "23505") throw error;
+      }
+      await client.query("RELEASE SAVEPOINT mp_member");
+    }
+    const holder = { locals: {} };
+    await newSession(client, holder, { id: network.user_id }, tenant);
+    const enter = () => context(client, { headers: { cookie: `ff_session=${holder.locals.sessionSecret}` }, method: "GET", path: "/api/availability" });
+    const ctx = await enter();
+    if (ctx.role !== "customer") fail(409, "ACCOUNT_NOT_CUSTOMER");
+    const result = await work(ctx, enter);
+    await enter();
+    await client.query("DELETE FROM sessions WHERE token_hash=$1 AND user_id=$2", [hash(holder.locals.sessionSecret), network.user_id]);
+    return result;
+  }
+
+  function visitItems(svc, target, b) {
+    if (svc.attributes.length && b.config_hash !== svc.config_hash) fail(409, "ATTRIBUTES_CHANGED");
+    const given = svc.attributes.length ? answers(svc.attributes, b.attributes)
+      : (b.attributes && Object.keys(b.attributes).length ? fail(400, "ATTRIBUTE_UNKNOWN") : []);
+    const qDef = quantityDef(svc.attributes);
+    const quantity = qDef ? bookingQuantity(svc.attributes, given.find((a) => a.key === qDef.key)?.value) : bookingQuantity([], b.quantity);
+    if (qDef && b.quantity !== undefined && Number(b.quantity) !== quantity) fail(400, "QUANTITY_MISMATCH");
+    const items = [{ service_id: target.service_id, quantity, answers: b.attributes ?? {}, config_hash: b.config_hash }];
+    const requirements = { booking: "INSTANT", service: { id: svc.id, name: svc.name, price_kind: svc.price_kind }, quantity, attributes: given, config_hash: svc.config_hash };
+    return { items, requirements };
+  }
+
+  net("post", "/api/consumer/instant/series/preview", async (client, req, ctx) => {
+    await requireActive(client);
+    await rateLimit(db.pool, `mp-series-preview:${ctx.user_id}`, 60, 60);
+    const b = req.body || {};
+    const t = await target(client, b.provider_slug, b.service);
+    const svc = await published(client, b.provider_slug, b.service);
+    const { items } = visitItems(svc, t, b);
+    if (active >= 8) fail(429, "SCHEDULER_BUSY");
+    active++;
+    try {
+      const r = await preview(t.tenant_id, (c, tenantCtx) => availabilityFor(c, tenantCtx, { date: b.date, minute: b.minute, items, visit_quote: true }, {}));
+      const slot = r.slots[0];
+      if (!slot) fail(409, "CUSTOMER_SLOT_STALE");
+      return { service_name: svc.name, date: dateText(b.date), minute: slot.minute, start: slot.start, timezone: r.timezone,
+        duration_min: r.duration_min, price_satang: r.price_satang + (slot.after_hours_satang || 0),
+        after_hours_satang: slot.after_hours_satang || 0, quote_fingerprint: r.quote_fingerprint };
+    } finally { active--; }
+  });
+
+  async function bookVisit(client, ctx, enter, network, t, svc, visit, contact, site, providerPlan, series) {
+    const { date, minute } = visit;
+    const fee = integer(visit.after_hours_satang ?? 0, 0, 100000000);
+    const { items, requirements } = visitItems(svc, t, visit);
+    const av = await availabilityFor(client, ctx, { date, minute, items, visit_quote: Boolean(series) }, series ? {} : null);
     const slot = av.slots.find((s) => s.minute === minute);
     if (!slot) fail(409, "CUSTOMER_SLOT_STALE");
-    if (av.quote_fingerprint !== b.quote_fingerprint) fail(409, "QUOTE_CHANGED");
+    if (av.quote_fingerprint !== visit.quote_fingerprint) fail(409, "QUOTE_CHANGED");
     if ((slot.after_hours_satang || 0) !== fee) fail(409, "AFTER_HOURS_QUOTE_CHANGED");
     const price = av.price_satang + fee;
-    const customer = (await client.query(
-      "INSERT INTO customers(tenant_id,user_id,name,phone) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,user_id) DO UPDATE SET name=EXCLUDED.name,phone=EXCLUDED.phone,version=customers.version+1 RETURNING id", [t.tenant_id, ctx.user_id, name, phone])).rows[0];
-    const site = (await client.query("INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,'Marketplace booking',$3) RETURNING id", [t.tenant_id, customer.id, address])).rows[0];
-    // 2) network side: the consumer's request, the engagement and the award (accepted at once because the provider published this service for instant booking)
-    await netCtx();
+
+    await networkContext(client, network);
     const request = (await client.query(
       "INSERT INTO service_requests(consumer_user_id,channel,category_id,title,description,region_code,preferred_date,contact_name,contact_phone,address_text,expires_at,requirements) VALUES($1,'MARKETPLACE',$2,$3,$4,$5,$6,$7,$8,$9,now()+interval '1 hour',$10) RETURNING id",
-      [ctx.user_id, t.category_id, text(svc.name || "บริการ", 160), notes, t.region_code, date, name, phone, address, requirements])).rows[0];
+      [ctx.user_id, t.category_id, text(svc.name, 160), contact.notes, t.region_code, date, contact.name, contact.phone, contact.address, requirements])).rows[0];
+    const origin = { via: "instant_booking", request_id: request.id,
+      ...(series && { booking_series_id: series.id, provider_slug: series.providerSlug }) };
     const ids = await asEvent(client, async () => {
       const e = (await client.query("INSERT INTO engagements(request_id,original_channel,receiving_channel,origin_evidence,consumer_user_id,category_id,region_code,price_satang,accept_due_at) VALUES($1,'MARKETPLACE','MARKETPLACE',$2,$3,$4,$5,$6,now()+interval '1 hour') RETURNING id,correlation_id",
-        [request.id, { via: "instant_booking", request_id: request.id }, ctx.user_id, t.category_id, t.region_code, price])).rows[0];
+        [request.id, origin, ctx.user_id, t.category_id, t.region_code, price])).rows[0];
       const a = (await client.query("INSERT INTO engagement_awards(engagement_id,provider_id,accept_by) VALUES($1,$2,now()+interval '1 hour') RETURNING id", [e.id, t.provider_id])).rows[0];
       await client.query("UPDATE engagements SET current_award_id=$2 WHERE id=$1", [e.id, a.id]);
       await client.query("UPDATE service_requests SET status='AWARDED',version=version+1 WHERE id=$1", [request.id]);
       await client.query("UPDATE engagement_awards SET status='ACCEPTED',responded_at=now(),responded_by=$2 WHERE id=$1", [a.id, ctx.user_id]);
       await client.query("UPDATE engagements SET status='ACCEPTED',version=version+1 WHERE id=$1", [e.id]);
-      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: t.provider_id, payee_kind: "PROVIDER", payee_provider_id: t.provider_id, warranty_party: "PROVIDER", price_satang: price, terms: { instant_booking: true, quote_fingerprint: av.quote_fingerprint, quantity: qty, config_hash: svc.config_hash, fee: await feeTermsAt(client, "MARKETPLACE", price, providerPlan) }, reason: "consumer booked a published instant service", created_by: ctx.user_id });
+      await snapshot(client, e.id, { contracting_party: "PROVIDER", awarded_provider_id: t.provider_id, payee_kind: "PROVIDER", payee_provider_id: t.provider_id,
+        warranty_party: "PROVIDER", price_satang: price, terms: { instant_booking: true, quote_fingerprint: av.quote_fingerprint, quantity: requirements.quantity,
+          config_hash: svc.config_hash, fee: await feeTermsAt(client, "MARKETPLACE", price, providerPlan) },
+        reason: "consumer booked a published instant service", created_by: ctx.user_id });
       return { engagement: e.id, award: a.id, correlation: e.correlation_id };
     });
-    // 3) tenant side again: the job through the existing booking engine, source MARKETPLACE, under the calendar lock; any collision rolls the whole transaction back
-    tctx = await tenantCtx();
-    await calendarLock(client, tctx);
-    // The shared engine re-validates the answers against the tenant's current definitions and writes the job snapshot (same path as OWN bookings).
-    const bookedItems = [{ ...items[0], answers: b.attributes ?? {}, config_hash: b.config_hash }];
-    const job = await createBooking(client, tctx, { date, minute, site_id: site.id, items: bookedItems, quote_fingerprint: b.quote_fingerprint, after_hours_satang: fee }, {
-      source: "MARKETPLACE",
+    await enter();
+    const job = await createBooking(client, ctx, { date, minute, site_id: site, items, quote_fingerprint: av.quote_fingerprint,
+      after_hours_satang: fee, visit_quote: Boolean(series) }, {
+      source: "MARKETPLACE", series,
       async afterInsert(j) {
         await asEvent(client, async () => {
-          await client.query("UPDATE jobs SET engagement_id=$3 WHERE tenant_id=$1 AND id=$2", [tctx.tenant_id, j.id, ids.engagement]);
+          await client.query("UPDATE jobs SET engagement_id=$3 WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, j.id, ids.engagement]);
           await client.query("INSERT INTO job_lineage(tenant_id,job_id,original_channel,receiving_channel,engagement_id,correlation_id,hop,transfer_id,origin_evidence) VALUES($1,$2,'MARKETPLACE','MARKETPLACE',$3,$4,0,NULL,$5)",
-            [tctx.tenant_id, j.id, ids.engagement, ids.correlation, { via: "instant_booking", request_id: request.id }]);
+            [ctx.tenant_id, j.id, ids.engagement, ids.correlation, origin]);
         });
       },
     });
-    if (job.price_satang !== price) fail(409, "QUOTE_CHANGED");
-    await netCtx(); // the consumer is the party that may read the engagement's responsibility history
+    if (job.price_satang !== price || job.state !== "REQUESTED") fail(409, "QUOTE_CHANGED");
+    await networkContext(client, network);
     await asEvent(client, async () => {
-      await client.query("UPDATE engagement_awards SET tenant_job_id=$2,tenant_id=$3 WHERE id=$1", [ids.award, job.id, tctx.tenant_id]);
-      // FF-V5-03: the job is a booking request awaiting the shop's confirmation; the engagement becomes SCHEDULED when the shop accepts.
-      if (job.state !== "REQUESTED") await client.query("UPDATE engagements SET status='SCHEDULED',version=version+1 WHERE id=$1 AND status='ACCEPTED'", [ids.engagement]);
-      await snapshot(client, ids.engagement, { awarded_provider_id: t.provider_id, performers: job.technician_id ? [{ user_id: job.technician_id }] : [], reason: job.state === "REQUESTED" ? "booking request sent from the published service; awaiting the provider's confirmation" : "scheduled automatically from the published instant service; internal assignment recorded", created_by: ctx.user_id, inherit: true });
+      await client.query("UPDATE engagement_awards SET tenant_job_id=$2,tenant_id=$3 WHERE id=$1", [ids.award, job.id, ctx.tenant_id]);
+      await snapshot(client, ids.engagement, { awarded_provider_id: t.provider_id, performers: [],
+        reason: "booking request sent from the published service; awaiting the provider's confirmation", created_by: ctx.user_id, inherit: true });
     });
-    await tenantCtx();
-    return { engagement_id: ids.engagement, request_id: request.id, source: job.source, start_at: job.start_at, duration_min: job.duration_min, price_satang: job.price_satang, state: job.state, request_status: job.request_status, respond_by: job.request_respond_by };
+    await enter();
+    return { ...job, engagement_id: ids.engagement, request_id: request.id };
+  }
+
+  async function book(client, req, network, batch) {
+    await requireActive(client);
+    const b = req.body || {};
+    if (!batch && (b.visits !== undefined || b.recurrence !== undefined || ["MULTI_VISIT","RECURRING","MULTI_DAY_PROJECT"].includes(b.kind)))
+      fail(400, "MARKETPLACE_SERIES_UNAVAILABLE");
+    const schedule = batch ? seriesBookings.plan(b, "customer", { marketplace: true })
+      : { visits: [{ ...b, date: dateText(b.date), minute: integer(b.minute, 0, 1439) }] };
+    const contact = { name: text(b.contact_name, 120), phone: text(b.contact_phone, 40), address: text(b.address, 500), notes: b.notes ? text(b.notes, 1000) : "" };
+    if (!(await client.query("SELECT 1 FROM consumer_profiles WHERE user_id=$1", [network.user_id])).rowCount) fail(403, "CONSUMER_PROFILE_REQUIRED");
+    const resolved = [];
+    for (const visit of schedule.visits) {
+      if (typeof visit.quote_fingerprint !== "string" || visit.quote_fingerprint.length < 32) fail(400, "QUOTE_REQUIRED");
+      const t = await target(client, b.provider_slug, visit.service);
+      const svc = await published(client, b.provider_slug, visit.service);
+      if (resolved.length && (t.tenant_id !== resolved[0].t.tenant_id || t.provider_id !== resolved[0].t.provider_id)) fail(400, "SERIES_ONE_PROVIDER_REQUIRED");
+      resolved.push({ visit, t, svc });
+    }
+    const tenant = resolved[0].t.tenant_id;
+    return asCustomer(client, network, tenant, async (ctx, enter) => {
+      const providerPlan = (await require("./subscription").entitlements(client, ctx)).plan?.code ?? null;
+      await calendarLock(client, ctx);
+      return idempotent(client, req, ctx, async () => {
+        const customer = (await client.query("INSERT INTO customers(tenant_id,user_id,name,phone) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,user_id) DO UPDATE SET name=EXCLUDED.name,phone=EXCLUDED.phone,version=customers.version+1 RETURNING id",
+          [tenant, ctx.user_id, contact.name, contact.phone])).rows[0];
+        const site = (await client.query("INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,'Marketplace booking',$3) RETURNING id",
+          [tenant, customer.id, contact.address])).rows[0];
+        const parent = batch ? await withEvent(client, "marketplace_series", () => seriesBookings.insertSeries(client, ctx,
+          { kind: b.kind, interval: schedule.interval, visits: schedule.visits, site: site.id, customer: customer.id, source: "MARKETPLACE" })) : null;
+        const jobs = [];
+        for (const [index, { visit, t, svc }] of resolved.entries())
+          jobs.push(await bookVisit(client, ctx, enter, network, t, svc, visit, contact, site.id, providerPlan,
+            parent && { id: parent.id, number: index + 1, providerSlug: b.provider_slug }));
+        if (parent) {
+          await audit(client, ctx, "booking.series_created", parent.id, { kind: b.kind, source: parent.source, visit_count: jobs.length });
+          return seriesBookings.response(parent, jobs, ctx.role);
+        }
+        const { engagement_id, request_id, source, start_at, duration_min, price_satang, state, request_status, request_respond_by } = jobs[0];
+        return { engagement_id, request_id, source, start_at, duration_min, price_satang, state, request_status, respond_by: request_respond_by };
+      });
+    }, { join: true });
+  }
+
+  net("post", "/api/consumer/instant/book", (client, req, ctx) => book(client, req, ctx, false));
+  net("post", "/api/consumer/instant/series", async (client, req, ctx) => {
+    if (active >= 8) fail(429, "SCHEDULER_BUSY");
+    active++;
+    try { return await book(client, req, ctx, true); } finally { active--; }
+  });
+
+  const ownedSeries = `FROM engagements e JOIN engagement_awards a ON a.id=e.current_award_id AND a.engagement_id=e.id
+    WHERE e.consumer_user_id=$1 AND e.original_channel='MARKETPLACE' AND e.receiving_channel='MARKETPLACE'
+      AND a.tenant_id IS NOT NULL AND e.transfer_id IS NULL AND e.origin_evidence->>'via'='instant_booking' AND e.origin_evidence ? 'booking_series_id'`;
+  net("get", "/api/consumer/booking-series", async (client, _req, ctx) => ({
+    series: (await client.query(`SELECT e.origin_evidence->>'booking_series_id' id,e.origin_evidence->>'provider_slug' AS provider_slug,max(e.created_at) AS created_at
+      ${ownedSeries} GROUP BY 1,2 ORDER BY created_at DESC LIMIT 100`, [ctx.user_id])).rows,
+  }));
+  const seriesRoute = (method, suffix, work) => net(method, "/api/consumer/booking-series/:id" + suffix, async (client, req, network) => {
+    const id = uuid(req.params.id);
+    const r = (await client.query(`SELECT a.tenant_id ${ownedSeries} AND e.origin_evidence->>'booking_series_id'=$2 LIMIT 1`, [network.user_id, id])).rows[0];
+    if (!r) fail(404, "NOT_FOUND");
+    return asCustomer(client, network, r.tenant_id, (ctx) => work(client, req, ctx));
+  });
+  seriesRoute("get", "", (client, req, ctx) => seriesBookings.loadSeriesView(client, ctx, req.params.id));
+  seriesRoute("post", "/cancel", (client, req, ctx) => seriesBookings.changeSeries(client, req, ctx, "cancel"));
+  seriesRoute("post", "/reschedule/:proposalId/decision", (client, req, ctx) =>
+    seriesBookings.changeSeries(client, req, ctx, "reschedule/:proposalId/decision"));
+  const visitRoute = (suffix, command) => seriesRoute("post", "/visits/:visitId" + suffix, async (client, req, ctx) => {
+    await calendarLock(client, ctx);
+    const { series, visits } = await seriesBookings.readSeries(client, ctx, req.params.id, true);
+    const visit = visits.find((j) => j.id === uuid(req.params.visitId));
+    if (series.source !== "MARKETPLACE" || !visit) fail(404, "NOT_FOUND");
+    return idempotent(client, req, ctx, async () => {
+      if (!Number.isSafeInteger(req.body?.expected_version)) fail(428, "EXPECTED_VERSION_REQUIRED");
+      if (req.body.expected_version !== visit.version) fail(409, "VERSION_CONFLICT");
+      return command(client, ctx, visit, req);
     });
-  };
+  });
+  visitRoute("/cancel", async (client, ctx, visit, req) => {
+    if (!["REQUESTED","CONFIRMED","ADMIN_FALLBACK","EN_ROUTE"].includes(visit.state) || visit.transfer_status) fail(409, "INVALID_TRANSITION");
+    const reason = text(req.body.reason, 500);
+    if (visit.state === "REQUESTED") await withdrawRequest(client, ctx, visit, reason);
+    else await cancelJob(client, ctx, visit, reason);
+    return { id: visit.id };
+  });
+  visitRoute("/answer", async (client, ctx, visit, req) => {
+    await answerRequest(client, ctx, visit, req.body.accept);
+    return { id: visit.id };
+  });
+  visitRoute("/reschedule/:proposalId/decision", (client, ctx, visit, req) =>
+    decideReschedule(client, ctx, visit, req.params.proposalId, req.body.accept));
 
   // ---- favourites (private to the consumer; never shown to a provider)
   net("get", "/api/consumer/favorites", async (client) => ({ items: (await client.query("SELECT public.marketplace_favorites() AS c")).rows.map((r) => r.c) }));

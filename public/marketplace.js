@@ -10,10 +10,15 @@ import { requirementFields, collectAnswers, quantityAttr } from "./requirements-
 import { tabs } from "./kit.js";
 import { createExt, priceText } from "./marketplace-ext.js";
 import { marketplaceHome } from "./marketplace-home.js";
+import { marketplaceSeriesForm, marketplaceSeriesView } from "./marketplace-series.js";
 import { Icon, Logo, ServiceImage, SupportingVisual, CATEGORY_OF_KEY } from "./ff-v2.js";
 
 const root = document.querySelector("#app");
 const messages = {
+  CUSTOMER_SLOT_STALE: "คิวที่เลือกไม่ว่างแล้ว กรุณาเลือกวันหรือเวลาใหม่",
+  QUOTE_CHANGED: "เงื่อนไขหรือราคาเปลี่ยนแล้ว กรุณาตรวจคิวและราคาอีกครั้ง",
+  AFTER_HOURS_QUOTE_CHANGED: "ค่าบริการนอกเวลาเปลี่ยนแล้ว กรุณาตรวจคิวและราคาอีกครั้ง",
+  VERSION_CONFLICT: "ข้อมูลถูกแก้ไขแล้ว กรุณาเปิดชุดนัดอีกครั้ง",
   NETWORK_INACTIVE: "Marketplace ยังไม่เปิดให้ส่งคำขอ", INVALID_CREDENTIALS: "อีเมลหรือรหัสผ่านไม่ถูกต้อง", ALREADY_EXISTS: "อีเมลนี้มีบัญชีอยู่แล้ว",
   REQUEST_STATE_INVALID: "คำขอนี้เปลี่ยนสถานะแล้ว กรุณารีเฟรช", QUOTATION_EXPIRED: "ใบเสนอราคานี้หมดอายุแล้ว", TOO_MANY_REQUESTS: "ทำรายการถี่เกินไป กรุณารอสักครู่", TOO_MANY_ATTEMPTS: "ลองหลายครั้งเกินไป กรุณารอสักครู่",
   AUTH_REQUIRED: "กรุณาเข้าสู่ระบบ", INVALID_EMAIL: "อีเมลไม่ถูกต้อง", NOT_FOUND: "ไม่พบข้อมูล",
@@ -30,11 +35,11 @@ let csrf = null, me = null, favs = new Set();
 // Deployment channel (server /api/public/release). Unknown = sign-up treated as closed (fail closed).
 let release = { channel: "unknown", signup_open: false };
 
-async function call(path, { method = "GET", body, auth = false } = {}) {
+async function call(path, { method = "GET", body, auth = false, key } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (auth || me) headers["X-Actor"] = "network";
   if (csrf && method !== "GET") headers["X-CSRF-Token"] = csrf;
-  if (method !== "GET") headers["Idempotency-Key"] = crypto.randomUUID();
+  if (method !== "GET") headers["Idempotency-Key"] = key || crypto.randomUUID();
   const r = await fetch(`/api${path}`, { method, credentials: "same-origin", headers, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(messages[data.error] || `ทำรายการไม่สำเร็จ (${data.error || r.status})`), { code: data.error, status: r.status });
@@ -330,13 +335,16 @@ async function engagementView(id) {
 }
 
 // ---------- instant booking (published services with an instant mode; the tenant's own booking engine decides price, duration and slots)
-async function bookView([slug, serviceId]) {
+async function bookView([slug, serviceId], series = false) {
   if (!me) return shell("#/", el("div", { class: "stack" }, el("h1", {}, "จองบริการ"), el("p", { class: "hint" }, "เข้าสู่ระบบเพื่อส่งคำขอจอง"), authBox(() => render())));
   if (!me.consumer) return shell("#/", el("div", { class: "stack" }, el("h1", {}, "จองบริการ"), empty("บัญชีนี้เป็นบัญชีผู้ให้บริการ", "ใช้บัญชีผู้ใช้บริการเพื่อจอง")));
   if (!me.network_active) return shell("#/", el("div", { class: "stack" }, el("h1", {}, "จองบริการ"), closedNotice()));
   const [prov, listing] = await Promise.all([call(`/public/providers/${encodeURIComponent(slug)}`), call(`/public/providers/${encodeURIComponent(slug)}/services`)]);
   const svc = listing.services.find((x) => x.id === serviceId && x.instant_available);
   if (!svc || !canBook(prov)) return shell("#/", el("div", { class: "stack" }, empty("บริการนี้ยังไม่เปิดรับคำขอจองออนไลน์", ""), button("กลับโปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "primary")));
+  if (series) return shell("#/mine", marketplaceSeriesForm({
+    call, go, slug, serviceId, provider: prov, services: listing.services.filter((s) => s.instant_available), customerName: me.name,
+  }));
   // Service requirements configured by the business: rendered as configured; a quantity question drives the engine's quantity (price, duration, slots).
   const qAttr = quantityAttr(svc.attributes || []);
   let qty = qAttr ? (qAttr.min ?? 1) : 1, date = null, av = null, minute = null;
@@ -388,7 +396,8 @@ async function bookView([slug, serviceId]) {
     err, el("button", { type: "submit", class: "btn primary block", id: "bk-confirm", disabled: true }, "ส่งคำขอจอง"));
   const confirmBtn = f.querySelector("#bk-confirm");
   paint();
-  return shell("#/", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ โปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "ghost small")), el("h1", {}, "ส่งคำขอจองบริการ"), summary, f));
+  return shell("#/", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ โปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "ghost small")),
+    el("h1", {}, "ส่งคำขอจองบริการ"), button("จองหลายครั้ง / นัดประจำ", () => go(`#/book-series/${encodeURIComponent(slug)}/${serviceId}`)), summary, f));
 }
 function favList() {
   const box = el("section", { class: "stack", "aria-label": "รายการโปรด" }, el("h2", {}, "รายการโปรด"));
@@ -404,6 +413,11 @@ async function render() {
   try {
     if (path.startsWith("/p/")) return await providerView(decodeURIComponent(path.slice(3)));
     if (path.startsWith("/book/")) return await bookView(path.slice(6).split("/").map(decodeURIComponent));
+    if (path.startsWith("/book-series/")) return await bookView(path.slice(13).split("/").map(decodeURIComponent), true);
+    if (path.startsWith("/series/")) {
+      if (!me) return shell("#/mine", authBox(() => render()));
+      return shell("#/mine", await marketplaceSeriesView({ call, go, id: path.slice(8) }));
+    }
     if (path === "/new") return await newRequestView(params);
     if (path === "/search") return await searchView(params);
     if (path === "/compare") return await ext.compareIndex();

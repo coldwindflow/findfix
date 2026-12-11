@@ -51,15 +51,16 @@ function inspect(value, key = "", scheduleSave = false) {
 }
 
 function scanServiceHashes(rows) {
-  return Array.isArray(rows) ? rows.map((row) => typeof row?.config_hash === "string" && SERVICE_CONFIG_HASH.test(row.config_hash)
-    ? { ...row, config_hash: "" } : row) : rows;
+  return Array.isArray(rows) ? rows.map(scanServiceHash) : rows;
 }
+const scanServiceHash = (row) => typeof row?.config_hash === "string" && SERVICE_CONFIG_HASH.test(row.config_hash)
+  ? { ...row, config_hash: "" } : row;
 function inspectBookingSeries(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return inspect(body);
   // The booking handler recomputes these exact fingerprints. Other fields and all malformed fingerprints still go through the contact-data check.
   const scanVisits = (rows) => Array.isArray(rows) ? rows.map((row) =>
     row && typeof row === "object" && !Array.isArray(row)
-      ? { ...row, quote_fingerprint: typeof row.quote_fingerprint === "string" && SCHEDULE_RECEIPT.test(row.quote_fingerprint) ? "" : row.quote_fingerprint,
+      ? { ...scanServiceHash(row), quote_fingerprint: typeof row.quote_fingerprint === "string" && SCHEDULE_RECEIPT.test(row.quote_fingerprint) ? "" : row.quote_fingerprint,
         items: scanServiceHashes(row.items) } : row) : rows;
   const rule = body.recurrence;
   return inspect({
@@ -82,11 +83,12 @@ function installBetaGuard(app, db, { isPlatform, maxDbMb, now = () => Date.now()
       if (["GET", "HEAD", "OPTIONS"].includes(req.method) || isPlatform(req.path) || /^\/api\/webhooks\//i.test(req.path)) return next();
       if (Number(req.headers["content-length"] || 0) > MAX_BODY) return res.status(413).json({ error: "PAYLOAD_TOO_LARGE" });
       const scheduleSave = req.method === "POST" && req.path === "/api/scheduling-policy/save";
-      const seriesCreate = req.method === "POST" && /^\/api\/booking-series\/?$/i.test(req.path);
+      const seriesCreate = req.method === "POST" && /^\/api\/(?:booking-series|consumer\/instant\/series)\/?$/i.test(req.path);
       const visitPreview = req.method === "POST" && /^\/api\/availability\/?$/i.test(req.path) && req.body?.visit_quote === true;
+      const marketplacePreview = req.method === "POST" && req.path === "/api/consumer/instant/series/preview";
       const verdict = seriesCreate ? inspectBookingSeries(req.body)
         : visitPreview ? inspect({ ...req.body, items: scanServiceHashes(req.body.items) })
-          : inspect(req.body, "", scheduleSave);
+          : inspect(marketplacePreview ? scanServiceHash(req.body) : req.body, "", scheduleSave);
       if (verdict === "PAYLOAD_TOO_LARGE") return res.status(413).json({ error: verdict });
       if (verdict) return res.status(403).json({ error: verdict });
       const path = req.path.replace(/\/{2,}/g, "/").replace(/\/$/, "");

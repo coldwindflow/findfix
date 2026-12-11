@@ -3,6 +3,7 @@ const { fail, text, integer, uuid, hash, canonical, audit, answers } = require("
 const { ownCustomer, staff } = require("./business");
 const { rateLimit } = require("./auth");
 const { CHANNELS, channelActive } = require("./channels");
+const { withEvent } = require("./security-context");
 const {
   durationPresets,
   dateText,
@@ -386,30 +387,54 @@ async function createBooking(db, ctx, b, extra = {}) {
 }
 async function cancelJob(db, ctx, job, reason) {
   const args = [ctx.tenant_id, job.id];
-  const { rows: [cancelled] } = await db.query(
+  const update = () => db.query(
     "UPDATE jobs SET state='CANCELLED',version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *", args);
+  const { rows: [cancelled] } = await (isMarketplaceSeries(job) ? withEvent(db, "marketplace_series_change", update) : update());
   await db.query("UPDATE allocations SET active=false WHERE tenant_id=$1 AND job_id=$2 AND active", args);
   await db.query("UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'", args);
   await audit(db, ctx, "job.cancel", job.id, { from: job.state, to: "CANCELLED", reason });
   return cancelled;
 }
 
+const isMarketplaceSeries = (job) => job.source === "MARKETPLACE" && job.booking_series_id != null;
+
 async function rescheduleSlot(db, ctx, job, date, minute, proposedBy = null, branches = null) {
   const eligible = (await candidates(db, { ...ctx, buffer_min: job.buffer_min }, date, minute, { ...job, lines: job.snapshot.lines }, {
     ignoreJob: job.id, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone: await dispatchZone(db, ctx, job.site_id),
-  })).filter((t) => !branches || branches.includes(t.branch_id));
+  })).filter((t) => (!branches || branches.includes(t.branch_id)) &&
+    (!isMarketplaceSeries(job) || t.after_hours_satang === job.after_hours_satang));
   const required = proposedBy || (job.snapshot.visit_team ? job.technician_id : null);
   const chosen = required ? eligible.find((t) => t.id === required) : eligible.find((t) => t.id === job.technician_id) || eligible[0];
   if (!chosen) fail(409, "CUSTOMER_SLOT_STALE");
   return chosen;
 }
 
-async function applyReschedule(db, ctx, job, chosen, fee, acceptedByTech = false) {
-  if (chosen.after_hours_satang !== fee) fail(409, "AFTER_HOURS_QUOTE_CHANGED");
+async function applyReschedule(db, ctx, job, chosen, fee, acceptedByTech = false, { preview = false } = {}) {
+  if (chosen.after_hours_satang !== fee || (isMarketplaceSeries(job) && fee !== job.after_hours_satang))
+    fail(409, "AFTER_HOURS_QUOTE_CHANGED");
   await allocate(db, ctx, { ...job, start_at: chosen.start_at, after_hours_satang: fee }, chosen.id);
-  await db.query(
+  const update = () => db.query(
     "UPDATE jobs SET start_at=$3,technician_id=$4,price_satang=price_satang-after_hours_satang+$6,after_hours_satang=$6,state='CONFIRMED',technician_accepted=$5,arrival_acknowledged_at=NULL,arrival_acknowledged_by=NULL,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2",
     [ctx.tenant_id, job.id, chosen.start_at, chosen.id, acceptedByTech, fee]);
+  if (isMarketplaceSeries(job)) await withEvent(db, preview ? "marketplace_series_preview" : "marketplace_series_change", update);
+  else await update();
+}
+
+async function decideReschedule(db, ctx, job, proposalId, accept) {
+  const { rows: [p] } = await db.query(
+    "SELECT *,proposed_date::text AS date FROM reschedule_proposals WHERE tenant_id=$1 AND job_id=$2 AND id=$3 AND status='PROPOSED' AND expires_at>now() FOR UPDATE",
+    [ctx.tenant_id, job.id, uuid(proposalId)]);
+  if (!p || p.job_version !== job.version) fail(409, "PROPOSAL_EXPIRED_OR_STALE");
+  if (p.proposed_by_tech ? !p.selected_at || job.state !== "ADMIN_FALLBACK" : job.state !== "CONFIRMED") fail(409, "INVALID_TRANSITION");
+  if (typeof accept !== "boolean") fail(400, "DECISION_REQUIRED");
+  const status = accept ? "APPLIED" : "DECLINED";
+  if (accept) {
+    const chosen = await rescheduleSlot(db, ctx, job, p.date, p.proposed_minute, p.proposed_by_tech);
+    await applyReschedule(db, ctx, job, chosen, p.after_hours_satang, Boolean(p.proposed_by_tech));
+  }
+  await db.query("UPDATE reschedule_proposals SET status=$4 WHERE tenant_id=$1 AND job_id=$2 AND id=$3", [ctx.tenant_id, job.id, p.id, status]);
+  await audit(db, ctx, accept ? "reschedule.applied" : "reschedule.declined", job.id, { proposal_id: p.id });
+  return { id: p.id, status };
 }
 
 function installJobs(route, { now = () => new Date(), pool = null, limits = {} } = {}) {
@@ -707,45 +732,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     async (db, req, ctx) => {
       await calendarLock(db, ctx);
       const job = await jobFor(db, ctx, req.params.id, { lock: true });
-      return idempotent(db, req, ctx, async () => {
-        const p = (
-          await db.query(
-            "SELECT *,proposed_date::text AS date FROM reschedule_proposals WHERE tenant_id=$1 AND job_id=$2 AND id=$3 AND status='PROPOSED' AND expires_at>now() FOR UPDATE",
-            [ctx.tenant_id, job.id, uuid(req.params.proposalId)],
-          )
-        ).rows[0];
-        if (!p || p.job_version !== job.version)
-          fail(409, "PROPOSAL_EXPIRED_OR_STALE");
-        if (
-          p.proposed_by_tech
-            ? !p.selected_at || job.state !== "ADMIN_FALLBACK"
-            : job.state !== "CONFIRMED"
-        )
-          fail(409, "INVALID_TRANSITION");
-        if (typeof req.body.accept !== "boolean")
-          fail(400, "DECISION_REQUIRED");
-        if (req.body.accept) {
-          const chosen = await rescheduleSlot(db, ctx, job, p.date, p.proposed_minute, p.proposed_by_tech);
-          await applyReschedule(db, ctx, job, chosen, p.after_hours_satang, Boolean(p.proposed_by_tech));
-        }
-        await db.query(
-          "UPDATE reschedule_proposals SET status=$4 WHERE tenant_id=$1 AND job_id=$2 AND id=$3",
-          [
-            ctx.tenant_id,
-            job.id,
-            p.id,
-            req.body.accept ? "APPLIED" : "DECLINED",
-          ],
-        );
-        await audit(
-          db,
-          ctx,
-          req.body.accept ? "reschedule.applied" : "reschedule.declined",
-          job.id,
-          { proposal_id: p.id },
-        );
-        return { id: p.id, status: req.body.accept ? "APPLIED" : "DECLINED" };
-      });
+      return idempotent(db, req, ctx, () => decideReschedule(db, ctx, job, req.params.proposalId, req.body.accept));
     },
   );
   route(
@@ -1299,4 +1286,4 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     },
   );
 }
-module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking, technicianInScope, dispatchZone, cancelJob, rescheduleSlot, applyReschedule };
+module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking, technicianInScope, dispatchZone, cancelJob, rescheduleSlot, applyReschedule, decideReschedule, isMarketplaceSeries };

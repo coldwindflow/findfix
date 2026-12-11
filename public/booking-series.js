@@ -234,11 +234,12 @@ export async function manageBookingSeries(ctx, id, { openVisit, afterMutation = 
       if (shop && pending.length) actions.push(form(
         [el("p", {}, `ยืนยัน ${pending.length} นัดที่รอร้านตอบรับ`)],
         () => mutate("/confirm", { expected_visits: versions(pending) }, "ยืนยันคำขอแล้ว"), "ยืนยันนัดที่รอทั้งหมด"));
-      if (shop && upcoming.length && upcoming.every((v) => v.confirmed)) actions.push(form([
+      const pendingMarketplace = series.source === "MARKETPLACE" && upcoming.length && upcoming.every((v) => v.pending);
+      if (shop && upcoming.length && (pendingMarketplace || upcoming.every((v) => v.confirmed))) actions.push(form([
         field("เลื่อนกี่วัน (ค่าลบเพื่อเลื่อนเร็วขึ้น)", "shift_days", { type: "number", min: -365, max: 365, value: 0 }),
         field("เลื่อนเวลาเพิ่มกี่นาที (ค่าลบเพื่อเลื่อนเร็วขึ้น)", "shift_minutes", { type: "number", min: -1439, max: 1439, value: 0 }),
         area("เหตุผลที่เสนอเลื่อน", "reason"),
-        el("p", {}, "เวลาเดิมยังถูกจองไว้จนกว่าลูกค้าจะยืนยันและเวลาใหม่ยังว่าง"),
+        el("p", {}, pendingMarketplace ? "ระบบจะกันเวลาใหม่ให้ทุกนัดระหว่างรอลูกค้าตอบ" : "เวลาเดิมยังถูกจองไว้จนกว่าลูกค้าจะยืนยันและเวลาใหม่ยังว่าง"),
       ], (v) => mutate("/reschedule", { shift_days: Number(v.shift_days), shift_minutes: Number(v.shift_minutes), reason: v.reason,
         expected_visits: versions(upcoming) }, "ส่งข้อเสนอให้ลูกค้าแล้ว"), "เสนอเลื่อนทั้งชุด"));
       if (upcoming.length) actions.push(form([
@@ -250,7 +251,8 @@ export async function manageBookingSeries(ctx, id, { openVisit, afterMutation = 
         el("h3", {}, "ข้อเสนอเลื่อนชุดนัด"), el("p", {}, p.reason),
         el("ul", {}, p.targets.map((v) => el("li", {}, `นัดที่ ${series.visits.find((j) => j.id === v.id).visit_number} · ${datetime(v.start_at, ctx.session.timezone)} · ${money(v.price_satang)}`))),
         customer ? form([select("การตัดสินใจ", "answer", [
-          { value: "", label: "เลือกการตัดสินใจ" }, { value: "accept", label: "ยอมรับเวลาใหม่ทุกนัด" }, { value: "decline", label: "ใช้เวลาเดิมทุกนัด" },
+          { value: "", label: "เลือกการตัดสินใจ" }, { value: "accept", label: "ยอมรับเวลาใหม่ทุกนัด" },
+          { value: "decline", label: p.pending ? "ปฏิเสธและยกเลิกคำขอที่เสนอ" : "ใช้เวลาเดิมทุกนัด" },
         ])], (v) => mutate(`/reschedule/${p.id}/decision`, { accept: v.answer === "accept" }, "บันทึกการตัดสินใจแล้ว"), "ยืนยันการตัดสินใจ") : null);
       content.replaceChildren(el("p", {}, series.kind === "RECURRING" ? `นัดประจำ · รอบปกติทุก ${series.interval_days} วัน · ${series.visit_count} ครั้ง` : `ชุดนัด ${series.visit_count} ครั้ง`),
         el("p", {}, `ค่าบริการรวมของนัดที่ยังไม่ยกเลิก ${money(series.scheduled_price_satang)}`),

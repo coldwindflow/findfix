@@ -110,6 +110,40 @@ function declineRequest(db, ctx, job, reason) {
   return closeRequest(db, ctx, job, "DECLINED", "booking.request_declined", { reason });
 }
 
+async function answerRequest(db, ctx, job, accept) {
+  if (job.state !== "REQUESTED" || job.request_status !== "COUNTER_PROPOSED") fail(409, "NO_PROPOSAL");
+  if (new Date(job.start_at) <= new Date()) fail(409, "REQUEST_EXPIRED");
+  if (typeof accept !== "boolean") fail(400, "DECISION_REQUIRED");
+  if (!accept) return closeRequest(db, ctx, job, "COUNTER_DECLINED", "booking.counter_declined");
+  const r = await confirm(db, ctx, job, {});
+  await audit(db, ctx, "booking.counter_accepted", job.id, { state: r.state, technician_id: r.technician_id });
+  return r;
+}
+
+async function counterRequest(db, ctx, job, b, scoped = undefined) {
+  const date = dateText(b.date), minute = integer(b.minute, 0, 1439), reason = text(b.reason, 500);
+  const at = await instant(db, ctx, date, minute);
+  if (at.start_at <= at.current_time) fail(409, "SLOT_IN_PAST");
+  if (+at.start_at === +new Date(job.start_at)) fail(409, "SAME_TIME");
+  const jobs = require("./jobs");
+  const branches = scoped === undefined && jobs.isMarketplaceSeries(job) ? await require("./branches").branchScope(db, ctx) : scoped;
+  const eligible = (await candidates(db, { ...ctx, buffer_min: job.buffer_min }, date, minute, { ...job, lines: job.snapshot.lines },
+    { ignoreJob: job.id, publicOnly: false, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone: await jobs.dispatchZone(db, ctx, job.site_id) }))
+    .filter((t) => (!branches || branches.includes(t.branch_id)) && (!jobs.isMarketplaceSeries(job) || t.after_hours_satang === job.after_hours_satang));
+  if (!eligible.length) fail(409, "CUSTOMER_SLOT_STALE");
+  const held = (await db.query("SELECT technician_id FROM allocations WHERE tenant_id=$1 AND job_id=$2 AND active", [ctx.tenant_id, job.id])).rows[0]?.technician_id;
+  const chosen = eligible.find((t) => t.id === held) || eligible[0];
+  const fee = chosen.after_hours_satang || 0;
+  await allocate(db, ctx, { ...job, start_at: chosen.start_at, after_hours_satang: fee }, chosen.id, { hold: true });
+  const hours = (await db.query("SELECT request_response_hours AS h FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].h;
+  const r = (await decision(db, () => db.query(
+    `UPDATE jobs SET start_at=$3,after_hours_satang=$4,price_satang=price_satang-after_hours_satang+$4,request_status='COUNTER_PROPOSED',request_note=$5,
+       request_respond_by=LEAST($3::timestamptz, statement_timestamp()+$6::int*interval '1 hour'),request_decided_by=$7,version=version+1,updated_at=statement_timestamp() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+    [ctx.tenant_id, job.id, chosen.start_at, fee, reason, hours, ctx.user_id]))).rows[0];
+  await audit(db, ctx, "booking.request_countered", job.id, { from: job.start_at, to: chosen.start_at, after_hours_satang: fee, reason });
+  return r;
+}
+
 function installBookingRequests(route) {
   const { idempotent, jobFor } = require("./jobs");
   const command = (path, roles, handler) => route("post", `/api/jobs/:id/request/${path}`, roles, async (db, req, ctx) => {
@@ -143,37 +177,9 @@ function installBookingRequests(route) {
   command("decline", staffRoles, (db, req, ctx, job) => {
     return declineRequest(db, ctx, job, text(req.body.reason, 500));
   });
-  command("counter", staffRoles, async (db, req, ctx, job) => {
-    const date = dateText(req.body.date), minute = integer(req.body.minute, 0, 1439), reason = text(req.body.reason, 500);
-    const at = await instant(db, ctx, date, minute);
-    if (at.start_at <= at.current_time) fail(409, "SLOT_IN_PAST");
-    if (+at.start_at === +new Date(job.start_at)) fail(409, "SAME_TIME");
-    const eligible = await candidates(db, { ...ctx, buffer_min: job.buffer_min }, date, minute, { ...job, lines: job.snapshot.lines },
-      { ignoreJob: job.id, publicOnly: false, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone: await require("./jobs").dispatchZone(db, ctx, job.site_id) });
-    if (!eligible.length) fail(409, "CUSTOMER_SLOT_STALE");
-    const held = (await db.query("SELECT technician_id FROM allocations WHERE tenant_id=$1 AND job_id=$2 AND active", [ctx.tenant_id, job.id])).rows[0]?.technician_id;
-    const chosen = eligible.find((t) => t.id === held) || eligible[0];
-    const fee = chosen.after_hours_satang || 0;
-    const moved = { ...job, start_at: chosen.start_at, after_hours_satang: fee };
-    // The hold moves to the proposed time, so the shop can stand by what it offered while the customer decides.
-    await allocate(db, ctx, moved, chosen.id, { hold: true });
-    const hours = (await db.query("SELECT request_response_hours AS h FROM tenants WHERE id=$1", [ctx.tenant_id])).rows[0].h;
-    const r = (await decision(db, () => db.query(
-      `UPDATE jobs SET start_at=$3,after_hours_satang=$4,price_satang=price_satang-after_hours_satang+$4,request_status='COUNTER_PROPOSED',request_note=$5,
-         request_respond_by=LEAST($3::timestamptz, statement_timestamp()+$6::int*interval '1 hour'),request_decided_by=$7,version=version+1,updated_at=statement_timestamp() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-      [ctx.tenant_id, job.id, chosen.start_at, fee, reason, hours, ctx.user_id]))).rows[0];
-    await audit(db, ctx, "booking.request_countered", job.id, { from: job.start_at, to: chosen.start_at, after_hours_satang: fee, reason });
-    return r;
-  });
+  command("counter", staffRoles, (db, req, ctx, job) => counterRequest(db, ctx, job, req.body));
   // Customer: answer the shop's proposed time. Accepting confirms (the shop already agreed to that time); declining ends the request.
-  command("answer", ["customer"], async (db, req, ctx, job) => {
-    if (job.request_status !== "COUNTER_PROPOSED") fail(409, "NO_PROPOSAL");
-    if (typeof req.body.accept !== "boolean") fail(400, "DECISION_REQUIRED");
-    if (!req.body.accept) return closeRequest(db, ctx, job, "COUNTER_DECLINED", "booking.counter_declined");
-    const r = await confirm(db, ctx, job, {});
-    await audit(db, ctx, "booking.counter_accepted", job.id, { state: r.state, technician_id: r.technician_id });
-    return r;
-  });
+  command("answer", ["customer"], (db, req, ctx, job) => answerRequest(db, ctx, job, req.body.accept));
   // Customer: the shop has not answered by the deadline; keep waiting (deadline extended, the hold stays) or withdraw (transition cancel).
   command("wait", ["customer"], async (db, req, ctx, job) => {
     if (job.request_status !== "PENDING" || new Date(job.request_respond_by) > new Date()) fail(409, "STILL_WITHIN_RESPONSE_TIME");
@@ -196,4 +202,4 @@ function installBookingRequests(route) {
     return r;
   });
 }
-module.exports = { installBookingRequests, expireRequests, withdrawRequest, acceptRequest, declineRequest };
+module.exports = { installBookingRequests, expireRequests, withdrawRequest, acceptRequest, declineRequest, answerRequest, counterRequest };
