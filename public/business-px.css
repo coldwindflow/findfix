@@ -15,6 +15,8 @@
 .business-hero h1 { line-height: 1.25; font-size: clamp(22px, 3vw, 34px); }
 .business-hero p, .business-hero .subtitle { color: var(--text-2); }
 .business-hero .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.business-identity-row { display: inline-flex; align-items: center; flex-wrap: wrap; column-gap: 12px; }
+.business-settings-quick { padding: 5px 0; font-size: .85rem; min-height: 32px; }
 .business-fold {
   position: absolute;
   inset: auto 0 0 auto;
