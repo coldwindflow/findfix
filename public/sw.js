@@ -31,6 +31,10 @@ self.addEventListener("install", event => event.waitUntil((async () => {
 })()));
 self.addEventListener("activate", event => event.waitUntil(clearShell(CACHE).then(() => self.clients.claim())));
 self.addEventListener("message", event => {
+  if (event.data === "activate-shell") {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   if (event.data !== "clear-caches") return;
   generation++;
   event.waitUntil(mutate(() => clearShell()));

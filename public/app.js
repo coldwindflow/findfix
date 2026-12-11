@@ -34,7 +34,18 @@ import {networkView} from "./network.js";
 import { providerView } from "./customerhome.js";
 import { customerHomeView, customerSearchView, customerAccountView } from "./customer-v2.js";
 import {techHomeView, techCalendarView, techProfileView} from "./techhome.js";
-if ("serviceWorker" in navigator) navigator.serviceWorker.register(new URL("./sw.js", import.meta.url), { scope: "/", updateViaCache: "none" }).catch(() => {}); // installable shell; no offline writes
+if ("serviceWorker" in navigator) {
+  const workerURL = new URL("./sw.js", import.meta.url);
+  navigator.serviceWorker.register(workerURL, { scope: "/", updateViaCache: "none" }).then(registration => {
+    // The browser can leave the previous shell in control after the new worker reaches waiting.
+    // Activate only the worker for this page's asset graph, including an already installed worker.
+    const installing = registration.installing;
+    if (installing?.scriptURL === workerURL.href) installing.addEventListener("statechange", () => {
+      if (installing.state === "installed") installing.postMessage("activate-shell");
+    });
+    if (registration.waiting?.scriptURL === workerURL.href) registration.waiting.postMessage("activate-shell");
+  }).catch(() => {});
+}
 import {automationView, integrationsView} from "./automation.js";
 import {growthView} from "./growth.js";
 import {insightsView} from "./insights.js";
