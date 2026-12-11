@@ -87,7 +87,6 @@ withTestDatabase(async () => {
         await shot("wp01-operating-owner");
         await check(`${width} PX-V2 period selector: last month has no activity: the figures are the backend zeros and the chart says why it is empty`, async () => {
           await page.locator("[data-period=last_month]").click();
-          await openBreakdown(page);
           await page.locator("[data-money-empty]").waitFor();
           ok((await text(page, "[data-kpi=net_revenue]")).includes("0.00"), "zero revenue shown as returned");
           ok(await page.locator("svg.cc-chart").count() === 0, "no chart that suggests income");

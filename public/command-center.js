@@ -181,7 +181,7 @@ export function moneyCenter(ctx, { compact = false, initiallyOpen = true } = {})
     const empty = quiet ? el("div", { class: "cc-chart-empty", "data-money-empty": "" },
       el("p", {}, el("strong", {}, "ยังไม่มีรายการในช่วงนี้"), " · กราฟจะแสดงเมื่อมีใบแจ้งหนี้หรือการรับเงิน"),
       ["owner", "admin", "accountant"].includes(ctx.session.role) ? button("ไปที่การเงินและเอกสาร", () => ctx.navigate("finance"), "ghost small") : null) : null;
-    const visuals = empty || (chart || split ? el("div", { class: `cc-visuals${chart && split?.tagName === "FIGURE" ? "" : " single"}` }, chart, split) : null);
+    const visuals = chart || split ? el("div", { class: `cc-visuals${chart && split?.tagName === "FIGURE" ? "" : " single"}` }, chart, split) : null;
     const detail = [costs, visuals].filter(Boolean);
     const breakdown = compact && detail.length
       ? el("details", { class: "cc-breakdown", open: breakdownOpen || undefined,
@@ -189,8 +189,8 @@ export function moneyCenter(ctx, { compact = false, initiallyOpen = true } = {})
         el("summary", {}, "ดูกราฟและรายละเอียดบัญชี"), ...detail) : null;
     body.replaceChildren(...[
       el("p", { class: "hint cc-range" }, `${label} · เวลาตาม ${m.timezone}${m.branch_scoped ? " · เฉพาะสาขาที่คุณดูแล" : ""}`),
-      tiles, ...warnings, ...(breakdown ? [breakdown] : detail),
-    ]);
+      tiles, ...warnings, empty, ...(breakdown ? [breakdown] : detail),
+    ].filter(Boolean));
   };
   if (initiallyOpen) root.append(el("div", { class: "row spread cc-head" }, el("h2", { id: "cc-title" }, "ผลประกอบการ"), seg));
   else root.append(el("summary", { id: "cc-title" }, "ผลประกอบการ"), seg);
