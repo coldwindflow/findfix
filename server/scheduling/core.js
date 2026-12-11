@@ -293,8 +293,8 @@ async function prepare(
       return urgent ? result.slice(0, 30) : result;
     },
     // First bookable candidate only (availability listing): null or the cheapest option.
-    async first(minute) {
-      for (const t of local(minute)) if (await globallyFree(t)) return t;
+    async first(minute, inScope = () => true) {
+      for (const t of local(minute)) if (inScope(t) && await globallyFree(t)) return t;
       return null;
     },
     grid,

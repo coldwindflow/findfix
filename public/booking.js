@@ -731,6 +731,7 @@ export async function booking(ctx) {
             const site = sites.find((s) => s.id === siteId);
             newBookingSeries(ctx, {
               base: { site_id: siteId, ...(!customer && { customer_id: site.customer_id }), items },
+              services,
               date: date || todayKey,
               onCreated: async (result) => {
                 sessionStorage.removeItem(draftKey);

@@ -184,7 +184,10 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
   });
   const book = async (client, req, ctx) => {
     await requireActive(client);
-    const b = req.body || {}, date = dateText(b.date), minute = integer(b.minute, 0, 1439);
+    const b = req.body || {};
+    if (b.visits !== undefined || b.recurrence !== undefined || ["MULTI_VISIT","RECURRING","MULTI_DAY_PROJECT"].includes(b.kind))
+      fail(400, "MARKETPLACE_SERIES_UNAVAILABLE");
+    const date = dateText(b.date), minute = integer(b.minute, 0, 1439);
     const name = text(b.contact_name, 120), phone = text(b.contact_phone, 40), address = text(b.address, 500), notes = b.notes ? text(b.notes, 1000) : "";
     if (typeof b.quote_fingerprint !== "string" || b.quote_fingerprint.length < 32) fail(400, "QUOTE_REQUIRED");
     const fee = integer(b.after_hours_satang ?? 0, 0, 100000000);

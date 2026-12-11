@@ -3,6 +3,7 @@
 // verification evidence, teams and capabilities, workload and factual performance evidence, membership lifecycle history.
 // No KYC claim: a certification is VERIFIED only by tenant staff through MANUAL_REVIEW. Performance is evidence (counts), never an automatic penalty.
 const { fail, text, integer, uuid, audit } = require("./lib");
+const { calendarLock } = require("./scheduling/core");
 
 const admins = ["owner", "admin"];
 const staff = ["owner", "admin", "dispatcher", "accountant"];
@@ -12,6 +13,18 @@ const date = (v) => {
   return v;
 };
 const EFFECTIVE = "CASE WHEN c.status='VERIFIED' AND c.expires_on IS NOT NULL AND c.expires_on<(now() AT TIME ZONE t.timezone)::date THEN 'EXPIRED' ELSE c.status END";
+
+async function bookingTeam(db, ctx, id, branches, { existing = false } = {}) {
+  if (!existing) await require("./subscription").enforce(db, ctx, { path: "/api/teams", method: "GET" });
+  const { rows: [team] } = await db.query(
+    "SELECT id,name,branch_id,lead_technician_id FROM teams WHERE tenant_id=$1 AND id=$2 AND active",
+    [ctx.tenant_id, uuid(id)]);
+  if (!team || (branches && !branches.includes(team.branch_id))) fail(404, "TEAM_NOT_AVAILABLE");
+  const members = (await db.query(
+    "SELECT technician_id FROM team_members WHERE tenant_id=$1 AND team_id=$2",
+    [ctx.tenant_id, team.id])).rows;
+  return { id: team.id, name: team.name, technicians: new Set([team.lead_technician_id, ...members.map((m) => m.technician_id)].filter(Boolean)) };
+}
 
 function installWorkforce(route) {
   // --- skills catalog ---
@@ -86,6 +99,7 @@ function installWorkforce(route) {
     return r.rows[0];
   });
   route("put", "/api/teams/:id/members", admins, async (db, req, ctx) => {
+    await calendarLock(db, ctx);
     const id = uuid(req.params.id);
     if (!(await db.query("SELECT 1 FROM teams WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, id])).rowCount) fail(404, "NOT_FOUND");
     if (!Array.isArray(req.body.technician_ids) || req.body.technician_ids.length > 200) fail(400, "INVALID_MEMBERS");
@@ -150,4 +164,4 @@ function installWorkforce(route) {
   });
   route("get", "/api/membership-events", admins, async (db, req, ctx) => (await db.query("SELECT e.at,e.user_id,u.name,e.event,e.role,e.actor_id FROM membership_events e JOIN users u ON u.id=e.user_id WHERE e.tenant_id=$1 AND ($2::uuid IS NULL OR e.user_id=$2) ORDER BY e.seq DESC LIMIT 200", [ctx.tenant_id, req.query.user_id ? uuid(req.query.user_id) : null])).rows);
 }
-module.exports = { installWorkforce };
+module.exports = { installWorkforce, bookingTeam };

@@ -86,6 +86,9 @@ test("marketplace instant booking: publication, gates, integrity, collisions, at
       assert.equal((await req("POST", "/api/consumer/instant/book", { ...payload, quote_fingerprint: "x".repeat(40) }, first, NET)).data.error, "QUOTE_CHANGED", "a stale or forged quote is refused");
       assert.equal((await req("POST", "/api/consumer/instant/book", { ...payload, after_hours_satang: 123 }, first, NET)).data.error, "AFTER_HOURS_QUOTE_CHANGED");
       assert.equal((await req("POST", "/api/consumer/instant/book", { ...payload, minute: 3 }, first, NET)).status, 409, "a time that is not an offered slot is refused");
+      const unsupported = await req("POST", "/api/consumer/instant/book", { ...payload, visits: [{ date, minute: slotMinute }, { date, minute: slotMinute + 30 }] }, first, NET);
+      assert.equal(unsupported.status, 400);
+      assert.equal(unsupported.data.error, "MARKETPLACE_SERIES_UNAVAILABLE");
       assert.equal((await admin.query("SELECT count(*)::int n FROM jobs WHERE source='MARKETPLACE'")).rows[0].n, 0, "refusals write nothing");
       const r1 = await req("POST", "/api/consumer/instant/book", payload, first, { ...NET, "Idempotency-Key": key });
       assert.equal(r1.status, 201, JSON.stringify(r1.data));

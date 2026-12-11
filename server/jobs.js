@@ -168,7 +168,7 @@ async function requirementLines(db, ctx, items, { withAnswers }) {
   return out;
 }
 // Shared by the authenticated availability route and the anonymous storefront (same scheduling engine, same slots).
-async function availabilityFor(db, ctx, body) {
+async function availabilityFor(db, ctx, body, series = null) {
   const mode = body.mode || "scheduled";
   if (!["scheduled", "urgent"].includes(mode)) fail(400, "INVALID_MODE");
         const group =
@@ -181,15 +181,17 @@ async function availabilityFor(db, ctx, body) {
   const date = dateText(body.date),
     q = await quote(db, ctx, body.items),
     slots = [];
-  await requirementLines(db, ctx, body.items, { withAnswers: false });
+  const requirements = await requirementLines(db, ctx, body.items, { withAnswers: Boolean(series) });
   const zone = await dispatchZone(db, ctx, body.site_id);
   const day = await prepare(db, ctx, date, q, {
     urgent: mode === "urgent",
     urgentGroup: group,
     zone,
+    minutes: series ? [integer(body.minute, 0, 1439)] : null,
   });
   for (const minute of day.grid) {
-    const best = await day.first(minute);
+    const best = await day.first(minute, series ? (t) =>
+      (!series.branches || series.branches.includes(t.branch_id)) && (!series.team || series.team.technicians.has(t.id)) : undefined);
     if (best)
       slots.push({
         minute,
@@ -202,9 +204,11 @@ async function availabilityFor(db, ctx, body) {
     ...q,
     slots,
     timezone: ctx.timezone,
-    quote_fingerprint: hash(JSON.stringify(canonical(q))),
+    quote_fingerprint: series && body.visit_quote === true ? visitFingerprint(q, requirements) : hash(JSON.stringify(canonical(q))),
   };
 }
+
+const visitFingerprint = (quote, requirements) => hash(JSON.stringify(canonical({ quote, requirements })));
 // One booking path for the staff/customer route, contract visits (M04 agreements) and network awards: same availability, same calendar lock, same allocation.
 // `extra` may carry contract price overrides (Map service_id -> unit price) and an afterInsert hook that runs inside the same transaction.
 async function createBooking(db, ctx, b, extra = {}) {
@@ -238,13 +242,12 @@ async function createBooking(db, ctx, b, extra = {}) {
     )
       fail(404, "SITE_NOT_FOUND");
     const q = await quote(db, ctx, b.items, extra.prices);
-    if (
-      (ctx.role === "customer" || (extra.series && b.quote_fingerprint !== undefined)) &&
-      b.quote_fingerprint !== hash(JSON.stringify(canonical(q)))
-    )
-      fail(409, "QUOTE_CHANGED");
+    const isVisitQuote = extra.series && b.visit_quote;
+    if (!isVisitQuote && (ctx.role === "customer" || (extra.series && b.quote_fingerprint !== undefined)) &&
+        b.quote_fingerprint !== hash(JSON.stringify(canonical(q)))) fail(409, "QUOTE_CHANGED");
     // Contract visits and Network award conversions carry their terms from the agreement or the accepted quotation (extra.requirements = "exempt").
     const requirementSnapshot = extra.requirements === "exempt" ? [] : await requirementLines(db, ctx, b.items, { withAnswers: true });
+    if (isVisitQuote && b.quote_fingerprint !== visitFingerprint(q, requirementSnapshot)) fail(409, "QUOTE_CHANGED");
     for (const line of q.lines)
       if (
    line.asset_id &&
@@ -268,6 +271,7 @@ async function createBooking(db, ctx, b, extra = {}) {
       zone: await dispatchZone(db, ctx, site),
     });
     if (extra.branchScope) eligible = eligible.filter((t) => extra.branchScope.includes(t.branch_id));
+    if (extra.team) eligible = eligible.filter((t) => extra.team.technicians.has(t.id));
     // FF-V5-03: every booking a CUSTOMER makes (own app, storefront, Marketplace, invited customer, mobile app) is a request the shop
     // confirms. The job is written as REQUESTED and the slot is held for the engine's first candidate (a temporary capacity hold) until the
     // shop accepts, declines or proposes another time. Staff record already-agreed work directly (CWF workflow) with its intake evidence.
@@ -339,7 +343,7 @@ async function createBooking(db, ctx, b, extra = {}) {
      ctx.buffer_min,
      q.units,
      integer(q.price_satang+fee,0,2147483647),
-     { lines: q.lines, timezone: ctx.timezone },
+     { lines: q.lines, timezone: ctx.timezone, ...(extra.team ? { visit_team: { id: extra.team.id, name: extra.team.name } } : {}) },
      group,
      mode === "urgent" && b.allow_time_proposal === true,fee,
      rebook_of,
@@ -394,7 +398,8 @@ async function rescheduleSlot(db, ctx, job, date, minute, proposedBy = null, bra
   const eligible = (await candidates(db, { ...ctx, buffer_min: job.buffer_min }, date, minute, { ...job, lines: job.snapshot.lines }, {
     ignoreJob: job.id, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone: await dispatchZone(db, ctx, job.site_id),
   })).filter((t) => !branches || branches.includes(t.branch_id));
-  const chosen = proposedBy ? eligible.find((t) => t.id === proposedBy) : eligible.find((t) => t.id === job.technician_id) || eligible[0];
+  const required = proposedBy || (job.snapshot.visit_team ? job.technician_id : null);
+  const chosen = required ? eligible.find((t) => t.id === required) : eligible.find((t) => t.id === job.technician_id) || eligible[0];
   if (!chosen) fail(409, "CUSTOMER_SLOT_STALE");
   return chosen;
 }
@@ -423,6 +428,12 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     [...staff, "customer"],
     async (db, req, ctx) => {
       await availabilityQuota(ctx);
+      if (req.body?.visit_quote === true) {
+        const branches = await require("./branches").branchScope(db, ctx);
+        if (req.body.team_id != null && ctx.role !== "owner") fail(403, "ROLE_FORBIDDEN");
+        const team = req.body.team_id ? await require("./workforce").bookingTeam(db, ctx, req.body.team_id, branches) : null;
+        return availabilityFor(db, ctx, req.body, { branches, team });
+      }
       return availabilityFor(db, ctx, req.body);
     },
     { heavy: true },
@@ -512,6 +523,10 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
         fail(409, "INVALID_TRANSITION");
       const when = await dateMinute(db, ctx, job),
         id = uuid(req.body.technician_id);
+      if (job.snapshot.visit_team) {
+        const team = await require("./workforce").bookingTeam(db, ctx, job.snapshot.visit_team.id, await require("./branches").branchScope(db, ctx), { existing: true });
+        if (!team.technicians.has(id)) fail(409, "TECHNICIAN_OUTSIDE_VISIT_TEAM");
+      }
       const eligible = await candidates(
         db,
         { ...ctx, buffer_min: job.buffer_min },
@@ -562,17 +577,8 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
       const job = await jobFor(db, ctx, req.params.id, { lock: true });
       return idempotent(db, req, ctx, async () => {
         if (job.state !== "CONFIRMED") fail(409, "INVALID_TRANSITION");
-        const date = dateText(req.body.date),
-          minute = integer(req.body.minute, 0, 1439),
-          eligible = await candidates(
-            db,
-            { ...ctx, buffer_min: job.buffer_min },
-            date,
-            minute,
-            { ...job, lines: job.snapshot.lines },
-            { ignoreJob: job.id, urgent:job.mode==="urgent",urgentGroup:job.urgent_group,zone:await dispatchZone(db,ctx,job.site_id) },
-          );
-        if (!eligible.length) fail(409, "CUSTOMER_SLOT_STALE");
+        const date = dateText(req.body.date), minute = integer(req.body.minute, 0, 1439);
+        const chosen = await rescheduleSlot(db, ctx, job, date, minute);
         await db.query(
           "UPDATE reschedule_proposals SET status='SUPERSEDED' WHERE tenant_id=$1 AND job_id=$2 AND status='PROPOSED'",
           [ctx.tenant_id, job.id],
@@ -585,7 +591,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
             job.version,
             date,
             minute,
-            text(req.body.reason, 1000),(eligible.find(t=>t.id===job.technician_id)||eligible[0]).after_hours_satang,
+            text(req.body.reason, 1000), chosen.after_hours_satang,
           ],
         );
         await audit(db, ctx, "reschedule.proposed", job.id, {

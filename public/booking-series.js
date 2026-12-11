@@ -1,5 +1,6 @@
 import { api, command, post } from "./api.js";
 import { area, badge, button, datetime, el, field, form, modal, money, select, toast } from "./ui.js";
+import { collectAnswers, quantityAttr, requirementFields } from "./requirements-form.js";
 
 const staff = ["owner", "admin", "dispatcher"];
 const maxVisits = 12;
@@ -7,14 +8,86 @@ const shiftDate = (date, days) => new Date(Date.parse(date + "T12:00:00Z") + day
 const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 const versions = (visits) => visits.map(({ id, version }) => ({ id, version }));
 
-export function newBookingSeries(ctx, { base, date, onCreated }) {
+function visitEditor(visit, items, services, teams, customer, prefix, remove) {
+  const serviceLines = el("div", { class: "stack" });
+  const date = field("วันที่", "", { type: "date", value: visit.date });
+  const time = field("เวลา", "", { type: "time", value: visit.time });
+  const team = teams.length ? select("ทีมรับผิดชอบ", "", [
+    { value: "", label: "จัดช่างอัตโนมัติ" }, ...teams.map((t) => ({ value: t.id, label: t.name })),
+  ], "", false) : null;
+  const addService = button("เพิ่มบริการในนัดนี้", () => addLine({ service_id: services[0].id, quantity: 1 }));
+  const row = el("fieldset", { class: "stack" }, el("legend"), date, time, team, serviceLines,
+    el("div", { class: "row" }, addService,
+      remove ? button("ลบนัดนี้", remove, "", { "data-remove-visit": "" }) : null));
+  const lines = new Map();
+  let sequence = 0;
+  function updateServiceActions() {
+    addService.disabled = lines.size >= 30;
+    for (const control of serviceLines.querySelectorAll("button")) control.disabled = lines.size <= 1;
+  }
+  function addLine(item) {
+    const line = el("div", { class: "stack" });
+    const names = `${prefix}-${++sequence}-`;
+    const choose = select("บริการ", "", services.map((s) => ({ value: s.id, label: s.name })), item.service_id);
+    const chooser = choose.querySelector("select");
+    const config = el("div", { class: "stack" });
+    function configure(saved) {
+      const service = services.find((s) => s.id === chooser.value);
+      const attrs = service.requirements || [], qtyAttr = quantityAttr(attrs);
+      const quantity = qtyAttr ? null : field("จำนวน", "", { type: "number", min: 1, max: 99, value: saved.quantity || 1 });
+      const duration = !customer && service.first_min === 0
+        ? field("ระยะเวลาที่ผู้ดูแลกำหนด (นาที)", "", { type: "number", min: 1, max: 1440, value: saved.duration_override || 60 }) : null;
+      const answers = el("div", {}, requirementFields(attrs, names, {
+        names, values: { ...saved.answers, ...(qtyAttr && { [qtyAttr.key]: saved.answers?.[qtyAttr.key] ?? saved.quantity ?? qtyAttr.min ?? 1 }) },
+      }));
+      config.replaceChildren(...[quantity, duration, answers].filter(Boolean));
+      lines.set(line, () => {
+        const given = collectAnswers(answers, attrs, names);
+        return { service_id: service.id, quantity: qtyAttr ? given[qtyAttr.key] : Number(quantity.querySelector("input").value),
+          ...(saved.asset_id && { asset_id: saved.asset_id }),
+          ...(duration && { duration_override: Number(duration.querySelector("input").value) }),
+          ...(attrs.length && { answers: given, config_hash: service.requirements_hash }) };
+      });
+    }
+    chooser.addEventListener("change", () => configure({ quantity: 1 }));
+    const removeLine = button("ลบบริการ", () => {
+      if (lines.size <= 1) return;
+      lines.delete(line);
+      line.remove();
+      updateServiceActions();
+      row.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    line.append(choose, config, removeLine);
+    serviceLines.append(line);
+    configure(item);
+    updateServiceActions();
+    row.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  for (const item of items) addLine(item);
+  return { row, value: () => ({
+    date: date.querySelector("input").value, minute: minutes(time.querySelector("input").value),
+    items: [...lines.values()].map((value) => value()),
+    ...(team?.querySelector("select").value && { team_id: team.querySelector("select").value }),
+  }) };
+}
+
+export async function newBookingSeries(ctx, { base, services, date, onCreated }) {
   const customer = ctx.session.role === "customer";
+  const availableServices = services.filter((service) => service.active);
+  let teams = [];
+  if (ctx.session.role === "owner") {
+    try { teams = (await api("/teams")).filter((team) => team.active); }
+    catch (error) { if (error.code !== "PLAN_FEATURE_REQUIRED") toast(error.message); }
+  }
   const kindField = select("รูปแบบการนัด", "kind", [
-    { value: "MULTI_VISIT", label: "หลายวัน / หลายครั้ง" },
-    { value: "RECURRING", label: "นัดประจำ" },
+    { value: "MULTI_VISIT", label: "หลายครั้ง · คิดค่าบริการรายนัด" },
+    { value: "RECURRING", label: "นัดประจำ · คิดค่าบริการรายนัด" },
+    { value: "MULTI_DAY_PROJECT", label: "งานเดียวหลายวัน · รอรองรับใบเสนอราคาโครงการ" },
   ]);
   const kind = kindField.querySelector("select");
+  kind.querySelector('[value="MULTI_DAY_PROJECT"]').disabled = true;
   const dates = el("div", { class: "stack" });
+  const multiEditors = new Map();
   const add = button("เพิ่มนัด", () => {
     const lastDate = dates.lastElementChild.querySelector('input[type="date"]').value;
     addVisit(shiftDate(lastDate || date, 1));
@@ -26,6 +99,34 @@ export function newBookingSeries(ctx, { base, date, onCreated }) {
     field("เวลานัดประจำ", "recurring_time", { type: "time", value: "09:00" }),
     field("นัดทุกกี่วัน", "interval", { type: "number", min: 1, max: 365, value: 7 }),
     field("จำนวนครั้ง", "count", { type: "number", min: 2, max: maxVisits, value: 3 }));
+  const overrides = el("div", { class: "stack" });
+  let occurrenceEditors = [];
+  const customize = button("กำหนดวัน เวลา และบริการรายรอบ", () => {
+    if (!editor.reportValidity()) return;
+    const values = Object.fromEntries(new FormData(editor));
+    if ((Number(values.count) - 1) * Number(values.interval) > 366) {
+      toast("ชุดนัดต้องอยู่ในช่วงจองล่วงหน้าไม่เกิน 366 วัน");
+      return;
+    }
+    occurrenceEditors = Array.from({ length: Number(values.count) }, (_, i) => visitEditor({
+      date: shiftDate(values.recurring_date, i * Number(values.interval)), time: values.recurring_time,
+    }, base.items, availableServices, teams, customer, `recurring-${i}`));
+    occurrenceEditors.forEach(({ row }, i) => { row.querySelector("legend").textContent = `รอบที่ ${i + 1}`; });
+    overrides.replaceChildren(...occurrenceEditors.map(({ row }) => row));
+    for (const input of recurring.querySelectorAll("input")) input.readOnly = true;
+    customize.hidden = true;
+    resetOverrides.hidden = false;
+    invalidate();
+  });
+  const resetOverrides = button("ใช้วัน เวลา และบริการตามรอบปกติ", () => {
+    occurrenceEditors = [];
+    overrides.replaceChildren();
+    for (const input of recurring.querySelectorAll("input")) input.readOnly = false;
+    customize.hidden = false;
+    resetOverrides.hidden = true;
+    invalidate();
+  }, "", { hidden: true });
+  const repeats = el("div", { class: "stack" }, recurring, el("div", {}, customize, resetOverrides), overrides);
   const preview = el("div", { class: "stack", "aria-live": "polite" });
   let revision = 0;
   let dialog;
@@ -37,28 +138,27 @@ export function newBookingSeries(ctx, { base, date, onCreated }) {
     add.disabled = dates.children.length >= maxVisits;
     for (const [i, row] of [...dates.children].entries()) {
       row.querySelector("legend").textContent = `นัดที่ ${i + 1}`;
-      row.querySelector("button").disabled = dates.children.length <= 2;
+      row.querySelector("[data-remove-visit]").disabled = dates.children.length <= 2;
     }
   }
   function addVisit(day) {
-    const row = el("fieldset", { class: "stack" }, el("legend"),
-      field("วันที่", "visit_date", { type: "date", value: day }),
-      field("เวลา", "visit_time", { type: "time", value: "09:00" }),
-      el("div", {}, button("ลบนัดนี้", () => { row.remove(); updateRows(); invalidate(); })));
-    dates.append(row);
+    const visit = visitEditor({ date: day, time: "09:00" }, base.items, availableServices, teams, customer,
+      `visit-${crypto.randomUUID()}`, () => { visit.row.remove(); multiEditors.delete(visit.row); updateRows(); invalidate(); });
+    multiEditors.set(visit.row, visit);
+    dates.append(visit.row);
     updateRows();
   }
   addVisit(date);
   addVisit(shiftDate(date, 1));
   function showKind() {
-    for (const [section, visible] of [[multiple, kind.value === "MULTI_VISIT"], [recurring, kind.value === "RECURRING"]]) {
+    for (const [section, visible] of [[multiple, kind.value === "MULTI_VISIT"], [repeats, kind.value === "RECURRING"]]) {
       section.hidden = !visible;
-      for (const input of section.querySelectorAll("input")) input.disabled = !visible;
+      for (const input of section.querySelectorAll("input,select")) input.disabled = !visible;
     }
     invalidate();
   }
   kind.addEventListener("change", showKind);
-  const editor = form([kindField, multiple, recurring, customer ? null : select("ตกลงงานกับลูกค้าผ่าน", "intake_channel", [
+  const editor = form([kindField, multiple, repeats, customer ? null : select("ตกลงงานกับลูกค้าผ่าน", "intake_channel", [
     { value: "", label: "ไม่ระบุ" }, { value: "PHONE", label: "โทรศัพท์" }, { value: "LINE", label: "LINE" },
     { value: "WALK_IN", label: "ลูกค้าหน้าร้าน" }, { value: "OTHER", label: "ช่องทางอื่น" },
   ], "", false), customer ? null : field("บันทึกหลักฐานการนัด (ไม่บังคับ)", "intake_note", { required: false, maxlength: 500 })], async (values) => {
@@ -69,34 +169,33 @@ export function newBookingSeries(ctx, { base, date, onCreated }) {
     const count = Number(values.count);
     if (isRecurring && (count - 1) * interval > 366) throw new Error("ชุดนัดต้องอยู่ในช่วงจองล่วงหน้าไม่เกิน 366 วัน");
     const visits = isRecurring
-      ? Array.from({ length: count }, (_, i) => ({ date: shiftDate(values.recurring_date, i * interval), minute: minutes(values.recurring_time) }))
-      : [...dates.children].map((row) => ({ date: row.querySelector('input[type="date"]').value, minute: minutes(row.querySelector('input[type="time"]').value) }))
-        .sort((a, b) => a.date.localeCompare(b.date) || a.minute - b.minute);
+      ? occurrenceEditors.length ? occurrenceEditors.map((v) => v.value())
+        : Array.from({ length: count }, (_, i) => ({ date: shiftDate(values.recurring_date, i * interval), minute: minutes(values.recurring_time), items: base.items }))
+      : [...multiEditors.values()].map((v) => v.value()).sort((a, b) => a.date.localeCompare(b.date) || a.minute - b.minute);
     if (new Set(visits.map((v) => v.date + "/" + v.minute)).size !== visits.length) throw new Error("กรุณาเลือกเวลาให้แต่ละนัดไม่ซ้ำกัน");
-    const checks = new Map();
-    const items = base.items.map(({ config_hash, ...item }) => item);
     const checked = [];
     let total = 0;
     for (const [i, visit] of visits.entries()) {
-      if (!checks.has(visit.date)) checks.set(visit.date, await post("/availability", {
-        date: visit.date, site_id: base.site_id, items, mode: "scheduled",
-      }));
+      const availability = await post("/availability", { ...visit, site_id: base.site_id, mode: "scheduled", visit_quote: true });
       if (revision !== current || !dialog.open) return;
-      const availability = checks.get(visit.date);
       const slot = availability.slots.find((s) => s.minute === visit.minute);
       if (!slot) throw new Error(`นัดที่ ${i + 1} (${visit.date}) ไม่มีคิวว่างตามเวลาที่เลือก`);
       const fee = slot.after_hours_satang || 0;
       total += availability.price_satang + fee;
-      checked.push({ ...visit, start: slot.start, price: availability.price_satang + fee, quote_fingerprint: availability.quote_fingerprint, after_hours_satang: fee });
+      checked.push({ ...visit, start: slot.start, price: availability.price_satang + fee, duration: availability.duration_min,
+        services: availability.lines.map((l) => `${l.name} × ${l.quantity}`).join(", "),
+        visit_quote: true, quote_fingerprint: availability.quote_fingerprint, after_hours_satang: fee });
     }
-    const quotes = checked.map(({ start, price, ...slot }) => slot);
+    const quotes = checked.map(({ start, price, duration, services, ...slot }) => slot);
     const intake = values.intake_channel ? { intake_channel: values.intake_channel, intake_note: values.intake_note } : {};
-    const payload = { ...base, ...intake, kind: values.kind, ...(isRecurring
-      ? { recurrence: { date: values.recurring_date, minute: minutes(values.recurring_time), interval_days: interval, count, quotes } }
+    const payload = { ...base, ...intake, kind: values.kind, billing_basis: "PER_VISIT", ...(isRecurring
+      ? { recurrence: { date: values.recurring_date, minute: minutes(values.recurring_time), interval_days: interval, count, overrides: quotes } }
       : { visits: quotes }) };
     const completion = form([
-      el("ol", {}, checked.map((v) => el("li", {}, `${v.date} · ${v.start} · ${money(v.price)}`))),
-      el("strong", {}, `รวม ${money(total)}`),
+      el("ol", {}, [...checked].sort((a, b) => a.date.localeCompare(b.date) || a.minute - b.minute).map((v) => el("li", {},
+        `${v.date} · ${v.start} · ${v.services} · ${v.duration} นาที · ${money(v.price)}`,
+        v.team_id ? el("div", {}, teams.find((t) => t.id === v.team_id)?.name) : null))),
+      el("strong", {}, `รวมค่าบริการรายนัด ${money(total)}`),
       el("p", {}, "ระบบตรวจคิวทุกนัดอีกครั้งก่อนบันทึก หากมีคิวไม่ว่าง ระบบจะไม่บันทึกทั้งชุด"),
     ], async () => {
       if (revision !== current) return;
@@ -153,10 +252,13 @@ export async function manageBookingSeries(ctx, id, { openVisit, afterMutation = 
         customer ? form([select("การตัดสินใจ", "answer", [
           { value: "", label: "เลือกการตัดสินใจ" }, { value: "accept", label: "ยอมรับเวลาใหม่ทุกนัด" }, { value: "decline", label: "ใช้เวลาเดิมทุกนัด" },
         ])], (v) => mutate(`/reschedule/${p.id}/decision`, { accept: v.answer === "accept" }, "บันทึกการตัดสินใจแล้ว"), "ยืนยันการตัดสินใจ") : null);
-      content.replaceChildren(el("p", {}, series.kind === "RECURRING" ? `นัดประจำทุก ${series.interval_days} วัน · ${series.visit_count} ครั้ง` : `ชุดนัด ${series.visit_count} ครั้ง`),
+      content.replaceChildren(el("p", {}, series.kind === "RECURRING" ? `นัดประจำ · รอบปกติทุก ${series.interval_days} วัน · ${series.visit_count} ครั้ง` : `ชุดนัด ${series.visit_count} ครั้ง`),
+        el("p", {}, `ค่าบริการรวมของนัดที่ยังไม่ยกเลิก ${money(series.scheduled_price_satang)}`),
         el("ol", { class: "stack", "data-series-visits": "" }, series.visits.map((v) => el("li", { "data-series-visit": v.id, "data-state": v.state },
           el("div", { class: "row spread" },
             el("span", {}, `นัดที่ ${v.visit_number} · ${datetime(v.start_at, ctx.session.timezone)}`), badge(v.state)),
+          el("p", {}, `${v.items.map((line) => `${line.name} × ${line.quantity}`).join(", ")} · ${v.duration_min} นาที · ${money(v.price_satang)}`),
+          v.team ? el("p", {}, `ทีมรับผิดชอบ ${v.team.name}`) : null,
           button(`ดูนัดที่ ${v.visit_number}`, () => { dialog.close(); openVisit(v.id); })))),
         ...[proposal, ...actions].filter(Boolean));
     } catch (error) {

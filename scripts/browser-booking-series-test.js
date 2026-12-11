@@ -52,12 +52,21 @@ async function run() {
   try {
     const owner = await h.register("series-browser");
     const tech = await h.invite(owner, "technician", "series-browser-tech");
+    const secondTech = await h.invite(owner, "technician", "series-browser-tech-two");
     const customer = await h.invite(owner, "customer", "series-browser-customer");
     await call("PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false }, owner, 200);
     const service = await call("POST", "/api/services", { name: "Synthetic clean", price_satang: 60000, first_min: 60, additional_min: 30 }, owner);
+    const inspection = await call("POST", "/api/services", { name: "Synthetic inspection", price_satang: 85000, first_min: 75, additional_min: 45 }, owner);
+    await call("PUT", `/api/services/${inspection.id}/requirements`, { attributes: [
+      { key: "access_note", label: "Synthetic access condition", kind: "TEXT", required: true },
+    ] }, owner, 200);
     const branch = await call("POST", "/api/branches", { name: "Synthetic branch", address: "Synthetic" }, owner);
     await call("POST", "/api/technicians", { user_id: tech.user_id, branch_id: branch.id, visible: true, work_start: 480, work_end: 1080,
       work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: [service.id] }, owner);
+    await call("POST", "/api/technicians", { user_id: secondTech.user_id, branch_id: branch.id, visible: true, work_start: 480, work_end: 1080,
+      work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: [inspection.id] }, owner);
+    const cleaning = await call("POST", "/api/teams", { name: "Synthetic cleaning team", lead_technician_id: tech.user_id, branch_id: branch.id }, owner);
+    const inspections = await call("POST", "/api/teams", { name: "Synthetic inspection team", lead_technician_id: secondTech.user_id, branch_id: branch.id }, owner);
     await call("POST", "/api/customer-profile", { name: "Synthetic customer" }, customer);
     const site = await call("POST", "/api/sites", { name: "Synthetic site", address: "Synthetic" }, customer);
     const rejected = await h.request("POST", "/api/booking-series", { site_id: site.id, intake_note: "contact@invalid.test" }, customer);
@@ -76,6 +85,8 @@ async function run() {
     const book = phone.getByRole("dialog", { name: "จองหลายครั้ง / นัดประจำ" });
     await expect(book.getByRole("group", { name: "นัดที่ 1" })).toBeVisible();
     await book.getByLabel("รูปแบบการนัด").selectOption("RECURRING");
+    await expect(book.locator('option[value="MULTI_DAY_PROJECT"]')).toBeDisabled();
+    await expect(book.getByLabel("ทีมรับผิดชอบ")).toHaveCount(0);
     await book.getByLabel("วันนัดแรก").fill(day(6));
     await book.getByLabel("เวลานัดประจำ").fill("01:00");
     await book.getByLabel("จำนวนครั้ง").fill("2");
@@ -83,6 +94,10 @@ async function run() {
     await expect(book.getByRole("alert")).toContainText("ไม่มีคิวว่าง");
     await expect(book.getByRole("button", { name: "ส่งคำขอทั้งชุด" })).toHaveCount(0);
     await book.getByLabel("เวลานัดประจำ").fill("10:00");
+    await book.getByRole("button", { name: "กำหนดวัน เวลา และบริการรายรอบ" }).click();
+    const secondRound = book.getByRole("group", { name: "รอบที่ 2", exact: true });
+    await secondRound.getByLabel("บริการ", { exact: true }).selectOption(inspection.id);
+    await secondRound.getByLabel("Synthetic access condition", { exact: false }).fill("Synthetic recurring access");
     await book.getByRole("button", { name: "ตรวจคิวทั้งชุด" }).click();
     const submit = book.getByRole("button", { name: "ส่งคำขอทั้งชุด" });
     await expect(submit).toBeVisible();
@@ -94,6 +109,7 @@ async function run() {
     assert.equal(response.status(), 201, await response.text());
     const series = await response.json();
     assert.deepEqual(series.visits.map(dayAtShop), [day(6), day(13)]);
+    assert.deepEqual(series.visits.map((v) => [v.duration_min, v.price_satang]), [[60, 60000], [75, 85000]]);
     await phone.getByRole("button", { name: "ดูและจัดการชุดนัด" }).click();
     await expect(phone.locator("[data-series-visit][data-state=REQUESTED]")).toHaveCount(2);
     await expect(phone.getByRole("button", { name: "ยืนยันนัดที่รอทั้งหมด" })).toHaveCount(0);
@@ -136,21 +152,36 @@ async function run() {
       const visit = multi.getByRole("group", { name: `นัดที่ ${index + 1}`, exact: true });
       await visit.getByLabel("วันที่").fill(day(offset));
       await visit.getByLabel("เวลา").fill(index === 0 ? "09:00" : "14:00");
+      await visit.getByLabel("ทีมรับผิดชอบ").selectOption(index === 0 ? cleaning.id : inspections.id);
+      if (index === 1) {
+        await visit.getByLabel("บริการ", { exact: true }).selectOption(inspection.id);
+        await visit.getByLabel("จำนวน", { exact: true }).fill("2");
+        await visit.getByLabel("Synthetic access condition", { exact: false }).fill("Synthetic staff access");
+      }
     }
     await multi.getByLabel("ตกลงงานกับลูกค้าผ่าน").selectOption("PHONE");
     await multi.getByLabel("บันทึกหลักฐานการนัด", { exact: false }).fill("Synthetic phone agreement");
     await multi.getByRole("button", { name: "ตรวจคิวทั้งชุด" }).click();
+    await expect(multi.getByText("รวมค่าบริการรายนัด ฿2,300.00")).toBeVisible();
+    await shot(desktop, "per-visit-team-pricing-1440.png");
     const saved = desktop.waitForResponse((r) => r.url().endsWith("/api/booking-series") && r.request().method() === "POST");
     await multi.getByRole("button", { name: "บันทึกชุดนัด" }).click();
     const recorded = await saved;
     assert.equal(recorded.status(), 201, await recorded.text());
     const recordedSeries = await recorded.json();
     assert.deepEqual(recordedSeries.visits.map((v) => [dayAtShop(v), v.state]), [[day(20), "CONFIRMED"], [day(22), "CONFIRMED"]]);
+    assert.deepEqual(recordedSeries.visits.map((v) => [v.duration_min, v.price_satang, v.team.id]), [
+      [60, 60000, cleaning.id], [120, 170000, inspections.id],
+    ]);
     const first = await call("GET", `/api/jobs/${recordedSeries.visits[0].id}`, undefined, owner, 200);
     assert.equal(first.intake_channel, "PHONE");
     assert.equal(first.intake_note, "Synthetic phone agreement");
     assert.deepEqual(errors, []);
-    console.log("PASS 390px / 1440px: unavailable preview, recurring and staff multi-day creation, staff confirmation, persisted proposal, customer consent, series cancellation, responsive dialogs");
+    assert.equal(first.technician_id, tech.user_id);
+    const second = await call("GET", `/api/jobs/${recordedSeries.visits[1].id}`, undefined, owner, 200);
+    assert.equal(second.technician_id, secondTech.user_id);
+    assert.equal(second.booking_requirements.lines[0].attributes[0].value, "Synthetic staff access");
+    console.log("PASS 390px / 1440px: recurring requests, per-visit services, teams and totals, confirmation, reschedule consent, cancellation");
   } finally {
     await browser.close();
     await h.close();

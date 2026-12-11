@@ -43,12 +43,15 @@ test("series only treats exact server fingerprint fields as hashes", () => {
   const quote_fingerprint = "abcdef0123456789abcdef0123456789".repeat(2);
   const config_hash = quote_fingerprint.slice(0, 32);
   const body = { visits: [{ quote_fingerprint }], recurrence: { quotes: [{ quote_fingerprint }] }, items: [{ config_hash }] };
+  const overrides = { recurrence: { overrides: [{ quote_fingerprint, items: [{ config_hash }] }] } };
   assert.equal(inspect(body), "REAL_DATA_NOT_APPROVED");
   assert.equal(inspectBookingSeries(body), null);
+  assert.equal(inspectBookingSeries(overrides), null);
   for (const input of [
     { ...body, intake_note: "Contact 0812345678" },
     { ...body, recurrence: { quotes: [{ quote_fingerprint, note: "Contact a@b.com" }] } },
     { ...body, visits: [{ quote_fingerprint: "0812345678" }] },
     { ...body, items: [{ config_hash, answers: { note: "Contact 0812345678" } }] },
+    { recurrence: { overrides: [{ quote_fingerprint, items: [{ config_hash, answers: { note: "Contact a@b.com" } }] }] } },
   ]) assert.equal(inspectBookingSeries(input), "REAL_DATA_NOT_APPROVED");
 });

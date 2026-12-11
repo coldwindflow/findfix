@@ -171,6 +171,83 @@ test("multi-day and recurring visits use the shared calendar, transactional deci
     assert.deepEqual((await read(series.id)).visits.map(dateAtShop), [day(27), day(32), day(39)]);
   });
 
+  await t.test("per-visit terms bind price, duration, answers and the selected team's calendar; project pricing fails closed", async () => {
+    const otherService = await expect("POST", "/api/services", { name: "Synthetic inspection", price_satang: 85000, first_min: 75, additional_min: 45 }, owner);
+    const terms = await expect("PUT", `/api/services/${otherService.id}/requirements`, { attributes: [
+      { key: "access_note", label: "Synthetic access condition", kind: "TEXT", required: true },
+    ] }, owner, 200);
+    const inspectionItems = [{ service_id: otherService.id, quantity: 2, config_hash: terms.requirements_hash, answers: { access_note: "Synthetic gate A" } }];
+    const secondTech = await h.invite(owner, "technician", "series-second-tech");
+    await expect("POST", "/api/technicians", { branch_id: branch2.id, visible: true, work_start: 480, work_end: 1080,
+      work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 6, max_units: 12, service_ids: [otherService.id], user_id: secondTech.user_id }, owner);
+    const teamA = await expect("POST", "/api/teams", { name: "Synthetic wash team", branch_id: branch.id }, owner);
+    const teamB = await expect("POST", "/api/teams", { name: "Synthetic inspection team", branch_id: branch2.id, lead_technician_id: secondTech.user_id }, owner);
+    await expect("PUT", `/api/teams/${teamA.id}/members`, { technician_ids: [tech.user_id] }, owner, 200);
+    const make = async (offset, minute, items, team) => {
+      const body = { ...raw(offset, minute), items, visit_quote: true, team_id: team?.id };
+      const q = await expect("POST", "/api/availability", { ...body, site_id: site.id }, owner);
+      const slot = q.slots.find((s) => s.minute === minute);
+      assert.ok(slot);
+      return { ...body, quote_fingerprint: q.quote_fingerprint, after_hours_satang: slot.after_hours_satang || 0 };
+    };
+    const a = await make(46, 600, items, teamA);
+    const b = await make(48, 720, inspectionItems, teamB);
+    const body = { ...base, kind: "MULTI_VISIT", billing_basis: "PER_VISIT", visits: [b, a] };
+    const before = await counts();
+    await expect("POST", create, { ...body, kind: "MULTI_DAY_PROJECT" }, owner, 409, "PROJECT_BILLING_UNAPPROVED");
+    await expect("POST", create, { ...body, project_quote_id: randomUUID() }, owner, 409, "PROJECT_BILLING_UNAPPROVED");
+    await expect("POST", create, body, customer, 403, "ROLE_FORBIDDEN");
+    await expect("POST", create, body, scoped, 403, "ROLE_FORBIDDEN");
+    await expect("POST", create, { ...body, visits: [a, { ...b, team_id: randomUUID() }] }, owner, 404, "TEAM_NOT_AVAILABLE");
+    await expect("POST", create, { ...body, visits: [a, { ...b, items: inspectionItems.map((i) => ({ ...i, quantity: 1 })) }] }, owner, 409, "QUOTE_CHANGED");
+    await expect("POST", create, { ...body, visits: [a, { ...b, items: inspectionItems.map((i) => ({ ...i, answers: { access_note: "Synthetic gate B" } })) }] }, owner, 409, "QUOTE_CHANGED");
+    await expect("POST", create, { ...body, visits: [a, { ...b, team_id: teamA.id }] }, owner, 409, "CUSTOMER_SLOT_STALE");
+    assert.deepEqual(await counts(), before, "failed visits do not leave jobs, allocations or usage");
+    const series = await expect("POST", create, body, owner);
+    assert.equal(series.billing_basis, "PER_VISIT");
+    assert.equal(series.scheduled_price_satang, 230000);
+    assert.deepEqual(series.visits.map((v) => [dateAtShop(v), v.duration_min, v.price_satang, v.team.id]), [
+      [day(46), 60, 60000, teamA.id], [day(48), 120, 170000, teamB.id],
+    ]);
+    const jobs = (await admin.query("SELECT technician_id,source,price_satang,snapshot,booking_requirements FROM jobs WHERE tenant_id=$1 AND booking_series_id=$2 ORDER BY visit_number",
+      [owner.tenant_id, series.id])).rows;
+    assert.deepEqual(jobs.map((j) => [j.technician_id, j.source, j.snapshot.lines[0].name]), [
+      [tech.user_id, "OWN", service.name], [secondTech.user_id, "OWN", otherService.name],
+    ]);
+    assert.equal(jobs[1].booking_requirements.lines[0].attributes[0].value, "Synthetic gate A");
+    assert.ok((await read(series.id)).visits.every((v) => !("team" in v)));
+    await expect("POST", `/api/jobs/${series.visits[0].id}/assign`, { technician_id: secondTech.user_id, expected_version: series.visits[0].version },
+      owner, 409, "TECHNICIAN_OUTSIDE_VISIT_TEAM");
+    const overrides = [await make(56, 600, items), await make(65, 720, inspectionItems)];
+    const repeat = await expect("POST", create, { ...base, kind: "RECURRING", recurrence: { ...raw(56), count: 2, interval_days: 7, overrides } }, customer);
+    assert.deepEqual(repeat.visits.map((v) => [dateAtShop(v), v.duration_min, v.state]), [[day(56), 60, "REQUESTED"], [day(65), 120, "REQUESTED"]]);
+  });
+
+  await t.test("Storefront-authenticated visits stay OWN and await merchant confirmation", async () => {
+    const slug = "series-synthetic-shop";
+    await expect("PUT", "/api/storefront/settings", { enabled: true, signup_enabled: true, show_prices: true, username: slug }, owner, 200);
+    // The storefront page embeds the canonical tenant slug even when a public username was used to open it.
+    const signup = await h.request("POST", `/api/storefront/${owner.slug}/signup`, { name: "Synthetic storefront customer",
+      email: "series-storefront-customer@example.test", password: "Synthetic-password-123" });
+    assert.equal(signup.status, 201, JSON.stringify(signup.data));
+    assert.equal(signup.data.tenant_id, owner.tenant_id);
+    const joined = { cookie: signup.cookie, csrf: signup.data.csrf_token };
+    await expect("POST", "/api/customer-profile", { name: "Synthetic storefront customer" }, joined);
+    const location = await expect("POST", "/api/sites", { name: "Synthetic storefront site", address: "Synthetic" }, joined);
+    const visits = [];
+    for (const n of [60, 62]) {
+      const visit = { ...raw(n), items, visit_quote: true };
+      const quote = await expect("POST", "/api/availability", { ...visit, site_id: location.id }, joined);
+      assert.equal(quote.slots.length, 1);
+      visits.push({ ...visit, quote_fingerprint: quote.quote_fingerprint, after_hours_satang: quote.slots[0].after_hours_satang || 0 });
+    }
+    const series = await expect("POST", create, { site_id: location.id, kind: "MULTI_VISIT", visits }, joined);
+    const states = (await admin.query("SELECT source,state,engagement_id FROM jobs WHERE booking_series_id=$1 ORDER BY visit_number", [series.id])).rows;
+    assert.deepEqual(states, Array(2).fill({ source: "OWN", state: "REQUESTED", engagement_id: null }));
+    await expect("POST", `${create}/${series.id}/confirm`, { expected_visits: versions(series.visits) }, owner);
+    assert.ok((await read(series.id, joined)).visits.every((v) => v.state === "CONFIRMED"));
+  });
+
   await t.test("series remaining quota is evaluated for every visit before writing", async () => {
     await admin.query("INSERT INTO platform_admins(user_id,role) VALUES($1,'admin')", [outsider.user_id]);
     const login = await h.request("POST", "/api/platform/login", { email: outsider.email, password: "Synthetic-password-123" });

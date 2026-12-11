@@ -6,6 +6,7 @@ const { calendarLock, dateText, instant } = require("./scheduling/core");
 const { civil } = require("./scheduling/policy");
 const { createBooking, idempotent, cancelJob, rescheduleSlot, applyReschedule } = require("./jobs");
 const { acceptRequest, declineRequest, withdrawRequest } = require("./booking-requests");
+const { bookingTeam } = require("./workforce");
 
 const staff = ["owner", "admin", "dispatcher"];
 const participants = [...staff, "customer"];
@@ -18,7 +19,10 @@ function shiftDate(date, days) {
   return result.toISOString().slice(0, 10);
 }
 
-function plan(body, customer) {
+function plan(body, role) {
+  const customer = role === "customer";
+  if (body.kind === "MULTI_DAY_PROJECT" || body.billing_basis === "PROJECT" || body.project_quote_id != null) fail(409, "PROJECT_BILLING_UNAPPROVED");
+  if (body.billing_basis !== undefined && body.billing_basis !== "PER_VISIT") fail(400, "INVALID_BOOKING_SERIES");
   let visits, interval = null;
   if (body.kind === "RECURRING") {
     const rule = body.recurrence;
@@ -28,10 +32,14 @@ function plan(body, customer) {
     interval = integer(rule.interval_days, 1, 365);
     if ((count - 1) * interval > 366) fail(409, "DATE_OUT_OF_RANGE");
     const quotes = rule.quotes;
-    if ((customer || quotes !== undefined) && (!Array.isArray(quotes) || quotes.length !== count)) fail(400, "VISIT_QUOTES_REQUIRED");
+    const overrides = rule.overrides;
+    if (quotes !== undefined && (!Array.isArray(quotes) || quotes.length !== count)) fail(400, "VISIT_QUOTES_REQUIRED");
+    if (overrides !== undefined && (!Array.isArray(overrides) || overrides.length !== count ||
+        overrides.some((v) => v !== null && (!v || typeof v !== "object" || Array.isArray(v))))) fail(400, "INVALID_BOOKING_SERIES");
     visits = Array.from({ length: count }, (_, i) => ({
       quote_fingerprint: quotes?.[i]?.quote_fingerprint, after_hours_satang: quotes?.[i]?.after_hours_satang,
       date: shiftDate(date, i * interval), minute, technician_id: rule.technician_id,
+      ...overrides?.[i],
     }));
   } else if (body.kind === "MULTI_VISIT") {
     if (!Array.isArray(body.visits) || body.visits.length < 2 || body.visits.length > MAX_VISITS) fail(400, "INVALID_BOOKING_SERIES");
@@ -40,8 +48,15 @@ function plan(body, customer) {
   visits = visits.map((v) => {
     if (!v || typeof v !== "object" || Array.isArray(v)) fail(400, "INVALID_BOOKING_SERIES");
     if (customer && v.technician_id != null) fail(403, "ROLE_FORBIDDEN");
+    if (v.team_id != null && role !== "owner") fail(403, "ROLE_FORBIDDEN");
+    if (v.team_id != null && v.technician_id != null) fail(400, "INVALID_BOOKING_SERIES");
+    const visitQuote = v.visit_quote === true || v.items !== undefined || v.team_id != null;
+    if ((customer || visitQuote) && typeof v.quote_fingerprint !== "string") fail(400, "VISIT_QUOTES_REQUIRED");
+    if (visitQuote) integer(v.after_hours_satang, 0, 2147483647);
     return { date: dateText(v.date), minute: integer(v.minute, 0, 1439),
-      technician_id: v.technician_id, quote_fingerprint: v.quote_fingerprint, after_hours_satang: v.after_hours_satang };
+      items: v.items === undefined ? body.items : v.items,
+      technician_id: v.technician_id, team_id: v.team_id, visit_quote: visitQuote,
+      quote_fingerprint: v.quote_fingerprint, after_hours_satang: v.after_hours_satang };
   }).sort((a, b) => a.date.localeCompare(b.date) || a.minute - b.minute);
   if (new Set(visits.map((v) => v.date + "/" + v.minute)).size !== visits.length) fail(400, "DUPLICATE_BOOKING_VISIT");
   return { visits, interval };
@@ -77,10 +92,14 @@ async function readSeries(db, ctx, id, lock = false) {
   return { series, visits, branches };
 }
 
-function response(series, visits, proposal = null) {
-  return { ...series, visits: visits.map((v) => ({
+function response(series, visits, role, proposal = null) {
+  return { ...series, billing_basis: "PER_VISIT",
+    scheduled_price_satang: visits.filter((v) => v.state !== "CANCELLED").reduce((sum, v) => sum + v.price_satang, 0),
+    visits: visits.map((v) => ({
     id: v.id, version: v.version, visit_number: v.visit_number, state: v.state, request_status: v.request_status,
     start_at: v.start_at, duration_min: v.duration_min, price_satang: v.price_satang,
+    items: v.snapshot.lines.map(({ name, quantity, duration_min, unit_price_satang }) => ({ name, quantity, duration_min, unit_price_satang })),
+    ...(role !== "customer" && v.snapshot.visit_team ? { team: v.snapshot.visit_team } : {}),
     cancellable: editable(v), pending: pending(v), confirmed: confirmed(v),
   })), proposal };
 }
@@ -113,7 +132,7 @@ function installBookingSeries(route) {
     return idempotent(db, req, ctx, async () => {
       const b = req.body || {}, customer = ctx.role === "customer";
       if ((b.source && b.source !== "OWN") || (b.mode && b.mode !== "scheduled") || b.agreement_id) fail(400, "INVALID_BOOKING_SERIES");
-      const { visits, interval } = plan(b, customer);
+      const { visits, interval } = plan(b, ctx.role);
       const site = uuid(b.site_id), customerId = customer ? (await ownCustomer(db, ctx)).id : uuid(b.customer_id);
       if (!(await db.query("SELECT 1 FROM sites WHERE tenant_id=$1 AND id=$2 AND customer_id=$3", [ctx.tenant_id, site, customerId])).rowCount)
         fail(404, "SITE_NOT_FOUND");
@@ -123,12 +142,16 @@ function installBookingSeries(route) {
         `INSERT INTO booking_series(tenant_id,customer_id,site_id,kind,visit_count,interval_days,created_by)
          VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,kind,visit_count,interval_days,created_at`,
         [ctx.tenant_id, customerId, site, b.kind, visits.length, interval, ctx.user_id]);
-      const jobs = [];
-      for (const [index, visit] of visits.entries()) jobs.push(await createBooking(db, ctx, {
-        ...visit, site_id: site, customer_id: customerId, items: b.items, intake_channel: b.intake_channel, intake_note: b.intake_note,
-      }, { series: { id: series.id, number: index + 1 }, branchScope: branches }));
+      const jobs = [], teams = new Map();
+      for (const [index, visit] of visits.entries()) {
+        const teamId = visit.team_id;
+        if (teamId != null && !teams.has(teamId)) teams.set(teamId, await bookingTeam(db, ctx, teamId, branches));
+        jobs.push(await createBooking(db, ctx, {
+          ...visit, site_id: site, customer_id: customerId, intake_channel: b.intake_channel, intake_note: b.intake_note,
+        }, { series: { id: series.id, number: index + 1 }, branchScope: branches, team: teams.get(teamId) }));
+      }
       await audit(db, ctx, "booking.series_created", series.id, { kind: b.kind, visit_count: jobs.length });
-      return response(series, jobs);
+      return response(series, jobs, ctx.role);
     });
   }, { heavy: true });
 
@@ -139,7 +162,7 @@ function installBookingSeries(route) {
       [ctx.tenant_id, series.id]);
     const fresh = active && active.targets.every((t) => visits.some((v) => confirmed(v) && v.id === t.id && v.version === t.version));
     const proposal = fresh ? { ...active, targets: active.targets.map(({ id, start_at, price_satang }) => ({ id, start_at, price_satang })) } : null;
-    return response(series, visits, proposal);
+    return response(series, visits, ctx.role, proposal);
   });
 
   const change = (path, roles, handle) => route("post", `/api/booking-series/:id/${path}`, roles, async (db, req, ctx) => {
