@@ -255,3 +255,9 @@ Branch feat/v5-03-booking (worktree C:\Projects\FindFix-V503) on ab4810a (live c
 - Customer-only Marketplace: no shop/technician/partner/platform entries. Business entries remain, separately: shop/staff/technician sign-in /?login, shop and partner registration /join.html, partner portal /portal.html, platform /platform.html; shop customers use their shop's link or storefront.
 - Open V5 work (FF-V5-03-R): Marketplace status sync on customer withdraw/expiry, multi-day, multi-visit and recurring bookings (criteria in TASKS.md).
 - Release line now: feat/px-001-r4 (985bcc2) = live. FF-V5-03-R is the next task from checkpoint 985bcc2 (it needs a migration for Marketplace status sync when a customer withdraws/declines or a request expires, because the customer's tenant session cannot write the network engagement).
+
+## FF-V5-03-R-SERIES-RELEASE-001 (2026-12-11)
+
+Live `app.findfix.net` is `5345fb7143559c05a05c8f3bd8fd132d7abc4f4f` (CI 48781754412). Previous release `542025d2fa2ec82136e3d562c207cb6db25c90e2` is retained. Schema 070 is active. The verified pre-cutover backup is `findfix_staging_beta-2026-12-11T13-00-01-243Z.dump`. Self-service signup remains closed. An isolated operator-provisioned synthetic tenant verified per-visit services, prices and team assignments, recurring holds, and merchant confirmation on the public URL. Its test appointments were cancelled after verification. See TEST_EVIDENCE.md for checksums and results.
+
+The scoped release covers OWN and signed-in Storefront. Marketplace Batch Booking and Single-price Multi-day Project Billing remain open. Migration 070 protects series history against schema downgrade once a series exists. After traffic reopening, follow the existing incident-backup and forward-recovery procedure.

@@ -2,6 +2,13 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-03-R-SERIES-RELEASE-001 (2026-12-11)
+
+- Controlled Synthetic Public Beta, `https://app.findfix.net`. Active release, public release API and HTML build metadata matched `5345fb7143559c05a05c8f3bd8fd132d7abc4f4f`. Approved CI run 48781754412 passed. Versioned JS, CSS and service worker served successfully under asset hash `67b11594bb36e0a210dd3523ae1f7e29e599943cbd823b302d6fd337ab044ab4`.
+- Frozen-write backup `findfix_staging_beta-2026-12-11T13-00-01-243Z.dump`, SHA-256 `3a4c8e3c5f31307286c9f2892098342532230a7a67cc9a7e83e14c1df16b55f0`. Disposable PostgreSQL restore matched 192 tables with zero mismatches. The isolated 069 → 070 → 069 → 070 rehearsal preserved existing rows, including jobs, identity and sessions. Live cutover applied only `070_booking_series.sql`, checksum `3fd5907b1665c36f00023f66e6b6f73c254271e87fdf9f57b700cfcab35b0faa`. Before synthetic smoke, all 191 existing data tables matched the backup and both new tables were empty. The session signing key matched before and after.
+- Public-URL smoke passed using a separate operator-provisioned synthetic tenant with a time-bounded Team grant and no charge. A two-visit series persisted 60 and 120 minutes, separate teams and technicians, 60,000 and 170,000 satang, and a 230,000-satang total. Exact replay returned the original visits. A changed after-hours amount rolled back the entire series. Weekly recurrence produced two temporary holds; the customer was refused confirmation and the merchant confirmed both. Project billing and an attempt to submit a Marketplace source to the OWN series route were refused. Test appointments were cancelled and test sessions logged out. The test tenant had zero billing invoices, customer documents or payments.
+- Public health and local database readiness passed. Worker reported zero errors and was current. The app, FindFix tunnel and PostgreSQL were active with zero restarts at cutover. CWF and AEON container state, start times and restart counts matched preflight after smoke, alongside the shared services and runtime configuration. Public Platform Access returned HTTP 302 and public signup returned `PUBLIC_SIGNUP_NOT_OPEN`.
+
 
 
 ## M01-R1 remediation (2026-11-27) | implementer: Claude Code | independent reviewer: Codex (pending)
