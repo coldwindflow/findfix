@@ -2,6 +2,13 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-03-R-MP-SERIES-RELEASE-001 (2026-12-12 ICT)
+
+- Controlled Synthetic Public Beta. Host release marker, public Release API, HTML, account menu and versioned Service Worker matched `42b51b40243636cde9b2443eb1bce84de65f272e`. CI 48797123948 succeeded. The same persistent Chromium profile moved from `5345fb7` to the approved SHA, preserving its session and local storage through reload. All 54 observed JavaScript and CSS resources used the new asset prefix. Zero observed asset errors.
+- Frozen-write backup `findfix_staging_beta-2026-12-11T18-03-46-458Z.dump`, SHA-256 `a80ce7bc4ada8abfba435448d4cf7beaad8e761875e5ff28fbd09143aaaade09`. Isolated restore matched 194 tables. The 070 → 071 → 070 → 071 rehearsal preserved 2 existing OWN series and 4 visits. The live upgrade preserved all 193 existing data tables, the signing key and platform settings before smoke. Applied only `071_marketplace_booking_series.sql`, checksum `c789787a4dd8bc68c3c130f047d3c1e6d6563946e8689f70613d6c59ff31a4a4`.
+- Public smoke used an operator-provisioned synthetic tenant and buyer. Two visits priced at 60,000 and 170,000 satang, totalling 230,000 satang. A stale quote on the second visit left zero series, and exact replay returned the original visits. Each visit had its own engagement, award, request, lineage and responsibility snapshots. The active fee policy produced 4,800 and 13,600 satang in its snapshots with `charged=false`. Merchant confirmation converted both holds. Individual and group cancellation released the allocations and network records. No billing invoice, customer document or payment was created. The synthetic provider was withdrawn and its channel deactivated.
+- Public health and local database readiness passed. Worker reported zero errors and was current. Platform Access returned HTTP 302. Public signup returned `PUBLIC_SIGNUP_NOT_OPEN`. Runtime configuration and CWF and AEON service snapshots matched preflight after smoke. The synthetic test sessions were revoked and temporary credential files removed after the browser evidence was captured.
+
 ## FF-V5-03-R-SERIES-RELEASE-001 (2026-12-11)
 
 - Controlled Synthetic Public Beta, `https://app.findfix.net`. Active release, public release API and HTML build metadata matched `5345fb7143559c05a05c8f3bd8fd132d7abc4f4f`. Approved CI run 48781754412 passed. Versioned JS, CSS and service worker served successfully under asset hash `67b11594bb36e0a210dd3523ae1f7e29e599943cbd823b302d6fd337ab044ab4`.

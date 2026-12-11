@@ -74,3 +74,7 @@ Live deploy of the PX candidate requires the Founder's approval of the product e
 ## FF-V5-03-R-SERIES-RELEASE-001 (2026-12-11)
 
 HQ accepted `5345fb7143559c05a05c8f3bd8fd132d7abc4f4f` for the scoped Controlled Synthetic Public Beta deployment. CI 48781754412 succeeded. Write freeze, backup, isolated restore, migration rehearsal, live migration 070, Release API, worker health, protected-service comparison and targeted public smoke passed. Public self-service signup remains closed and real billing remains disabled. Marketplace Batch Booking and Single-price Multi-day Project Billing remain open.
+
+## FF-V5-03-R-MP-SERIES-RELEASE-001 (2026-12-12 ICT)
+
+HQ approved `42b51b40243636cde9b2443eb1bce84de65f272e` with successful CI 48797123948. The frozen-write backup, isolated restore and 070-to-071 rehearsal passed before the live migration. Public release, existing-profile worker takeover, Marketplace batch smoke, readiness, and CWF and AEON comparisons passed. Public signup remains closed and the synthetic-data and billing gates remain in force. Migration 071 blocks its down migration after any Marketplace series exists. Use incident backup and forward recovery after public traffic resumes.
