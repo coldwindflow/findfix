@@ -194,8 +194,9 @@ function render(root, ctx, status, opts = {}) {
   const expanded = !complete && Boolean(state.expanded); // a finished guide always starts collapsed
   const toggle = el("button", { type: "button", class: "link-btn setup-toggle", "aria-expanded": String(expanded), "aria-controls": listId }, expanded ? "ซ่อนรายละเอียด" : `ดูทั้ง ${total} ขั้นตอน`);
   const orderedSteps = ordered(status.steps, state);
+  const displayedSteps = orderedSteps.length ? orderedSteps : status.steps;
   const list = el("div", { class: "setup-detail", id: listId, hidden: expanded ? undefined : true },
-    el("ol", { class: "setup-items" }, (orderedSteps.length ? orderedSteps : status.steps).map((row, i) => {
+    el("ol", { class: "setup-items" }, displayedSteps.map((row, i) => {
       const skipped = row.status !== true && state.skipped.includes(row.key);
       const isNext = next && row.key === next.key;
       return el("li", { "data-setup-status": row.status === null ? "unknown" : row.status ? "done" : "pending", "data-step": row.key, class: isNext ? "is-next" : "", "aria-current": isNext ? "step" : undefined },
@@ -228,7 +229,8 @@ function render(root, ctx, status, opts = {}) {
     (!complete || state.showGoals) && goalLinks.children.length ? goalLinks : null,
     complete ? readiness : null,
     next ? el("div", { class: "setup-next", "data-next-step": next.key },
-      el("div", { class: "setup-next-text" }, el("span", { class: "hint" }, "ขั้นต่อไป"), el("strong", {}, next.label), el("small", { class: "hint" }, next.missing)),
+      el("div", { class: "setup-next-text" }, el("span", { class: "hint" }, `ขั้นต่อไป · ${displayedSteps.indexOf(next) + 1}/${total}`),
+        el("strong", {}, next.label), el("small", { class: "hint" }, next.missing)),
       button(started ? "ทำต่อ" : "เริ่มตั้งค่า", () => goTo(ctx, next), "primary setup-go", { "aria-label": `${started ? "ทำต่อ" : "เริ่มตั้งค่า"}: ${next.label}` })) : null,
     toggle, list].filter(Boolean));
 }
