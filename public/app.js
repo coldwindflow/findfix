@@ -36,8 +36,9 @@ import { providerView } from "./customerhome.js";
 import { customerHomeView, customerSearchView, customerAccountView } from "./customer-v2.js";
 import {techHomeView, techCalendarView, techProfileView} from "./techhome.js";
 if ("serviceWorker" in navigator) {
+  const workers = navigator.serviceWorker;
   const workerURL = new URL("./sw.js", import.meta.url);
-  navigator.serviceWorker.register(workerURL, { scope: "/", updateViaCache: "none" }).then(registration => {
+  const registerWorker = () => workers.register(workerURL, { scope: "/", updateViaCache: "none" }).then(registration => {
     // The browser can leave the previous shell in control after the new worker reaches waiting.
     // Activate only the worker for this page's asset graph, including an already installed worker.
     const installing = registration.installing;
@@ -46,6 +47,12 @@ if ("serviceWorker" in navigator) {
     });
     if (registration.waiting?.scriptURL === workerURL.href) registration.waiting.postMessage("activate-shell");
   }).catch(() => {});
+  if (workers.controller?.scriptURL === new URL("/sw.js", location.origin).href) {
+    // Let the legacy worker finish handling the page load before replacing its root registration.
+    const afterLoad = () => setTimeout(registerWorker, 100);
+    if (document.readyState === "complete") afterLoad();
+    else window.addEventListener("load", afterLoad, { once: true });
+  } else registerWorker();
 }
 import {automationView, integrationsView} from "./automation.js";
 import {growthView} from "./growth.js";

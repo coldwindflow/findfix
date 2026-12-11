@@ -6,6 +6,7 @@ Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 hando
 
 - Base `da2902285bfd7a9c48eb7ab104c86ac6c1ef0126`. Browser acceptance against a disposable PostgreSQL database passed at 360×640, 768×1024, 844×390 and 1440×900. Verified dashboard ordering and posted financial values, reload and dirty-state protection, the four setup goals, unpublished Marketplace drafts, CRM import preview and persistence, package terms and pending requests, GPS province changes, and the warranty empty state. Screenshots are produced by `scripts/browser-business-px-test.js`.
 - SYS-02 Browser Regression passed 187/187. The existing ACCEPTANCE-001 browser journey passed its CRM import and remaining checks at phone and desktop widths. The candidate has no schema migration.
+- The SYS-02 R3 upgrade test intermittently left the versioned worker installed and waiting while the legacy registration controlled the page. A bounded handoff after the page load now applies when the legacy URL is the controller. The local upgrade checks passed in 12 consecutive browser profiles with the existing versioned-controller, asset graph, cookie, tenant and storage assertions.
 
 ## FF-V5-03-R-MP-SERIES-RELEASE-001 (2026-12-12 ICT)
 
