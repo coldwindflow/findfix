@@ -92,7 +92,7 @@ withTestDatabase(async () => {
       await save.click();
       await page.getByText("บันทึกเวลาทำการแล้ว", { exact: true }).waitFor();
       await page.reload();
-      await step("วันและเวลาทำงาน");
+      await page.locator("#main[data-view=hours]").waitFor();
       assert.equal(await page.getByLabel("เวลาปกติ สิ้นสุด 1").inputValue(), "17:00");
       await preview.click();
       await save.waitFor();
@@ -160,7 +160,7 @@ withTestDatabase(async () => {
       await page.getByText("บันทึกพื้นที่ให้บริการแล้ว", { exact: true }).waitFor();
       assert.equal(writes, 2, "one request per confirmed attempt including one conflict");
       await page.reload();
-      await step("พื้นที่ให้บริการ");
+      await selected(page, "พื้นที่ให้บริการ");
       await page.locator("details.area-removed > summary").click(); // PX-V2: removed areas fold under their count
       await page.locator('[data-area="1002"].is-off').waitFor();
       const rows = await get("/service-areas");

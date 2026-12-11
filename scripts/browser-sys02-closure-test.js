@@ -84,6 +84,9 @@ withTestDatabase(async () => {
       await shot(page, "hours-saved-" + width);
       assert.deepEqual((await must(owner, "GET", "/api/scheduling-policy")).policy.layers.tenant.w1.regular, [[570, 1020]]);
       await page.reload();
+      await page.locator("#main[data-view=hours]").waitFor();
+      assert.equal(await page.getByLabel("เวลาปกติ สิ้นสุด 1").inputValue(), "17:00");
+      await go(page, "ภาพรวม");
       await status("วันและเวลาทำงาน", "done");
       await openSteps(); await guide.getByRole("button", { name: "เปิดวันและเวลาทำงาน", exact: true }).click();
       assert.equal(await page.getByLabel("เวลาปกติ เริ่ม 1").inputValue(), "09:30");
@@ -113,6 +116,8 @@ withTestDatabase(async () => {
       await must(owner, "PUT", "/api/storefront/services/" + service.id, { visible: true, description: "", sort_order: 0 });
       await must(owner, "PATCH", "/api/booking-controls", { scheduled_enabled: true, urgent_enabled: false });
       await page.reload();
+      await page.locator("#main[data-view=hours]").waitFor();
+      await go(page, "ภาพรวม");
       await status("ตรวจหน้าร้านและเปิดรับจอง", "pending");
       const storefront = origin + "/s/" + owner.slug;
       const publicPage = async () => {
@@ -138,6 +143,8 @@ withTestDatabase(async () => {
       // FF-V5-03: with the switch on, the storefront offers sign-up into a booking REQUEST that the shop confirms (never an instant booking)
       assert.ok(online.includes('id="store-signup"') && online.includes('data-booking="request"') && online.includes("สมัครและส่งคำขอจอง"));
       await page.reload();
+      await page.locator("#main[data-view=storefront]").waitFor();
+      await go(page, "ภาพรวม");
       await guide.locator('.setup-count[aria-label="ตั้งค่าแล้ว 6 จาก 6 ขั้นตอน"]').waitFor();
       assert.equal(await guide.getAttribute("open"), null);
       // the guide is a card, not a <details>; when complete its step list is collapsed behind "ดูทั้ง 6 ขั้นตอน"
