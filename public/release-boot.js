@@ -42,7 +42,11 @@ async function replaceLegacyShell() {
 async function boot() {
   if (workers?.controller?.scriptURL === legacyURL.href) await replaceLegacyShell().catch(() => {});
   else if (workers) registerShell().catch(() => {});
-  await import("./app.js");
+  return import("./app.js");
 }
 
-boot();
+const app = boot();
+
+export async function navigate(...args) {
+  return (await app).navigate(...args);
+}
