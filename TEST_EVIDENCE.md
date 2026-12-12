@@ -2,6 +2,12 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-04-DISPATCH-001-FIX
+
+- Based on `8d90f4850aadcf98a801763a57867b46ef1217bf`. The regression cases initially reproduced a missing terminal action after replacement search expiry and a stale commitment after an accepted award missed its appointment. Network and rollback integration passed 18/18, isolated Marketplace series passed 7/7, and `node scripts/browser-m04-test.js` passed with the Platform Console terminal action. The terminal action requires a signed platform-admin context and preserves acquisition, snapshots, the other Marketplace visits and existing fee terms. It sends staff notices and records the operator decision. Capacity is released through the existing award transition.
+- On isolated PostgreSQL with historical synthetic network fixtures, schema 071 backup restored with all 194 tables matching. Applying, rolling back and reinstalling 072 preserved fingerprints of the existing jobs, allocations, transfers, offers, engagements, awards, lineage and responsibility snapshots. Rollback is refused after new dispatch activity.
+- The persistent Chromium profile reproduced the earlier Service Worker failure in 2 of 24 trials on the baseline. The versioned worker was waiting while the legacy worker still controlled the page. The versioned bootstrap now lets the old worker finish handling page requests and waits for the new controller before loading the app, with a bounded fallback to the immutable module graph. The same stress check passed 24/24 after the change. The CI browser test uses the same on-disk profile across navigation and reload, verifies the exact controller and build, and checks cookies and preference data.
+
 ## FF-V5-04-DISPATCH-001
 
 - On isolated PostgreSQL with synthetic fixtures, the network, booking-series, calendar-channel and rollback integration files passed 31/31 tests. Coverage includes denied origin awards through API and signed database context, private invitations, consent before contact, category and territory matching, changed availability, calendar conflicts, duplicate and concurrent awards, receiver cancellation, decline, expiry, independent completion, and preserved source, responsibility and price.

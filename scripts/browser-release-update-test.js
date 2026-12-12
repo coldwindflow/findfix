@@ -29,17 +29,17 @@ withTestDatabase(async () => {
     }
     (upgraded ? next : previous)(req, res);
   });
-  const browser = await chromium.launch();
+  // Use an on-disk browser profile for both releases, including the same open tab across the switch.
+  const context = await chromium.launchPersistentContext("");
   try {
     await new Promise((resolve, reject) => server.listen(cfg.port, "127.0.0.1", resolve).once("error", reject));
-    const context = await browser.newContext();
     const reg = await context.request.post(cfg.origin + "/api/register", {
       headers: { Origin: cfg.origin }, data: { email: "release-update@example.test", name: "Synthetic owner",
         tenant_name: "Synthetic release update", password: "Synthetic-password-123" },
     });
     assert.equal(reg.status(), 201);
     const before = await reg.json();
-    const page = await context.newPage();
+    const [page] = context.pages();
     const staleCSS = page.waitForResponse(r => r.url() === cfg.origin + "/styles.css");
     const staleModule = page.waitForResponse(r => r.url() === cfg.origin + "/business-setup.js");
     await page.goto(cfg.origin);
@@ -60,6 +60,24 @@ withTestDatabase(async () => {
     const prefix = "/build/" + build.asset_version;
     assert.match(build.asset_version, /^[a-f0-9]{64}$/);
     assert.equal(await page.locator('meta[name="findfix-build"]').getAttribute("content"), build.build_sha);
+    const workerURL = cfg.origin + prefix + "/sw.js";
+    const hasController = url => navigator.serviceWorker.controller?.scriptURL === url;
+    try {
+      await page.waitForFunction(hasController, workerURL, { timeout: 30000 });
+    } catch (error) {
+      const state = await page.evaluate(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        return {
+          controller: navigator.serviceWorker.controller?.scriptURL,
+          active: registration?.active?.scriptURL,
+          waiting: registration?.waiting?.scriptURL,
+          installing: registration?.installing?.scriptURL,
+          shellCaches: (await caches.keys()).filter(key => key.startsWith("findfix-shell-")),
+        };
+      });
+      console.error("Service Worker handoff state", state);
+      throw error;
+    }
     // SYS02-PX-CLOSURE: the step rows are collapsed by default; their presence (with a status) still proves the new guide rendered.
     await page.locator(".setup-guide [data-setup-status]").last().waitFor({ state: "attached" });
     await page.getByRole("button", { name: /บัญชีของฉัน|เมนูโปรไฟล์/ }).filter({ visible: true }).click();
@@ -78,7 +96,7 @@ withTestDatabase(async () => {
     const scripts = resources.filter(p => /\.(?:js|css)$/.test(p) && !p.endsWith("/sw.js"));
     assert.ok(scripts.length > 15);
     assert.ok(scripts.every(p => p.startsWith(prefix + "/")), JSON.stringify(scripts));
-    for (const name of ["styles.css", "app.js", "workspace.js", "business-setup.js"]) {
+    for (const name of ["styles.css", "release-boot.js", "app.js", "workspace.js", "business-setup.js"]) {
       const asset = await context.request.get(cfg.origin + prefix + "/" + name);
       assert.equal(asset.status(), 200);
       assert.match(asset.headers()["cache-control"], /immutable/);
@@ -89,16 +107,12 @@ withTestDatabase(async () => {
     const versionedWorker = await context.request.get(cfg.origin + prefix + "/sw.js");
     assert.equal(versionedWorker.headers()["service-worker-allowed"], "/");
     assert.equal(await sw.text(), (await versionedWorker.text()) + "\n// Legacy update URL\n");
-    const workerURL = cfg.origin + prefix + "/sw.js";
-    let controller;
-    // The versioned registration replaces the legacy one asynchronously after the legacy update has already claimed the page; on a loaded CI runner this
-    // took longer than 8 s twice (same assertion, same end state), so allow up to 30 s for the takeover.
-    for (let attempt = 0; attempt < 300; attempt++) {
-      controller = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL);
-      if (controller === workerURL) break;
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    assert.equal(controller, workerURL, "the browser is controlled by the worker for the loaded asset graph");
+    await page.reload();
+    await page.locator(".setup-guide [data-setup-status]").last().waitFor({ state: "attached" });
+    assert.equal(await page.locator('meta[name="findfix-build"]').getAttribute("content"), build.build_sha);
+    await page.waitForFunction(hasController, workerURL, { timeout: 30000 });
+    assert.deepEqual(await context.cookies(), cookies);
+    assert.equal(await page.evaluate(() => localStorage.getItem("synthetic-prior-preference")), "preserved");
     if (process.env.FF_EVIDENCE_DIR) {
       fs.mkdirSync(process.env.FF_EVIDENCE_DIR, { recursive: true });
       await page.screenshot({ path: path.join(process.env.FF_EVIDENCE_DIR, "browser-updated.png") });
@@ -106,7 +120,7 @@ withTestDatabase(async () => {
     console.log("PASS old browser cache and active v4 worker →", build.build_sha,
       "with versioned module/CSS graph, preserved cookie, tenant and local storage");
   } finally {
-    await browser.close();
+    await context.close();
     await new Promise(r => server.close(r));
     await db.pool.end();
   }

@@ -409,11 +409,12 @@ function installNetwork(app, db, route, trust = require("./public-trust").public
     const { idempotent, createBooking } = require("./jobs");
     await calendarLock(db2, ctx);
     return idempotent(db2, req, ctx, async () => {
-      const a = (await locked(db2, `SELECT a.*,e.receiving_channel,e.original_channel,e.price_satang,e.correlation_id,e.transfer_id,e.status AS estatus,e.origin_evidence,e.region_code
+      const a = (await locked(db2, `SELECT a.*,e.receiving_channel,e.original_channel,e.price_satang,e.correlation_id,e.transfer_id,e.status AS estatus,e.origin_evidence,e.region_code,e.start_due_at
         FROM engagement_awards a JOIN engagements e ON e.id=a.engagement_id AND e.current_award_id=a.id
         WHERE a.id=$1 AND a.status='ACCEPTED' AND a.provider_id=ANY(public.net_providers(false)) FOR UPDATE OF a`, [uuid(req.params.id)])).rows[0];
       if (!a) fail(404, "NOT_FOUND");
       if (a.tenant_job_id) fail(409, "ALREADY_SCHEDULED");
+      if (a.origin_evidence?.via === "platform_dispatch" && a.start_due_at <= new Date()) fail(409,"DISPATCH_SLOT_UNAVAILABLE");
       const owns = (await db2.query("SELECT 1 FROM provider_profiles WHERE id=$1 AND owner_tenant_id=$2", [a.provider_id, ctx.tenant_id])).rowCount;
       if (!owns) fail(403, "ROLE_FORBIDDEN");
       const slot = a.transfer_id ? (await db2.query("SELECT * FROM public.dispatch_award_slot($1)", [a.id])).rows[0] : null;

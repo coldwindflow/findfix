@@ -56,9 +56,13 @@ export function platformNetworkTabs(api, writable) {
         };
         return list("คำขอจัดหาพันธมิตรจากกิจการ", ["กิจการต้นทาง","หมวด","พื้นที่","ช่วงเวลานัด","สถานะ",""],
           requests.map(r=>[r.origin_business,r.category,r.region_code,`${when(r.window_start)} – ${when(r.window_end)}`,
-            r.consent==="PENDING" ? "รอลูกค้ายินยอม" : labelOf(status,r.status),
+            r.resolved_at ? "ปิดงานแล้ว · หาคนแทนไม่ได้" : r.recovery_pending ? "หมดเวลา · รอปิดงานต้นทาง"
+              : r.consent==="PENDING" ? "รอลูกค้ายินยอม" : labelOf(status,r.status),
             w() ? row(r.status==="OPEN" && r.consent==="GRANTED" ? small(r.dispatch_provider_id?"เปลี่ยนผู้รับคำเชิญ":"เลือกพันธมิตร",()=>openRequest(r)) : null,
               r.status==="OPEN" && r.consent==="GRANTED" && r.dispatch_provider_id ? small("ตรวจคิวและมอบหมาย",()=>chooseOffer(r),"primary") : null,
+              r.recovery_pending ? small("ปิดงานต้นทาง",()=>dialog("ปิดงานที่หาพันธมิตรทดแทนไม่ได้",[
+                el("p",{},"นัดเดิมจะถูกยกเลิกและกิจการต้นทางจะได้รับแจ้ง กรุณาตรวจผลการติดต่อก่อนปิดงาน"),
+                field("เหตุผล","reason",{minlength:3,maxlength:300})],d=>post(`/network/dispatch/${r.id}/resolve`,d),"ยืนยันปิดงาน",draw),"primary") : null,
               r.releasable ? small("เปิดหาพันธมิตรใหม่",()=>dialog("เปิดหาพันธมิตรใหม่",[field("เหตุผล","reason")],
                 d=>post(`/network/dispatch/${r.id}/release`,d),"เปิดคำขอใหม่",draw)) : null) : null]),
           "ยังไม่มีคำขอจัดหาพันธมิตร");

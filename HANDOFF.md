@@ -273,3 +273,5 @@ Live `app.findfix.net` is `19b46f82ab87b73aeffe70e0f5a00efbc0f22236` (CI 4890081
 ## FF-V5-04-DISPATCH-001
 
 Branch `feat/v5-04-partner-dispatch` starts at `48303932c0c6b6c07be684b587d52f5b5f307f2f`. Forward migration 072 is for the FindFix platform-controlled award flow. The down migration refuses after a partner has been invited or a new offer has been recorded. Obtain the focused independent security and calendar review and apply release gates before delivery to the live Beta. Live stays on `19b46f8` during Founder UAT.
+
+`FF-V5-04-DISPATCH-001-FIX` continues on this branch from `8d90f48`. When replacement search expires, Platform Console lists transferred jobs awaiting an admin decision. Closing a job ends the appointment and records the reason, preserving responsibility history. The expiry worker releases unscheduled awards once the appointment time has passed. Migration 072 was amended before its first deployment. See TEST_EVIDENCE.md for the isolated migration rehearsal and persistent-profile release check.

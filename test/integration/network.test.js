@@ -413,6 +413,22 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       assert.equal((await req("GET",`/api/network/awards/${substitute.award_id}/contact`,undefined,C.owner)).data.error,"DISCLOSURE_NOT_AUTHORIZED");
       await assert.rejects(admin.query(require("node:fs").readFileSync("migrations/rollback/072_partner_dispatch.down.sql","utf8")),
         /ROLLBACK_BLOCKED_PARTNER_DISPATCH/);
+      await admin.query("UPDATE job_transfers SET expires_at=now()-interval '1 minute' WHERE id=$1",[transfer.id]);
+      await require("../../server/worker").runOnce(h.db);
+      assert.equal((await admin.query("SELECT status FROM job_transfers WHERE id=$1",[transfer.id])).rows[0].status,"EXPIRED");
+      assert.equal((await admin.query("SELECT state FROM jobs WHERE id=$1",[aJob.id])).rows[0].state,"CONFIRMED","expiry alone must not decide the origin's outcome");
+      const resolution={reason:"Synthetic: replacement search exhausted. Origin has been informed."};
+      assert.equal((await req("POST",dispatchPath(transfer.id)+"/resolve",resolution,A.owner)).status,401);
+      const closed=await pok("POST",dispatchPath(transfer.id)+"/resolve",resolution);
+      assert.equal(closed.status,"CLOSED_UNSERVED");
+      assert.deepEqual(await pok("POST",dispatchPath(transfer.id)+"/resolve",resolution),closed);
+      assert.equal((await req("POST",dispatchPath(transfer.id)+"/resolve",{reason:"Different synthetic conclusion"},P)).data.error,"IDEMPOTENCY_CONFLICT");
+      assert.deepEqual((await admin.query("SELECT state,source,transfer_status FROM jobs WHERE id=$1",[aJob.id])).rows[0],
+        {state:"CANCELLED",source:"OWN",transfer_status:"TRANSFERRED"});
+      assert.equal((await admin.query("SELECT count(*)::int n FROM allocations WHERE job_id=$1 AND active",[aJob.id])).rows[0].n,0);
+      assert.equal((await admin.query("SELECT count(*)::int n FROM responsibility_snapshots WHERE engagement_id=$1",[winner.engagement_id])).rows[0].n,2);
+      assert.equal((await admin.query("SELECT count(*)::int n FROM platform_audit WHERE action='network.dispatch_closed_unserved' AND detail->>'transfer_id'=$1",[transfer.id])).rows[0].n,1);
+      assert.equal((await admin.query("SELECT count(*)::int n FROM notifications WHERE entity_id=$1 AND idempotency_key LIKE 'dispatch.recovery:%'",[aJob.id])).rows[0].n,4);
     });
 
     await t.test("expiry and cancellation: unaccepted awards release the transfer; cancelled transfers close their offers", async () => {
@@ -451,6 +467,27 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       await ok("POST",`/api/network/awards/${ia.award_id}/progress`,{status:"IN_PROGRESS"},indep,201,NET);
       await ok("POST",`/api/network/awards/${ia.award_id}/progress`,{status:"COMPLETED"},indep,201,NET);
       assert.equal((await admin.query("SELECT status FROM job_transfers WHERE id=$1",[tr.id])).rows[0].status,"COMPLETED");
+    });
+
+    await t.test("worker releases a missed accepted appointment with no receiving booking", async () => {
+      const cust=await ok("POST","/api/customers",{name:"Synthetic missed appointment"},A.owner);
+      const site=await ok("POST","/api/sites",{name:"Synthetic appointment",address:"Synthetic",customer_id:cust.id},A.owner);
+      const origin=await ok("POST","/api/jobs",{date:day(20),minute:600,customer_id:cust.id,site_id:site.id,items:[{service_id:A.svc.id,quantity:1}]},A.owner);
+      const t0=await ok("POST","/api/exchange/transfers",{job_id:origin.id,kind:"SUBCONTRACT",category_id:cat.id,region_code:"bkk",
+        consent:{state:"GRANTED",note:"Synthetic consent for replacement"}},A.owner);
+      await pok("POST",dispatchPath(t0.id)+"/invite",{provider_id:provB.id});
+      const offer=await ok("POST",`/api/network/transfers/${t0.id}/offers`,{price_satang:24000,start_at:at(20),service_id:B.svc.id},B.owner);
+      const award=await pok("POST",dispatchPath(t0.id)+"/award",{offer_id:offer.id});
+      await ok("POST",`/api/network/awards/${award.award_id}/respond`,{accept:true},B.owner);
+      assert.equal((await admin.query("SELECT transfer_status FROM jobs WHERE id=$1",[origin.id])).rows[0].transfer_status,"TRANSFERRED");
+      await admin.query("UPDATE engagements SET start_due_at=now()-interval '1 minute' WHERE id=$1",[award.engagement_id]);
+      await require("../../server/worker").runOnce(h.db);
+      await require("../../server/worker").runOnce(h.db);
+      const { rows:[result] }=await admin.query(`SELECT t.status, a.status AS award, e.status AS engagement, c.status AS commitment
+        FROM job_transfers t CROSS JOIN engagements e JOIN engagement_awards a ON a.engagement_id=e.id
+        JOIN provider_commitments c ON c.engagement_id=e.id WHERE t.id=$1 AND e.id=$2`,[t0.id,award.engagement_id]);
+      assert.deepEqual(result,{status:"OPEN",award:"RELEASED",engagement:"CANCELLED",commitment:"RELEASED"});
+      assert.equal((await req("POST",`/api/network/awards/${award.award_id}/schedule`,{},B.owner)).status,404);
     });
 
     await t.test("isolation: no party reads another party's rows; network tables cannot be written without a signed event; sessions do not cross", async () => {

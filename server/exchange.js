@@ -8,6 +8,7 @@ const { fail, text, integer, uuid, audit } = require("./lib");
 const { asEvent, locked, requireActive, code, optText, snapshot, myProvider } = require("./network");
 const { calendarLock, quote, candidates } = require("./scheduling/core");
 const { civil } = require("./scheduling/policy");
+const { withEvent } = require("./security-context");
 
 const ops = ["owner", "admin", "dispatcher"];
 const lockDispatch = (db,id) => db.query("SELECT pg_advisory_xact_lock(hashtext('partner_dispatch'),hashtext($1))",[id]);
@@ -53,7 +54,7 @@ function installExchange(route) {
     return r.rows[0];
   });
   route("get", "/api/exchange/transfers", ops, async (db) =>
-    (await db.query("SELECT id,origin_job_id,kind,reason,status,consent,hop,original_channel,window_start,window_end,expires_at,created_at FROM job_transfers ORDER BY created_at DESC LIMIT 100")).rows);
+    (await db.query("SELECT id,origin_job_id,kind,reason,status,consent,hop,original_channel,window_start,window_end,expires_at,created_at,resolved_at FROM job_transfers ORDER BY created_at DESC LIMIT 100")).rows);
   route("get", "/api/exchange/transfers/:id", ops, async (db, req) => {
     const t = (await db.query("SELECT id,origin_job_id,kind,reason,status,consent,consent_note,hop,original_channel,window_start,window_end,expires_at,engagement_id,projection FROM job_transfers WHERE id=$1", [uuid(req.params.id)])).rows[0];
     if (!t) fail(404, "NOT_FOUND");
@@ -132,12 +133,13 @@ const dispatchPath = "/api/platform/network/dispatch";
 function installDispatch(proute, auditPlatform) {
   const read = ["admin", "support"], write = ["admin"];
   proute("get", dispatchPath, read, async db => (await db.query(`SELECT t.id,t.kind,t.reason,t.status,t.consent,t.original_channel,
-    t.region_code,t.window_start,t.window_end,t.expires_at,t.dispatch_provider_id,t.engagement_id,c.name AS category,shop.name AS origin_business,
+    t.region_code,t.window_start,t.window_end,t.expires_at,t.dispatch_provider_id,t.engagement_id,t.resolved_at,c.name AS category,shop.name AS origin_business,
+    public.dispatch_recovery_pending(t.id) AS recovery_pending,
     (SELECT a.status FROM engagements e JOIN engagement_awards a ON a.id=e.current_award_id WHERE e.id=t.engagement_id) AS award_status,
     EXISTS(SELECT 1 FROM engagements e JOIN engagement_awards a ON a.id=e.current_award_id WHERE e.id=t.engagement_id
       AND (a.status='AWARDED' OR (a.status='ACCEPTED' AND a.tenant_job_id IS NULL AND e.status IN ('ACCEPTED','SCHEDULED')))) AS releasable
     FROM job_transfers t JOIN tenants shop ON shop.id=t.origin_tenant_id JOIN service_categories c ON c.id=t.category_id
-    ORDER BY t.created_at DESC LIMIT 200`)).rows);
+    ORDER BY recovery_pending DESC,t.created_at DESC LIMIT 200`)).rows);
   proute("get", dispatchPath+"/:id", read, async (db, req) => {
     const id = uuid(req.params.id);
     const t = (await db.query("SELECT id,status,consent,dispatch_provider_id,projection,window_start,window_end FROM job_transfers WHERE id=$1", [id])).rows[0];
@@ -223,6 +225,14 @@ function installDispatch(proute, auditPlatform) {
     await auditPlatform(db,ctx,"network.dispatch_released",t.origin_tenant_id,{transfer_id:id,award_id:award.id,reason});
     return { id,status };
   }));
+  proute("post", dispatchPath+"/:id/resolve", write, async (db,req,ctx) => {
+    const id = uuid(req.params.id), reason = text(req.body.reason,300);
+    const { rows: [{ outcome }] } = await withEvent(db,"dispatch_close",
+      () => db.query("SELECT public.dispatch_close_origin($1,$2) AS outcome",[id,reason]));
+    if (!outcome) fail(404,"NOT_FOUND");
+    if (outcome.changed) await auditPlatform(db,ctx,"network.dispatch_closed_unserved",outcome.tenant_id,{transfer_id:id,reason});
+    return { id,status:"CLOSED_UNSERVED" };
+  });
 }
 
 async function releaseCancelledBooking(db, ctx, job, reason) {

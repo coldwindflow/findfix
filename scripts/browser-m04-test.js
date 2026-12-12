@@ -402,6 +402,21 @@ async function run() {
       FROM job_transfers t JOIN engagements e ON e.id=t.engagement_id JOIN engagement_awards w ON w.id=e.current_award_id
       JOIN jobs j ON j.id=w.tenant_job_id JOIN allocations a ON a.job_id=j.id WHERE t.origin_job_id=$1`,[dispatchJob.id])).rows[0];
     assert.deepEqual(result,{original_channel:"OWN",receiving_channel:"JOB_EXCHANGE",price_satang:41000,marketplace_fee_satang:0,active:true});
+    const transferred=(await admin.query(`SELECT t.id,w.tenant_job_id FROM job_transfers t JOIN engagements e ON e.id=t.engagement_id
+      JOIN engagement_awards w ON w.id=e.current_award_id WHERE t.origin_job_id=$1`,[dispatchJob.id])).rows[0];
+    await must("POST",`/api/jobs/${transferred.tenant_job_id}/transition`,{action:"cancel",reason:"Synthetic partner unavailable"},B.owner,201);
+    await admin.query("UPDATE job_transfers SET expires_at=now()-interval '1 minute' WHERE id=$1",[transferred.id]);
+    await require("../server/worker").runOnce(h.db);
+    await tab(platform,"จัดหาพันธมิตร");
+    await platform.getByText("หมดเวลา · รอปิดงานต้นทาง",{exact:true}).waitFor();
+    await platform.getByRole("button",{name:"ปิดงานต้นทาง",exact:true}).click();
+    d=dlg(platform,"ปิดงานที่หาพันธมิตรทดแทนไม่ได้");
+    await d.getByLabel("เหตุผล").fill("Synthetic: no replacement is available");
+    await d.getByRole("button",{name:"ยืนยันปิดงาน",exact:true}).click();
+    await platform.getByText("ปิดงานแล้ว · หาคนแทนไม่ได้",{exact:true}).waitFor();
+    assert.deepEqual((await admin.query("SELECT state,source,transfer_status FROM jobs WHERE id=$1",[dispatchJob.id])).rows[0],
+      {state:"CANCELLED",source:"OWN",transfer_status:"TRANSFERRED"});
+    await shot(platform,"m04-dispatch-terminal-recovery.png");
     assert.equal((await admin.query("SELECT value FROM platform_settings WHERE key='cdp_projection_active'")).rows[0].value, false, "platform projection stays inactive");
     assert.deepEqual(errors, [], "no unexpected browser console or page errors");
     console.log("M04 browser journey PASS");

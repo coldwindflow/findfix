@@ -76,7 +76,9 @@ async function runOnce(db) {
     add("tenant_alerts", await runDb(db, "tenant_alerts", t.id, "SELECT public.worker_tenant_alerts($1) AS n", [t.id]));
   }
   add("subscription_lifecycle", await runDb(db, "subscription_lifecycle", null, "SELECT public.worker_subscription_lifecycle() AS n"));
-  add("network_expiry", await runDb(db, "network_expiry", null, "SELECT public.worker_network_expiry() AS n"));
+  add("network_expiry", await runDb(db, "network_expiry", null,
+    `WITH expiry AS MATERIALIZED (SELECT public.worker_network_expiry() AS n)
+     SELECT CASE WHEN n<0 THEN n ELSE n+public.worker_dispatch_expiry() END AS n FROM expiry`));
   try {
     const delivered = await require("./notify").deliverDue(db);
     summary.notifications = Object.values(delivered).reduce((a, b) => a + b, 0);

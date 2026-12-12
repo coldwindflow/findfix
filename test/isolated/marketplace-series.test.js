@@ -213,5 +213,32 @@ async function exercise(t) {
       assert.deepEqual((await stored(series.id)).map((v) => [dateOf(v), v.state, v.engagement_state, v.hold]),
         [[day(56), "CONFIRMED", "SCHEDULED", false], [day(57), "CONFIRMED", "SCHEDULED", false]]);
     });
+    await t.test("closing an unserved dispatch preserves a confirmed Marketplace series' other visit and original terms", async () => {
+      await sql("INSERT INTO tenant_channels(tenant_id,channel,active,reason) VALUES($1,'JOB_EXCHANGE',true,'synthetic test')",[other.tenant.id]);
+      await ok("PUT","/api/network/provider/work-mode",{assigned_enabled:true,flash_enabled:false},other.tenant.owner,200);
+      const visits=[await quote(62,basic),await quote(63,basic)];
+      const series=await ok("POST",postSeries,{...base,kind:"MULTI_VISIT",visits},a,201,NET);
+      await ok("POST",shopPath(series.id)+"/confirm",{expected_visits:versions(series.visits)},owner);
+      const original=await stored(series.id);
+      const tr=await ok("POST","/api/exchange/transfers",{job_id:original[0].id,kind:"SUBCONTRACT",category_id:fx.categories.aircon,
+        region_code:"bangkok",consent:{state:"GRANTED",note:"Synthetic customer accepted partner dispatch"}},owner);
+      const p=`/api/platform/network/dispatch/${tr.id}`;
+      await ok("POST",p+"/invite",{provider_id:other.id},reviewer);
+      const offer=await ok("POST",`/api/network/transfers/${tr.id}/offers`,{start_at:original[0].start_at.toISOString(),
+        service_id:other.tenant.service.id,price_satang:44000},other.tenant.owner);
+      const award=await ok("POST",p+"/award",{offer_id:offer.id},reviewer);
+      await ok("POST",`/api/network/awards/${award.award_id}/respond`,{accept:true},other.tenant.owner);
+      await ok("POST",p+"/release",{reason:"Synthetic partner unavailable"},reviewer);
+      await sql("UPDATE job_transfers SET expires_at=now()-interval '1 minute' WHERE id=$1",[tr.id]);
+      await runOnce(h.db);
+      await ok("POST",p+"/resolve",{reason:"Synthetic replacement search exhausted"},reviewer);
+      const after=await stored(series.id);
+      assert.deepEqual([after[0].state,after[0].source,after[0].engagement_state,after[0].award_state,after[0].request_state,after[0].active],
+        ["CANCELLED","MARKETPLACE","CANCELLED","RELEASED","CANCELLED",false]);
+      assert.equal(after[0].correlation_id,original[0].correlation_id);
+      assert.deepEqual(after[0].fee,original[0].fee);
+      assert.deepEqual(after[1],original[1]);
+      assert.equal((await forClient(series.id,a)).scheduled_price_satang,60000);
+    });
   } finally { await admin.end(); await h.close(); }
 }
