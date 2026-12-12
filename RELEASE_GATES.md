@@ -78,3 +78,7 @@ HQ accepted `5345fb7143559c05a05c8f3bd8fd132d7abc4f4f` for the scoped Controlled
 ## FF-V5-03-R-MP-SERIES-RELEASE-001 (2026-12-12 ICT)
 
 HQ approved `42b51b40243636cde9b2443eb1bce84de65f272e` with successful CI 48797123948. The frozen-write backup, isolated restore and 070-to-071 rehearsal passed before the live migration. Public release, existing-profile worker takeover, Marketplace batch smoke, readiness, and CWF and AEON comparisons passed. Public signup remains closed and the synthetic-data and billing gates remain in force. Migration 071 blocks its down migration after any Marketplace series exists. Use incident backup and forward recovery after public traffic resumes.
+
+## FF-V5-05-BUSINESS-PX-RELEASE-001 (2026-12-12 ICT)
+
+HQ approved code-only release `19b46f82ab87b73aeffe70e0f5a00efbc0f22236` with CI 48900811516. Write freeze, backup integrity, isolated restore, Schema 071 checksums, versioned browser upgrade, public smoke and protected-service comparison passed. Prices, entitlements, fee policies and platform settings matched the pre-cutover backup. Public signup remains closed, the Platform Console remains behind Cloudflare Access, and billing remains disabled. Founder product UAT is pending under the existing synthetic-only gate.

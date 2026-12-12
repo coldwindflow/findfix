@@ -265,3 +265,7 @@ The scoped release covers OWN and signed-in Storefront. Marketplace Batch Bookin
 ## FF-V5-03-R-MP-SERIES-RELEASE-001 (2026-12-12 ICT)
 
 Live `app.findfix.net` is `42b51b40243636cde9b2443eb1bce84de65f272e` (CI 48797123948), with Schema 071. Previous release `5345fb7143559c05a05c8f3bd8fd132d7abc4f4f` is retained. The verified frozen-write backup is `findfix_staging_beta-2026-12-11T18-03-46-458Z.dump`. Signup remains closed and Beta is synthetic-only. Marketplace Batch Booking is live; the public smoke released its synthetic appointments and withdrew the test listing. Single-price Multi-day Project Billing remains open pending Founder approval. After any Marketplace series exists, preserve history and recover forward with an incident backup. See TEST_EVIDENCE.md.
+
+## FF-V5-05-BUSINESS-PX-RELEASE-001 (2026-12-12 ICT)
+
+Live `app.findfix.net` is `19b46f82ab87b73aeffe70e0f5a00efbc0f22236` (CI 48900811516). Schema 071 is unchanged, and `42b51b40243636cde9b2443eb1bce84de65f272e` is retained for code-only recovery. The frozen-write backup is `findfix_staging_beta-2026-12-12T00-36-49-198Z.dump`, verified on a disposable restore. Public smoke passed with operator-provisioned synthetic accounts and released all test appointments. Founder UAT is next within the synthetic-only Beta. Signup stays closed. See TEST_EVIDENCE.md and RELEASE_GATES.md.
