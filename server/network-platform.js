@@ -7,6 +7,7 @@ const { fail, text, integer, uuid } = require("./lib");
 const { asEvent, locked, requireActive, code, snapshot } = require("./network");
 
 function install(proute, audit, trust) {
+  require("./exchange").installDispatch(proute, audit);
   require("./claims").installPlatformClaims(proute, audit);
   require("./cdp").installPlatformCdp(proute, audit);
   require("./automation").installPlatformWorker(proute);

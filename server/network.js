@@ -361,19 +361,32 @@ function installNetwork(app, db, route, trust = require("./public-trust").public
   // --- provider side: awards ---
   dual("get", "/api/network/awards", withDispatch, async (client) => (await client.query(`SELECT a.id,a.engagement_id,a.status,a.awarded_at,a.accept_by,a.tenant_job_id,e.original_channel,e.receiving_channel,e.status AS engagement_status,e.price_satang,e.region_code,
       e.accept_due_at,e.start_due_at,e.completion_due_at,(SELECT name FROM service_categories c WHERE c.id=e.category_id) AS category,(SELECT title FROM service_requests r WHERE r.id=e.request_id) AS title,
-      (SELECT t.projection FROM job_transfers t WHERE t.id=e.transfer_id) AS transfer_projection
-      FROM engagement_awards a JOIN engagements e ON e.id=a.engagement_id ORDER BY a.awarded_at DESC LIMIT 100`)).rows);
+      slot.dispatch_start,slot.dispatch_minutes
+      FROM engagement_awards a JOIN engagements e ON e.id=a.engagement_id LEFT JOIN LATERAL public.dispatch_award_slot(a.id) slot ON true
+      WHERE a.provider_id=ANY(public.net_providers(false)) ORDER BY a.awarded_at DESC LIMIT 100`)).rows);
   dual("post", "/api/network/awards/:id/respond", withDispatch, async (client, req, ctx) => {
     await requireActive(client);
-    const a = (await locked(client, "SELECT a.*,e.transfer_id,e.request_id,e.original_channel FROM engagement_awards a JOIN engagements e ON e.id=a.engagement_id WHERE a.id=$1 AND a.status='AWARDED' FOR UPDATE OF a", [uuid(req.params.id)])).rows[0];
+    const a = (await locked(client, `SELECT a.*,e.transfer_id,e.request_id,e.original_channel FROM engagement_awards a
+      JOIN engagements e ON e.id=a.engagement_id AND e.current_award_id=a.id WHERE a.id=$1
+      AND a.provider_id=ANY(public.net_providers(false)) FOR UPDATE OF a`, [uuid(req.params.id)])).rows[0];
     if (!a) fail(404, "NOT_FOUND");
-    if (new Date(a.accept_by) < new Date()) fail(409, "AWARD_EXPIRED");
     const accept = req.body.accept === true;
+    const response = accept ? "ACCEPTED" : "DECLINED";
+    const reason = accept ? null : optText(req.body.reason, 500);
+    if (a.transfer_id && a.status === response && a.reason === reason) return { id:a.id,status:response };
+    if (a.status !== "AWARDED") fail(404, "NOT_FOUND");
+    if (new Date(a.accept_by) <= new Date()) fail(409, "AWARD_EXPIRED");
+    const slot = a.transfer_id ? (await client.query("SELECT * FROM public.dispatch_award_slot($1)",[a.id])).rows[0] : null;
     return asEvent(client, async () => {
-      await client.query("UPDATE engagement_awards SET status=$2,responded_at=now(),responded_by=$3,reason=$4 WHERE id=$1", [a.id, accept ? "ACCEPTED" : "DECLINED", ctx.user_id, accept ? null : optText(req.body.reason, 500)]);
+      await client.query("UPDATE engagement_awards SET status=$2,responded_at=now(),responded_by=$3,reason=$4 WHERE id=$1", [a.id,response,ctx.user_id,reason]);
       if (accept) {
         await client.query("UPDATE engagements SET status='ACCEPTED',version=version+1 WHERE id=$1", [a.engagement_id]);
         if (a.transfer_id) await client.query("SELECT public.network_mark_transferred($1)", [a.engagement_id]);
+        if (slot && !slot.dispatch_service) {
+          await client.query("UPDATE engagements SET status='SCHEDULED',version=version+1 WHERE id=$1", [a.engagement_id]);
+          await snapshot(client,a.engagement_id,{awarded_provider_id:a.provider_id,performers:[{user_id:ctx.user_id}],
+            reason:"independent provider accepted the reserved appointment",created_by:ctx.user_id,inherit:true});
+        }
       } else {
         await client.query("INSERT INTO provider_quality_events(provider_id,kind,ref_id) VALUES($1,'DECLINED_AWARD',$2)", [a.provider_id, a.engagement_id]);
         // A declined marketplace award re-opens the request so the consumer can choose another quotation; a declined transfer returns to OPEN for other offers.
@@ -381,11 +394,11 @@ function installNetwork(app, db, route, trust = require("./public-trust").public
         if (a.request_id) await client.query("SELECT public.network_sync_request($1)", [a.request_id]);
         if (a.transfer_id) await client.query("SELECT public.network_transfer_award_released($1)", [a.engagement_id]);
       }
-      return { id: a.id, status: accept ? "ACCEPTED" : "DECLINED" };
+      return { id:a.id,status:response };
     });
   });
   dual("get", "/api/network/awards/:id/contact", withDispatch, async (client, req) => {
-    const a = (await client.query("SELECT engagement_id FROM engagement_awards WHERE id=$1", [uuid(req.params.id)])).rows[0];
+    const a = (await client.query("SELECT engagement_id FROM engagement_awards WHERE id=$1 AND provider_id=ANY(public.net_providers(false))", [uuid(req.params.id)])).rows[0];
     if (!a) fail(404, "NOT_FOUND");
     return asEvent(client, async () => (await client.query("SELECT public.network_engagement_contact($1) AS c", [a.engagement_id])).rows[0].c);
   });
@@ -396,32 +409,53 @@ function installNetwork(app, db, route, trust = require("./public-trust").public
     const { idempotent, createBooking } = require("./jobs");
     await calendarLock(db2, ctx);
     return idempotent(db2, req, ctx, async () => {
-      const a = (await locked(db2, "SELECT a.*,e.receiving_channel,e.original_channel,e.price_satang,e.correlation_id,e.transfer_id,e.status AS estatus FROM engagement_awards a JOIN engagements e ON e.id=a.engagement_id WHERE a.id=$1 AND a.status='ACCEPTED' FOR UPDATE OF a", [uuid(req.params.id)])).rows[0];
+      const a = (await locked(db2, `SELECT a.*,e.receiving_channel,e.original_channel,e.price_satang,e.correlation_id,e.transfer_id,e.status AS estatus,e.origin_evidence,e.region_code
+        FROM engagement_awards a JOIN engagements e ON e.id=a.engagement_id AND e.current_award_id=a.id
+        WHERE a.id=$1 AND a.status='ACCEPTED' AND a.provider_id=ANY(public.net_providers(false)) FOR UPDATE OF a`, [uuid(req.params.id)])).rows[0];
       if (!a) fail(404, "NOT_FOUND");
       if (a.tenant_job_id) fail(409, "ALREADY_SCHEDULED");
       const owns = (await db2.query("SELECT 1 FROM provider_profiles WHERE id=$1 AND owner_tenant_id=$2", [a.provider_id, ctx.tenant_id])).rowCount;
       if (!owns) fail(403, "ROLE_FORBIDDEN");
+      const slot = a.transfer_id ? (await db2.query("SELECT * FROM public.dispatch_award_slot($1)", [a.id])).rows[0] : null;
+      const local = slot ? require("./scheduling/policy").civil(+slot.dispatch_start,ctx.timezone) : null;
+      const selected = slot ? slot.dispatch_service : uuid(req.body.service_id);
+      const date = local ? local.day : dateOnly(req.body.date);
+      const minute = local ? local.minute : integer(req.body.minute,0,1439);
+      const chosen = slot ? slot.dispatch_person : req.body.technician_id;
+      if (slot && (req.body.service_id !== undefined || req.body.date !== undefined || req.body.minute !== undefined || req.body.technician_id !== undefined))
+        fail(409,"DISPATCH_SLOT_CHANGED");
       const contact = await asEvent(db2, async () => (await db2.query("SELECT public.network_engagement_contact($1) AS c", [a.engagement_id])).rows[0].c);
-      const service = (await db2.query("SELECT id FROM services WHERE tenant_id=$1 AND id=$2 AND active", [ctx.tenant_id, uuid(req.body.service_id)])).rows[0];
+      const service = (await db2.query("SELECT id FROM services WHERE tenant_id=$1 AND id=$2 AND active", [ctx.tenant_id, selected])).rows[0];
       if (!service) fail(404, "SERVICE_NOT_FOUND");
       let hop = 0;
       if (a.transfer_id) {
         const t = (await db2.query("SELECT window_start,window_end,hop FROM public.network_transfer_terms($1)", [a.engagement_id])).rows[0];
-        const at = (await instant(db2, ctx, dateOnly(req.body.date), integer(req.body.minute, 0, 1439))).start_at;
+        const at = (await instant(db2, ctx, date, minute)).start_at;
         if (!t || new Date(at) < new Date(t.window_start) || new Date(at) > new Date(t.window_end)) fail(409, "OUTSIDE_TRANSFER_WINDOW");
+        if (slot && +at !== +slot.dispatch_start) fail(409,"DISPATCH_SLOT_CHANGED");
         hop = t.hop;
+      }
+      if (slot) {
+        // Retain the per-person calendar lock while converting the commitment into a tenant allocation.
+        await db2.query("SELECT pg_advisory_xact_lock(hashtext('person'),hashtext($1))",[chosen]);
+        const released = await asEvent(db2, () => db2.query(`UPDATE provider_commitments SET status='RELEASED'
+          WHERE engagement_id=$1 AND provider_id=$2 AND person_id=$3 AND status='ACTIVE'`, [a.engagement_id,a.provider_id,chosen]));
+        if (released.rowCount !== 1) fail(409,"DISPATCH_SLOT_UNAVAILABLE");
       }
       const cust = (await db2.query("INSERT INTO customers(tenant_id,name,phone,email) VALUES($1,$2,$3,'') RETURNING id", [ctx.tenant_id, text(contact.name, 120), String(contact.phone).slice(0, 50)])).rows[0];
       const site = (await db2.query("INSERT INTO sites(tenant_id,customer_id,name,address) VALUES($1,$2,$3,$4) RETURNING id", [ctx.tenant_id, cust.id, "Network job", text(contact.address, 500)])).rows[0];
-      const body = { date: dateOnly(req.body.date), minute: integer(req.body.minute, 0, 1439), site_id: site.id, customer_id: cust.id, items: [{ service_id: service.id, quantity: 1 }], source: a.receiving_channel, technician_id: req.body.technician_id };
+      const body = { date, minute, site_id: site.id, customer_id: cust.id, items: [{ service_id: service.id, quantity: 1 }], source: a.receiving_channel, technician_id: chosen };
       const job = await createBooking(db2, ctx, body, {
         requirements: "exempt", // the customer's answers were captured with the request; the price is the accepted quotation
         prices: new Map([[service.id, a.price_satang]]),
+        zone:slot ? a.region_code : undefined,
         async afterInsert(j) {
           await db2.query("UPDATE jobs SET engagement_id=$3 WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, j.id, a.engagement_id]);
-          await db2.query("INSERT INTO job_lineage(tenant_id,job_id,original_channel,receiving_channel,engagement_id,correlation_id,hop,transfer_id,origin_evidence) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", [ctx.tenant_id, j.id, a.original_channel, a.receiving_channel, a.engagement_id, a.correlation_id, hop, a.transfer_id, { engagement_id: a.engagement_id }]);
+          await db2.query("INSERT INTO job_lineage(tenant_id,job_id,original_channel,receiving_channel,engagement_id,correlation_id,hop,transfer_id,origin_evidence) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", [ctx.tenant_id, j.id, a.original_channel, a.receiving_channel, a.engagement_id, a.correlation_id, hop, a.transfer_id, slot ? a.origin_evidence : { engagement_id: a.engagement_id }]);
         },
       });
+      if (slot && (job.price_satang !== a.price_satang || job.duration_min !== slot.dispatch_minutes || job.buffer_min !== slot.dispatch_buffer))
+        fail(409,"DISPATCH_SLOT_CHANGED");
       await asEvent(db2, async () => {
         await db2.query("UPDATE engagement_awards SET tenant_job_id=$2,tenant_id=$3 WHERE id=$1", [a.id, job.id, ctx.tenant_id]);
         await db2.query("UPDATE engagements SET status='SCHEDULED',version=version+1 WHERE id=$1 AND status='ACCEPTED'", [a.engagement_id]);
@@ -435,6 +469,7 @@ function installNetwork(app, db, route, trust = require("./public-trust").public
     await requireActive(client);
     const a = (await locked(client, "SELECT a.*,p.owner_user_id FROM engagement_awards a JOIN provider_profiles p ON p.id=a.provider_id WHERE a.id=$1 AND a.status='ACCEPTED' FOR UPDATE OF a", [uuid(req.params.id)])).rows[0];
     if (!a || a.owner_user_id !== ctx.user_id) fail(404, "NOT_FOUND");
+    if ((await client.query("SELECT 1 FROM public.dispatch_award_slot($1)",[a.id])).rowCount) fail(409,"ALREADY_SCHEDULED");
     const start = new Date(req.body.start_at), minutes = integer(req.body.duration_min, 15, 1440);
     if (Number.isNaN(+start) || start < new Date()) fail(400, "INVALID_START");
     return asEvent(client, async () => {
@@ -445,9 +480,12 @@ function installNetwork(app, db, route, trust = require("./public-trust").public
     });
   });
   dual("post", "/api/network/awards/:id/progress", withDispatch, async (client, req, ctx) => {
-    const a = (await locked(client, "SELECT a.*,e.status AS estatus FROM engagement_awards a JOIN engagements e ON e.id=a.engagement_id WHERE a.id=$1 AND a.status='ACCEPTED' FOR UPDATE OF a", [uuid(req.params.id)])).rows[0];
+    const a = (await locked(client, `SELECT a.*,e.status AS estatus,e.transfer_id FROM engagement_awards a
+      JOIN engagements e ON e.id=a.engagement_id AND e.current_award_id=a.id WHERE a.id=$1 AND a.status='ACCEPTED'
+      AND a.provider_id=ANY(public.net_providers(false)) FOR UPDATE OF a`, [uuid(req.params.id)])).rows[0];
     if (!a) fail(404, "NOT_FOUND");
     const to = req.body.status;
+    if (a.transfer_id && a.estatus === "ACCEPTED") fail(409,"ENGAGEMENT_STATE_INVALID");
     const ok = { IN_PROGRESS: ["ACCEPTED", "SCHEDULED"], COMPLETED: ["SCHEDULED", "IN_PROGRESS"] }[to];
     if (!ok || !ok.includes(a.estatus)) fail(409, "ENGAGEMENT_STATE_INVALID");
     if (to === "COMPLETED" && a.tenant_job_id) {

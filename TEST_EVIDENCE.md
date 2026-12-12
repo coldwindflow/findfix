@@ -2,6 +2,12 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-04-DISPATCH-001
+
+- On isolated PostgreSQL with synthetic fixtures, the network, booking-series, calendar-channel and rollback integration files passed 31/31 tests. Coverage includes denied origin awards through API and signed database context, private invitations, consent before contact, category and territory matching, changed availability, calendar conflicts, duplicate and concurrent awards, receiver cancellation, decline, expiry, independent completion, and preserved source, responsibility and price.
+- `node scripts/browser-m04-test.js` passed, including desktop Platform Console and a 390 px partner journey. The browser submitted an origin request and consent, invited a partner, submitted a real priced appointment, issued an award, accepted it and saved the job on the tenant calendar. Persisted lineage was OWN → JOB_EXCHANGE. The job had the quoted price, an active allocation and zero Marketplace fee.
+- The migration rollback suite backed up and restored the preceding schema, applied 072, rolled back in installed order and reapplied. The down migration refused after new dispatch activity. Full CI and the focused independent review are release gates. Live remains on `19b46f8`.
+
 ## FF-V5-05-BUSINESS-PX-RELEASE-001 (2026-12-12 ICT)
 
 - Active release marker, public Release API, HTML metadata, account menu and versioned worker matched `19b46f82ab87b73aeffe70e0f5a00efbc0f22236` (CI 48900811516). The persistent profile upgraded from `42b51b4` with its synthetic session and local storage intact through reload. The old shell cache was retired and all 55 observed JS/CSS resources used the new asset prefix, with zero asset errors.

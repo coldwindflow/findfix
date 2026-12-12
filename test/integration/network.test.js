@@ -309,6 +309,8 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
     });
 
     let aJob, transfer, receivedJob;
+    const dispatchPath = id => `/api/platform/network/dispatch/${id}`;
+    const at = (d, clock = "10:00") => new Date(`${day(d)}T${clock}:00+07:00`).toISOString();
     await t.test("exchange: emergency replacement needs customer consent, hides contact until accepted, never rewrites the original source, blocks multi-hop", async () => {
       const cust = await ok("POST", "/api/customers", { name: "ลูกค้าของร้าน A", phone: "0812345678" }, A.owner);
       const site = await ok("POST", "/api/sites", { name: "บ้านลูกค้า A", address: "55 ถนนต้นทาง", customer_id: cust.id }, A.owner);
@@ -317,36 +319,67 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       aJob = await ok("POST", "/api/jobs", { date: day(7), minute: 600, site_id: site.id, customer_id: cust.id, items, technician_id: A.techs[0].user_id, quote_fingerprint: quote.quote_fingerprint }, A.owner);
       assert.equal(aJob.source, "OWN");
       assert.equal((await req("POST", "/api/exchange/transfers", { job_id: aJob.id, kind: "TRANSFER", reason: "EMERGENCY_REPLACEMENT", category_id: cat.id, region_code: "bkk" }, A.techs[0])).status, 403);
-      assert.equal((await req("POST", "/api/exchange/transfers", { job_id: aJob.id, kind: "TRANSFER", category_id: cat.id, region_code: "bkk", consent: { state: "NOT_REQUIRED", note: "ไม่ต้องขอ" } }, A.owner)).data.error, "CONSENT_BASIS_REQUIRED", "transfer and referral always need customer consent");
+      assert.equal((await req("POST", "/api/exchange/transfers", { job_id: aJob.id, kind: "TRANSFER", category_id: cat.id, region_code: "bkk", consent: { state: "NOT_REQUIRED", note: "ไม่ต้องขอ" } }, A.owner)).data.error, "INVALID_CONSENT");
       transfer = await ok("POST", "/api/exchange/transfers", { job_id: aJob.id, kind: "TRANSFER", reason: "EMERGENCY_REPLACEMENT", category_id: cat.id, region_code: "bkk", expires_minutes: 60, window_minutes: 180 }, A.owner);
       assert.equal(transfer.hop, 1);
       assert.equal((await req("POST", "/api/exchange/transfers", { job_id: aJob.id, kind: "TRANSFER", category_id: cat.id, region_code: "bkk" }, A.owner)).status, 409, "one live transfer per job");
       assert.equal((await ok("GET", "/api/network/transfers", undefined, B.owner, 200)).length, 0, "invisible until the customer consent is recorded");
-      assert.equal((await req("POST", `/api/exchange/transfers/${transfer.id}/award`, { offer_id: randomUUID() }, A.owner)).data.error, "CONSENT_REQUIRED");
+      assert.equal((await req("POST", dispatchPath(transfer.id)+"/invite", { provider_id:provB.id }, P)).data.error, "CONSENT_REQUIRED");
+      for (const role of [A.owner,A.dispatcher,B.owner]) {
+        assert.equal((await req("POST", `/api/exchange/transfers/${transfer.id}/award`, { offer_id: randomUUID() }, role)).status,403);
+        assert.equal((await req("POST",dispatchPath(transfer.id)+"/invite",{provider_id:provB.id},role)).status,401);
+      }
+      await assert.rejects(h.tenantTx(A.owner, c => require("../../server/network").asEvent(c,async()=>{
+        await c.query("INSERT INTO engagements(transfer_id,original_channel,receiving_channel,origin_evidence,origin_tenant_id,category_id,region_code,price_satang) VALUES($1,'OWN','JOB_EXCHANGE','{}',$2,$3,'bkk',1)",[transfer.id,A.owner.tenant_id,cat.id]);
+      })),{code:"42501",message:"DISPATCH_PLATFORM_REQUIRED"});
+      await assert.rejects(h.tenantTx(A.owner, c => require("../../server/network").asEvent(c,()=>
+        c.query("UPDATE job_transfers SET dispatch_provider_id=$2 WHERE id=$1",[transfer.id,provB.id]))),{code:"42501",message:"DISPATCH_PLATFORM_REQUIRED"});
       await ok("POST", `/api/exchange/transfers/${transfer.id}/consent`, { state: "GRANTED", note: "ลูกค้ายินยอมทางโทรศัพท์ (สังเคราะห์)" }, A.owner);
+      assert.deepEqual(await ok("GET","/api/network/transfers",undefined,B.owner,200),[],"consent alone does not publish a transfer");
+      await setting("network_active",false);
+      assert.equal((await req("POST",dispatchPath(transfer.id)+"/invite",{provider_id:provB.id},P)).data.error,"NETWORK_INACTIVE");
+      await setting("network_active",true);
+      await admin.query("UPDATE provider_work_modes SET flash_enabled=false WHERE provider_id=$1",[provB.id]);
+      await pok("POST",dispatchPath(transfer.id)+"/invite",{provider_id:provB.id});
+      await admin.query("INSERT INTO marketplace_services(tenant_id,service_id,category_id) VALUES($1,$2,$3)",[B.owner.tenant_id,B.svc.id,cat.id]);
       const seen = await ok("GET", "/api/network/transfers", undefined, B.owner, 200);
       assert.equal(seen.length, 1);
       assert.equal(JSON.stringify(seen).includes("0812345678"), false, "no contact in the offer discovery");
       assert.equal(JSON.stringify(seen).includes("55 ถนน"), false);
-      assert.equal((await ok("GET", "/api/network/transfers", undefined, indep, 200, NET)).length, 1, "independent providers see flash work too");
+      assert.equal((await ok("GET", "/api/network/transfers", undefined, indep, 200, NET)).length, 0, "other eligible providers cannot see an invitation");
       assert.equal((await ok("GET", "/api/network/transfers", undefined, A.owner, 200)).length, 0, "the origin never sees its own transfer as work");
       const own = await req("POST", `/api/network/transfers/${transfer.id}/offers`, { price_satang: 100 }, A.owner);
       assert.ok(own.status >= 400);
-      const offerB = await ok("POST", `/api/network/transfers/${transfer.id}/offers`, { price_satang: 35000, note: "รับได้ทันที" }, B.owner);
-      const offerC = await ok("POST", `/api/network/transfers/${transfer.id}/offers`, { price_satang: 33000 }, C.owner);
+      const offerInput = {price_satang:35000,note:"รับได้ทันที",start_at:at(7),service_id:B.svc.id};
+      assert.equal((await req("POST", `/api/network/transfers/${transfer.id}/offers`, offerInput, C.owner)).status,404);
+      assert.equal((await req("POST", `/api/network/transfers/${transfer.id}/offers`, {...offerInput,start_at:at(20)}, B.owner)).data.error,"OUTSIDE_TRANSFER_WINDOW");
+      const offerB = await ok("POST", `/api/network/transfers/${transfer.id}/offers`, offerInput, B.owner);
+      assert.deepEqual(await ok("POST",`/api/network/transfers/${transfer.id}/offers`,offerInput,B.owner),offerB);
+      assert.equal((await req("POST",`/api/network/transfers/${transfer.id}/offers`,{...offerInput,price_satang:1},B.owner)).data.error,"IDEMPOTENCY_CONFLICT");
       const detail = await ok("GET", `/api/exchange/transfers/${transfer.id}`, undefined, A.dispatcher, 200);
-      assert.equal(detail.offers.length, 2);
-      assert.equal(detail.eligible_providers.length, 3);
-      // concurrent award attempts for different offers: exactly one wins
-      const race = await commandRace("job exchange", i => req("POST", `/api/exchange/transfers/${transfer.id}/award`, { offer_id: [offerB, offerC][i % 2].id, accept_hours: 2 }, A.owner));
+      assert.equal("offers" in detail,false);
+      const race = await commandRace("FindFix award", i => req("POST",dispatchPath(transfer.id)+"/award",{offer_id:i===0?offerB.id:randomUUID(),accept_hours:2},P));
       const winner = race.find((r) => r.status === 201).data;
+      assert.deepEqual(await pok("POST",dispatchPath(transfer.id)+"/award",{offer_id:offerB.id,accept_hours:2}),winner);
       const st = (await admin.query("SELECT status,engagement_id FROM job_transfers WHERE id=$1", [transfer.id])).rows[0];
       assert.deepEqual([st.status, st.engagement_id], ["AWARDED", winner.engagement_id]);
       const winProvider = winner.provider_id, winTenant = winProvider === provB.id ? B : C;
+      assert.equal(winProvider,provB.id);
+      const { rows: [held] } = await admin.query("SELECT person_id,status FROM provider_commitments WHERE engagement_id=$1",[winner.engagement_id]);
+      assert.equal(held.status,"ACTIVE");
       const snaps = (await admin.query("SELECT contracting_party,payee_kind,warranty_party FROM responsibility_snapshots WHERE engagement_id=$1", [winner.engagement_id])).rows;
       assert.deepEqual(snaps, [{ contracting_party: "PROVIDER", payee_kind: "PROVIDER", warranty_party: "PROVIDER" }], "a TRANSFER moves the contract; a SUBCONTRACT would keep the origin responsible");
       assert.equal((await admin.query("SELECT transfer_status FROM jobs WHERE id=$1", [aJob.id])).rows[0].transfer_status, null, "the source job is released only when the receiver accepts");
       assert.equal((await req("GET", `/api/network/awards/${winner.award_id}/contact`, undefined, winTenant.owner)).data.error, "DISCLOSURE_NOT_AUTHORIZED");
+      assert.equal((await req("POST",`/api/network/awards/${winner.award_id}/respond`,{accept:true},A.owner)).status,404);
+      assert.equal((await req("POST",`/api/network/awards/${winner.award_id}/respond`,{accept:true},C.owner)).status,404);
+      await assert.rejects(h.tenantTx(A.owner,c=>require("../../server/network").asEvent(c,()=>
+        c.query("UPDATE engagement_awards SET status='ACCEPTED' WHERE id=$1",[winner.award_id]))),{code:"42501",message:"DISPATCH_PLATFORM_REQUIRED"});
+      const sb = await ok("POST","/api/customers",{name:"Synthetic overlapping customer"},B.owner);
+      const ss = await ok("POST","/api/sites",{name:"Synthetic overlap",address:"Synthetic",customer_id:sb.id},B.owner);
+      assert.equal((await req("POST","/api/jobs",{date:day(7),minute:600,site_id:ss.id,customer_id:sb.id,
+        items:[{service_id:B.svc.id,quantity:1}],technician_id:held.person_id},B.owner)).status,409,"OWN and dispatch use one person calendar");
+      await ok("POST", `/api/network/awards/${winner.award_id}/respond`, { accept: true }, winTenant.owner);
       await ok("POST", `/api/network/awards/${winner.award_id}/respond`, { accept: true }, winTenant.owner);
       const aAfter = (await admin.query("SELECT source,transfer_status,(SELECT count(*)::int FROM allocations WHERE job_id=$1 AND active) AS active_alloc FROM jobs WHERE id=$1", [aJob.id])).rows[0];
       assert.deepEqual(aAfter, { source: "OWN", transfer_status: "TRANSFERRED", active_alloc: 0 }, "original source preserved; the calendar slot is released");
@@ -354,15 +387,32 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       const c = await ok("GET", `/api/network/awards/${winner.award_id}/contact`, undefined, winTenant.owner, 200);
       assert.equal(c.phone, "0812345678");
       // receiving side: scheduled inside the window on the receiver's own calendar; source JOB_EXCHANGE, lineage keeps the original channel and hop
-      assert.equal((await req("POST", `/api/network/awards/${winner.award_id}/schedule`, { service_id: winTenant.svc.id, date: day(20), minute: 600 }, winTenant.owner)).data.error, "OUTSIDE_TRANSFER_WINDOW");
-      const rs = await ok("POST", `/api/network/awards/${winner.award_id}/schedule`, { service_id: winTenant.svc.id, date: day(7), minute: 600, technician_id: winTenant.techs[0].user_id }, winTenant.owner);
+      assert.equal((await req("POST", `/api/network/awards/${winner.award_id}/schedule`, { service_id: winTenant.svc.id, date: day(20), minute: 600 }, winTenant.owner)).data.error, "DISPATCH_SLOT_CHANGED");
+      const rs = await ok("POST", `/api/network/awards/${winner.award_id}/schedule`, {}, winTenant.owner);
       receivedJob = rs.job_id;
       assert.equal(rs.source, "JOB_EXCHANGE");
       assert.deepEqual((await admin.query("SELECT original_channel,receiving_channel,hop FROM job_lineage WHERE job_id=$1", [rs.job_id])).rows[0], { original_channel: "OWN", receiving_channel: "JOB_EXCHANGE", hop: 1 });
       assert.deepEqual((await admin.query("SELECT marketplace_fee_satang,price_satang FROM jobs WHERE id=$1", [rs.job_id])).rows[0], { marketplace_fee_satang: 0, price_satang: winner.provider_id === provB.id ? 35000 : 33000 });
       // multi-hop is disabled: the receiver cannot pass the job on
       assert.equal((await req("POST", "/api/exchange/transfers", { job_id: rs.job_id, kind: "TRANSFER", category_id: cat.id, region_code: "bkk", consent: { state: "GRANTED", note: "ยินยอม" } }, winTenant.owner)).data.error, "MULTI_HOP_DISABLED");
-      assert.deepEqual((await admin.query("SELECT status FROM transfer_offers WHERE transfer_id=$1 ORDER BY price_satang", [transfer.id])).rows.map((r) => r.status).sort(), ["NOT_SELECTED", "SELECTED"]);
+      assert.deepEqual((await admin.query("SELECT status FROM transfer_offers WHERE transfer_id=$1", [transfer.id])).rows.map(r=>r.status),["SELECTED"]);
+      assert.equal((await admin.query("SELECT status FROM provider_commitments WHERE engagement_id=$1",[winner.engagement_id])).rows[0].status,"RELEASED");
+      await assert.rejects(h.tenantTx(B.owner,c=>c.query("UPDATE jobs SET start_at=start_at+interval '1 hour' WHERE id=$1",[rs.job_id])),/DISPATCH_SLOT_CHANGED/);
+      await assert.rejects(h.tenantTx(A.owner,c=>c.query("UPDATE jobs SET state='CANCELLED' WHERE id=$1",[aJob.id])),/JOB_TRANSFERRED/);
+      await ok("POST",`/api/jobs/${rs.job_id}/transition`,{action:"cancel",reason:"Synthetic provider is unavailable"},B.owner);
+      assert.deepEqual((await admin.query(`SELECT t.status,a.status award,j.state FROM job_transfers t CROSS JOIN engagement_awards a
+        JOIN jobs j ON j.id=a.tenant_job_id WHERE t.id=$1 AND a.id=$2`,[transfer.id,winner.award_id])).rows[0],
+      {status:"OPEN",award:"RELEASED",state:"CANCELLED"});
+      await admin.query("INSERT INTO marketplace_services(tenant_id,service_id,category_id) VALUES($1,$2,$3)",[C.owner.tenant_id,C.svc.id,cat.id]);
+      await pok("POST",dispatchPath(transfer.id)+"/invite",{provider_id:provC.id});
+      const spare=await ok("POST",`/api/network/transfers/${transfer.id}/offers`,{price_satang:33000,start_at:at(7),service_id:C.svc.id},C.owner);
+      const substitute=await pok("POST",dispatchPath(transfer.id)+"/award",{offer_id:spare.id});
+      await ok("POST",`/api/network/awards/${substitute.award_id}/respond`,{accept:false,reason:"Synthetic schedule change"},C.owner);
+      assert.equal((await admin.query("SELECT status FROM provider_commitments WHERE engagement_id=$1",[substitute.engagement_id])).rows[0].status,"RELEASED");
+      assert.equal((await admin.query("SELECT status FROM job_transfers WHERE id=$1",[transfer.id])).rows[0].status,"OPEN");
+      assert.equal((await req("GET",`/api/network/awards/${substitute.award_id}/contact`,undefined,C.owner)).data.error,"DISCLOSURE_NOT_AUTHORIZED");
+      await assert.rejects(admin.query(require("node:fs").readFileSync("migrations/rollback/072_partner_dispatch.down.sql","utf8")),
+        /ROLLBACK_BLOCKED_PARTNER_DISPATCH/);
     });
 
     await t.test("expiry and cancellation: unaccepted awards release the transfer; cancelled transfers close their offers", async () => {
@@ -371,17 +421,36 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       const items = [{ service_id: A.svc.id, quantity: 1 }];
       const quote = await ok("POST", "/api/availability", { date: day(11), items }, A.owner);
       const job2 = await ok("POST", "/api/jobs", { date: day(11), minute: 600, site_id: site.id, customer_id: cust.id, items, technician_id: A.techs[1].user_id, quote_fingerprint: quote.quote_fingerprint }, A.owner);
-      const tr = await ok("POST", "/api/exchange/transfers", { job_id: job2.id, kind: "SUBCONTRACT", reason: "CAPACITY", category_id: cat.id, region_code: "bkk", consent: { state: "NOT_REQUIRED", note: "สัญญาเดิมอนุญาตให้จ้างช่วง (สังเคราะห์)" } }, A.owner);
-      const off = await ok("POST", `/api/network/transfers/${tr.id}/offers`, { price_satang: 20000 }, B.owner);
-      const aw = await ok("POST", `/api/exchange/transfers/${tr.id}/award`, { offer_id: off.id, accept_hours: 1 }, A.owner);
+      const tr = await ok("POST", "/api/exchange/transfers", { job_id: job2.id, kind: "SUBCONTRACT", reason: "CAPACITY", category_id: cat.id, region_code: "bkk", consent: { state: "GRANTED", note: "ยินยอมจ้างช่วง (สังเคราะห์)" } }, A.owner);
+      await pok("POST",dispatchPath(tr.id)+"/invite",{provider_id:provB.id});
+      const off = await ok("POST", `/api/network/transfers/${tr.id}/offers`, { price_satang: 20000,start_at:at(11),service_id:B.svc.id }, B.owner);
+      const aw = await pok("POST",dispatchPath(tr.id)+"/award",{offer_id:off.id,accept_hours:1});
       assert.deepEqual((await admin.query("SELECT contracting_party,payee_kind,warranty_party FROM responsibility_snapshots WHERE engagement_id=$1", [aw.engagement_id])).rows[0], { contracting_party: "ORIGIN_BUSINESS", payee_kind: "ORIGIN_BUSINESS", warranty_party: "ORIGIN_BUSINESS" }, "a subcontract keeps the original business responsible");
-      await admin.query("UPDATE engagement_awards SET accept_by=now()-interval '1 minute' WHERE id=$1", [aw.award_id]);
+      await h.db.tx(null,async c=>{
+        await require("../../server/security-context").signedContext(c,{user_id:root.user_id,session_hash:require("../../server/lib").hash(P.cookie.split("=")[1])},{kind:"platform",scope:"request"});
+        await require("../../server/network").asEvent(c,()=>c.query("UPDATE engagement_awards SET accept_by=now()-interval '1 minute' WHERE id=$1",[aw.award_id]));
+      });
       assert.equal((await req("POST", `/api/network/awards/${aw.award_id}/respond`, { accept: true }, B.owner)).data.error, "AWARD_EXPIRED");
       await require("../../server/worker").runOnce(h.db); // the background worker applies the same expiry rules as the explicit sweep
       assert.deepEqual((await admin.query("SELECT j.status,(SELECT status FROM engagement_awards WHERE id=$2) AS award FROM job_transfers j WHERE j.id=$1", [tr.id, aw.award_id])).rows[0], { status: "OPEN", award: "EXPIRED" });
-      await ok("POST", `/api/exchange/transfers/${tr.id}/cancel`, {}, A.owner);
-      assert.equal((await admin.query("SELECT status FROM job_transfers WHERE id=$1", [tr.id])).rows[0].status, "CANCELLED");
-      assert.equal((await admin.query("SELECT transfer_status FROM jobs WHERE id=$1", [job2.id])).rows[0].transfer_status, null, "a cancelled transfer leaves the job with its owner");
+      assert.equal((await admin.query("SELECT status FROM provider_commitments WHERE engagement_id=$1",[aw.engagement_id])).rows[0].status,"RELEASED");
+      assert.equal((await admin.query("SELECT transfer_status FROM jobs WHERE id=$1", [job2.id])).rows[0].transfer_status, null);
+      await pok("POST",dispatchPath(tr.id)+"/invite",{provider_id:provI.id});
+      const indQuote={price_satang:20000,start_at:at(11),duration_min:60};
+      await ok("PUT","/api/network/provider/availability",{windows:[]},indep,200,NET);
+      assert.equal((await req("POST",`/api/network/transfers/${tr.id}/offers`,indQuote,indep,NET)).data.error,"DISPATCH_SLOT_UNAVAILABLE");
+      await ok("PUT","/api/network/provider/availability",{windows:Array.from({length:7},(_,weekday)=>({weekday,start_min:480,end_min:1020}))},indep,200,NET);
+      const io=await ok("POST",`/api/network/transfers/${tr.id}/offers`,indQuote,indep,201,NET);
+      await ok("PUT","/api/network/provider/availability",{windows:[]},indep,200,NET);
+      assert.equal((await req("POST",dispatchPath(tr.id)+"/award",{offer_id:io.id},P)).data.error,"DISPATCH_SLOT_UNAVAILABLE","changed availability makes an earlier offer stale");
+      await ok("PUT","/api/network/provider/availability",{windows:Array.from({length:7},(_,weekday)=>({weekday,start_min:480,end_min:1020}))},indep,200,NET);
+      const ia=await pok("POST",dispatchPath(tr.id)+"/award",{offer_id:io.id});
+      assert.equal((await ok("POST",`/api/network/awards/${ia.award_id}/respond`,{accept:true},indep,201,NET)).status,"ACCEPTED");
+      const awards=await ok("GET","/api/network/awards",undefined,indep,200,NET);
+      assert.equal(awards.find(a=>a.id===ia.award_id).engagement_status,"SCHEDULED");
+      await ok("POST",`/api/network/awards/${ia.award_id}/progress`,{status:"IN_PROGRESS"},indep,201,NET);
+      await ok("POST",`/api/network/awards/${ia.award_id}/progress`,{status:"COMPLETED"},indep,201,NET);
+      assert.equal((await admin.query("SELECT status FROM job_transfers WHERE id=$1",[tr.id])).rows[0].status,"COMPLETED");
     });
 
     await t.test("isolation: no party reads another party's rows; network tables cannot be written without a signed event; sessions do not cross", async () => {

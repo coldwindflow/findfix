@@ -51,6 +51,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
   const baselineFiles = fs.readdirSync(live).filter((file) => file.endsWith(".sql") && file < "068_");
   const catalogue = "068_service_catalog.sql", bookingLifecycle = "069_booking_request_lifecycle.sql", bookingSeries = "070_booking_series.sql";
   const marketplaceSeries = "071_marketplace_booking_series.sql";
+  const dispatch = "072_partner_dispatch.sql";
   const down = (name) => fs.readFileSync(path.join(live, "rollback", name.replace(/\.sql$/, ".down.sql")), "utf8");
   const exists = async (t) => (await db.query("SELECT to_regclass($1) AS t", [t])).rows[0].t !== null;
   try {
@@ -71,7 +72,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
     assert.equal(manifest.tables.service_categories.rows, 2);
     await migrate(ownerUrl.href, live);
     const installed = await installedMigrations();
-    assert.deepEqual(installed.slice(0, 5).map((row) => row.name), [marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
+    assert.deepEqual(installed.slice(0, 6).map((row) => row.name), [dispatch, marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
     assert.deepEqual(await originalCategories(), original);
     const seeded = async () => (await db.query("SELECT category_id FROM authz.service_catalog_068_insertions ORDER BY category_id")).rows.map((r) => r.category_id);
     const insertedIds = await seeded();

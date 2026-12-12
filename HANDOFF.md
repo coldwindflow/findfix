@@ -269,3 +269,7 @@ Live `app.findfix.net` is `42b51b40243636cde9b2443eb1bce84de65f272e` (CI 4879712
 ## FF-V5-05-BUSINESS-PX-RELEASE-001 (2026-12-12 ICT)
 
 Live `app.findfix.net` is `19b46f82ab87b73aeffe70e0f5a00efbc0f22236` (CI 48900811516). Schema 071 is unchanged, and `42b51b40243636cde9b2443eb1bce84de65f272e` is retained for code-only recovery. The frozen-write backup is `findfix_staging_beta-2026-12-12T00-36-49-198Z.dump`, verified on a disposable restore. Public smoke passed with operator-provisioned synthetic accounts and released all test appointments. Founder UAT is next within the synthetic-only Beta. Signup stays closed. See TEST_EVIDENCE.md and RELEASE_GATES.md.
+
+## FF-V5-04-DISPATCH-001
+
+Branch `feat/v5-04-partner-dispatch` starts at `48303932c0c6b6c07be684b587d52f5b5f307f2f`. Forward migration 072 is for the FindFix platform-controlled award flow. The down migration refuses after a partner has been invited or a new offer has been recorded. Obtain the focused independent security and calendar review and apply release gates before delivery to the live Beta. Live stays on `19b46f8` during Founder UAT.

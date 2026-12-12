@@ -14,7 +14,9 @@ const part = { DRAFT: "ร่าง", SUBMITTED: "ส่งขออนุมั
 const ver = { UNVERIFIED: "ยังไม่ตรวจสอบ", PENDING_REVIEW: "รอตรวจสอบ", VERIFIED: "ตรวจสอบแล้ว", REJECTED: "ไม่ผ่าน" };
 const awardSt = { AWARDED: "รอตอบรับ", ACCEPTED: "รับงานแล้ว", DECLINED: "ปฏิเสธ", EXPIRED: "หมดเวลา", REPLACED: "ถูกเปลี่ยนผู้ให้บริการ", RELEASED: "ปล่อยงาน" };
 const engSt = { AWARDED: "มอบหมายแล้ว", ACCEPTED: "รับงานแล้ว", SCHEDULED: "นัดหมายแล้ว", IN_PROGRESS: "กำลังทำงาน", COMPLETED: "เสร็จสิ้น", CANCELLED: "ยกเลิก", REPLACEMENT_PENDING: "รอผู้ให้บริการใหม่" };
-const channel = { OWN: "งานของร้านเอง", MARKETPLACE: "ตลาดกลาง", FINDFIX_MANAGED: "FindFix จัดการ", JOB_EXCHANGE: "แลกเปลี่ยนงาน" };
+const channel = { OWN: "งานของร้านเอง", MARKETPLACE: "ตลาดกลาง", FINDFIX_MANAGED: "FindFix จัดการ", JOB_EXCHANGE: "FindFix ส่งต่องาน" };
+const transferSt = { OPEN: "รอ FindFix จัดหา", AWARDED: "รอพันธมิตรตอบรับ", ACCEPTED: "พันธมิตรรับงานแล้ว", COMPLETED: "เสร็จแล้ว", CANCELLED: "ยกเลิก", EXPIRED: "หมดเวลา" };
+const thaiTime = (value) => new Date(value).toLocaleString("th-TH",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Bangkok"});
 
 const pctBp = (bp) => (bp === null || bp === undefined ? "ยังไม่มีข้อมูลพอ" : `${(bp / 100).toFixed(1)}%`);
 // The provider's own track record, computed from its persisted awards, engagements, claims and published reviews (no score is invented).
@@ -63,18 +65,36 @@ export async function providerPanels(io, refresh) {
   const awards = await io.get("/network/awards");
   const services = io.tenant ? await api("/services") : [];
   const techs = io.tenant ? await api("/technicians") : [];
-  root.append(list("งานที่ได้รับมอบหมายผ่านเครือข่าย", ["งาน", "ช่องทางต้นทาง", "ราคา", "สถานะการมอบ", "สถานะงาน", ""], awards.map((a) => [a.title || a.category || "งานแลกเปลี่ยน", labelOf(channel, a.original_channel), baht(a.price_satang), labelOf(awardSt, a.status), labelOf(engSt, a.engagement_status),
+  root.append(list("งานที่ได้รับมอบหมายผ่านเครือข่าย", ["งาน", "ช่องทางต้นทาง", "ราคา", "สถานะการมอบ", "สถานะงาน", ""], awards.map((a) => [
+    el("div",{class:"stack"},a.title || a.category || "งานส่งต่อ",a.dispatch_start ? el("small",{class:"hint"},`${thaiTime(a.dispatch_start)} · ${a.dispatch_minutes} นาที`) : null,
+      a.status === "AWARDED" ? el("small",{class:"hint"}, "ตอบภายใน " + thaiTime(a.accept_by)) : null),
+    labelOf(channel, a.original_channel), baht(a.price_satang), labelOf(awardSt, a.status), labelOf(engSt, a.engagement_status),
     row(
       a.status === "AWARDED" ? small("รับงาน", async () => { await io.send(`/network/awards/${a.id}/respond`, { accept: true }); toast("รับงานแล้ว"); await refresh(); }, "primary") : null,
       a.status === "AWARDED" ? small("ปฏิเสธ", () => dialog("ปฏิเสธงาน", [field("เหตุผล", "reason")], (d) => io.send(`/network/awards/${a.id}/respond`, { accept: false, reason: d.reason }), "ยืนยัน", refresh)) : null,
       a.status === "ACCEPTED" ? small("ดูข้อมูลติดต่อลูกค้า", async () => { const c = await io.get(`/network/awards/${a.id}/contact`); toast(`${c.name} · ${c.phone} · ${c.address}`); }) : null,
-      a.status === "ACCEPTED" && io.tenant && !a.tenant_job_id ? small("จัดตารางงาน", () => dialog("จัดตารางงานในปฏิทินของร้าน", [select("บริการของร้าน", "service_id", opts(services.filter((s) => s.active))), field("วันที่", "date", { type: "date" }), field("เวลา (HH:MM)", "time", { pattern: "[0-2][0-9]:[0-5][0-9]" }), select("ช่างที่รับผิดชอบ", "technician_id", [{ value: "", label: "ให้ระบบเลือก" }, ...opts(techs)], "", false)],
+      a.status === "ACCEPTED" && io.tenant && !a.tenant_job_id && a.dispatch_start ? small("บันทึกคิวในปฏิทินร้าน", async () => {
+        await io.send(`/network/awards/${a.id}/schedule`,{}); toast("บันทึกคิวแล้ว"); await refresh();
+      },"primary") : null,
+      a.status === "ACCEPTED" && io.tenant && !a.tenant_job_id && !a.dispatch_start ? small("จัดตารางงาน", () => dialog("จัดตารางงานในปฏิทินของร้าน", [select("บริการของร้าน", "service_id", opts(services.filter((s) => s.active))), field("วันที่", "date", { type: "date" }), field("เวลา (HH:MM)", "time", { pattern: "[0-2][0-9]:[0-5][0-9]" }), select("ช่างที่รับผิดชอบ", "technician_id", [{ value: "", label: "ให้ระบบเลือก" }, ...opts(techs)], "", false)],
         (d) => { const [h, mi] = d.time.split(":").map(Number); return command(`/network/awards/${a.id}/schedule`, { service_id: d.service_id, date: d.date, minute: h * 60 + mi, technician_id: d.technician_id || undefined }); }, "บันทึก", refresh), "primary") : null,
       a.status === "ACCEPTED" && !io.tenant && a.engagement_status === "ACCEPTED" ? small("กำหนดเวลาทำงาน", () => dialog("กำหนดเวลาทำงานของฉัน", [field("เริ่มเวลา", "start_at", { type: "datetime-local" }), field("ใช้เวลา (นาที)", "duration", { type: "number", min: 15 })], (d) => io.send(`/network/awards/${a.id}/commit`, { start_at: new Date(d.start_at).toISOString(), duration_min: Number(d.duration) }), "บันทึก", refresh), "primary") : null,
-      a.status === "ACCEPTED" && ["SCHEDULED", "IN_PROGRESS", "ACCEPTED"].includes(a.engagement_status) ? small("รายงานความคืบหน้า", () => dialog("รายงานความคืบหน้า", [select("สถานะ", "status", [{ value: "IN_PROGRESS", label: "กำลังทำงาน" }, { value: "COMPLETED", label: "งานเสร็จแล้ว" }])], (d) => io.send(`/network/awards/${a.id}/progress`, d), "บันทึก", refresh)) : null,
+      a.status === "ACCEPTED" && (["SCHEDULED","IN_PROGRESS"].includes(a.engagement_status) || (!a.dispatch_start && a.engagement_status==="ACCEPTED")) ? small("รายงานความคืบหน้า", () => dialog("รายงานความคืบหน้า", [select("สถานะ", "status", [{ value: "IN_PROGRESS", label: "กำลังทำงาน" }, { value: "COMPLETED", label: "งานเสร็จแล้ว" }])], (d) => io.send(`/network/awards/${a.id}/progress`, d), "บันทึก", refresh)) : null,
       small("ประวัติความรับผิดชอบ", async () => { const h = await io.get(`/network/awards/${a.id}/history`); toast(h.map((s) => `v${s.version}: ${s.reason}`).join(" | ")); }))]), "ยังไม่มีงานที่ได้รับมอบหมาย"));
-  const flash = await io.get("/network/transfers");
-  root.append(list("งานด่วนที่เปิดให้รับ (แลกเปลี่ยนงาน)", ["ชนิด", "สาเหตุ", "พื้นที่", "ช่วงเวลา", ""], flash.map((t) => [t.kind, t.reason, t.region_code, `${when(t.window_start)} – ${when(t.window_end)}`, small("เสนอรับงาน", () => dialog("เสนอรับงานด่วน", [field("ราคา (บาท)", "price", { type: "number", min: 0, step: "0.01" }), field("หมายเหตุ", "note", { required: false })], (d) => io.send(`/network/transfers/${t.id}/offers`, { price_satang: satang(d.price), note: d.note || undefined }), "ส่งข้อเสนอ", refresh), "primary")]), "ไม่มีงานด่วนที่ตรงกับคุณ"));
+  const invitations = await io.get("/network/transfers");
+  root.append(list("คำเชิญจาก FindFix", ["บริการ", "พื้นที่", "ช่วงเวลาที่นัดได้ (ไทย)", "ข้อเสนอ", ""],
+    invitations.map(t => [t.category_name, REGION_LABEL[t.region_code] || t.region_code,`${thaiTime(t.window_start)} – ${thaiTime(t.window_end)}`,
+      t.offer_status ? labelOf({OFFERED:"ส่งแล้ว รอ FindFix",WITHDRAWN:"ถอนข้อเสนอแล้ว",EXPIRED:"หมดเวลา"},t.offer_status) : "รอเสนอคิว",
+      t.offer_status === "OFFERED" ? small("ถอนข้อเสนอ",async () => { await io.send(`/network/offers/${t.offer_id}/withdraw`,{}); await refresh(); }) :
+      t.offer_status ? null : io.tenant && !t.services.length ? el("span",{class:"hint"},"ตั้งหมวดให้บริการของร้านก่อนเสนอคิว") :
+      small("เสนอคิวและราคา",() => dialog("เสนอคิวให้ FindFix",[
+        field("เริ่มงาน (เวลาไทย)","start_at",{type:"datetime-local"}),
+        io.tenant ? select("บริการของร้าน","service_id",opts(t.services)) : field("ระยะเวลา (นาที)","duration_min",{type:"number",min:t.projection.duration_min,max:1440,value:t.projection.duration_min}),
+        field("ราคาตามข้อเสนอ (บาท)","price",{type:"number",min:0,step:"0.01"}),
+        field("หมายเหตุ","note",{required:false})
+      ],d=>io.send(`/network/transfers/${t.id}/offers`,{start_at:new Date(d.start_at+"+07:00").toISOString(),
+        ...(io.tenant?{service_id:d.service_id}:{duration_min:Number(d.duration_min)}),price_satang:satang(d.price),note:d.note||undefined}),"ส่งข้อเสนอ",refresh),"primary")]),
+  "ยังไม่มีคำเชิญสำหรับคุณ"));
   const claims = await io.get("/network/claims");
   const perms = { evidence: true, respond: true, appeal: admin };
   root.append(list("เคลมที่เกี่ยวกับงานของฉัน", ["หัวข้อ", "สถานะ", ""], claims.map((c) => [c.subject, labelOf(claimStatus, c.status), small("เปิด", () => claimDialog(io.get, withAmount(io.send), "/network/claims", c.id, perms, refresh))]), "ไม่มีเคลม"));
@@ -92,10 +112,9 @@ export async function exchangeOrigin(ctx, refresh) {
   const transfers = await api("/exchange/transfers");
   const jobs = (await api("/jobs")).filter((j) => ["CONFIRMED", "SEARCHING", "ADMIN_FALLBACK"].includes(j.state) && !j.transfer_status);
   const cats = await api("/network/categories");
-  return list("ส่งต่อ/ขอคนแทนงานของร้าน (ต้องได้รับความยินยอมจากลูกค้า)", ["งาน", "ชนิด", "สถานะ", "ความยินยอม", "ข้อเสนอ", ""], transfers.map((t) => [t.origin_job_id.slice(0, 8), t.kind, t.status, t.consent, t.offers,
-    row(t.consent === "PENDING" && t.status === "OPEN" ? small("บันทึกความยินยอมลูกค้า", () => dialog("บันทึกความยินยอมของลูกค้า", [select("ผล", "state", [{ value: "GRANTED", label: "ลูกค้ายินยอม" }, { value: "DENIED", label: "ลูกค้าไม่ยินยอม" }]), field("หลักฐาน/ช่องทางที่ยืนยัน", "note")], (d) => command(`/exchange/transfers/${t.id}/consent`, d), "บันทึก", refresh)) : null,
-      t.status === "OPEN" ? small("ดูข้อเสนอ", async () => { const d = await api(`/exchange/transfers/${t.id}`); const m = d.offers; if (!m.length) return toast("ยังไม่มีข้อเสนอ"); dialog("เลือกข้อเสนอ", [select("ข้อเสนอ", "offer_id", m.map((o) => ({ value: o.id, label: `${o.provider?.display_name || "ผู้ให้บริการ"} · ${o.price_satang === null ? "-" : baht(o.price_satang)}` })))], (x) => command(`/exchange/transfers/${t.id}/award`, { offer_id: x.offer_id }), "มอบงาน", refresh); }) : null,
-      ["OPEN", "AWARDED"].includes(t.status) ? small("ยกเลิก", async () => { await command(`/exchange/transfers/${t.id}/cancel`, {}); await refresh(); }) : null)]), "ยังไม่มีการส่งต่อ",
+  return list("ขอให้ FindFix จัดหาพันธมิตร", ["งาน", "ชนิด", "สถานะ", "ความยินยอม", ""], transfers.map((t) => [t.origin_job_id.slice(0, 8), t.kind, labelOf(transferSt,t.status), labelOf({PENDING:"รอลูกค้า",GRANTED:"ยินยอมแล้ว",DENIED:"ไม่ยินยอม",NOT_REQUIRED:"บันทึกไว้ตามเงื่อนไขเดิม"},t.consent),
+    row(["PENDING","NOT_REQUIRED"].includes(t.consent) && t.status === "OPEN" ? small("บันทึกความยินยอมลูกค้า", () => dialog("บันทึกความยินยอมของลูกค้า", [select("ผล", "state", [{ value: "GRANTED", label: "ลูกค้ายินยอม" }, { value: "DENIED", label: "ลูกค้าไม่ยินยอม" }]), field("หลักฐาน/ช่องทางที่ยืนยัน", "note")], (d) => command(`/exchange/transfers/${t.id}/consent`, d), "บันทึก", refresh)) : null,
+      t.status === "OPEN" ? small("ยกเลิกคำขอ", () => confirmDialog("ยกเลิกคำขอจัดหาพันธมิตร","FindFix จะหยุดจัดหาพันธมิตรสำหรับคำขอนี้","ยืนยันยกเลิก",async()=>{ await command(`/exchange/transfers/${t.id}/cancel`,{}); await refresh(); })) : null)]), "ยังไม่มีคำขอ",
   jobs.length ? small("ขอส่งต่องาน", () => dialog("ขอส่งต่องาน", [select("งาน", "job_id", jobs.map((j) => ({ value: j.id, label: `${when(j.start_at)} · ${j.customer_name || ""} · ${lineName(j)}` }))), select("ชนิด", "kind", [{ value: "SUBCONTRACT", label: "จ้างช่วง (ร้านเดิมยังรับผิดชอบ)" }, { value: "REFERRAL", label: "แนะนำผู้ให้บริการ (ต้องได้รับยินยอม)" }, { value: "TRANSFER", label: "โอนงาน (ต้องได้รับยินยอม)" }]), select("สาเหตุ", "reason", [{ value: "CAPACITY", label: "กำลังคนไม่พอ" }, { value: "EMERGENCY_REPLACEMENT", label: "หาคนแทนฉุกเฉิน" }]), select("ประเภทบริการ", "category_id", opts(cats)), field("รหัสพื้นที่", "region_code", { value: "bkk" })],
     (d) => command("/exchange/transfers", d), "ส่งคำขอ", refresh)) : null);
 }
@@ -105,6 +124,6 @@ export async function networkView(ctx) {
   const root = el("div", { class: "stack" }, el("h1", {}, "เครือข่ายผู้ให้บริการ"));
   root.append(await providerPanels(io, refresh));
   root.append(await exchangeOrigin(ctx, refresh));
-  regroup(root, [{"id":"mine","label":"ผลงานและโปรไฟล์","titles":["ผลงานของฉัน","โปรไฟล์ผู้ให้บริการ","หลักฐานคุณวุฒิ"]},{"id":"jobs","label":"งานในเครือข่าย","titles":["งานที่เปิดให้เสนอราคา","งานที่ได้รับมอบหมาย","งานด่วนที่เปิด"]},{"id":"gov","label":"การระงับและอุทธรณ์","titles":["การระงับและการอุทธรณ์","ความรับผิดชอบ"]}]);
+  regroup(root, [{"id":"mine","label":"ผลงานและโปรไฟล์","titles":["ผลงานของฉัน","โปรไฟล์ผู้ให้บริการ","หลักฐานคุณวุฒิ"]},{"id":"jobs","label":"งานในเครือข่าย","titles":["งานที่เปิดให้เสนอราคา","งานที่ได้รับมอบหมาย","คำเชิญจาก FindFix"]},{"id":"gov","label":"การระงับและอุทธรณ์","titles":["การระงับและการอุทธรณ์","ความรับผิดชอบ"]}]);
   return root;
 }

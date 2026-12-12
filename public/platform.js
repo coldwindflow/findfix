@@ -8,6 +8,9 @@ let csrf = null, role = null;
 const root = document.querySelector("#app");
 const messages = {
   INVALID_CREDENTIALS: "อีเมลหรือรหัสผ่านไม่ถูกต้อง หรือไม่ใช่ผู้ดูแลแพลตฟอร์ม", AUTH_REQUIRED: "กรุณาเข้าสู่ระบบ", ROLE_FORBIDDEN: "บัญชีนี้มีสิทธิ์อ่านอย่างเดียว",
+  DISPATCH_SLOT_UNAVAILABLE: "คิวหรือเงื่อนไขการทำงานของพันธมิตรเปลี่ยนแล้ว โปรดเลือกคิวหรือพันธมิตรใหม่",
+  TECHNICIAN_BUSY: "ช่างมีงานซ้อนในช่วงเวลาที่เสนอ", PROVIDER_NOT_MATCHED: "พันธมิตรไม่ตรงหมวด พื้นที่ หรือสถานะรับงาน",
+  CONSENT_REQUIRED: "ต้องรอให้ร้านบันทึกความยินยอมของลูกค้าก่อน", TRANSFER_STATE_INVALID: "คำขอเปลี่ยนสถานะแล้ว กรุณาโหลดใหม่",
   TRIAL_NOT_CONFIGURED: "แพ็กเกจนี้ยังไม่ได้กำหนดจำนวนวันทดลองใช้", AMOUNT_REQUIRED: "แพ็กเกจไม่มีราคา ต้องระบุจำนวนเงินเอง", USAGE_EXCEEDS_PLAN: "การใช้งานปัจจุบันเกินขีดจำกัดของแพ็กเกจนี้",
   CHANNEL_NOT_AUTHORIZED: "ช่องทางนี้ยังไม่ได้รับอนุญาตให้เปิดใช้", SUPPORT_GRANT_REQUIRED: "ต้องมีสิทธิ์ที่เจ้าของกิจการให้ไว้ก่อน", TENANT_CLOSED_FINAL: "กิจการที่ปิดแล้วเปิดใหม่ไม่ได้", BILLING_INVOICE_FINAL: "ใบแจ้งหนี้นี้ปิดแล้ว",
   FUNDS_NOT_VERIFIED: "ต้องตรวจสอบว่าเงินเข้าบัญชีจริงก่อนยืนยัน", PAYMENT_REFERENCE_USED: "เลขอ้างอิงนี้ใช้ยืนยันใบแจ้งหนี้อื่นไปแล้ว", AMOUNT_NOT_AUTHORIZED: "จำนวนเงินต้องตรงกับราคาตามเงื่อนไขที่อนุมัติ (ไม่มีส่วนลดที่ไม่ได้อนุมัติ)",

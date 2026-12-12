@@ -7,7 +7,7 @@ export function platformNetworkTabs(api, writable) {
   const w = () => writable();
   const reqStatus = { PENDING: "รอดำเนินการ", FULFILLED: "ดำเนินการแล้ว", REJECTED: "ปฏิเสธ", CANCELLED: "ยกเลิก" };
   return {
-    tabs: [["planreq", "คำขอเปลี่ยนแพ็กเกจ"], ["providers", "ผู้ให้บริการเครือข่าย"], ["managed", "งานที่ FindFix จัดการ"], ["netclaims", "เคลมเครือข่าย"], ["privacy", "ความเป็นส่วนตัว"]],
+    tabs: [["planreq", "คำขอเปลี่ยนแพ็กเกจ"], ["providers", "ผู้ให้บริการเครือข่าย"], ["managed", "งานที่ FindFix จัดการ"], ["dispatch", "จัดหาพันธมิตร"], ["netclaims", "เคลมเครือข่าย"], ["privacy", "ความเป็นส่วนตัว"]],
     views: {
       async planreq(draw) {
         const rows = await api("/plan-requests");
@@ -34,6 +34,34 @@ export function platformNetworkTabs(api, writable) {
         root.append(list("คำขอที่ให้ FindFix จัดการ", ["หัวข้อ", "หมวด", "พื้นที่", "สถานะ", ""], reqs.map((r) => [r.title, r.category, r.region_code, r.status, r.status === "OPEN" && w() ? small("มอบหมายผู้ให้บริการ", () => dialog("มอบหมายผู้ให้บริการ", [select("ผู้ให้บริการ", "provider_id", opts(provs, "id", "display_name")), field("ราคาที่ตกลงกับลูกค้า (บาท)", "price", { type: "number", min: 0, step: "0.01" }), field("รหัสข้อตกลงความรับผิด (ถ้ามี)", "liability_ref", { required: false })], (d) => post(`/network/managed/${r.id}/assign`, { provider_id: d.provider_id, price_satang: satang(d.price), liability_ref: d.liability_ref || undefined }), "มอบหมาย", draw), "primary") : ""]), "ไม่มีคำขอ"));
         root.append(list("ติดตามงานที่ FindFix จัดการ", ["ผู้ให้บริการ", "สถานะ", "การตอบรับ", "เกินกำหนด", ""], monitor.map((m) => [m.provider, m.status, m.award_status, [m.accept_overdue && "ตอบรับ", m.start_overdue && "เริ่มงาน", m.completion_overdue && "เสร็จงาน"].filter(Boolean).join(", ") || "-", w() && !["COMPLETED", "CANCELLED"].includes(m.status) ? small("เปลี่ยนผู้ให้บริการ", () => dialog("เปลี่ยนผู้ให้บริการ", [select("ผู้ให้บริการใหม่", "provider_id", opts(provs, "id", "display_name")), field("เหตุผล", "reason")], (d) => post(`/network/engagements/${m.id}/replace`, d), "เปลี่ยน", draw)) : ""]), "ยังไม่มีงาน"));
         return root;
+      },
+      async dispatch(draw) {
+        const requests = await api("/network/dispatch");
+        const status = {OPEN:"รอจัดหา",AWARDED:"รอตอบรับ",ACCEPTED:"รับงานแล้ว",COMPLETED:"เสร็จแล้ว",CANCELLED:"ยกเลิก",EXPIRED:"หมดเวลา"};
+        const openRequest = async (r) => {
+          const data = await api(`/network/dispatch/${r.id}`);
+          const shortlist = data.providers.map(p=>({value:p.provider_id,label:`${p.display_name} · ${p.kind==="BUSINESS"?"กิจการ":"ช่างอิสระ"}`}));
+          if (!shortlist.length) throw new Error("ยังไม่มีพันธมิตรที่เปิดรับและตรงกับหมวดและพื้นที่นี้");
+          dialog("ส่งคำเชิญเสนอคิว", [select("ผู้ให้บริการ","provider_id",shortlist,data.dispatch_provider_id || "")],
+            d=>post(`/network/dispatch/${r.id}/invite`,d),"ส่งคำเชิญ",draw);
+        };
+        const chooseOffer = async (r) => {
+          const data = await api(`/network/dispatch/${r.id}`);
+          const offer = data.offers.find(o=>o.provider_id===data.dispatch_provider_id && o.status==="OFFERED" && o.dispatch_start);
+          if (!offer) throw new Error("รอพันธมิตรเสนอคิวและราคาสำหรับคำขอนี้");
+          dialog("มอบหมายงานให้พันธมิตร",[
+            el("p",{},`${offer.display_name} · ${when(offer.dispatch_start)} · ${offer.dispatch_minutes} นาที · ${baht(offer.price_satang)}`),
+            field("รหัสข้อตกลงความรับผิด (ถ้ามี)","liability_ref",{required:false})
+          ], d=>post(`/network/dispatch/${r.id}/award`,{...d,offer_id:offer.id}),"มอบหมาย",draw);
+        };
+        return list("คำขอจัดหาพันธมิตรจากกิจการ", ["หมวด","พื้นที่","ช่วงเวลานัด","สถานะ",""],
+          requests.map(r=>[r.category,r.region_code,`${when(r.window_start)} – ${when(r.window_end)}`,
+            r.consent==="PENDING" ? "รอลูกค้ายินยอม" : labelOf(status,r.status),
+            w() ? row(r.status==="OPEN" && r.consent==="GRANTED" ? small(r.dispatch_provider_id?"เปลี่ยนผู้รับคำเชิญ":"เลือกพันธมิตร",()=>openRequest(r)) : null,
+              r.status==="OPEN" && r.consent==="GRANTED" && r.dispatch_provider_id ? small("ตรวจคิวและมอบหมาย",()=>chooseOffer(r),"primary") : null,
+              r.releasable ? small("เปิดหาพันธมิตรใหม่",()=>dialog("เปิดหาพันธมิตรใหม่",[field("เหตุผล","reason")],
+                d=>post(`/network/dispatch/${r.id}/release`,d),"เปิดคำขอใหม่",draw)) : null) : null]),
+          "ยังไม่มีคำขอจัดหาพันธมิตร");
       },
       async netclaims(draw) {
         const [claims, reviews] = await Promise.all([api("/network/claims"), api("/network/reviews")]);

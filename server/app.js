@@ -213,12 +213,12 @@ function createApp(db, config, dependencies = {}) {
       code = "INVALID_REFERENCE_OR_VALUE";
     }
     // Domain rules enforced by database triggers raise a stable code as the message; surface it as a conflict.
-    if (err.code === "23514" && DOMAIN_ERRORS.has(err.message)) {
+    if (err.code === "23514" && (DOMAIN_ERRORS.has(err.message) || ["DISPATCH_SLOT_UNAVAILABLE","DISPATCH_SLOT_CHANGED","OUTSIDE_TRANSFER_WINDOW","OFFER_IMMUTABLE","OFFER_STATE_FINAL","TRANSFER_STATE_INVALID","JOB_TRANSFERRED"].includes(err.message))) {
       status = 409;
       code = err.message;
     }
     // Platform definer functions raise stable codes: 42501 = forbidden, 22023 = rejected request.
-    if (err.code === "42501" && ["PLATFORM_FORBIDDEN", "SUPPORT_GRANT_REQUIRED", "DISCLOSURE_NOT_AUTHORIZED", "POLICY_SCOPE_REQUIRED", "POLICY_APPROVAL_NOT_ALLOWED", "POLICY_ACTIVATION_NOT_ALLOWED", "USAGE_CONTEXT_REQUIRED"].includes(err.message)) {
+    if (err.code === "42501" && ["PLATFORM_FORBIDDEN", "SUPPORT_GRANT_REQUIRED", "DISCLOSURE_NOT_AUTHORIZED", "POLICY_SCOPE_REQUIRED", "POLICY_APPROVAL_NOT_ALLOWED", "POLICY_ACTIVATION_NOT_ALLOWED", "USAGE_CONTEXT_REQUIRED", "DISPATCH_PLATFORM_REQUIRED"].includes(err.message)) {
       status = 403;
       code = err.message;
     }

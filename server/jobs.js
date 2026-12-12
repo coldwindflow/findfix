@@ -266,10 +266,11 @@ async function createBooking(db, ctx, b, extra = {}) {
     const local=require("./scheduling/policy").civil(+time.start_at,ctx.timezone);
     if(local.day!==date||local.minute!==minute) fail(409,"NONEXISTENT_LOCAL_TIME");
     if (time.start_at < time.current_time) fail(409, "SLOT_IN_PAST");
+    const zone = extra.zone ?? await dispatchZone(db, ctx, site);
     let eligible = await candidates(db, ctx, date, minute, q, {
       urgent: mode === "urgent",
       urgentGroup: group,
-      zone: await dispatchZone(db, ctx, site),
+      zone,
     });
     if (extra.branchScope) eligible = eligible.filter((t) => extra.branchScope.includes(t.branch_id));
     if (extra.team) eligible = eligible.filter((t) => extra.team.technicians.has(t.id));
@@ -286,7 +287,7 @@ async function createBooking(db, ctx, b, extra = {}) {
         // The chosen technician is busy (overlap/capacity) but would otherwise fit the shop's hours and skills: say so, so the UI can warn.
         // Only an owner may then book over the overlap, with a reason; the database keeps it within this business (allocations guard).
         // Eligible except for overlap? (skills, branch services, territory, hours and capacity still apply.) Otherwise the slot is simply not possible.
-        const fit = (await candidates(db, ctx, date, minute, q, { urgent: mode === "urgent", urgentGroup: group, zone: await dispatchZone(db, ctx, site), ignoreBusyFor: chosen })).find((t) => t.id === chosen);
+        const fit = (await candidates(db, ctx, date, minute, q, { urgent: mode === "urgent", urgentGroup: group, zone, ignoreBusyFor: chosen })).find((t) => t.id === chosen);
         if (!fit) fail(409, "CUSTOMER_SLOT_STALE");
         if (!b.overlap_override) fail(409, "TECHNICIAN_BUSY");
         if (ctx.role !== "owner") fail(403, "OVERRIDE_OWNER_ONLY");
@@ -392,6 +393,7 @@ async function cancelJob(db, ctx, job, reason) {
   const { rows: [cancelled] } = await (isMarketplaceSeries(job) ? withEvent(db, "marketplace_series_change", update) : update());
   await db.query("UPDATE allocations SET active=false WHERE tenant_id=$1 AND job_id=$2 AND active", args);
   await db.query("UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'", args);
+  if (job.source === "JOB_EXCHANGE" && job.engagement_id) await require("./exchange").releaseCancelledBooking(db,ctx,job,reason);
   await audit(db, ctx, "job.cancel", job.id, { from: job.state, to: "CANCELLED", reason });
   return cancelled;
 }
@@ -743,6 +745,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
       await calendarLock(db, ctx);
       const job = await jobFor(db, ctx, req.params.id, { lock: true });
       return idempotent(db, req, ctx, async () => {
+        if (job.transfer_status) fail(409,"JOB_TRANSFERRED");
         const action = req.body.action;
         if (action === "acknowledge_arrival") {
           if (ctx.role !== "customer" || job.state !== "EN_ROUTE")
