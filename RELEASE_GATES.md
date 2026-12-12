@@ -85,4 +85,6 @@ HQ approved code-only release `19b46f82ab87b73aeffe70e0f5a00efbc0f22236` with CI
 
 ## FF-V5-04-DISPATCH-RELEASE-001 (2026-12-12 ICT)
 
-HQ accepted `7d9e49e232ca232352e5144d44c634a9ab7f5992` in CI 48971277641. The Founder authorized replacing the live UAT release and applying 072. The write freeze, verified restore, isolated migration rehearsal, live migration, release checks, same-profile upgrade and protected-service comparison passed. Public signup is closed, Cloudflare Access protects the Platform Console, and real billing is disabled. Live completion of the platform-admin Dispatch flow is pending an authorized browser session. Preserve dispatch history and recover forward after traffic has resumed.
+HQ accepted `7d9e49e232ca232352e5144d44c634a9ab7f5992` in CI 48971277641. The Founder authorized replacing the live UAT release and applying 072. The write freeze, verified restore, isolated migration rehearsal, live migration, release checks, same-profile upgrade and protected-service comparison passed. Public signup is closed, Cloudflare Access protects the Platform Console, and real billing is disabled. Preserve dispatch history and recover forward after traffic has resumed.
+
+FF-V5-04-DISPATCH-LIVE-CLOSE-001 verified all three pending platform-admin cases on 2026-12-13 ICT through the normal Access and FindFix sign-in flow. Fixture cleanup preserved dispatch history and closed the synthetic accounts and open work. The Live SHA, schema and Controlled Synthetic Beta gates remain in force. See TEST_EVIDENCE.md.
