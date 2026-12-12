@@ -50,7 +50,7 @@ async function shell() {
   Object.assign(views, net.views, ops.views, m06.views);
   const tabs = [["tenants", "กิจการ"], ["plans", "แพ็กเกจ"], ["planreq", "คำขอเปลี่ยนแพ็กเกจ"], ["billing", "การเรียกเก็บเงิน"], ...net.tabs.slice(1), ...ops.tabs, ...m06.tabs, ["settings", "การตั้งค่าแพลตฟอร์ม"], ["audit", "ประวัติการดำเนินการ"], ["health", "สถานะระบบ"]];
   const panel = el("div", { class: "stack console-panel" });
-  const groups = [["ภาพรวม", ["analytics", "health"]], ["กิจการและแพ็กเกจ", ["tenants", "plans", "planreq", "billing"]], ["เครือข่ายผู้ให้บริการ", ["providers", "moderation", "managed", "netclaims"]], ["การเปิดตัวและการเติบโต", ["waitlist", "founding"]], ["นโยบายและสิทธิ์", ["policies", "settings"]], ["ระบบและความปลอดภัย", ["privacy", "audit", "worker", "integrations"]]];
+  const groups = [["ภาพรวม", ["analytics", "health"]], ["กิจการและแพ็กเกจ", ["tenants", "plans", "planreq", "billing"]], ["เครือข่ายผู้ให้บริการ", ["providers", "moderation", "managed", "dispatch", "netclaims"]], ["การเปิดตัวและการเติบโต", ["waitlist", "founding"]], ["นโยบายและสิทธิ์", ["policies", "settings"]], ["ระบบและความปลอดภัย", ["privacy", "audit", "worker", "integrations"]]];
   const known = new Set(groups.flatMap(([, keys]) => keys));
   const leftover = tabs.filter(([key]) => !known.has(key)).map(([key]) => key);
   if (leftover.length) groups.push(["อื่น ๆ", leftover]);

@@ -132,11 +132,12 @@ const dispatchPath = "/api/platform/network/dispatch";
 function installDispatch(proute, auditPlatform) {
   const read = ["admin", "support"], write = ["admin"];
   proute("get", dispatchPath, read, async db => (await db.query(`SELECT t.id,t.kind,t.reason,t.status,t.consent,t.original_channel,
-    t.region_code,t.window_start,t.window_end,t.expires_at,t.dispatch_provider_id,t.engagement_id,c.name AS category,
+    t.region_code,t.window_start,t.window_end,t.expires_at,t.dispatch_provider_id,t.engagement_id,c.name AS category,shop.name AS origin_business,
     (SELECT a.status FROM engagements e JOIN engagement_awards a ON a.id=e.current_award_id WHERE e.id=t.engagement_id) AS award_status,
     EXISTS(SELECT 1 FROM engagements e JOIN engagement_awards a ON a.id=e.current_award_id WHERE e.id=t.engagement_id
       AND (a.status='AWARDED' OR (a.status='ACCEPTED' AND a.tenant_job_id IS NULL AND e.status IN ('ACCEPTED','SCHEDULED')))) AS releasable
-    FROM job_transfers t JOIN service_categories c ON c.id=t.category_id ORDER BY t.created_at DESC LIMIT 200`)).rows);
+    FROM job_transfers t JOIN tenants shop ON shop.id=t.origin_tenant_id JOIN service_categories c ON c.id=t.category_id
+    ORDER BY t.created_at DESC LIMIT 200`)).rows);
   proute("get", dispatchPath+"/:id", read, async (db, req) => {
     const id = uuid(req.params.id);
     const t = (await db.query("SELECT id,status,consent,dispatch_provider_id,projection,window_start,window_end FROM job_transfers WHERE id=$1", [id])).rows[0];

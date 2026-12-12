@@ -54,8 +54,8 @@ export function platformNetworkTabs(api, writable) {
             field("รหัสข้อตกลงความรับผิด (ถ้ามี)","liability_ref",{required:false})
           ], d=>post(`/network/dispatch/${r.id}/award`,{...d,offer_id:offer.id}),"มอบหมาย",draw);
         };
-        return list("คำขอจัดหาพันธมิตรจากกิจการ", ["หมวด","พื้นที่","ช่วงเวลานัด","สถานะ",""],
-          requests.map(r=>[r.category,r.region_code,`${when(r.window_start)} – ${when(r.window_end)}`,
+        return list("คำขอจัดหาพันธมิตรจากกิจการ", ["กิจการต้นทาง","หมวด","พื้นที่","ช่วงเวลานัด","สถานะ",""],
+          requests.map(r=>[r.origin_business,r.category,r.region_code,`${when(r.window_start)} – ${when(r.window_end)}`,
             r.consent==="PENDING" ? "รอลูกค้ายินยอม" : labelOf(status,r.status),
             w() ? row(r.status==="OPEN" && r.consent==="GRANTED" ? small(r.dispatch_provider_id?"เปลี่ยนผู้รับคำเชิญ":"เลือกพันธมิตร",()=>openRequest(r)) : null,
               r.status==="OPEN" && r.consent==="GRANTED" && r.dispatch_provider_id ? small("ตรวจคิวและมอบหมาย",()=>chooseOffer(r),"primary") : null,
