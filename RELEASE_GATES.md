@@ -82,3 +82,7 @@ HQ approved `42b51b40243636cde9b2443eb1bce84de65f272e` with successful CI 487971
 ## FF-V5-05-BUSINESS-PX-RELEASE-001 (2026-12-12 ICT)
 
 HQ approved code-only release `19b46f82ab87b73aeffe70e0f5a00efbc0f22236` with CI 48900811516. Write freeze, backup integrity, isolated restore, Schema 071 checksums, versioned browser upgrade, public smoke and protected-service comparison passed. Prices, entitlements, fee policies and platform settings matched the pre-cutover backup. Public signup remains closed, the Platform Console remains behind Cloudflare Access, and billing remains disabled. Founder product UAT is pending under the existing synthetic-only gate.
+
+## FF-V5-04-DISPATCH-RELEASE-001 (2026-12-12 ICT)
+
+HQ accepted `7d9e49e232ca232352e5144d44c634a9ab7f5992` in CI 48971277641. The Founder authorized replacing the live UAT release and applying 072. The write freeze, verified restore, isolated migration rehearsal, live migration, release checks, same-profile upgrade and protected-service comparison passed. Public signup is closed, Cloudflare Access protects the Platform Console, and real billing is disabled. Live completion of the platform-admin Dispatch flow is pending an authorized browser session. Preserve dispatch history and recover forward after traffic has resumed.
