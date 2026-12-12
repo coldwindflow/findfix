@@ -322,12 +322,13 @@ END $$;
 CREATE OR REPLACE FUNCTION public.network_transfer_award_released(p_engagement uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,authz,pg_temp AS $$
 DECLARE e public.engagements%ROWTYPE; t public.job_transfers%ROWTYPE; st text;
+        worker boolean:=coalesce(public.request_context()->>'kind'='system' AND public.request_context()->>'scope'='offer-expiry',false);
         missed boolean;
 BEGIN
+ IF public.context_event() IS DISTINCT FROM 'network' AND NOT worker THEN RAISE EXCEPTION 'NETWORK_PARTY_REQUIRED' USING ERRCODE='42501'; END IF;
  SELECT * INTO e FROM public.engagements WHERE id=p_engagement AND status='CANCELLED';
  IF NOT FOUND OR e.transfer_id IS NULL THEN RETURN NULL; END IF;
- missed:=coalesce(public.request_context()->>'kind'='system' AND public.request_context()->>'scope'='offer-expiry'
-    AND e.origin_evidence->>'via'='platform_dispatch' AND e.start_due_at<=now(),false);
+ missed:=coalesce(worker AND e.origin_evidence->>'via'='platform_dispatch' AND e.start_due_at<=now(),false);
  IF public.context_event() IS DISTINCT FROM 'network' AND NOT missed THEN RAISE EXCEPTION 'NETWORK_PARTY_REQUIRED' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.engagement_awards a WHERE a.id=e.current_award_id AND a.engagement_id=e.id
     AND a.status IN ('DECLINED','EXPIRED','RELEASED') AND (public.platform_role()='admin' OR a.provider_id=ANY(public.net_providers(false))
