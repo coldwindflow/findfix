@@ -291,3 +291,7 @@ FF-V5-04-CREDIT-001-FIX was included in 073 before release. Synthetic writes def
 ## FF-V5-04-CREDIT-RELEASE-001
 
 Live `app.findfix.net` runs `55b5e031e1fa6820750364a9643b7ce0089a35c3` on Schema 073. The synthetic pilot is off, both tenant authorizations are revoked and all three test tenants are closed. Preserve the ledger and recover forward. Use the verified 073 backup and check revocations before resuming service. TEST_EVIDENCE.md records the restore, credit reconciliation and a pre-existing single-booking Beta Guard rejection of a valid quote hash. The release left the guard unchanged.
+
+## FF-V5-04-BETA-GUARD-FIX-001
+
+Candidate on `fix/v5-04-beta-guard-single` from `11406e1`. Only canonical POST /api/consumer/instant/book gains the top-level quote scan exception. The booking handler verifies the unmodified quote under the shared calendar lock. No migration, flag change or deployment. Live still exhibits the original limitation until an approved release.

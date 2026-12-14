@@ -55,13 +55,15 @@ function scanServiceHashes(rows) {
 }
 const scanServiceHash = (row) => typeof row?.config_hash === "string" && SERVICE_CONFIG_HASH.test(row.config_hash)
   ? { ...row, config_hash: "" } : row;
+// Mask only the quote on this visit for contact scanning. bookVisit verifies the original value under the calendar lock.
+const scanQuoteFingerprint = (row) => typeof row?.quote_fingerprint === "string" && SCHEDULE_RECEIPT.test(row.quote_fingerprint)
+  ? { ...row, quote_fingerprint: "" } : row;
 function inspectBookingSeries(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return inspect(body);
   // The booking handler recomputes these exact fingerprints. Other fields and all malformed fingerprints still go through the contact-data check.
   const scanVisits = (rows) => Array.isArray(rows) ? rows.map((row) =>
     row && typeof row === "object" && !Array.isArray(row)
-      ? { ...scanServiceHash(row), quote_fingerprint: typeof row.quote_fingerprint === "string" && SCHEDULE_RECEIPT.test(row.quote_fingerprint) ? "" : row.quote_fingerprint,
-        items: scanServiceHashes(row.items) } : row) : rows;
+      ? { ...scanQuoteFingerprint(scanServiceHash(row)), items: scanServiceHashes(row.items) } : row) : rows;
   const rule = body.recurrence;
   return inspect({
     ...body,
@@ -86,7 +88,9 @@ function installBetaGuard(app, db, { isPlatform, maxDbMb, now = () => Date.now()
       const seriesCreate = req.method === "POST" && /^\/api\/(?:booking-series|consumer\/instant\/series)\/?$/i.test(req.path);
       const visitPreview = req.method === "POST" && /^\/api\/availability\/?$/i.test(req.path) && req.body?.visit_quote === true;
       const marketplacePreview = req.method === "POST" && req.path === "/api/consumer/instant/series/preview";
+      const singleBooking = req.method === "POST" && req.path === "/api/consumer/instant/book";
       const verdict = seriesCreate ? inspectBookingSeries(req.body)
+        : singleBooking ? inspect(scanQuoteFingerprint(req.body))
         : visitPreview ? inspect({ ...req.body, items: scanServiceHashes(req.body.items) })
           : inspect(marketplacePreview ? scanServiceHash(req.body) : req.body, "", scheduleSave);
       if (verdict === "PAYLOAD_TOO_LARGE") return res.status(413).json({ error: verdict });

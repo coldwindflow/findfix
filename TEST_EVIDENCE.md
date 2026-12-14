@@ -2,6 +2,12 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-04-BETA-GUARD-FIX-001 (2026-12-15 ICT)
+
+- The generic contact scan treated a digit run inside a server quote as personal data. On isolated PostgreSQL 18 with Schema 073 the fixed service returned `898c64f3999f932fb87c9e15c69f8c4fbb8a264027271691af36210917bfa444`. On base `11406e1`, the real HTTP booking failed with 403 REAL_DATA_NOT_APPROVED. With the same quote the candidate persisted one MARKETPLACE request at the quoted price.
+- `node --env-file=.env --test test/isolated/marketplace-beta-guard.test.js` passed. Malformed fields, nested values, other routes, wrong method, contact strings and oversize inputs remained protected. Forged and stale quotes returned 409 QUOTE_CHANGED. Rejections left job, allocation, request, engagement and credit counts unchanged. A fresh window with the capacity gate closed returned 507 for 300 requests and 429 for the next write.
+- Separate Codex security review ACCEPTED guard blob `a33d0e5` and test blob `c4f118e` against the unchanged Marketplace handler. The reviewer checked scan scope, original-body verification, limits and test assertions and ran `node --test test/beta-guard.test.js` (4/4).
+
 ## FF-V5-04-CREDIT-RELEASE-001 (2026-12-15 ICT)
 
 - HQ accepted `55b5e031e1fa6820750364a9643b7ce0089a35c3` (CI 49281608692). Founder authorized Codex to take over the Controlled Synthetic Beta release. Active server and public Release API changed from `7d9e49e` to the approved SHA. Migration checksums 001–072 matched. Only `073_merchant_credit.sql` was applied, SHA-256 `35a1f179195c266e3caf94bd1024f26baff066c8c3128844575a967f54c82628`.
