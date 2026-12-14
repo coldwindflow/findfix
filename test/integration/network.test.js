@@ -313,6 +313,8 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
     const at = (d, clock = "10:00") => new Date(`${day(d)}T${clock}:00+07:00`).toISOString();
     await t.test("exchange: emergency replacement needs customer consent, hides contact until accepted, never rewrites the original source, blocks multi-hop", async () => {
       const credit = `/api/platform/tenants/${B.owner.tenant_id}/merchant-credit`;
+      process.env.FINDFIX_SYNTHETIC_CREDIT = "true";
+      await admin.query("INSERT INTO authz.synthetic_credit_tenants(tenant_id,reason) VALUES($1,'Synthetic dispatch fixture')", [B.owner.tenant_id]);
       await pok("POST",credit,{action:"grant",bucket:"PAID",amount_satang:50000,reason:"Synthetic dispatch exemption fixture",request_key:randomUUID()});
       await pok("POST",credit,{action:"pilot",bucket:"PAID",reason:"Synthetic dispatch exemption fixture"});
       const cust = await ok("POST", "/api/customers", { name: "ลูกค้าของร้าน A", phone: "0812345678" }, A.owner);

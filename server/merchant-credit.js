@@ -1,6 +1,6 @@
 "use strict";
 const { fail, integer, text, uuid } = require("./lib");
-const { withEvent } = require("./security-context");
+const { withEvent, syntheticCreditEnabled } = require("./security-context");
 
 async function report(db, tenant, before) {
   const cursor = before === undefined ? null : integer(Number(before), 1, Number.MAX_SAFE_INTEGER);
@@ -19,6 +19,8 @@ function installPlatformCredit(route, audit) {
     const action = body.action;
     if (!["pilot", "grant", "reverse_grant"].includes(action)) fail(400, "INVALID_CREDIT_COMMAND");
     const bucket = action === "reverse_grant" ? null : body.bucket;
+    const disabling = action === "pilot" && bucket === null;
+    if (!disabling && !syntheticCreditEnabled()) fail(409, "SYNTHETIC_CREDIT_DISABLED");
     if (action !== "reverse_grant" && !(action === "pilot" && bucket === null) && !["PAID", "PROMOTIONAL"].includes(bucket))
       fail(400, "INVALID_CREDIT_COMMAND");
     const amount = action === "grant" ? integer(body.amount_satang, 1, 2147483647) : null;

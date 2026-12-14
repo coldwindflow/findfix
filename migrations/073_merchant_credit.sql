@@ -1,4 +1,29 @@
 -- Synthetic merchant fees. Customer funds, real billing and the historical fee snapshots stay separate.
+-- The deployment owner attests each synthetic fixture separately. Platform admins cannot enrol real tenants.
+CREATE TABLE authz.synthetic_credit_tenants (
+ tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id),
+ approved_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+ approved_by name NOT NULL DEFAULT session_user,
+ reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 3 AND 300),
+ revoked_at timestamptz CHECK(revoked_at>=approved_at)
+);
+REVOKE ALL ON authz.synthetic_credit_tenants FROM PUBLIC,findfix_app;
+-- PostgreSQL requires a column UPDATE privilege for SELECT FOR SHARE, which serializes revocation.
+GRANT SELECT,UPDATE(revoked_at) ON authz.synthetic_credit_tenants TO findfix_authz;
+
+CREATE FUNCTION public.require_synthetic_credit(p_tenant uuid) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,public,authz,pg_temp AS $$
+BEGIN
+ IF public.request_context()->'synthetic_credit' IS DISTINCT FROM 'true'::jsonb
+    OR (SELECT value FROM public.platform_settings WHERE key='real_billing_enabled') IS DISTINCT FROM 'false'::jsonb
+ THEN RAISE EXCEPTION 'SYNTHETIC_CREDIT_DISABLED' USING ERRCODE='23514'; END IF;
+ PERFORM 1 FROM authz.synthetic_credit_tenants
+ WHERE tenant_id=p_tenant AND approved_at<=statement_timestamp() AND revoked_at IS NULL FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'SYNTHETIC_CREDIT_DISABLED' USING ERRCODE='23514'; END IF;
+END $$;
+ALTER FUNCTION public.require_synthetic_credit(uuid) OWNER TO findfix_authz;
+REVOKE ALL ON FUNCTION public.require_synthetic_credit(uuid) FROM PUBLIC,findfix_app;
+
 CREATE TABLE public.merchant_credit_pilots (
  tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id),
  bucket text CHECK(bucket IN ('PAID','PROMOTIONAL')),
@@ -73,12 +98,16 @@ DECLARE actor uuid:=public.platform_actor(); existing public.merchant_credit_led
 BEGIN
  IF actor IS NULL OR public.platform_role() IS DISTINCT FROM 'admin' OR public.context_event() IS DISTINCT FROM 'merchant_credit_admin'
  THEN RAISE EXCEPTION 'PLATFORM_FORBIDDEN' USING ERRCODE='42501'; END IF;
- IF (SELECT value FROM public.platform_settings WHERE key='real_billing_enabled') IS DISTINCT FROM 'false'::jsonb
- THEN RAISE EXCEPTION 'SYNTHETIC_CREDIT_DISABLED' USING ERRCODE='23514'; END IF;
- IF NOT EXISTS(SELECT 1 FROM public.tenants WHERE id=p_tenant)
- THEN RAISE EXCEPTION 'CREDIT_TENANT_NOT_FOUND' USING ERRCODE='23514'; END IF;
  IF p_note IS NULL OR length(btrim(p_note)) NOT BETWEEN 3 AND 300
  THEN RAISE EXCEPTION 'INVALID_CREDIT_COMMAND' USING ERRCODE='23514'; END IF;
+ IF p_action='pilot' AND p_bucket IS NULL THEN
+  -- An emergency stop remains available even after the operator revokes access.
+  UPDATE public.merchant_credit_pilots SET bucket=NULL,enabled_at=NULL WHERE tenant_id=p_tenant AND bucket IS NOT NULL;
+  RETURN jsonb_build_object('changed',FOUND,'bucket',NULL);
+ END IF;
+ PERFORM public.require_synthetic_credit(p_tenant);
+ IF NOT EXISTS(SELECT 1 FROM public.tenants WHERE id=p_tenant)
+ THEN RAISE EXCEPTION 'CREDIT_TENANT_NOT_FOUND' USING ERRCODE='23514'; END IF;
  INSERT INTO public.merchant_credit_pilots(tenant_id) VALUES(p_tenant) ON CONFLICT DO NOTHING;
  SELECT * INTO pilot FROM public.merchant_credit_pilots WHERE tenant_id=p_tenant FOR UPDATE;
  IF p_action='pilot' THEN
@@ -138,6 +167,32 @@ BEGIN
    ORDER BY sequence DESC LIMIT 50) x));
 END $$;
 
+-- Check the policy window at agreement time. Activation of a successor may subsequently shorten effective_to.
+CREATE FUNCTION public.merchant_credit_verify_agreement() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,authz,pg_temp AS $$
+DECLARE terms jsonb:=NEW.terms->'fee'; agreed_plan text; selected record;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.provider_profiles p JOIN public.merchant_credit_pilots m ON m.tenant_id=p.owner_tenant_id
+   JOIN public.engagements e ON e.id=NEW.engagement_id
+   WHERE p.id=NEW.awarded_provider_id AND p.kind='BUSINESS' AND e.original_channel='MARKETPLACE'
+     AND e.receiving_channel='MARKETPLACE' AND e.transfer_id IS NULL AND e.created_at>=m.enabled_at)
+ THEN RETURN NEW; END IF;
+ agreed_plan:=public.provider_plan_code(NEW.awarded_provider_id);
+ SELECT p.* INTO selected FROM public.fee_policies_in_force() p
+ WHERE p.body->'applies_to' ? 'MARKETPLACE'
+   AND (coalesce(jsonb_array_length(p.body->'plan_codes'),0)=0 OR p.body->'plan_codes' ? agreed_plan)
+ ORDER BY coalesce(jsonb_array_length(p.body->'plan_codes'),0)>0 DESC LIMIT 1;
+ IF terms->>'plan_code' IS DISTINCT FROM agreed_plan
+   OR terms->>'fee_policy_version_id' IS DISTINCT FROM selected.id::text
+   OR (selected.id IS NULL AND terms->>'reason' IS DISTINCT FROM 'NO_FEE_POLICY_ACTIVE')
+ THEN RAISE EXCEPTION 'CREDIT_FEE_TERMS_INVALID' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $$;
+ALTER FUNCTION public.merchant_credit_verify_agreement() OWNER TO findfix_authz;
+REVOKE ALL ON FUNCTION public.merchant_credit_verify_agreement() FROM PUBLIC,findfix_app;
+CREATE TRIGGER merchant_credit_verify_agreement BEFORE INSERT ON public.responsibility_snapshots
+ FOR EACH ROW WHEN (NEW.version=1) EXECUTE FUNCTION public.merchant_credit_verify_agreement();
+
 -- The shared transition runs for single, batch and accepted quotation bookings. The first immutable commercial
 -- snapshot selects the policy. Pre-enrollment agreements are excluded, as are reassignment and transfers.
 CREATE FUNCTION public.merchant_credit_charge_booking() RETURNS trigger
@@ -169,13 +224,14 @@ BEGIN
  SELECT p.id,(p.body->>'rate_bp')::integer AS rate,(p.body->>'fixed_satang')::integer AS fixed INTO fee
  FROM public.policy_versions p WHERE p.id=(terms->>'fee_policy_version_id')::uuid AND p.kind='MARKETPLACE_FEE'
    AND p.status IN ('ACTIVE','ROLLED_BACK') AND p.effective_from<=target.created_at AND p.activated_at<=target.created_at
-   AND (p.effective_to IS NULL OR target.created_at<p.effective_to) AND (p.body->'applies_to') ? 'MARKETPLACE'
+   AND p.version=(terms->>'fee_policy_version')::integer AND (p.body->'applies_to') ? 'MARKETPLACE'
+   AND (p.body->>'rate_bp') IS NOT DISTINCT FROM (terms->>'rate_bp')
+   AND (p.body->>'fixed_satang') IS NOT DISTINCT FROM (terms->>'fixed_satang')
    AND (coalesce(jsonb_array_length(p.body->'plan_codes'),0)=0 OR (p.body->'plan_codes') ? (terms->>'plan_code'));
  IF NOT FOUND OR terms->>'reason' IS DISTINCT FROM 'POLICY_APPLIED'
    OR (terms->>'fee_satang')::bigint IS DISTINCT FROM (target.snapshot_price::bigint*coalesce(fee.rate,0)+5000)/10000+coalesce(fee.fixed,0)
  THEN RAISE EXCEPTION 'CREDIT_FEE_TERMS_INVALID' USING ERRCODE='23514'; END IF;
- IF (SELECT value FROM public.platform_settings WHERE key='real_billing_enabled') IS DISTINCT FROM 'false'::jsonb
- THEN RAISE EXCEPTION 'SYNTHETIC_CREDIT_DISABLED' USING ERRCODE='23514'; END IF;
+ PERFORM public.require_synthetic_credit(receiver);
  -- Match the existing calcFee integer half-up rule. Counteroffers use the accepted appointment price.
  price:=CASE WHEN NEW.origin_evidence->>'via'='instant_booking' THEN target.price_satang ELSE NEW.price_satang END;
  amount:=(price::bigint*coalesce(fee.rate,0)+5000)/10000+coalesce(fee.fixed,0);

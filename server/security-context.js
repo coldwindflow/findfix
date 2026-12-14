@@ -29,13 +29,20 @@ async function signedContext(
     expires: Math.floor(Date.now() / 1000) + 90,
   });
 }
+function syntheticCreditEnabled(env = process.env) {
+  return env.FINDFIX_SYNTHETIC_CREDIT === "true" &&
+    (env.NODE_ENV === "test" || (env.NODE_ENV === "staging" && env.FINDFIX_STAGING_SYNTHETIC_ONLY === "true"));
+}
 // M04: protected operations (stock writes, schedule events) require a signed context event instead of a plain GUC flag.
 // The current signed context is re-signed with an 'event' claim around `work`, then restored. Only code holding the signing key can do this.
 async function withEvent(db, event, work) {
   if (!/^[a-z_]{3,30}$/.test(event)) throw new Error("Invalid event");
   const base = (await db.query("SELECT public.request_context() AS context")).rows[0].context;
   if (!base) throw new Error("A verified signing context is required");
-  await setSigned(db, { ...base, event });
+  const claims = { ...base, event };
+  if (["merchant_credit_admin", "booking_lifecycle", "network"].includes(event))
+    claims.synthetic_credit = syntheticCreditEnabled();
+  await setSigned(db, claims);
   try {
     const result = await work();
     await setSigned(db, base);
@@ -45,4 +52,4 @@ async function withEvent(db, event, work) {
     throw error;
   }
 }
-module.exports = { signedContext, withEvent };
+module.exports = { signedContext, withEvent, syntheticCreditEnabled };

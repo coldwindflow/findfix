@@ -45,6 +45,8 @@ async function run() {
   try {
     const f = await seedMarketplace({ req, admin, tag: "mpseriesui" });
     const { tenant, slug } = f.providers.find((p) => p.key === "p1");
+    process.env.FINDFIX_SYNTHETIC_CREDIT = "true";
+    await admin.query("INSERT INTO authz.synthetic_credit_tenants(tenant_id,reason) VALUES($1,'Synthetic browser fixture')", [tenant.id]);
     const editorUser = await h.register("mpseries-credit-editor");
     await admin.query("INSERT INTO platform_admins(user_id,role) VALUES($1,'admin')", [editorUser.user_id]);
     await admin.query("INSERT INTO platform_admin_scopes(user_id,scope) VALUES($1,'MONETIZATION_EDIT')", [editorUser.user_id]);

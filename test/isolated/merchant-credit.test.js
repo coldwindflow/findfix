@@ -9,12 +9,21 @@ const { Client } = require("pg");
 const { withTestDatabase } = require("../../scripts/test-database");
 const { harness } = require("../integration/helpers");
 const { seedMarketplace, NET, PASSWORD } = require("../../scripts/lib/mp-fixture");
-const { FEES } = require("../../scripts/lib/commercial-catalogue");
+const { FEES, provision } = require("../../scripts/lib/commercial-catalogue");
 const { backup } = require("../../scripts/backup");
+const { syntheticCreditEnabled } = require("../../server/security-context");
 
 const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 const versions = visits => visits.map(({ id, version }) => ({ id, version }));
 const daySlot = 600;
+
+test("synthetic credit needs explicit opt-in and a synthetic environment", () => {
+  const optedIn = { FINDFIX_SYNTHETIC_CREDIT: "true" };
+  assert.equal(syntheticCreditEnabled({ NODE_ENV: "test" }), false);
+  assert.equal(syntheticCreditEnabled({ ...optedIn, NODE_ENV: "production", FINDFIX_STAGING_SYNTHETIC_ONLY: "true" }), false);
+  assert.equal(syntheticCreditEnabled({ ...optedIn, NODE_ENV: "staging" }), false);
+  assert.equal(syntheticCreditEnabled({ ...optedIn, NODE_ENV: "staging", FINDFIX_STAGING_SYNTHETIC_ONLY: "true" }), true);
+});
 
 test("merchant credits use the signed tenant, fee policy and one atomic ledger for Marketplace bookings", t => withTestDatabase(() => exercise(t)));
 
@@ -52,10 +61,10 @@ async function exercise(t) {
     const editor = await editorLogin();
     const [moderator] = await sql("SELECT user_id FROM platform_admin_scopes WHERE scope='MODERATION_ADMIN'");
     await sql("INSERT INTO platform_admin_scopes(user_id,scope) VALUES($1,'MONETIZATION_APPROVE'),($1,'MONETIZATION_ACTIVATE')",[moderator.user_id]);
-    const f = await ok("POST","/api/platform/policies",{kind:"MARKETPLACE_FEE",...FEES[0]},editor);
-    await ok("POST",`/api/platform/policies/${f.id}/approve`,{note:"Synthetic approved fee fixture"},platform);
     await sql("UPDATE platform_settings SET value='true' WHERE key='policy_governance_active'");
-    await ok("POST",`/api/platform/policies/${f.id}/activate`,{},platform);
+    const catalogue = await provision(ok,editor,platform);
+    const feePolicy = key => catalogue.policies.find(p => p.key === key);
+    const f = feePolicy(FEES[0].policy_key);
     await sql("INSERT INTO tenant_channels(tenant_id,channel,active,reason) VALUES($1,'MARKETPLACE',true,'synthetic credit test')",[tenant.id]);
     await ok("PUT",`/api/marketplace/services/${tenant.service.id}`,{mode:"BOTH",published:true,category_id:fixture.categories.aircon},owner,200);
     const {services:[service]} = await ok("GET",`/api/public/providers/${slug}/services`,undefined,undefined,200);
@@ -87,6 +96,17 @@ async function exercise(t) {
       assert.equal((await report()).pilot_bucket,null);
       const request = grant("PAID",1300);
       await ok("POST",adminPath,request,owner,401);
+      delete process.env.FINDFIX_SYNTHETIC_CREDIT;
+      await ok("POST",adminPath,request,platform,409,{},"SYNTHETIC_CREDIT_DISABLED");
+      process.env.FINDFIX_SYNTHETIC_CREDIT = "true";
+      await ok("POST",adminPath,request,platform,409,{},"SYNTHETIC_CREDIT_DISABLED");
+      await ok("POST",adminPath,{action:"pilot",bucket:"PAID",reason:"No approval"},platform,409,{},"SYNTHETIC_CREDIT_DISABLED");
+      await assert.rejects(h.tenantTx(owner,c=>c.query("INSERT INTO authz.synthetic_credit_tenants(tenant_id,reason) VALUES($1,'Self enrolment')",[tenant.id])),{code:"42501"});
+      await sql("INSERT INTO authz.synthetic_credit_tenants(tenant_id,reason) VALUES($1,'Synthetic booking fixture')",[tenant.id]);
+      delete process.env.FINDFIX_SYNTHETIC_CREDIT;
+      await ok("POST",adminPath,request,platform,409,{},"SYNTHETIC_CREDIT_DISABLED");
+      process.env.FINDFIX_SYNTHETIC_CREDIT = "true";
+      assert.deepEqual(await ledger(),[]);
       const [a,b] = await Promise.all([req("POST",adminPath,request,platform),req("POST",adminPath,request,platform)]);
       assert.deepEqual([a.status,b.status],[201,201]);
       assert.equal(a.data.id,b.data.id);
@@ -94,7 +114,10 @@ async function exercise(t) {
       await ok("POST",adminPath,{...request,amount_satang:1301},platform,409,{},"IDEMPOTENCY_CONFLICT");
       await ok("POST",adminPath,grant("PROMOTIONAL",100000),platform);
       const reverse = {action:"reverse_grant",grant_id:a.data.id,reason:"Synthetic grant keyed incorrectly",request_key:randomUUID()};
-      await ok("POST",`/api/platform/tenants/${outsider.id}/merchant-credit`,reverse,platform,409,{},"CREDIT_GRANT_NOT_FOUND");
+      const outsiderPath = `/api/platform/tenants/${outsider.id}/merchant-credit`;
+      await ok("POST",outsiderPath,reverse,platform,409,{},"SYNTHETIC_CREDIT_DISABLED");
+      await sql("INSERT INTO authz.synthetic_credit_tenants(tenant_id,reason) VALUES($1,'Synthetic second fixture')",[outsider.id]);
+      await ok("POST",outsiderPath,reverse,platform,409,{},"CREDIT_GRANT_NOT_FOUND");
       const first = await ok("POST",adminPath,reverse,platform);
       const replay = await ok("POST",adminPath,reverse,platform);
       assert.equal(first.id,replay.id);
@@ -170,6 +193,86 @@ async function exercise(t) {
       assert.equal((await confirm(pending)).status,201);
       assert.deepEqual((await report()).balances.map(x=>[x.bucket,x.available_satang,x.reserved_satang,x.fee_satang]),
         [["PAID",0,0,21600],["PROMOTIONAL",92800,0,7200]]);
+    });
+    await t.test("customer and batch counteroffers honour the original policy across a permitted backdated activation and a plan change", async () => {
+      const subscription = `/api/platform/tenants/${tenant.id}/subscription`;
+      await ok("POST", subscription, { action: "start", plan_code: "team", mode: "grant", reason: "Synthetic plan fixture" }, platform);
+      const single = await bookSingle(20);
+      const series = await bookBatch(23);
+      const ids = [single.id, ...series.visits.map(v => v.id)];
+      const snapshots = () => sql(`SELECT s.created_at,s.terms FROM responsibility_snapshots s
+        JOIN jobs j ON j.engagement_id=s.engagement_id WHERE j.id=ANY($1) AND s.version=1 ORDER BY j.id`, [ids]);
+      const original = await snapshots();
+      const team = feePolicy("marketplace-team");
+      assert.equal(original.length, 3);
+      assert.ok(original.every(s => s.terms.fee.plan_code === "team" && s.terms.fee.fee_policy_version_id === team.id));
+      const counter = await ok("POST", `/api/jobs/${single.id}/request/counter`, {
+        date: day(21), minute: 630, reason: "Synthetic alternative", expected_version: single.version
+      }, owner);
+      const proposal = await ok("POST", `/api/booking-series/${series.id}/reschedule`, {
+        expected_visits: versions(series.visits), shift_days: 2, reason: "Synthetic pending series"
+      }, owner);
+      const successor = await ok("POST", "/api/platform/policies", {
+        kind: "MARKETPLACE_FEE", ...FEES[2], body: { ...FEES[2].body, rate_bp: FEES[1].body.rate_bp }, note: "Synthetic successor for window overlap"
+      }, editor);
+      await ok("POST", `/api/platform/policies/${successor.id}/approve`, { note: "Synthetic policy change" }, platform);
+      const effective_from = new Date(Math.min(...original.map(s => +s.created_at))).toISOString();
+      await ok("POST", `/api/platform/policies/${successor.id}/activate`, { effective_from }, platform);
+      await ok("POST", subscription, { action: "change_plan", plan_code: "business", reason: "Synthetic plan change" }, platform);
+      const current = await ok("POST", "/api/fee-preview", { channel: "MARKETPLACE", price_satang: 60000 }, owner);
+      assert.deepEqual([current.plan_code, current.fee_satang], ["business", 6000]);
+      const login = await req("POST", "/api/login", { email: "credit-buyer@example.test", password: PASSWORD });
+      assert.equal(login.status, 201);
+      await ok("POST", `/api/jobs/${single.id}/request/answer`, { expected_version: counter.version, accept: true }, session(login));
+      const group = `/api/consumer/booking-series/${series.id}`;
+      await ok("POST", `${group}/reschedule/${proposal.id}/decision`, { accept: true }, buyer, 201, NET);
+      const debits = (await ledger()).filter(l => l.kind === "DEBIT" && ids.includes(l.job_id));
+      assert.equal(debits.length, 3);
+      assert.ok(debits.every(l => l.amount_satang === 4800 && l.policy_id === team.id));
+      assert.deepEqual(await snapshots(), original);
+      const before = await report();
+      const visits = await sql("SELECT id,version FROM jobs WHERE booking_series_id=$1 ORDER BY visit_number", [series.id]);
+      await ok("POST", group + "/cancel", { expected_visits: visits, reason: "Synthetic cancellation" }, buyer, 201, NET);
+      assert.deepEqual(await report(), before, "cancellation does not refund or debit again");
+    });
+    await t.test("RFQ award pins the quotation price and debits only when scheduled", async () => {
+      const before = await ledger();
+      const request = await ok("POST", "/api/consumer/requests", {
+        category_id: fixture.categories.aircon, title: "Synthetic RFQ", region_code: "bangkok", preferred_date: day(28),
+        contact_name: contact.contact_name, contact_phone: contact.contact_phone, address_text: contact.address
+      }, buyer, 201, NET);
+      const quotation = await ok("POST", `/api/network/requests/${request.id}/quotations`, { price_satang: 45000, duration_min: 60 }, owner);
+      const award = await ok("POST", `/api/consumer/requests/${request.id}/select`, { quotation_id: quotation.id }, buyer, 201, NET);
+      const path = `/api/network/awards/${award.award_id}`;
+      await ok("POST", path + "/respond", { accept: true }, owner);
+      assert.deepEqual(await ledger(), before);
+      const job = await ok("POST", path + "/schedule", { service_id: tenant.service.id, date: day(28), minute: 600 }, owner);
+      const rows = (await ledger()).filter(l => l.engagement_id === award.engagement_id);
+      assert.deepEqual(rows.map(l => [l.kind,l.job_id,l.amount_satang,l.policy_id]),
+        ["RESERVE","DEBIT"].map(kind => [kind,job.job_id,4500,feePolicy("marketplace-business").id]));
+    });
+    await t.test("revoking synthetic access blocks writes and allows an audited stop with history intact", async () => {
+      const pending = await bookSingle(31);
+      const before = await report();
+      delete process.env.FINDFIX_SYNTHETIC_CREDIT;
+      assert.equal((await confirm(pending)).data.error, "SYNTHETIC_CREDIT_DISABLED");
+      process.env.FINDFIX_SYNTHETIC_CREDIT = "true";
+      await sql("UPDATE authz.synthetic_credit_tenants SET revoked_at=now() WHERE tenant_id=$1", [tenant.id]);
+      const entry = before.entries.find(e => e.kind === "GRANT" && !e.reversed);
+      await ok("POST", adminPath, { action: "reverse_grant", grant_id: entry.id, reason: "Revoked authority", request_key: randomUUID() },
+        platform, 409, {}, "SYNTHETIC_CREDIT_DISABLED");
+      await ok("POST", adminPath, grant("PAID", 100), platform, 409, {}, "SYNTHETIC_CREDIT_DISABLED");
+      await ok("POST", adminPath, { action: "pilot", bucket: "PAID", reason: "Revoked authority" }, platform, 409, {}, "SYNTHETIC_CREDIT_DISABLED");
+      assert.equal((await confirm(pending)).data.error, "SYNTHETIC_CREDIT_DISABLED");
+      assert.deepEqual(await report(), before);
+      delete process.env.FINDFIX_SYNTHETIC_CREDIT;
+      await ok("POST", adminPath, { action: "pilot", bucket: null, reason: "Stop synthetic pilot" }, platform);
+      const stops = await sql(`SELECT actor_id FROM platform_audit WHERE tenant_id=$1 AND action='merchant_credit.pilot'
+        AND detail->>'reason'='Stop synthetic pilot'`, [tenant.id]);
+      assert.deepEqual(stops, [{ actor_id: moderator.user_id }]);
+      assert.equal((await confirm(pending)).status, 201);
+      assert.deepEqual(await report(), { ...before, pilot_bucket: null });
+      assert.ok(before.balances.every(b => b.reconciled));
     });
     await t.test("verified backup restores the ledger, projection and tenant isolation",async()=>{
       const outDir = fs.mkdtempSync(path.join(os.tmpdir(),"findfix-credit-backup-"));
