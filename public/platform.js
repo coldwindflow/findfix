@@ -1,5 +1,6 @@
 import { el, button, card, empty, toast, select, check, table, datetime, field, form, modal, money } from "./ui.js";
 import { platformNetworkTabs } from "./platform-network.js";
+import { openPlatformCredit } from "./merchant-credit.js";
 import { platformOpsTabs } from "./platform-ops.js";
 import { platformM06Tabs } from "./platform-m06.js";
 
@@ -77,6 +78,7 @@ const views = {
     return card("กิจการทั้งหมด", rows.length ? table(["กิจการ", "สถานะ", "แพ็กเกจ", "สถานะแพ็กเกจ", "ใช้งาน (ช่าง/สาขา/งาน 30 วัน)", "จัดการ"], rows.map((t) => [
       `${t.name} (${t.slug})`, t.status, t.plan_code || "-", t.subscription_state || "ไม่มีแพ็กเกจ", t.stats ? `${t.stats.technicians}/${t.stats.branches}/${t.stats.jobs_30d}` : "-",
       !writable() ? "" : el("div", { class: "row", "data-tenant": t.slug },
+        button("เครดิตทดสอบ", () => openPlatformCredit(api, t), "small"),
         !t.plan_code ? button("เริ่มแพ็กเกจ", () => {
           let m;
           m = modal("เริ่มแพ็กเกจ", form([select("แพ็กเกจ", "plan_code", plans.plans.map((p) => ({ value: p.code, label: p.name }))), select("รูปแบบ", "mode", [{ value: "trial", label: "ทดลองใช้ (ต้องกำหนดวันในแพ็กเกจ)" }, { value: "grant", label: "อนุมัติเป็นกรณีพิเศษ (ต้องระบุเหตุผล)" }]), field("เหตุผล (จำเป็นเมื่ออนุมัติพิเศษ)", "reason", { required: false })], run(async (data) => { await api(`/tenants/${t.id}/subscription`, { method: "POST", body: { action: "start", ...data } }); m.close(); toast("เริ่มแพ็กเกจแล้ว"); await refresh(); })));

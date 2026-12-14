@@ -279,3 +279,8 @@ Branch `feat/v5-04-partner-dispatch` starts at `48303932c0c6b6c07be684b587d52f5b
 ## FF-V5-04-DISPATCH-RELEASE-001 (2026-12-12 ICT)
 
 Live `app.findfix.net` is `7d9e49e232ca232352e5144d44c634a9ab7f5992` on Schema 072. The verified frozen-write backup is `findfix_staging_beta-2026-12-12T15-45-51-950Z.dump`. The previous release `19b46f8` is retained for reference and recovery planning. Controlled Synthetic Beta and closed signup remain active. Product UAT remains open. On 2026-12-13 ICT, FF-V5-04-DISPATCH-LIVE-CLOSE-001 verified partner completion, closing a transferred origin after replacement exhaustion, and worker release after a missed appointment. Synthetic access was closed and the test history retained. See TEST_EVIDENCE.md and RELEASE_GATES.md.
+## FF-V5-04-CREDIT-001
+
+Branch `feat/v5-04-merchant-credit` starts at `b9ff849`. Migration 073 starts with no merchant enrolled. Platform Admin can issue synthetic grants, correct a grant by appending a reversal, select one test funding bucket per merchant and reconcile both balances. Tenant owners and admins can read their own history. The Marketplace confirmation transaction reserves and debits the effective fee from the agreed policy snapshot once per engagement. Booking requests predating enrolment are exempt. Switching the selected bucket during enrolment preserves the original enrolment date.
+
+HQ review is required before deployment. Real top-up, credit transfer, withdrawal, automatic bucket priority, expiration and fee refunds are closed. A used ledger blocks destructive rollback.

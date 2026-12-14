@@ -3,6 +3,7 @@ export const setSession = (value) => {
   session = value;
 };
 const messages = {
+  CREDIT_INSUFFICIENT: "เครดิตทดสอบของกิจการไม่เพียงพอที่จะยืนยันงานนี้",
   AUTH_REQUIRED: "กรุณาเข้าสู่ระบบอีกครั้ง",
   INVALID_CREDENTIALS: "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
   PASSWORD_12_TO_128: "รหัสผ่านต้องยาว 12–128 ตัวอักษร",

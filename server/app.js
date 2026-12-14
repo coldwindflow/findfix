@@ -168,6 +168,7 @@ function createApp(db, config, dependencies = {}) {
   require("./public-profiles").installPublicDirectory(app, db, trust);
   require("./public-profiles").installProfileOwner(route);
   require("./monetization").installTenantMonetization(route);
+  require("./merchant-credit").installTenantCredit(route);
   require("./integrations").installIntegrations(route, app, db);
   require("./representative").installRepresentative(route, config.origin);
   require("./analytics").installAnalytics(route);
@@ -213,7 +214,8 @@ function createApp(db, config, dependencies = {}) {
       code = "INVALID_REFERENCE_OR_VALUE";
     }
     // Domain rules enforced by database triggers raise a stable code as the message; surface it as a conflict.
-    if (err.code === "23514" && (DOMAIN_ERRORS.has(err.message) || ["DISPATCH_SLOT_UNAVAILABLE","DISPATCH_SLOT_CHANGED","OUTSIDE_TRANSFER_WINDOW","OFFER_IMMUTABLE","OFFER_STATE_FINAL","TRANSFER_STATE_INVALID","JOB_TRANSFERRED"].includes(err.message))) {
+    if (err.code === "23514" && (DOMAIN_ERRORS.has(err.message) || ["DISPATCH_SLOT_UNAVAILABLE","DISPATCH_SLOT_CHANGED","OUTSIDE_TRANSFER_WINDOW","OFFER_IMMUTABLE","OFFER_STATE_FINAL","TRANSFER_STATE_INVALID","JOB_TRANSFERRED",
+      "CREDIT_INSUFFICIENT","SYNTHETIC_CREDIT_DISABLED","INVALID_CREDIT_COMMAND","CREDIT_TENANT_NOT_FOUND","CREDIT_GRANT_NOT_FOUND","CREDIT_GRANT_ALREADY_REVERSED","CREDIT_FEE_TERMS_INVALID","CREDIT_BOOKING_LINEAGE_INVALID"].includes(err.message))) {
       status = 409;
       code = err.message;
     }

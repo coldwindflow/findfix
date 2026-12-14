@@ -125,5 +125,9 @@ export async function networkView(ctx) {
   root.append(await providerPanels(io, refresh));
   root.append(await exchangeOrigin(ctx, refresh));
   regroup(root, [{"id":"mine","label":"ผลงานและโปรไฟล์","titles":["ผลงานของฉัน","โปรไฟล์ผู้ให้บริการ","หลักฐานคุณวุฒิ"]},{"id":"jobs","label":"งานในเครือข่าย","titles":["งานที่เปิดให้เสนอราคา","งานที่ได้รับมอบหมาย","คำเชิญจาก FindFix"]},{"id":"gov","label":"การระงับและอุทธรณ์","titles":["การระงับและการอุทธรณ์","ความรับผิดชอบ"]}]);
+  if (["owner", "admin"].includes(io.role)) {
+    const { merchantCreditPanel } = await import("./merchant-credit.js");
+    root.append(merchantCreditPanel(api));
+  }
   return root;
 }

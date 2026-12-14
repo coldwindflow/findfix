@@ -17,6 +17,7 @@ function install(proute, audit, trust) {
   require("./founding").installPlatformFounding(proute, audit);
   require("./public-profiles").installPlatformModeration(proute, audit);
   require("./monetization").installPlatformMonetization(proute, audit);
+  require("./merchant-credit").installPlatformCredit(proute, audit);
   const read = ["admin", "support"], write = ["admin"];
   const log = (client, id, event, ctx, detail = {}) => client.query("INSERT INTO provider_events(provider_id,event,actor_kind,actor_id,detail) VALUES($1,$2,'platform',$3,$4)", [id, event, ctx.user_id, detail]);
   proute("get", "/api/platform/network/settings", read, async (client) => Object.fromEntries((await client.query("SELECT key,value FROM platform_settings WHERE key IN ('network_active','kyc_process_approved','max_transfer_hops','synthetic_verification_allowed')")).rows.map((r) => [r.key, r.value])));

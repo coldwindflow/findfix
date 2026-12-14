@@ -45,6 +45,7 @@ async function grant() {
       ["documents", "REVOKE DELETE ON documents FROM findfix_app"], // financial records are never deleted
       ["payments", "REVOKE UPDATE,DELETE ON payments,document_events FROM findfix_app"],
       ["job_costs", "REVOKE UPDATE,DELETE ON job_costs,compensation_records FROM findfix_app"], // corrections are reversal rows
+      ["merchant_credit_ledger", "REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON merchant_credit_pilots,merchant_credit_accounts,merchant_credit_ledger FROM findfix_app"],
       ["warranties", "REVOKE DELETE ON warranties,warranty_requests FROM findfix_app"],
       ["warranty_events", "REVOKE UPDATE,DELETE ON warranty_events FROM findfix_app"],
       ["service_schedules", "REVOKE DELETE ON service_schedules FROM findfix_app"],

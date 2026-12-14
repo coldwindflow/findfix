@@ -8,6 +8,7 @@ const { Client } = require("pg");
 const { harness } = require("../test/integration/helpers");
 const { withTestDatabase } = require("./test-database");
 const { seedMarketplace, PASSWORD } = require("./lib/mp-fixture");
+const { FEES } = require("./lib/commercial-catalogue");
 const nav = require("./lib/nav");
 const { config } = require("../server/config");
 
@@ -44,6 +45,33 @@ async function run() {
   try {
     const f = await seedMarketplace({ req, admin, tag: "mpseriesui" });
     const { tenant, slug } = f.providers.find((p) => p.key === "p1");
+    const editorUser = await h.register("mpseries-credit-editor");
+    await admin.query("INSERT INTO platform_admins(user_id,role) VALUES($1,'admin')", [editorUser.user_id]);
+    await admin.query("INSERT INTO platform_admin_scopes(user_id,scope) VALUES($1,'MONETIZATION_EDIT')", [editorUser.user_id]);
+    await admin.query(`INSERT INTO platform_admin_scopes(user_id,scope) SELECT a.user_id,added.name FROM platform_admin_scopes a
+      CROSS JOIN (VALUES ('MONETIZATION_APPROVE'),('MONETIZATION_ACTIVATE')) added(name) WHERE a.scope='MODERATION_ADMIN'`);
+    const editor = await expectApi("POST", "/api/platform/login", { email: editorUser.email, password: PASSWORD });
+    const fee = await expectApi("POST", "/api/platform/policies", { kind: "MARKETPLACE_FEE", ...FEES[0] }, { cookie: editor.cookie, csrf: editor.data.csrf_token });
+    await expectApi("POST", `/api/platform/policies/${fee.data.id}/approve`, { note: "Synthetic credit browser proof" }, f.moderator);
+    await admin.query("UPDATE platform_settings SET value='true' WHERE key='policy_governance_active'");
+    await expectApi("POST", `/api/platform/policies/${fee.data.id}/activate`, {}, f.moderator);
+    const consolePage = await asUser(f.moderator.cookie, 1440);
+    await consolePage.goto(origin + "/platform.html");
+    await consolePage.locator(`[data-tenant="${slug}"]`).getByRole("button", { name: "เครดิตทดสอบ", exact: true }).click();
+    const platformCredit = consolePage.getByRole("dialog", { name: /^เครดิตกิจการ/ });
+    await platformCredit.getByRole("button", { name: "เพิ่มเครดิตทดสอบ", exact: true }).click();
+    const grant = consolePage.getByRole("dialog", { name: "เพิ่มเครดิตทดสอบ", exact: true });
+    await grant.getByLabel("ประเภทเครดิต").selectOption("PAID");
+    await grant.getByLabel("จำนวน (บาท)").fill("300");
+    await grant.getByLabel("เหตุผล").fill("Synthetic browser grant");
+    await grant.getByRole("button", { name: "เพิ่มเครดิต", exact: true }).click();
+    await expect(platformCredit.getByText("Synthetic browser grant", { exact: true })).toBeVisible();
+    await platformCredit.getByRole("button", { name: "ตั้งค่าการทดสอบ", exact: true }).click();
+    const pilot = consolePage.getByRole("dialog", { name: "เลือกเครดิตที่ใช้ทดสอบ", exact: true });
+    await pilot.getByLabel("ประเภทสำหรับหักค่าธรรมเนียม").selectOption("PAID");
+    await pilot.getByLabel("เหตุผล").fill("Synthetic booking credit");
+    await pilot.getByRole("button", { name: "บันทึก", exact: true }).click();
+    await expect(platformCredit.getByText("ทดสอบหักค่าธรรมเนียมจากเครดิตชำระ", { exact: true })).toBeVisible();
     await expectApi("PUT", `/api/marketplace/services/${tenant.service.id}`, { mode: "BOTH", published: true, category_id: f.categories.aircon }, tenant.owner, 200);
     await admin.query("INSERT INTO tenant_channels(tenant_id,channel,active,reason) VALUES($1,'MARKETPLACE',true,'synthetic browser test')", [tenant.id]);
     const { data: { services: [service] } } = await expectApi("GET", `/api/public/providers/${slug}/services`, undefined, undefined, 200);
@@ -105,8 +133,22 @@ async function run() {
     assert.equal((await cancelled).status(), 201);
     const e = await admin.query("SELECT status FROM engagements WHERE origin_evidence->>'booking_series_id'=$1", [series.id]);
     assert.deepEqual(e.rows, [{ status: "CANCELLED" }, { status: "CANCELLED" }]);
+    await shop.keyboard.press("Escape");
+    await expect(management).toHaveCount(0);
+    await nav.go(shop, "เครือข่ายผู้ให้บริการ");
+    const shopCredit = shop.locator("[data-merchant-credit]");
+    await expect(shopCredit.getByText("หักค่าธรรมเนียม", { exact: true })).toHaveCount(2);
+    await expect(shopCredit.getByRole("row", { name: /^เครดิตชำระ / })).toContainText("฿84.00");
+    await expect(shopCredit.getByRole("row", { name: /^เครดิตชำระ / })).toContainText("฿216.00");
+    await shot(shop, "merchant-credit-1440.png");
+    const shopMobile = await asUser(tenant.owner.cookie, 390);
+    await shopMobile.goto(origin + "/?login");
+    await nav.go(shopMobile, "เครือข่ายผู้ให้บริการ");
+    await expect(shopMobile.locator("[data-merchant-credit]").getByText("หักค่าธรรมเนียม", { exact: true })).toHaveCount(2);
+    assert.ok(await responsive(shopMobile));
+    await shot(shopMobile, "merchant-credit-390.png");
     assert.deepEqual(errors, []);
-    console.log("PASS Marketplace series at 390/1440: quotes, recurrence, merchant confirmation, customer consent and cancellation projections");
+    console.log("PASS Marketplace series and synthetic merchant credits at 390/1440: quotes, confirmation, cancellation, grant, fee history and reconciled balances");
   } finally {
     await browser.close();
     await admin.end();

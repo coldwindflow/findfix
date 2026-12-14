@@ -312,6 +312,9 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
     const dispatchPath = id => `/api/platform/network/dispatch/${id}`;
     const at = (d, clock = "10:00") => new Date(`${day(d)}T${clock}:00+07:00`).toISOString();
     await t.test("exchange: emergency replacement needs customer consent, hides contact until accepted, never rewrites the original source, blocks multi-hop", async () => {
+      const credit = `/api/platform/tenants/${B.owner.tenant_id}/merchant-credit`;
+      await pok("POST",credit,{action:"grant",bucket:"PAID",amount_satang:50000,reason:"Synthetic dispatch exemption fixture",request_key:randomUUID()});
+      await pok("POST",credit,{action:"pilot",bucket:"PAID",reason:"Synthetic dispatch exemption fixture"});
       const cust = await ok("POST", "/api/customers", { name: "ลูกค้าของร้าน A", phone: "0812345678" }, A.owner);
       const site = await ok("POST", "/api/sites", { name: "บ้านลูกค้า A", address: "55 ถนนต้นทาง", customer_id: cust.id }, A.owner);
       const items = [{ service_id: A.svc.id, quantity: 1 }];
@@ -393,6 +396,8 @@ test("network: onboarding, marketplace award, internal assignment, managed servi
       assert.equal(rs.source, "JOB_EXCHANGE");
       assert.deepEqual((await admin.query("SELECT original_channel,receiving_channel,hop FROM job_lineage WHERE job_id=$1", [rs.job_id])).rows[0], { original_channel: "OWN", receiving_channel: "JOB_EXCHANGE", hop: 1 });
       assert.deepEqual((await admin.query("SELECT marketplace_fee_satang,price_satang FROM jobs WHERE id=$1", [rs.job_id])).rows[0], { marketplace_fee_satang: 0, price_satang: winner.provider_id === provB.id ? 35000 : 33000 });
+      const credits=(await admin.query("SELECT kind FROM merchant_credit_ledger WHERE tenant_id=$1",[B.owner.tenant_id])).rows;
+      assert.deepEqual(credits,[{kind:"GRANT"}],"an enrolled merchant pays no Marketplace credit fee for JOB_EXCHANGE");
       // multi-hop is disabled: the receiver cannot pass the job on
       assert.equal((await req("POST", "/api/exchange/transfers", { job_id: rs.job_id, kind: "TRANSFER", category_id: cat.id, region_code: "bkk", consent: { state: "GRANTED", note: "ยินยอม" } }, winTenant.owner)).data.error, "MULTI_HOP_DISABLED");
       assert.deepEqual((await admin.query("SELECT status FROM transfer_offers WHERE transfer_id=$1", [transfer.id])).rows.map(r=>r.status),["SELECTED"]);
