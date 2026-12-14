@@ -31,7 +31,8 @@
     "perf:browser-run": "node tests/perf-browser-run.mjs",
     "build:staging": "node scripts/build-staging.mjs",
     "verify:ingress": "node tests/ingress-verify.mjs",
-    "n0:secrets": "node scripts/n0-secrets.mjs"
+    "n0:secrets": "node scripts/n0-secrets.mjs",
+    "test:responsive": "node tests/responsive.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",

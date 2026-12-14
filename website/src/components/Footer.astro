@@ -9,27 +9,29 @@ const year = new Date().getFullYear();
 const legalPages = legal.approved || import.meta.env.PUBLIC_FINDFIX_RELEASE !== 'production';
 const register = firstReady('register');
 const app = firstReady('app');
+const login = firstReady('login');
 ---
 <footer class="site-footer">
   <div class="wrap">
     <div class="footer-top footer-top--4">
       <div class="footer-brand">
         <a href="/" aria-label="FindFix หน้าแรก"><img src={brand.logo} alt="FindFix" width="127" height="64" loading="lazy" decoding="async" /></a>
-        <p>เครือข่ายที่เชื่อมลูกค้า ช่าง และธุรกิจบริการ พร้อมเครื่องมือบริหารงานครบในระบบเดียว</p>
+        <p>ระบบบริหารธุรกิจบริการ รับจอง จัดคิว ทีมช่าง ลูกค้า และการเงิน ในระบบเดียว พร้อม Marketplace และเครือข่ายพาร์ทเนอร์เป็นบริการเสริม</p>
       </div>
       <div>
         <h2>ผลิตภัณฑ์</h2>
         <ul>{products.filter((p) => isProductVisible(p.id)).map((p) => <li><a href={`/${p.id}`}>{p.name}</a></li>)}</ul>
       </div>
       <div>
-        <h2>เครือข่าย</h2>
+        <h2>เริ่มต้น</h2>
         <ul>
-          <li><a href="/founding">โครงการช่างผู้ก่อตั้ง</a></li>
-          {register && <li><a href={register.href}>{register.label}</a></li>}
-          {register && <li><a href="/register/manage">จัดการข้อมูลการลงทะเบียน</a></li>}
+          {login && <li><a href={login.href} rel="noopener">{login.label}</a></li>}
           {app && <li><a href={app.href} rel="noopener">{app.label}</a></li>}
           <li><a href="/solutions">โซลูชัน</a></li>
           <li><a href="/pricing">ราคา</a></li>
+          <li><a href="/founding">โครงการช่างผู้ก่อตั้ง</a></li>
+          {register && <li><a href={register.href}>{register.label}</a></li>}
+          {register && <li><a href="/register/manage">จัดการข้อมูลการลงทะเบียน</a></li>}
         </ul>
       </div>
       <div>

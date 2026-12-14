@@ -1,0 +1,41 @@
+---
+// Product showcase (FF-WEB-V5-COMMERCIAL-001): genuine application screens only (src/config/media.mjs → productScreens), each
+// labelled. Desktop screens in a grid, phone screens side by side. Gated screens (pricing) render only where allowed.
+import { productScreens } from '../config/media.mjs';
+import { screenShown } from '../lib/screens.mjs';
+const { items = [], title = 'ดูหน้าจอจริงของ FindFix', lead = 'ภาพจากแอป FindFix รุ่นล่าสุดใน Public Beta ไม่ได้ตกแต่งหรือจำลองหน้าจอ ชื่อร้าน ลูกค้า และตัวเลขทั้งหมดเป็นข้อมูลตัวอย่างสมมติ' } = Astro.props;
+const shown = items.filter((x) => screenShown(x.id)).map((x) => ({ ...x, s: productScreens[x.id] }));
+const desk = shown.filter((x) => x.s.device === 'desktop');
+const phones = shown.filter((x) => x.s.device === 'phone');
+const srcset = (s) => s.widths.map((w) => `/product/${s.file}-${w}.webp ${w}w`).join(', ');
+---
+{shown.length > 0 && (
+  <section class="sec sec--sky showcase" id="showcase" aria-labelledby="showcase-title">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">หน้าจอจริงจากแอป</span>
+        <h2 class="h2" id="showcase-title">{title}</h2>
+        <p class="lead">{lead}</p>
+      </div>
+      <div class="sc-grid" data-stagger>
+        {desk.map((x, i) => (
+          <figure class:list={['sc-item', { 'sc-item--wide': desk.length % 2 === 1 && i === desk.length - 1 }]} style={`--i:${i}`}>
+            <div class="sc-frame"><img src={`/product/${x.s.file}-1440.webp`} srcset={srcset(x.s)} sizes="(max-width: 760px) 92vw, 560px" alt={x.s.alt} width={x.s.width} height={x.s.height} loading="lazy" decoding="async" /></div>
+            <figcaption><b>{x.title}</b><span>{x.text}</span></figcaption>
+          </figure>
+        ))}
+      </div>
+      {phones.length > 0 && (
+        <div class="sc-phones" data-stagger>
+          {phones.map((x, i) => (
+            <figure class="sc-phone" style={`--i:${i}`}>
+              <div class="sc-frame sc-frame--phone"><img src={`/product/${x.s.file}-390.webp`} srcset={srcset(x.s)} sizes="(max-width: 600px) 70vw, 260px" alt={x.s.alt} width={x.s.width} height={x.s.height} loading="lazy" decoding="async" /></div>
+              <figcaption><b>{x.title}</b><span>{x.text}</span></figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
+      <p class="sc-note reveal">ภาพหน้าจอจริง · ข้อมูลตัวอย่างสมมติ · Public Beta</p>
+    </div>
+  </section>
+)}

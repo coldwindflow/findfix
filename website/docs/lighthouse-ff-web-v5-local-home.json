@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-14T17:44:10.785Z",
+  "lighthouse": "default settings, simulated throttling",
+  "results": [
+    {
+      "form": "mobile",
+      "path": "/",
+      "perf": 74,
+      "a11y": 100,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 810,
+      "lcp": 810,
+      "tbt": 1571,
+      "si": 2452,
+      "cls": 0.001
+    },
+    {
+      "form": "mobile",
+      "path": "/",
+      "perf": 100,
+      "a11y": 100,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 798,
+      "lcp": 798,
+      "tbt": 50,
+      "si": 879,
+      "cls": 0
+    },
+    {
+      "form": "mobile",
+      "path": "/",
+      "perf": 100,
+      "a11y": 100,
+      "bp": 100,
+      "seo": 100,
+      "fcp": 762,
+      "lcp": 762,
+      "tbt": 9,
+      "si": 763,
+      "cls": 0
+    }
+  ]
+}

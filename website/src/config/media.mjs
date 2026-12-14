@@ -15,31 +15,35 @@ export const media = {
   // e.g. schedule: { kind: 'screenshot', src: '/product/schedule.png', width: 1600, height: 1000, alt: '…' },
 };
 
-// GENUINE PRODUCT SCREENS — real captures of the Core App from the FINDFIX-UAT-001 acceptance gallery
-// (Core commit 344530a, docs/evidence/ui-001). Imported by scripts/import-screens.mjs: crop to the first screen
-// and resize only; provenance + SHA-256 in docs/product-screens.json. All data in them is synthetic demo data
-// and every page labels it. Founder acceptance of these screens is still pending (release gate).
-export const screenSource = { gallery: 'FINDFIX-UAT-001', commit: '344530a' };
-export const productScreens = {
-  marketplace: { galleryId: 'marketplace/home', from: 'r4/marketplace/home.png', file: 'marketplace-home', device: 'phone', width: 390, height: 844, widths: [390],
-    alt: 'หน้าจอหลักของแอปลูกค้า: ช่องค้นหาบริการ บริการยอดนิยม ผู้ให้บริการ และการจองของฉัน' },
-  partner: { galleryId: 'partner/home', from: 'r4/partner/home.png', file: 'partner-home', device: 'phone', width: 390, height: 844, widths: [390],
-    alt: 'หน้าหลักของแอปช่าง: สรุปงานวันนี้ งานถัดไปพร้อมปุ่มนำทางและเปิดงาน และความพร้อมรับงานด่วน' },
-  business: { galleryId: 'business/calendar-week', from: 'r4/business/calendar-week.png', file: 'business-calendar', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
-    alt: 'ปฏิทินงานรายสัปดาห์ของระบบหลังร้าน: เมนูงานบริการ ลูกค้า ทีมช่าง และงานที่จัดให้ช่างในแต่ละวัน' },
-  // Growth, Pay and Pro: populated captures (source 'populated') from a private reproduction of the UAT-001 synthetic environment
-  // (tests/integration/capture-populated.cjs). The gallery versions of these three screens were empty states.
-  growth: { source: 'populated', galleryId: 'growth/growth', from: 'growth.png', file: 'growth', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
-    alt: 'หน้าการเติบโตและความสัมพันธ์ลูกค้า: กลุ่มลูกค้า แคมเปญ อัตราลูกค้ากลับมาซ้ำจากข้อมูลตัวอย่าง และข้อจำกัดการส่งของร้าน' },
-  pay: { source: 'populated', galleryId: 'pay/finance', from: 'pay-finance.png', file: 'pay-finance', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
-    alt: 'หน้าการเงินและเอกสาร: รายได้สุทธิ ลูกหนี้ค้างชำระ ต้นทุน กำไรขั้นต้น และรายการใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จของร้านตัวอย่าง' },
-  pro: { source: 'populated', galleryId: 'pro/contracts', from: 'pro-contracts.png', file: 'pro-contracts', device: 'desktop', width: 1440, height: 900, widths: [720, 1440],
-    alt: 'หน้าสัญญาองค์กรและ SLA: ลูกค้าองค์กรตัวอย่าง แม่แบบสัญญาที่อนุมัติแล้ว และรายการสัญญาบริการ' },
+// GENUINE APPLICATION SCREENS (FF-WEB-V5-COMMERCIAL-001). Real captures, never mock-ups. Pixels untouched: crop to the first
+// screen and resize only (scripts/import-screens.mjs); provenance + SHA-256 in docs/product-screens.json.
+//   core: Core b9ff849 (the release line live on app.findfix.net) run locally on a disposable database with Core's own synthetic
+//         fixtures (scripts/lib/px-fixtures.js) plus synthetic customers created through the real API. No real person, shop or price.
+//   live: the public Marketplace page of app.findfix.net (build 7d9e49e), no login, test data only.
+// gate 'pricing': shows the launch prices, so it renders only where those may be published (src/config/pricing.mjs → launchModel).
+export const screenSource = {
+  task: 'FF-WEB-V5-COMMERCIAL-001', captured: '2026-12-14', dir: 'screenshots/ff-web-v5/source',
+  origins: {
+    core: 'Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records',
+    live: 'https://app.findfix.net/ (public Marketplace, build 7d9e49e, no login, test data only)',
+  },
 };
-// What the screen does NOT do yet (from the gallery's limitation notes), shown under the screen.
+const desk = (from, file, alt, extra = {}) => ({ from, file, alt, origin: 'core', device: 'desktop', width: 1440, height: 900, widths: [720, 1440], ...extra });
+const phone = (from, file, alt, origin = 'core') => ({ from, file, alt, origin, device: 'phone', width: 390, height: 844, widths: [390, 780] });
+export const productScreens = {
+  dashboard: desk('dashboard-1440.png', 'app-dashboard', 'หน้าภาพรวมกิจการของร้านตัวอย่าง: คำขอจองใหม่ งานรอจัดช่าง งานวันนี้ นัดหมายถัดไป และผลประกอบการของเดือน'),
+  calendar: desk('calendar-1440.png', 'app-calendar', 'ปฏิทินงานรายวัน: ตารางของช่างสองคน งานที่จัดไว้ตามช่วงเวลา และรายการงานของวัน'),
+  booking: desk('booking-1440.png', 'app-booking', 'หน้าสร้างงานบริการขั้นที่หนึ่ง: เลือกสถานที่ บริการ จำนวน และรูปแบบงาน พร้อมสรุปราคา'),
+  crm: desk('crm-1440.png', 'app-crm', 'หน้าลูกค้าและสถานที่: ข้อมูลลูกค้าตัวอย่าง จำนวนงาน สถานที่ ยอดค้างชำระ ใบรับประกัน และงานล่าสุด'),
+  finance: desk('finance-1440.png', 'app-finance', 'หน้าการเงินและเอกสาร: รายได้สุทธิ ลูกหนี้ค้างชำระ ต้นทุน กำไรขั้นต้น และรายการใบเสร็จ ใบแจ้งหนี้ และใบลดหนี้'),
+  subscription: desk('subscription-1440.png', 'app-subscription', 'หน้าแพ็กเกจและการเรียกเก็บเงิน: ตารางเปรียบเทียบราคา จำนวนช่าง สาขา งานต่อเดือน และค่าธรรมเนียม', { gate: 'pricing' }),
+  technician: phone('technician-390.png', 'app-technician', 'หน้าหลักของแอปช่างบนมือถือ: สรุปงาน งานถัดไป และความพร้อมรับงานด่วน'),
+  marketplace: phone('marketplace-390.png', 'app-marketplace', 'หน้าแรกของ FindFix Marketplace บนมือถือ: ช่องค้นหาบริการหรือร้าน และหมวดหมู่บริการ', 'live'),
+};
+// What a screen does NOT do yet, shown under it.
 export const screenNotes = {
-  growth: 'ช่องทางส่งข้อความภายนอกยังไม่เปิดใช้ ยังไม่มีการส่งข้อความจริง',
-  pay: 'ยังไม่มีการรับชำระเงินออนไลน์ และไม่มีบริการพักเงิน (escrow)',
+  finance: 'ยังไม่มีการรับชำระเงินออนไลน์ และไม่มีบริการพักเงิน (escrow)',
+  marketplace: 'รายชื่อร้านและบริการใน Public Beta เป็นข้อมูลตัวอย่าง ยังไม่มีการจองงานจริง',
 };
 
 // Which visual tells which module (modules without an entry render text-only).

@@ -1,18 +1,20 @@
 // FEATURE CONFIGURATION (internal — never rendered as text on the site).
 //   status : live | beta | building | planned   — the real state of the Core Application
+//   beta = deployed and tested in the Controlled Synthetic Public Beta (app.findfix.net, Core b9ff849): synthetic data only,
+//          sign-up closed, no real charges. NOT sold. live = commercially open (Founder activation), never set by an agent.
 //   visible: whether the module is presented on the website at all
 // Release rule (scripts/release.mjs): a PRODUCTION build fails if any visible module is not 'live'.
 // Preview builds show the final commercial layout so the founder can review it.
 
 export const features = {
-  booking: { status: 'building', visible: true },
-  field: { status: 'building', visible: true },
-  customers: { status: 'building', visible: true },
-  catalog: { status: 'building', visible: true },
-  portal: { status: 'building', visible: true },
-  finance: { status: 'building', visible: true },
-  warranty: { status: 'building', visible: true },
-  team: { status: 'building', visible: true },
+  booking: { status: 'beta', visible: true },
+  field: { status: 'beta', visible: true },
+  customers: { status: 'beta', visible: true },
+  catalog: { status: 'beta', visible: true },
+  portal: { status: 'beta', visible: true },
+  finance: { status: 'beta', visible: true },
+  warranty: { status: 'beta', visible: true },
+  team: { status: 'beta', visible: true },
   stock: { status: 'planned', visible: false },
   marketing: { status: 'planned', visible: false },
   billing: { status: 'planned', visible: false },
@@ -21,12 +23,12 @@ export const features = {
 
 // Product family (src/content/products.mjs). Same rule: a visible product must be 'live' before a production release.
 export const products = {
-  marketplace: { status: 'building', visible: true },
-  partner: { status: 'building', visible: true },
-  business: { status: 'building', visible: true },
-  growth: { status: 'building', visible: true },
-  pay: { status: 'building', visible: true },
-  pro: { status: 'building', visible: true },
+  marketplace: { status: 'beta', visible: true },
+  partner: { status: 'beta', visible: true },
+  business: { status: 'beta', visible: true },
+  growth: { status: 'beta', visible: true },
+  pay: { status: 'beta', visible: true },
+  pro: { status: 'beta', visible: true },
 };
 
 export const STATUSES = ['live', 'beta', 'building', 'planned'];

@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { integration as INTEGRATION } from '../src/config/integration.mjs';
+const loginUrl = INTEGRATION.loginUrl;
 
 const dist = new URL('../dist/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const prodDir = new URL('../dist-production/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
@@ -105,7 +107,10 @@ test('no invented claims: no prices, reviews, customer stats, or live signup/log
     } else assert.ok(!/(฿|บาท\s*\/|\d+\s*บาท|THB)/.test(text), `${f} contains a price`);
     assert.ok(!/(รีวิว|ลูกค้ากว่า|กว่า\s*\d+\s*(ร้าน|กิจการ)|\d+\+?\s*กิจการ|5\s*ดาว)/.test(text), `${f} contains review/customer stat`);
     assert.ok(!/<form[\s>]/.test(html(f)), `${f} contains a form outside the pre-registration pages`);
-    assert.ok(!/>\s*(สมัครใช้งาน|เข้าสู่ระบบ|เริ่มใช้ฟรี|ทดลองใช้ฟรี)\s*</.test(html(f)), `${f} has a CTA for an unavailable action`);
+    assert.ok(!/>\s*(สมัครใช้งาน|เริ่มใช้ฟรี|ทดลองใช้ฟรี)\s*</.test(html(f)), `${f} has a CTA for an unavailable action`);
+    // Sign-in exists only for existing accounts and only to the verified Core sign-in URL (FF-WEB-V5-COMMERCIAL-001).
+    for (const m of html(f).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>[^<]*เข้าสู่ระบบ\s*</g)) assert.equal(m[1], loginUrl, `${f}: sign-in link must go to the verified Core sign-in URL`);
+    if (!loginUrl) assert.ok(!/>\s*เข้าสู่ระบบ\s*</.test(html(f)), `${f} shows sign-in before its URL is verified`);
   }
 });
 
@@ -150,17 +155,14 @@ test('static visual files are valid standalone SVG (FF-WEB-004)', async () => {
   // N0-WEB-FINAL: the platform-blue hero rasters stay built (fallback and /pro, /how-it-works). The PRODUCTION hero is chosen by the
   // release gate: FF-WEB-001 once the Founder released it (FF-WEB-RELEASE-001), the platform raster otherwise. Either way it must be
   // the responsive 720/1080/1460 WebP set with explicit 1460×912 size and high fetch priority.
-  const { visuals: V } = await import('../src/config/visuals.mjs');
+  // FF-WEB-V5-COMMERCIAL-001: the production hero is the real dashboard screen (720/1440 WebP, 1440×900, high priority, disclosed).
   const prodHome = readFileSync(join(prodDir, 'index.html'), 'utf8');
-  const img = V['FF-WEB-001'].released
-    ? prodHome.match(/<figure[^>]*data-visual="FF-WEB-001"[\s\S]*?<img [^>]*>/)?.[0].match(/<img [^>]*>/)?.[0] ?? ''
-    : prodHome.match(/<img class="viz-img"[^>]*>/)?.[0] ?? '';
-  const base = V['FF-WEB-001'].released ? '/visuals/ff-web-001-home-hero-v2-' : '/media/platform-blue-';
+  const img = prodHome.match(/<figure class="hero-shot"[\s\S]*?<img [^>]*>/)?.[0].match(/<img [^>]*>/)?.[0] ?? '';
   assert.ok(img, 'production hero image missing');
-  assert.ok(img.includes(`src="${base}1460`), `production hero must be ${base}1460…: ${img.slice(0, 160)}`);
-  assert.ok(img.includes(`srcset="${base}720w.webp 720w, ${base}1080w.webp 1080w, ${base}1460w.webp 1460w"`) || img.includes(`srcset="${base}720.webp 720w, ${base}1080.webp 1080w, ${base}1460.webp 1460w"`), 'production hero srcset');
-  assert.match(img, /width="1460" height="912"/);
-  if (V['FF-WEB-001'].released) { assert.match(img, /fetchpriority="high"/); assert.match(prodHome, /ภาพหน้าจอจริง · ข้อมูลตัวอย่างสังเคราะห์/, 'synthetic-data disclosure must stay'); }
+  assert.ok(img.includes('src="/product/app-dashboard-1440.webp"') && img.includes('srcset="/product/app-dashboard-720.webp 720w, /product/app-dashboard-1440.webp 1440w"'), `production hero srcset: ${img.slice(0, 160)}`);
+  assert.match(img, /width="1440" height="900"/); assert.match(img, /fetchpriority="high"/); assert.match(img, /loading="eager"/);
+  assert.match(prodHome, /หน้าจอจริงจาก FindFix Public Beta · ข้อมูลตัวอย่างสมมติ/, 'real-screen and synthetic-data disclosure');
+  assert.ok(Buffer.byteLength(readFileSync(join(prodDir, 'product', 'app-dashboard-1440.webp'))) <= 120000, 'hero 1440 over budget');
   for (const w of [720, 1080, 1460]) {
     const b = readFileSync(join(dir, `platform-blue-${w}.webp`));
     assert.equal(b.subarray(8, 12).toString(), 'WEBP', `platform-blue-${w}.webp is not WebP`);
@@ -255,12 +257,11 @@ test('preview: every referenced visual exists, hero composite is responsive and 
   const files = new Set(readdirSync(join(dist, 'visuals')));
   for (const f of files) assert.ok(!/master|concept|contact|sheet|\.png$/i.test(f) || /^(favicon-32|apple-touch-icon)\.png$/.test(f), `${f} must not ship`);
   for (const f of [...Object.values(pages), '404.html']) for (const m of html(f).matchAll(/\/visuals\/([\w.-]+)/g)) assert.ok(files.has(m[1]), `${f} → missing /visuals/${m[1]}`);
-  const hero = html('index.html').match(/<figure[^>]*data-visual="FF-WEB-001"[\s\S]*?<\/figure>/)?.[0] ?? '';
-  assert.match(hero, /srcset="\/visuals\/ff-web-001-home-hero-v2-720w\.webp 720w, [^"]*1080w, [^"]*1460w"/);
-  assert.match(hero, /width="1460" height="912"/);
+  const hero = html('index.html').match(/<figure class="hero-shot"[\s\S]*?<\/figure>/)?.[0] ?? '';
+  assert.match(hero, /srcset="\/product\/app-dashboard-720\.webp 720w, \/product\/app-dashboard-1440\.webp 1440w"/);
+  assert.match(hero, /width="1440" height="900"/);
   assert.match(hero, /fetchpriority="high"/);
-  assert.match(hero, /ภาพหน้าจอจริง · ข้อมูลตัวอย่างสังเคราะห์/);
-  assert.ok(Buffer.byteLength(readFileSync(join(dist, 'visuals', 'ff-web-001-home-hero-v2-1460w.webp'))) <= 120000, 'hero 1460w over budget');
+  assert.match(hero, /หน้าจอจริงจาก FindFix Public Beta · ข้อมูลตัวอย่างสมมติ/);
   // the Pay banner states online payment, which does not exist: preview shows it only with its blocking note
   const pay = html('pay.html');
   if (pay.includes('data-visual="FF-HERO-005"')) assert.match(pay, /ห้ามเผยแพร่/);
@@ -285,7 +286,7 @@ test('launch commercial model stays off the production site until the Founder ap
   if (!launchModel.publicApproved) { assert.ok(!/FINDFIX FREE|FINDFIX BUSINESS|FINDFIX TEAM|\d\s*บาท/.test(h), 'unapproved launch prices leak into production'); }
 });
 
-test('application links: only the verified root, honest Public Beta wording, never the primary button', async () => {
+test('application links: only the verified root and sign-in, honest Public Beta wording', async () => {
   const { integration } = await import('../src/config/integration.mjs');
   const appUrl = integration.app?.url ?? null;
   for (const f of Object.values(pages)) {
@@ -293,11 +294,11 @@ test('application links: only the verified root, honest Public Beta wording, nev
     const links = [...h.matchAll(/<a\b[^>]*href="(https?:\/\/app\.findfix\.net[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
     if (!appUrl) { assert.equal(links.length, 0, `${f} links the application before its URL is verified`); continue; }
     for (const [tag, href, inner] of links) {
-      assert.equal(href, 'https://app.findfix.net/', `${f}: only the application root may be linked (no marketplace, storefront, waitlist or platform): ${href}`);
       const text = inner.replace(/<[^>]+>/g, '').trim();
+      if (href === integration.loginUrl) { assert.match(text, /เข้าสู่ระบบ/, `${f}: sign-in link label: "${text}"`); continue; }
+      assert.equal(href, 'https://app.findfix.net/', `${f}: only the application root and sign-in may be linked (no storefront, waitlist, sign-up or platform): ${href}`);
       assert.match(text, /Public Beta|ข้อมูลทดสอบเท่านั้น/, `${f}: application link must state its beta status: "${text}"`);
       assert.ok(!/สมัครเลย|สมัครฟรี|เปิดใช้งานแล้ว|เริ่มใช้งานเลย|จองเลย/.test(text), `${f}: application link overclaims: "${text}"`);
-      assert.ok(!/btn--primary/.test(tag), `${f}: application link must not be the primary call to action`);
     }
   }
   const home = readFileSync(join(prodDir, pages['/']), 'utf8');

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { modules, byId } from '../src/content/modules.mjs';
 import { home, faqs } from '../src/content/site.mjs';
 import { features, products as productStatus, STATUSES } from '../src/config/features.mjs';
@@ -81,11 +82,14 @@ const allGranted = () => ({ features, products: productStatus, modules, productC
   company: { ...company, email: 'x@y.z' }, legal: { ...legal, approved: true }, pricing: { ...pricing, mode: 'contact' },
   prelaunch: Object.fromEntries(Object.keys(prelaunch).map((k) => [k, true])) });
 
-test('release profiles: informational passes; the Founder performance deferral is superseded by isolated evidence and never extends to N0/full', () => {
+test('release profiles: informational passes; stale performance evidence is never reused; the Founder deferral never extends to N0/full', () => {
   assert.deepEqual(readinessProblems(undefined, 'informational'), []);
-  // docs/perf-evidence.json (Cloudflare Browser Run, 2026-12-02) replaces the deferral: the status is the evidence, not the waiver
-  assert.equal(performanceStatus(undefined, 'informational'), 'PASSED (isolated runner)');
-  assert.ok(!readinessProblems(undefined, 'n0').some((x) => /^performance/.test(x)), 'N0 performance requirement met by the isolated evidence');
+  // FF-WEB-V5-COMMERCIAL-001: the 2026-12-02 isolated evidence (b1a5bda) predates the redesign and is archived, never reused.
+  // Until new isolated evidence exists the informational status is the Founder deferral, reported as unverified.
+  if (!existsSync(new URL('../docs/perf-evidence.json', import.meta.url))) {
+    assert.match(performanceStatus(undefined, 'informational'), /^DEFERRED \/ UNVERIFIED/);
+    assert.ok(readinessProblems(undefined, 'n0').some((x) => /^performance/.test(x)), 'N0 needs new isolated evidence');
+  } else assert.equal(performanceStatus(undefined, 'informational'), 'PASSED (isolated runner)');
   const base = { ...allGranted(), prelaunch, perfEvidence: null, company, legal, pricing };
   assert.ok(readinessProblems({ ...base, deferrals: {} }, 'informational').some((x) => /^performance evidence/.test(x)), 'without the deferral the informational gate blocks');
   assert.ok(readinessProblems({ ...base, deferrals }, 'n0').some((x) => /^performance evidence/.test(x)), 'the deferral never applies to N0');
@@ -119,7 +123,7 @@ test('release profiles: informational never collects data; claims need truthful 
   assert.ok(readinessProblems({ ...g, pricing: { ...pricing, mode: 'plans', plans: [{}] } }, 'informational').some((x) => x.includes('prices may only')));
   for (const c of [...home.pillars, ...faqs].filter((x) => x.requires)) assert.ok(c.prelaunch && c.pre, `claim "${c.title || c.q}" renders its pre-launch wording`);
   const idx = dist('index');
-  for (const pl of home.pillars) { assert.ok(idx.includes(pl.pre.title), pl.pre.title); assert.ok(!idx.includes(`>${pl.liveTitle}<`), 'live wording not rendered: ' + pl.liveTitle); }
+  for (const pl of home.pillars) { assert.ok(idx.includes(pl.pre.title), pl.pre.title); if (pl.liveTitle !== pl.pre.title) assert.ok(!idx.includes(`>${pl.liveTitle}<`), 'live wording not rendered: ' + pl.liveTitle); }
 });
 
 test('performance evidence: isolated runner only, unchanged thresholds', () => {
@@ -138,24 +142,28 @@ test('applicant types: only API-verified kinds are offered; the form renders exa
   for (const k of applicantKinds) assert.equal(reg.includes(`value="${k.code}"`), k.enabled, k.code);
 });
 
-test('product screens: genuine imports with provenance, labelled synthetic, gated by Founder acceptance', () => {
+test('product screens: genuine captures with provenance, labelled synthetic, pricing screen gated, Founder acceptance still required', async () => {
   const man = JSON.parse(readFileSync(new URL('../docs/product-screens.json', import.meta.url), 'utf8'));
-  assert.equal(man.commit, screenSource.commit);
+  assert.equal(man.task, screenSource.task);
+  const { launchModel } = await import('../src/config/pricing.mjs');
+  const { screenShown } = await import('../src/lib/screens.mjs');
+  const all = ['index', 'features', 'pricing', ...products.map((p) => p.id)].map(dist).join('\n');
   for (const [id, s] of Object.entries(productScreens)) {
-    assert.ok(products.some((x) => x.id === id), id);
+    assert.ok(screenSource.origins[s.origin], `${id} origin`);
     assert.match(man.screens[id]?.sha256 ?? '', /^[0-9a-f]{64}$/, `${id} provenance`);
+    const srcFile = new URL(`../${man.screens[id].from}`, import.meta.url);
+    assert.equal(createHash('sha256').update(readFileSync(srcFile)).digest('hex'), man.screens[id].sha256, `${id}: source file changed after import`);
     for (const w of s.widths) assert.ok(existsSync(new URL(`../public/product/${s.file}-${w}.webp`, import.meta.url)), `${id} ${w}`);
-    const html = dist(id);
-    assert.ok(html.includes(`/product/${s.file}-`), `${id} screen not rendered`);
-    assert.ok(html.includes('ข้อมูลตัวอย่างสังเคราะห์'), `${id} synthetic-data label`);
-    if (man.screens[id].limitation) assert.ok(screenNotes[id], `${id}: gallery limitation "${man.screens[id].limitation}" not shown`);
+    assert.ok(all.includes(`/product/${s.file}-`), `${id} screen not rendered in the preview`);
+    if (s.gate === 'pricing') assert.equal(screenShown(id, true), launchModel.publicApproved === true, `${id}: pricing gate`);
   }
+  for (const f of ['index', 'features', 'business']) assert.ok(dist(f).includes('ข้อมูลตัวอย่างสมมติ'), `${f} synthetic-data label`);
   assert.equal(prelaunch.productScreensApproved, false);
   assert.ok(readinessProblems().some((x) => x.includes('product screenshots')));
 });
 
 test('pre-launch status is stated on every page and on each product page while products are not live', () => {
-  for (const f of ['index', 'features', 'pricing', 'about', 'faq', 'contact', 'founding', 'register', 'solutions', 'how-it-works']) assert.match(dist(f), /class="prelaunch-strip"[\s\S]*?กำลังเตรียมเปิดตัว/, f);
+  for (const f of ['index', 'features', 'pricing', 'about', 'faq', 'contact', 'founding', 'register', 'solutions', 'how-it-works']) assert.match(dist(f), /class="prelaunch-strip"[\s\S]*?FindFix Public Beta<\/b> ทดลองระบบด้วยข้อมูลตัวอย่าง ยังไม่เปิดรับสมัครร้านใหม่ ยังไม่เรียกเก็บค่าบริการ/, f);
   for (const pr of products) if (productStatus[pr.id].status !== 'live') assert.match(dist(pr.id), /class="status-chip">สถานะ: /, pr.id);
 });
 

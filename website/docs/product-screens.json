@@ -1,119 +1,154 @@
 {
-  "gallery": "FINDFIX-UAT-001",
-  "commit": "344530a",
-  "founder_acceptance": "NOT PASSED — pending for every screen",
+  "task": "FF-WEB-V5-COMMERCIAL-001",
+  "captured": "2026-12-14",
+  "sources": {
+    "core": "Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records",
+    "live": "https://app.findfix.net/ (public Marketplace, build 7d9e49e, no login, test data only)"
+  },
   "screens": {
+    "dashboard": {
+      "from": "screenshots/ff-web-v5/source/dashboard-1440.png",
+      "origin": "Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records",
+      "sha256": "6f9ced28d30b69850168702289e12d6152eb21111a86ae46a2372179b4fe4b9c",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "outputs": [
+        "/product/app-dashboard-720.webp",
+        "/product/app-dashboard-1440.webp"
+      ],
+      "gated": null
+    },
+    "calendar": {
+      "from": "screenshots/ff-web-v5/source/calendar-1440.png",
+      "origin": "Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records",
+      "sha256": "8737d1ef61e7b4bcb9c99c844faa69dc5b7c5578945f9de5945fc24df5ea8f1c",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "outputs": [
+        "/product/app-calendar-720.webp",
+        "/product/app-calendar-1440.webp"
+      ],
+      "gated": null
+    },
+    "booking": {
+      "from": "screenshots/ff-web-v5/source/booking-1440.png",
+      "origin": "Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records",
+      "sha256": "077e13db367cc74cc7680d87f56b21796035052ce539dc45f2438537ad97f63a",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "outputs": [
+        "/product/app-booking-720.webp",
+        "/product/app-booking-1440.webp"
+      ],
+      "gated": null
+    },
+    "crm": {
+      "from": "screenshots/ff-web-v5/source/crm-1440.png",
+      "origin": "Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records",
+      "sha256": "f20b7adbb0c849d8011707cb702ac3799f9d43f68c56f86fd4ab3ff94150a051",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "outputs": [
+        "/product/app-crm-720.webp",
+        "/product/app-crm-1440.webp"
+      ],
+      "gated": null
+    },
+    "finance": {
+      "from": "screenshots/ff-web-v5/source/finance-1440.png",
+      "origin": "Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records",
+      "sha256": "f98d5be7c76e3c30be0cd66a0d829ebb56cfa75ffe44c0fdf54fd6fbef696162",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "outputs": [
+        "/product/app-finance-720.webp",
+        "/product/app-finance-1440.webp"
+      ],
+      "gated": null
+    },
+    "subscription": {
+      "from": "screenshots/ff-web-v5/source/subscription-1440.png",
+      "origin": "Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records",
+      "sha256": "d11cbc40afbfd1826d8a91b4d7d219028efe446d73059e2536d8e3cb0f56b6ed",
+      "sourceSize": [
+        1440,
+        900
+      ],
+      "crop": [
+        1440,
+        900
+      ],
+      "outputs": [
+        "/product/app-subscription-720.webp",
+        "/product/app-subscription-1440.webp"
+      ],
+      "gated": "pricing"
+    },
+    "technician": {
+      "from": "screenshots/ff-web-v5/source/technician-390.png",
+      "origin": "Core b9ff849, local disposable PostgreSQL, Core synthetic fixtures (scripts/lib/px-fixtures.js) + synthetic API records",
+      "sha256": "627e78d35fd52a5e505b3067acb6acc726a43a0d2bb83e91712c686c11558727",
+      "sourceSize": [
+        780,
+        1688
+      ],
+      "crop": [
+        780,
+        1688
+      ],
+      "outputs": [
+        "/product/app-technician-390.webp",
+        "/product/app-technician-780.webp"
+      ],
+      "gated": null
+    },
     "marketplace": {
-      "galleryId": "marketplace/home",
-      "source": "docs/evidence/ui-001/r4/marketplace/home.png",
-      "sha256": "fbb24930a435924f094dfeca87551ffb4c19fb6952f84caa49319e0cefa3a61f",
+      "from": "screenshots/ff-web-v5/source/marketplace-390.png",
+      "origin": "https://app.findfix.net/ (public Marketplace, build 7d9e49e, no login, test data only)",
+      "sha256": "a519dfee386f938e21768efdf37ee158a1244a14d3da264f06ae071b2a50ad06",
       "sourceSize": [
-        390,
-        1333
+        780,
+        1688
       ],
       "crop": [
-        390,
-        844
+        780,
+        1688
       ],
-      "status": "COMPLETE",
-      "limitation": null,
       "outputs": [
-        "/product/marketplace-home-390.webp"
-      ]
-    },
-    "partner": {
-      "galleryId": "partner/home",
-      "source": "docs/evidence/ui-001/r4/partner/home.png",
-      "sha256": "2e5776e11df10b65c1e84c8a818522c3c55964d5eeb1e5d4211966db65a74437",
-      "sourceSize": [
-        390,
-        1095
+        "/product/app-marketplace-390.webp",
+        "/product/app-marketplace-780.webp"
       ],
-      "crop": [
-        390,
-        844
-      ],
-      "status": "COMPLETE",
-      "limitation": null,
-      "outputs": [
-        "/product/partner-home-390.webp"
-      ]
-    },
-    "business": {
-      "galleryId": "business/calendar-week",
-      "source": "docs/evidence/ui-001/r4/business/calendar-week.png",
-      "sha256": "d267d4970e5622e605c32baf4e8f024f47d1d14c2978b3ca56eee9c93089caa6",
-      "sourceSize": [
-        1440,
-        900
-      ],
-      "crop": [
-        1440,
-        900
-      ],
-      "status": "COMPLETE",
-      "limitation": null,
-      "outputs": [
-        "/product/business-calendar-720.webp",
-        "/product/business-calendar-1440.webp"
-      ]
-    },
-    "growth": {
-      "galleryId": "growth/growth",
-      "source": "private reproduction of the UAT-001 synthetic environment (Core 9ab462f, scripts/uat-seed.js via the real API, private database) — tests/integration/capture-populated.cjs → growth.png",
-      "sha256": "2d274091b5a859a5158ff43d9e96576dffb7d5a998d749e26bc7aeb0b3da39ca",
-      "sourceSize": [
-        1440,
-        900
-      ],
-      "crop": [
-        1440,
-        900
-      ],
-      "status": "PARTIAL",
-      "limitation": "ช่องทางส่งภายนอกยังไม่เปิดใช้ ไม่มีการส่งจริง",
-      "outputs": [
-        "/product/growth-720.webp",
-        "/product/growth-1440.webp"
-      ]
-    },
-    "pay": {
-      "galleryId": "pay/finance",
-      "source": "private reproduction of the UAT-001 synthetic environment (Core 9ab462f, scripts/uat-seed.js via the real API, private database) — tests/integration/capture-populated.cjs → pay-finance.png",
-      "sha256": "dd41f7f0d57c271c06f6fac57fc9d6da1ac9b1d4745a977903ea388f2eee3ace",
-      "sourceSize": [
-        1440,
-        900
-      ],
-      "crop": [
-        1440,
-        900
-      ],
-      "status": "PARTIAL",
-      "limitation": "ไม่มีการรับชำระออนไลน์จริง ไม่มี escrow",
-      "outputs": [
-        "/product/pay-finance-720.webp",
-        "/product/pay-finance-1440.webp"
-      ]
-    },
-    "pro": {
-      "galleryId": "pro/contracts",
-      "source": "private reproduction of the UAT-001 synthetic environment (Core 9ab462f, scripts/uat-seed.js via the real API, private database) — tests/integration/capture-populated.cjs → pro-contracts.png",
-      "sha256": "1416fff66008fd114c89419943d87968eef7a46d075cfd1ceb5386f55c56add8",
-      "sourceSize": [
-        1440,
-        900
-      ],
-      "crop": [
-        1440,
-        900
-      ],
-      "status": "PARTIAL",
-      "limitation": null,
-      "outputs": [
-        "/product/pro-contracts-720.webp",
-        "/product/pro-contracts-1440.webp"
-      ]
+      "gated": null
     }
   }
 }

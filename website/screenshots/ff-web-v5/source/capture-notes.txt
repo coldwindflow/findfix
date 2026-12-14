@@ -1,0 +1,21 @@
+Core b9ff849 · LOCAL disposable DB · synthetic fixtures · 2026-12-14T11:52:55.096Z
+work day shown: 2026-12-15
+dashboard-1440: OK
+calendar-1440: OK
+jobs-1440: OK
+booking-1440: OK
+crm-1440: OK
+finance-1440: OK
+subscription-1440: OK
+storefront-1440: OK
+team-1440: OK
+dashboard-390: OK
+calendar-390: OK
+jobs-390: OK
+booking-390: OK
+crm-390: OK
+finance-390: OK
+subscription-390: OK
+storefront-390: OK
+team-390: OK
+technician-390: OK

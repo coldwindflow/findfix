@@ -20,8 +20,9 @@ export const ctas = {
   founding: { label: 'โครงการช่างผู้ก่อตั้ง', href: '/founding', ready: () => true },
   demo: { label: 'ขอสาธิตการใช้งาน', href: '/contact#demo', ready: () => Boolean(integration.leadsEndpoint) && legal.approved },
   signup: { label: 'เริ่มต้นใช้งาน', href: '/signup', ready: () => Boolean(integration.signupEndpoint) && legal.approved },
+  // Existing accounts only: sign-up stays closed in the Public Beta (the Core page says so itself).
   login: { label: 'เข้าสู่ระบบ', href: () => integration.loginUrl, ready: () => Boolean(integration.loginUrl) },
-  // Secondary text link only (never the primary button): the application is Public Beta, viewing only.
+  // The application root (public Marketplace, test data only). The label always states Public Beta.
   app: { label: integration.app?.label, href: () => integration.app?.url, ready: () => Boolean(integration.app?.url) },
   contact: { label: 'พูดคุยกับทีม FindFix', href: '/contact', ready: () => hasContact() },
   features: { label: 'สำรวจผลิตภัณฑ์', href: '/features', ready: () => true },

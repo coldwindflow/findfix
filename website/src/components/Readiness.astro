@@ -1,0 +1,18 @@
+---
+// Public Beta status board (FF-WEB-V5-COMMERCIAL-001 WP03): tested in the beta vs not open. Content: src/content/site.mjs → readiness.
+import { readiness } from '../content/site.mjs';
+const { heading = 'สถานะการเปิดใช้งาน' } = Astro.props;
+---
+<section class="sec" id="status" aria-labelledby="status-title">
+  <div class="wrap">
+    <div class="head reveal" style="margin-bottom:clamp(2rem, 1.5rem + 2vw, 3rem)">
+      <span class="eyebrow">Public Beta</span>
+      <h2 class="h2" id="status-title">{heading}</h2>
+      <p class="lead">{readiness.note}</p>
+    </div>
+    <div class="status-board reveal">
+      <div class="status-col"><h3>{readiness.beta.title}</h3><ul>{readiness.beta.items.map((x) => <li>{x}</li>)}</ul></div>
+      <div class="status-col status-col--off"><h3>{readiness.closed.title}</h3><ul>{readiness.closed.items.map((x) => <li>{x}</li>)}</ul></div>
+    </div>
+  </div>
+</section>

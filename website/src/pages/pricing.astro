@@ -1,70 +1,106 @@
 ---
+// Pricing (FF-WEB-V5-COMMERCIAL-001 WP05). Prices and quotas render only where the Founder-approved launch model may be published
+// (preview builds, or production once launchModel.publicApproved). Production always explains the own-job vs Marketplace difference
+// and what is open in the Public Beta. No buy buttons, no billing (Core owns sign-up and billing).
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
-import PreviewSlot from '../components/PreviewSlot.astro';
 import Cta from '../components/Cta.astro';
+import ProductScreen from '../components/ProductScreen.astro';
+import Readiness from '../components/Readiness.astro';
 import { pricing, formatTHB, launchModel } from '../config/pricing.mjs';
-const showLaunch = launchModel.publicApproved || import.meta.env.PUBLIC_FINDFIX_RELEASE !== 'production';
-const n = (x) => new Intl.NumberFormat('th-TH').format(x);
 import { isVisible } from '../config/features.mjs';
 import { byId } from '../content/modules.mjs';
-import { firstReady } from '../config/cta.mjs';
+import { home } from '../content/site.mjs';
+const showLaunch = launchModel.publicApproved || import.meta.env.PUBLIC_FINDFIX_RELEASE !== 'production';
+const n = (x) => new Intl.NumberFormat('th-TH').format(x);
 const included = pricing.core.filter(isVisible).map((id) => byId[id]);
-const contactCta = firstReady('demo', 'contact');
 const period = { month: 'ต่อเดือน', year: 'ต่อปี' };
+const rows = showLaunch ? [
+  ['ราคาต่อเดือน', (p) => (p.monthlyTHB === 0 ? 'ฟรี' : `${n(p.monthlyTHB)} บาท`)],
+  ['สาขา', (p) => n(p.branches)],
+  ['ช่าง', (p) => n(p.technicians)],
+  ['งานต่อเดือน', (p) => n(p.jobsPerMonth)],
+  ['งานจากลูกค้าของร้านเอง', () => `ไม่มีค่านายหน้า (${launchModel.ownJobCommissionPct}%)`],
+  ['งานจาก FindFix Marketplace', (p) => `ค่าธรรมเนียม ${p.marketplaceCommissionPct}%`],
+] : [];
 ---
-<Base title="ราคา" description="แพ็กเกจของ FindFix และสิ่งที่รวมอยู่ในทุกแพ็กเกจ" path="/pricing">
-  <PageHero eyebrow="ราคา" title="แพ็กเกจที่เติบโตไปพร้อมธุรกิจของคุณ" lead="ทุกแพ็กเกจรวมเครื่องมือหลักสำหรับบริหารธุรกิจบริการ เลือกขนาดที่เหมาะกับทีมของคุณ" />
-  <section class="sec">
-    <div class="wrap">
-      {pricing.mode === 'plans' && pricing.plans.length > 0 && (
+<Base title="ราคาและแพ็กเกจ" description="แพ็กเกจ FindFix Business ความต่างระหว่างงานจากลูกค้าของร้านเองกับงานจาก Marketplace และสถานะการเปิดใช้งานใน Public Beta" path="/pricing">
+  <PageHero eyebrow="ราคา" title="แพ็กเกจที่เติบโตไปพร้อมธุรกิจของคุณ" lead="ทุกแพ็กเกจมีเครื่องมือหลักสำหรับบริหารธุรกิจบริการ จำนวนสาขา ช่าง และงานต่อเดือนขึ้นกับแพ็กเกจ ตอนนี้ FindFix เปิดเป็น Public Beta และยังไม่มีการเรียกเก็บเงิน" />
+
+  {pricing.mode === 'plans' && pricing.plans.length > 0 && (
+    <section class="sec"><div class="wrap"><div class="plans">
+      {pricing.plans.map((p) => (
+        <article class:list={['plan', { 'plan--highlight': p.highlight }]}>
+          <h2 class="h3">{p.name}</h2>
+          <p class="price">{formatTHB(p.price.amountSatang)} <small>{period[p.price.period]}{p.price.vat === 'excl' ? ' ไม่รวม VAT' : ''}</small></p>
+          <p class="muted">{p.summary}</p>
+        </article>
+      ))}
+    </div></div></section>
+  )}
+
+  {showLaunch && (
+    <section class="sec" id="plans">
+      <div class="wrap launch-model">
+        <p class="launch-note"><b>เงื่อนไขเปิดตัว</b> สำหรับการนำไปใช้งานและทดลองตลาด ยังไม่เปิดชำระเงินผ่านระบบ และยังไม่ใช่การประกาศว่าทุกแพ็กเกจเปิดซื้อแล้ว</p>
         <div class="plans">
-          {pricing.plans.map((p) => (
+          {launchModel.plans.map((p) => (
             <article class:list={['plan', { 'plan--highlight': p.highlight }]}>
               <h2 class="h3">{p.name}</h2>
-              <p class="price">{formatTHB(p.price.amountSatang)} <small>{period[p.price.period]}{p.price.vat === 'excl' ? ' ไม่รวม VAT' : ''}</small></p>
-              <p class="muted">{p.summary}</p>
+              <p class="price">{p.monthlyTHB === 0 ? 'ฟรี' : `${n(p.monthlyTHB)} บาท`} <small>ต่อเดือน</small></p>
+              <ul class="plan-facts">
+                <li>{n(p.branches)} สาขา · {n(p.technicians)} ช่าง</li>
+                <li>{n(p.jobsPerMonth)} งานต่อเดือน</li>
+                <li>งานที่ร้านหามาเอง ไม่มีค่าคอมมิชชัน ({launchModel.ownJobCommissionPct}%)</li>
+                <li>งานจาก FindFix Marketplace ค่าธรรมเนียม {p.marketplaceCommissionPct}%</li>
+              </ul>
             </article>
           ))}
         </div>
-      )}
-      {pricing.mode === 'contact' && contactCta && (
-        <div class="head"><h2 class="h2">ราคาตามขนาดธุรกิจของคุณ</h2><p class="lead">พูดคุยกับทีมของเราเพื่อรับข้อเสนอที่เหมาะกับธุรกิจ</p><div class="actions" style="margin-top:2rem"><a class="btn btn--primary" href={contactCta.href}>{contactCta.label}<Icon name="arrow" /></a></div></div>
-      )}
-      {showLaunch && (
-        <div class="launch-model">
-          <p class="launch-note"><b>เงื่อนไขเปิดตัว</b> สำหรับการนำไปใช้งานและทดลองตลาด ยังไม่เปิดชำระเงินผ่านระบบ และยังไม่ใช่การประกาศว่าทุกแพ็กเกจเปิดซื้อแล้ว</p>
-          <div class="plans">
-            {launchModel.plans.map((p) => (
-              <article class:list={['plan', { 'plan--highlight': p.highlight }]}>
-                <h2 class="h3">{p.name}</h2>
-                <p class="price">{p.monthlyTHB === 0 ? 'ฟรี' : `${n(p.monthlyTHB)} บาท`} <small>ต่อเดือน</small></p>
-                <ul class="plan-facts">
-                  <li>{n(p.branches)} สาขา · {n(p.technicians)} ช่าง</li>
-                  <li>{n(p.jobsPerMonth)} งานต่อเดือน</li>
-                  <li>ลูกค้าไม่จำกัด</li>
-                  <li>งานที่ร้านหามาเอง ไม่มีค่าคอมมิชชัน ({launchModel.ownJobCommissionPct}%)</li>
-                  <li>งานจาก FindFix Marketplace ค่าธรรมเนียม {p.marketplaceCommissionPct}%</li>
-                </ul>
-              </article>
-            ))}
-          </div>
-          <p class="muted launch-foot">องค์กรขนาดใหญ่: {launchModel.enterprise} · การเข้าร่วมเครือข่ายไม่จำเป็นต้องซื้อแพ็กเกจ · ไม่มีการรับประกันจำนวนงานหรือรายได้</p>
+        <h2 class="h3" style="margin:2.5rem 0 1rem">เปรียบเทียบแพ็กเกจ</h2>
+        <div class="cmp-wrap" role="region" aria-label="ตารางเปรียบเทียบแพ็กเกจ" tabindex="0">
+          <table class="cmp">
+            <thead><tr><th scope="col">รายการ</th>{launchModel.plans.map((p) => <th scope="col" class:list={{ hl: p.highlight }}>{p.name}</th>)}</tr></thead>
+            <tbody>{rows.map(([label, f]) => <tr><th scope="row">{label}</th>{launchModel.plans.map((p) => <td class:list={{ hl: p.highlight }}>{f(p)}</td>)}</tr>)}</tbody>
+          </table>
         </div>
-      )}
-      {!showLaunch && !(pricing.mode === 'plans' && pricing.plans.length) && pricing.mode !== 'contact' && (
-        <div class="plans">
-          {[1, 2, 3].map((n) => <PreviewSlot label={`แพ็กเกจที่ ${n}`} hint=" ชื่อแพ็กเกจ ราคา และรายละเอียด กำหนดใน src/config/pricing.mjs (Founder อนุมัติ) — ไม่แสดงในเว็บไซต์จริงจนกว่าจะตั้งค่า" />)}
-        </div>
-      )}
+        <p class="muted launch-foot">องค์กรขนาดใหญ่: {launchModel.enterprise} · ช่างพาร์ทเนอร์เข้าร่วมเครือข่ายได้โดยไม่ต้องซื้อแพ็กเกจ · ไม่มีการรับประกันจำนวนงานหรือรายได้</p>
+      </div>
+    </section>
+  )}
+
+  <section class:list={['sec', { 'sec--tint': showLaunch }]} id="channels">
+    <div class="wrap">
+      <div class="head reveal">
+        <span class="eyebrow">ค่าธรรมเนียมตามที่มาของงาน</span>
+        <h2 class="h2">งานของร้านเอง กับงานจาก Marketplace ต่างกันอย่างไร</h2>
+        <p class="lead">{home.channels.shared}</p>
+      </div>
+      <div class="cmp-wrap reveal" role="region" aria-label="ตารางเปรียบเทียบงานของร้านเองกับงานจาก Marketplace" tabindex="0" style="margin-top:2rem">
+        <table class="cmp">
+          <thead><tr><th scope="col">หัวข้อ</th><th scope="col">{home.channels.own.title}</th><th scope="col">{home.channels.market.title}</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">ที่มาของลูกค้า</th><td>ลูกค้าที่ร้านหาเอง จองผ่านหน้าร้าน หรือทีมสร้างงานเอง</td><td>ลูกค้าใหม่ที่ค้นหาร้านและส่งคำขอผ่าน Marketplace</td></tr>
+            <tr><th scope="row">ค่านายหน้าจากแพลตฟอร์ม</th><td>ไม่มี</td><td>มีเฉพาะงานที่มาจาก Marketplace ตามแพ็กเกจ{!showLaunch && ' (อัตราจะประกาศก่อนเปิดใช้งานเชิงพาณิชย์)'}</td></tr>
+            <tr><th scope="row">การยืนยันนัด</th><td>ร้านกำหนดเอง</td><td>ร้านยืนยันทุกคำขอก่อนนัดจริง</td></tr>
+            <tr><th scope="row">ข้อมูลลูกค้า</th><td>เป็นของร้าน</td><td>ร้านเห็นข้อมูลที่จำเป็นต่อการให้บริการหลังยืนยันงาน</td></tr>
+            <tr><th scope="row">ต้องเข้าร่วม Marketplace</th><td>ไม่ต้อง</td><td>ร้านเลือกเปิดรับเอง</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </section>
+
+  <ProductScreen id="subscription" name="แพ็กเกจและสิทธิ์" />
+
   <section class="sec sec--tint">
     <div class="wrap">
       <div class="head reveal" style="margin-bottom:3rem"><span class="eyebrow">รวมในทุกแพ็กเกจ</span><h2 class="h2">เครื่องมือหลักครบตั้งแต่วันแรก</h2></div>
       <ul class="included reveal">{included.map((m) => <li><Icon name={m.icon} />{m.title}</li>)}</ul>
     </div>
   </section>
+
+  <Readiness />
   <Cta />
 </Base>

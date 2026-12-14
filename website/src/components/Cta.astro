@@ -5,9 +5,10 @@ import BrandRoof from './BrandRoof.astro';
 import { visual } from '../config/visuals.mjs';
 import { scopeSvg } from '../lib/svg.mjs';
 import ctaSvg from '../assets/svg/ff-dec-011-ff-web-003-closing-cta.svg?raw';
-const { title = 'ร่วมเติบโตไปกับเครือข่าย FindFix', lead = 'การลงทะเบียนล่วงหน้าไม่มีค่าใช้จ่ายและไม่มีข้อผูกมัด สำหรับช่าง ธุรกิจบริการ องค์กร และผู้ใช้บริการ', dark = true } = Astro.props;
-const primary = firstReady('register', 'demo', 'signup', 'contact', 'features');
-const secondary = firstReady('founding');
+const { title = 'ระบบเดียวสำหรับงานบริการทุกวันของร้าน', lead = 'FindFix เปิดเป็น Public Beta ให้ทดลองระบบด้วยข้อมูลตัวอย่าง ยังไม่เปิดรับสมัครร้านใหม่และยังไม่มีการเรียกเก็บเงิน ผู้ที่มีบัญชีแล้วเข้าสู่ระบบได้ตามปกติ', dark = true, primaryId = 'features' } = Astro.props;
+const primary = firstReady(primaryId, 'features');
+const secondary = firstReady('app');
+const login = firstReady('login');
 // FF-WEB-003 signature edge graphic (decorative, aria-hidden) replaces the roof once released; the roof stays otherwise.
 const sig = dark && visual('FF-WEB-003');
 ---
@@ -18,7 +19,8 @@ const sig = dark && visual('FF-WEB-003');
     <p class="lead reveal">{lead}</p>
     <div class="actions reveal">
       {primary && <a class="btn btn--primary" href={primary.href}>{primary.label}<Icon name="arrow" /></a>}
-      {secondary && secondary.href !== primary?.href && <a class="btn btn--secondary" href={secondary.href}>{secondary.label}</a>}
+      {secondary && secondary.href !== primary?.href && <a class="btn btn--secondary" href={secondary.href} rel="noopener">{secondary.label}</a>}
+      {login && <a class="arrow-link cta-login" href={login.href} rel="noopener">มีบัญชีแล้ว {login.label}<Icon name="arrow" /></a>}
     </div>
   </div>
 </section>

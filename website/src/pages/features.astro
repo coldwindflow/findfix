@@ -4,6 +4,9 @@ import Icon from '../components/Icon.astro';
 import PageHero from '../components/PageHero.astro';
 import Cta from '../components/Cta.astro';
 import ProductCard from '../components/ProductCard.astro';
+import Readiness from '../components/Readiness.astro';
+import Showcase from '../components/Showcase.astro';
+import { home } from '../content/site.mjs';
 import Visual from '../components/Visual.astro';
 import { visual } from '../config/visuals.mjs';
 const sig = Boolean(visual('FF-OBJ-003'));
@@ -14,12 +17,12 @@ import { isProductVisible, isVisible } from '../config/features.mjs';
 const family = products.filter((p) => isProductVisible(p.id));
 const shown = modules.filter((m) => isVisible(m.id));
 ---
-<Base title="ผลิตภัณฑ์" description="ผลิตภัณฑ์ในระบบนิเวศ FindFix Marketplace Partner Business Growth Pay และ Pro เชื่อมลูกค้า ช่าง และธุรกิจบริการไว้ในเครือข่ายเดียว" path="/features">
-  <PageHero eyebrow="ผลิตภัณฑ์" title="หนึ่งเครือข่าย เครื่องมือครบ สำหรับทุกคนในงานบริการ" lead="FindFix เชื่อมลูกค้า ช่าง และธุรกิจบริการไว้ด้วยกัน แต่ละผลิตภัณฑ์ออกแบบมาเพื่อผู้ใช้แต่ละกลุ่ม และทำงานร่วมกันบนข้อมูลชุดเดียว" />
+<Base title="ผลิตภัณฑ์และฟีเจอร์" description="ผลิตภัณฑ์และฟีเจอร์ของ FindFix: Business ระบบบริหารธุรกิจบริการ Partner แอปช่าง Growth Pay Pro และ Marketplace บริการเสริม พร้อมสถานะการเปิดใช้งานใน Public Beta" path="/features">
+  <PageHero eyebrow="ผลิตภัณฑ์" title="ระบบบริหารธุรกิจบริการ พร้อมเครื่องมือที่ทำงานร่วมกัน" lead="FindFix Business เป็นแกนหลักของร้าน ผลิตภัณฑ์อื่นเพิ่มความสามารถให้ทีมช่าง การเงิน ลูกค้าองค์กร และลูกค้าใหม่ บนข้อมูลชุดเดียวกัน" />
   <section class="sec">
     <div class="wrap">
       {sig ? (
-        <div class="pgrid" data-stagger>{ORDER.map((id) => family.find((p) => p.id === id)).filter(Boolean).map((p, i) => <ProductCard p={p} i={i} heading="h2" wide={p.id === 'business'} />)}</div>
+        <div class="pgrid" data-stagger>{ORDER.map((id) => family.find((p) => p.id === id)).filter(Boolean).map((p, i) => <ProductCard p={p} i={i} heading="h2" wide={p.id === 'business' || p.id === 'marketplace'} />)}</div>
       ) : (
         <div class="family reveal">{family.map((p) => <ProductCard p={p} heading="h2" more />)}</div>
       )}
@@ -37,5 +40,7 @@ const shown = modules.filter((m) => isVisible(m.id));
       <p class="mt reveal"><a class="arrow-link" href="/business#capabilities">ดูความสามารถของ FindFix Business<Icon name="arrow" /></a></p>
     </div>
   </section>
-  <Cta />
+  <Showcase items={home.showcase} />
+  <Readiness />
+  <Cta primaryId="how" />
 </Base>

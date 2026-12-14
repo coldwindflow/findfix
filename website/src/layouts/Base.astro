@@ -9,15 +9,15 @@ import Footer from '../components/Footer.astro';
 import { brand } from '../content/site.mjs';
 import { products as productStatus } from '../config/features.mjs';
 import { firstReady } from '../config/cta.mjs';
-import { prelaunch, seo } from '../config/release.mjs';
+import { seo } from '../config/release.mjs';
 import thai400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-400-normal.woff2?url';
 import thai600 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-thai-600-normal.woff2?url';
 import latin400 from '@fontsource/ibm-plex-sans-thai/files/ibm-plex-sans-thai-latin-400-normal.woff2?url';
 
 const { title, description, path = Astro.url.pathname, jsonLd = [], noindex: pageNoindex = false, ogCard = 'default' } = Astro.props;
-// Pre-launch status is stated on every page while any shown product is not live (N0: pre-registration only).
+// Public Beta status is stated on every page while any shown product is not live (commercially open).
 const prelaunchStatus = Object.values(productStatus).some((p) => p.visible && p.status !== 'live');
-const registerCta = firstReady('register');
+const appCta = firstReady('app');
 // Only an explicit production release is indexable; preview/unreleased builds are always noindex.
 const isProduction = import.meta.env.PUBLIC_FINDFIX_RELEASE === 'production';
 const noindex = !isProduction || pageNoindex;
@@ -58,7 +58,7 @@ const orgLd = {
     <meta property="og:image" content={ogImage} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={ogCard === 'founding' ? 'โครงการช่างผู้ก่อตั้ง 1,000 คน — เป้าหมายของโครงการ ไม่ใช่จำนวนผู้ลงทะเบียน' : 'FindFix ลูกค้า ช่าง ธุรกิจ เติบโตไปด้วยกัน'} />
+    <meta property="og:image:alt" content={ogCard === 'founding' ? 'โครงการช่างผู้ก่อตั้ง 1,000 คน — เป้าหมายของโครงการ ไม่ใช่จำนวนผู้ลงทะเบียน' : 'FindFix ระบบบริหารธุรกิจบริการ'} />
     {verify.googleSiteVerification && <meta name="google-site-verification" content={verify.googleSiteVerification} />}
     {verify.bingSiteVerification && <meta name="msvalidate.01" content={verify.bingSiteVerification} />}
     <meta name="twitter:card" content="summary_large_image" />
@@ -79,10 +79,8 @@ const orgLd = {
     <Header path={clean} />
     <main id="main" tabindex="-1">
       {prelaunchStatus && (
-        <p class="prelaunch-strip"><span class="wrap"><span class="dot" aria-hidden="true"></span>{prelaunch.registrationAuthorized
-            ? <span><b>FindFix กำลังเตรียมเปิดตัว</b> ตอนนี้เปิดรับเฉพาะการลงทะเบียนล่วงหน้า ยังไม่มีการให้บริการหรือรับงานผ่านระบบ</span>
-            : <span><b>FindFix กำลังเตรียมเปิดตัว</b> ยังไม่มีการให้บริการหรือรับงานผ่านระบบ การลงทะเบียนล่วงหน้าจะรับข้อมูลเมื่อระบบพร้อม</span>}
-          {registerCta && clean !== '/register' && <a href={registerCta.href}>{prelaunch.registrationAuthorized ? 'ลงทะเบียนล่วงหน้า' : 'ดูสถานะการลงทะเบียน'}</a>}</span></p>
+        <p class="prelaunch-strip"><span class="wrap"><span class="dot" aria-hidden="true"></span><span><b>FindFix Public Beta</b> ทดลองระบบด้วยข้อมูลตัวอย่าง ยังไม่เปิดรับสมัครร้านใหม่ ยังไม่เรียกเก็บค่าบริการ และยังไม่ใช่การให้บริการเชิงพาณิชย์</span>
+          {appCta && <a href={appCta.href} rel="noopener">{appCta.label}</a>}</span></p>
       )}
       <slot />
     </main>

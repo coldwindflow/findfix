@@ -15,3 +15,16 @@ export function pruneVisuals(out) {
   if (!readdirSync(dir).length) rmSync(dir, { recursive: true });
   return { kept: all.filter((f) => keep.has(f)), removed };
 }
+
+// FF-WEB-V5-COMMERCIAL-001: an application screen gated on pricing (it shows the launch prices) ships only once the Founder approves
+// publishing those prices (src/config/pricing.mjs → launchModel.publicApproved). Returns the removed file names.
+export async function pruneGatedScreens(out) {
+  const { productScreens } = await import('../src/config/media.mjs');
+  const { launchModel } = await import('../src/config/pricing.mjs');
+  const removed = [];
+  for (const s of Object.values(productScreens)) {
+    if (s.gate !== 'pricing' || launchModel.publicApproved) continue;
+    for (const w of s.widths) { const f = join(out, 'product', `${s.file}-${w}.webp`); if (existsSync(f)) { rmSync(f); removed.push(`${s.file}-${w}.webp`); } }
+  }
+  return removed;
+}

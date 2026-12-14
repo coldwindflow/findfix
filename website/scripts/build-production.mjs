@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { validateSiteUrl, readinessProblems, PROFILES, performanceStatus } from './release.mjs';
 import { headersFile } from './gen-headers.mjs';
-import { pruneVisuals } from './prune-visuals.mjs';
+import { pruneVisuals, pruneGatedScreens } from './prune-visuals.mjs';
 
 const profile = process.env.FINDFIX_PROFILE || 'full';
 if (!PROFILES.includes(profile)) { console.error(`[release] unknown FINDFIX_PROFILE ${profile}`); process.exit(1); }
@@ -20,6 +20,8 @@ const r = spawnSync('npx', ['astro', 'build'], { stdio: 'inherit', shell: true, 
 if (r.status !== 0) process.exit(r.status ?? 1);
 const pruned = pruneVisuals(out); // FF-WEB-VISUAL-002: unreleased visuals never ship
 console.log(`[release] visuals: ${pruned.kept.length} released, ${pruned.removed.length} unreleased file(s) removed`);
+const gatedScreens = await pruneGatedScreens(out);
+console.log(`[release] application screens gated on pricing approval removed: ${gatedScreens.length}`);
 // A performance candidate is served from a temporary URL: never indexable, whatever the host does.
 writeFileSync(join(out, '_headers'), headersFile(out, { turnstile: Boolean(process.env.PUBLIC_TURNSTILE_SITE_KEY) }).replace('/*\n', candidate ? '/*\n  X-Robots-Tag: noindex, nofollow\n' : '/*\n'));
 let commit = null; try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* not a git checkout */ }
