@@ -40,8 +40,9 @@ async function withEvent(db, event, work) {
   const base = (await db.query("SELECT public.request_context() AS context")).rows[0].context;
   if (!base) throw new Error("A verified signing context is required");
   const claims = { ...base, event };
-  if (["merchant_credit_admin", "booking_lifecycle", "network"].includes(event))
-    claims.synthetic_credit = syntheticCreditEnabled();
+  delete claims.synthetic_credit;
+  if (["merchant_credit_admin", "booking_lifecycle", "network"].includes(event) && syntheticCreditEnabled())
+    claims.synthetic_credit = true;
   await setSigned(db, claims);
   try {
     const result = await work();

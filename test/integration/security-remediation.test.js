@@ -8,7 +8,9 @@ const { signedContext, withEvent } = require("../../server/security-context");
 test("runtime authorization boundaries and nested signed event lifetime", async () => {
   const client = new Client({ connectionString: process.env.DATABASE_URL });
   await client.connect();
+  const previousCredit = process.env.FINDFIX_SYNTHETIC_CREDIT;
   try {
+    delete process.env.FINDFIX_SYNTHETIC_CREDIT;
     assert.equal((await client.query("SELECT current_user")).rows[0].current_user, "findfix_app");
     await assert.rejects(withEvent(client, "network", () => assert.fail("event ran")), /verified signing context/);
     const id = randomUUID();
@@ -30,7 +32,17 @@ test("runtime authorization boundaries and nested signed event lifetime", async 
       assert.deepEqual(await context(), { ...base, event: "network" });
     });
     assert.deepEqual(await context(), base);
+    process.env.FINDFIX_SYNTHETIC_CREDIT = "true";
+    await withEvent(client, "network", async () => {
+      const creditContext = { ...base, event: "network", synthetic_credit: true };
+      assert.deepEqual(await context(), creditContext);
+      await withEvent(client, "nested", async () => assert.deepEqual(await context(), { ...base, event: "nested" }));
+      assert.deepEqual(await context(), creditContext);
+    });
+    assert.deepEqual(await context(), base);
   } finally {
+    if (previousCredit === undefined) delete process.env.FINDFIX_SYNTHETIC_CREDIT;
+    else process.env.FINDFIX_SYNTHETIC_CREDIT = previousCredit;
     await client.query("ROLLBACK");
     await client.end();
   }
