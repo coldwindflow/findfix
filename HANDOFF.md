@@ -294,4 +294,4 @@ Live `app.findfix.net` runs `55b5e031e1fa6820750364a9643b7ce0089a35c3` on Schema
 
 ## FF-V5-04-BETA-GUARD-FIX-001
 
-Candidate on `fix/v5-04-beta-guard-single` from `11406e1`. Only canonical POST /api/consumer/instant/book gains the top-level quote scan exception. The booking handler verifies the unmodified quote under the shared calendar lock. No migration, flag change or deployment. Live still exhibits the original limitation until an approved release.
+Candidate `a17752a38777f4e0c0c135ec37d8df867521300a` on `fix/v5-04-beta-guard-single` from `11406e1` passed CI 49369423366 and independent review. Only canonical POST /api/consumer/instant/book gains the top-level quote scan exception. The booking handler verifies the unmodified quote under the shared calendar lock. No migration, flag change or deployment. Live still exhibits the original limitation until an approved release.

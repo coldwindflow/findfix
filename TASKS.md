@@ -259,6 +259,6 @@ FF-V2-B12-DEPLOY-001 | DEPLOYED 2026-12-09 to the synthetic Public Beta https://
 - FF-V5-04-DISPATCH-LIVE-CLOSE-001 | LIVE VERIFICATION COMPLETE 2026-12-13 ICT | Partner completion, origin closure after replacement exhaustion and commitment release at the actual appointment deadline passed. The synthetic tenants were closed and the test history retained. See TEST_EVIDENCE.md.
 - FF-V5-04-CREDIT-001 | HQ ACCEPTED | Synthetic Paid and Promotional credit, Marketplace confirmation fees and admin reconciliation. Real funding and charges remain closed.
 - FF-V5-04-CREDIT-RELEASE-001 | DONE-DEPLOYED | Controlled Synthetic Beta `55b5e03`, Schema 073. Verified restore and credit smoke passed. Pilot off and both authorizations revoked. A pre-existing Beta Guard false positive on some single-booking quote hashes remains open.
-- FF-V5-04-BETA-GUARD-FIX-001 | CANDIDATE | Independent review accepted the single Marketplace quote scan fix. Release requires passing CI and approval. Live remains `55b5e03` on Schema 073.
+- FF-V5-04-BETA-GUARD-FIX-001 | READY FOR RELEASE REVIEW | `a17752a` passed CI 49369423366 and independent review. Deployment awaits approval. Live remains `55b5e03` on Schema 073.
 - FF-V5-05 | QUEUED | free toolkit / paid SaaS gap closure in usable slices.
 - FF-V5-06 | QUEUED | readiness/remaining gates, Founder end-to-end UAT and pilot; commercial activation only after approval.
