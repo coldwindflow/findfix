@@ -31,6 +31,51 @@ withTestDatabase(async () => {
   };
   const click = (page, name, scope = page) => scope.getByRole("button", { name, exact: true }).click();
   const noOverflow = async page => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, page.url());
+  const estimate = async (page, width) => {
+    const writes = [];
+    const watch = request => { if (!["GET", "HEAD"].includes(request.method())) writes.push(request.method()); };
+    page.on("request", watch);
+    await click(page, "คำนวณราคา");
+    const dialog = page.getByRole("dialog", { name: "คำนวณราคาและจุดคุ้มทุน" });
+    const fill = (key, value) => dialog.locator(`input[name=${key}]`).fill(value);
+    const amount = key => dialog.locator(`[data-estimate=${key}]`).innerText();
+    assert.equal(await dialog.locator("[data-estimate]").count(), 0);
+    await fill("price", "850.50");
+    await fill("cost", "350.50");
+    await fill("jobs", "30");
+    await fill("fixed", "7500.01");
+    await fill("goal", "10000");
+    assert.match(await amount("total"), /18,015\.01/);
+    assert.match(await amount("profit"), /7,499\.99/);
+    assert.match(await amount("target"), /933\.84/);
+    assert.equal(await amount("threshold"), "16 งาน/เดือน");
+    assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth));
+    await shot(page, "calculator-" + width);
+    await fill("price", "350.50");
+    assert.equal(await amount("threshold"), "ไม่คุ้มทุนที่ราคานี้");
+    assert.match(await amount("loss"), /-.*7,500\.01/);
+    await fill("fixed", "0");
+    assert.equal(await amount("threshold"), "เท่าทุนทุกงาน");
+    await fill("price", "350.51");
+    assert.match(await amount("profit"), /0\.30/);
+    for (const [key, value] of [["price", "1.001"], ["price", "-1"], ["jobs", "0"], ["jobs", "2.5"], ["jobs", "10000"]]) {
+      await fill(key, value);
+      assert.equal(await dialog.locator("[data-estimate]").count(), 0);
+      assert.equal(await dialog.locator(`input[name=${key}]`).getAttribute("aria-invalid"), "true");
+      await fill(key, "1");
+    }
+    await click(page, "ล้างค่า", dialog);
+    assert.equal(await dialog.locator("[data-estimate]").count(), 0);
+    await fill("price", "555.55");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await click(page, "คำนวณราคา");
+    assert.equal(await dialog.locator("input[name=price]").inputValue(), "");
+    await click(page, "ปิดหน้าต่าง", dialog);
+    await dialog.waitFor({ state: "detached" });
+    page.off("request", watch);
+    assert.deepEqual(writes, []);
+  };
   try {
     const f = await buildFixtures({ admin, h });
     for (const [width, height] of [[360, 640], [768, 1024], [844, 390], [1440, 900]]) {
@@ -42,6 +87,7 @@ withTestDatabase(async () => {
       assert.ok(await page.getByRole("heading", { name: /งานวันนี้/ }).evaluate(n => n.getBoundingClientRect().top < innerHeight), `${width}x${height} work above fold`);
       await noOverflow(page);
       await shot(page, "dashboard-" + width);
+      await estimate(page, width);
       if (width === 360) {
         await click(page, "เพิ่มเติม");
         const menu = page.getByRole("dialog");
@@ -72,7 +118,9 @@ withTestDatabase(async () => {
     }
     const { page, context } = await open(f.fresh, 390, 844);
     await page.locator("[data-dashboard=new] .setup-go").waitFor();
+    assert.equal((await h.request("GET", "/api/subscription", undefined, f.fresh)).data.plan.code, "free");
     await shot(page, "setup-390");
+    await estimate(page, 390);
     for (const [goal, title] of [
       ["own", "บริหารกิจการของตัวเอง"], ["marketplace", "เตรียมรับงานจาก Marketplace"],
       ["combined", "บริหารกิจการและรับงาน Marketplace"], ["migration", "ย้ายข้อมูลจากระบบเดิม"],
@@ -162,7 +210,12 @@ withTestDatabase(async () => {
     const accountant = await open(f.ops.accountant, 1440, 900, "#/work/settings?tab=data");
     await accountant.page.locator("#main[data-view=dashboard] [data-kpi=cash]").waitFor();
     assert.equal(await accountant.page.locator(".settings-page").count(), 0);
+    assert.equal(await accountant.page.locator(".price-tool").count(), 1);
     await accountant.context.close();
+    const dispatcher = await open(f.ops.dispatcher, 390, 844);
+    await dispatcher.page.locator(".business-hero").waitFor();
+    assert.equal(await dispatcher.page.locator(".price-tool").count(), 0);
+    await dispatcher.context.close();
     const upgrade = await open(f.freebiz, 390, 844, "#/work/subscription");
     await click(upgrade.page, "อัปเกรดเป็น Business");
     const consent = upgrade.page.getByRole("dialog", { name: /ขอเปลี่ยนเป็น/ });
@@ -174,7 +227,7 @@ withTestDatabase(async () => {
     assert.ok(requested.plan_requests.some(r => r.to_plan === "business" && r.status === "PENDING"));
     await upgrade.context.close();
     assert.deepEqual(errors, []);
-    console.log("PASS Business UX on phone, tablet, landscape and desktop: finance, routing/dirty state, role scope, governed plans, all presets, reviewed CRM import, GPS race and warranty count");
+    console.log("PASS Business UX on phone, tablet, landscape and desktop: pricing calculator, finance, routing/dirty state, role scope, governed plans, all presets, reviewed CRM import, GPS race and warranty count");
   } finally {
     await browser.close();
     await admin.end();

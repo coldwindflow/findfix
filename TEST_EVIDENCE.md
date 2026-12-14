@@ -2,6 +2,11 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-05 — Dashboard calculator (2026-12-15 ICT)
+
+- `node --env-file=.env scripts/browser-business-px-test.js` passed on disposable PostgreSQL 18 with Chromium at widths 360, 390, 768, 844 landscape and 1440. Verified Free and Business owners, accountant access, dispatcher exclusion, invalid inputs, reset, close and reopen, no writes and no horizontal overflow. Reused B02 calculator artwork.
+- For 30 jobs at ฿850.50, variable cost ฿350.50 each, fixed costs ฿7,500.01 and target ฿10,000, monthly costs were ฿18,015.01, estimated profit ฿7,499.99, break-even 16 jobs and minimum target price ฿933.84. Also verified loss, zero contribution, zero fixed cost and one-satang differences.
+
 ## FF-V5-04-BETA-GUARD-FIX-001 (2026-12-15 ICT)
 
 - Candidate `a17752a38777f4e0c0c135ec37d8df867521300a` passed [CI 49369423366](https://github.com/coldwindflow/findfix/actions/runs/49369423366), 45/45 steps. Local targeted tests passed 22/22 (guard, single, series and credit), 11/11 (OWN series and scheduling) and 9/9 (Marketplace instant). The first local combined invocation left 19 OWN jobs visible to the empty-database assertion. Running the shared and isolated groups in separate disposable databases as in CI resolved the fixture collision without test changes.

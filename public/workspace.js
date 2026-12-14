@@ -31,6 +31,7 @@ import { visual } from "./app-visuals.js";
 import { showJob } from "./jobs.js";
 import { dispatchBoard } from "./scheduler.js";
 import { moneyCenter } from "./command-center.js";
+import { calculatorButton } from "./pricing-calculator.js";
 import { tabs, facts, regroup } from "./kit.js";
 import { Geometry, Icon, SupportingVisual } from "./ff-v2.js";
 export const head = (title, subtitle, action) =>
@@ -71,7 +72,8 @@ export async function dashboard(ctx) {
     return el(
       "div",
       { class: "stack" },
-      head("ภาพรวมกิจการ", ctx.session.tenant_name, button("การเงินและเอกสาร", () => ctx.navigate("finance"), "small")),
+      head("ภาพรวมกิจการ", ctx.session.tenant_name, el("div", { class: "row" }, calculatorButton(),
+        button("การเงินและเอกสาร", () => ctx.navigate("finance"), "small"))),
       moneyCenter(ctx),
       el("p", { class: "hint" }, `${ctx.session.name} · ${roleName[ctx.session.role]}`),
     );
@@ -168,7 +170,8 @@ export async function dashboard(ctx) {
       head("ภาพรวมกิจการ", el("span", { class: "business-identity-row" }, identity,
         manager ? el("button", { type: "button", class: "link-btn business-settings-quick",
           onclick: () => ctx.navigate("settings", { section: "profile" }) }, "ตั้งค่ากิจการ") : null),
-        el("button", { class: "btn primary", type: "button", onclick: () => ctx.navigate("booking") }, Icon("plus", { size: 18 }), "สร้างงาน"))),
+        el("div", { class: "business-actions" }, manager ? calculatorButton() : null,
+          el("button", { class: "btn primary", type: "button", onclick: () => ctx.navigate("booking") }, Icon("plus", { size: 18 }), "สร้างงาน")))),
     isNew ? guide : null,
     isNew ? todayCard : work,
     manager ? moneyCenter(ctx, { compact: true, initiallyOpen: !isNew }) : null,

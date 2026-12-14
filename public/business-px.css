@@ -17,6 +17,31 @@
 .business-hero .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .business-identity-row { display: inline-flex; align-items: center; flex-wrap: wrap; column-gap: 12px; }
 .business-settings-quick { padding: 5px 0; font-size: .85rem; min-height: 32px; }
+.business-actions, .btn.price-tool { display: flex; align-items: center; gap: 8px; }
+.btn.price-tool { min-height: 44px; white-space: nowrap; color: var(--blue); background: white; border: 1px solid var(--line); }
+.btn.price-tool:hover { border-color: var(--blue); }
+.price-calculator, .price-grid, .price-summary { display: grid; gap: 14px; min-width: 0; }
+.price-calculator p { margin: 0; }
+.price-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.price-grid .field { min-width: 0; margin: 0; }
+.price-grid input { font-variant-numeric: tabular-nums; width: 100%; min-width: 0; }
+.price-grid input[aria-invalid] { border-color: var(--danger); }
+.price-grid .btn { justify-self: end; }
+.price-summary { background: #f5f9ff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; gap: 10px; }
+.price-focus, .price-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; color: var(--navy); }
+.price-focus { border-bottom: 1px solid var(--line); padding-bottom: 10px; font-weight: 600; }
+.price-focus strong { font-size: 1.5rem; color: var(--blue); }
+.price-summary strong { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.price-line [data-estimate="loss"] { color: var(--danger); }
+@media (max-width: 640px) {
+  .business-actions { flex-direction: column-reverse; align-items: stretch; }
+  .business-hero .page-head .business-actions .price-tool { padding-inline: 8px; }
+  dialog:has(.price-calculator) .dialog-head { padding-block: 10px; }
+  dialog:has(.price-calculator) .dialog-body { padding-block: 12px; }
+  .price-calculator { gap: 10px; }
+  .price-grid { gap: 12px 8px; }
+  .price-summary { padding: 12px; }
+}
 .business-fold {
   position: absolute;
   inset: auto 0 0 auto;
