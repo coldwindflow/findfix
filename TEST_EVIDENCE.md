@@ -2,6 +2,10 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-06 — Public access incident (2026-12-16 ICT)
+
+05:37–05:40 ICT. External release and health returned HTTP 530 / Cloudflare 1033 from both the workstation and server. The server release file and active symlink still matched `ce30a9b39b5d1947915b12ffc840b230510a4dfd`. Loopback readiness passed, database OK and worker fresh with zero errors. Dedicated FindFix connector logs showed QUIC timeouts before the check. Restarted only the already disconnected `findfix-core-uat-tunnel` at 05:38 ICT. The connector precheck succeeded for both HTTP/2 endpoints, failed for both UDP endpoints and kept retrying QUIC. Zero ready connections on the local connector. App, shared cloudflared, Docker and Tailscale unit states, main PIDs and start times matched before and after. No Cloudflare settings, shared services, app release or schema changed. Transport configuration change pending authorization.
+
 ## FF-V5-05 / FF-V5-03-R — Business workflows (2026-12-16 ICT)
 
 Candidate `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` on `feat/v5-05-business-workflows`, [diff from Live](https://github.com/coldwindflow/findfix/compare/ce30a9b39b5d1947915b12ffc840b230510a4dfd...bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68). Local Node 22, PostgreSQL 18 disposable databases, synthetic accounts, no external sends. **Candidate Live UAT NOT RUN.**

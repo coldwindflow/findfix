@@ -93,6 +93,8 @@ FF-V5-04-DISPATCH-LIVE-CLOSE-001 verified all three pending platform-admin cases
 
 CI 49661752750 passed 45/45 steps. Independent scoped reviews and populated synthetic restore passed. Pending Founder authorization, server preflight, frozen backup rehearsal, deployment and public UAT.
 
+Public precondition failed on 2026-12-16 at 05:37 ICT (HTTP 530 / 1033). Keep the current SHA. Require external health and release checks before proceeding.
+
 Candidate `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` requires separate approval for Controlled Synthetic Beta from `ce30a9b` / 073. **NOT DEPLOYED**. Verify the exact SHA and CI, freeze writes, verify a fresh backup and disposable restore including credit authorizations, rehearse 074 → 075 → 076, compare protected records and test upgrade, worker, branch scope and real workflows using synthetic accounts. No approval for real data, signup, real billing, top-up, credit pilot, external messaging or Marketplace projects.
 
 074 introduces compensation bases and branch policies. 075 protects one OWN project price. 076 lets the signed notification worker read the current tenant's subscription and associated plan. Rehearsal on local synthetic records cannot replace a frozen server restore. Reverse only before incompatible writes and with verified safeguards. After new payroll or project history, preserve records and recover forward. Do not roll back code alone.

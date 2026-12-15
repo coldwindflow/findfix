@@ -302,6 +302,8 @@ FF-V5-05-TOOLKIT-RELEASE-001 shipped `ce30a9b39b5d1947915b12ffc840b230510a4dfd` 
 
 ### FF-V5-05 / FF-V5-06 — 2026-12-16 ICT
 
+**P0 public access incident** — During the final check at 05:37 ICT the approved Live app `ce30a9b` was healthy locally, but app.findfix.net returned Cloudflare 1033. Restoring public connectivity and verifying the current SHA externally must precede a new deployment. No change to the release or Cloudflare configuration.
+
 CI 49661752750 and scoped reviews passed. Local upgrade from populated 073 and restore of 076 passed. Keep the code SHA below as the release target. Later documentation commits do not replace it.
 
 Combined candidate `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` on `feat/v5-05-business-workflows` awaits its own release authorization. Apply 074, 075 and 076 in order only after rehearsal against the verified frozen backup. Release status in RELEASE_GATES.md. No change to the Live schema, signup, credit pilot or commercial settings.
