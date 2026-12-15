@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-15T08:45:12.403Z",
+  "url": "https://findfix.net/",
+  "runner": {
+    "kind": "cloudflare-browser-run",
+    "isolated": true,
+    "note": "Lighthouse default mobile config; a fresh remote Chromium per run on Cloudflare Browser Run (not the development machine); orchestrated over CDP"
+  },
+  "runs": [
+    {
+      "formFactor": "mobile",
+      "path": "/",
+      "perf": 99,
+      "tbt": 0,
+      "lcp": 1560,
+      "cls": 0.003,
+      "fetchTime": "2026-12-15T08:43:46.711Z",
+      "lighthouseVersion": "13.6.0",
+      "chromium": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "throttlingMethod": "simulate",
+      "emulatedFormFactor": "mobile",
+      "report": "docs/perf-isolated-run1.json"
+    },
+    {
+      "formFactor": "mobile",
+      "path": "/",
+      "perf": 100,
+      "tbt": 0,
+      "lcp": 1508,
+      "cls": 0.005,
+      "fetchTime": "2026-12-15T08:44:37.139Z",
+      "lighthouseVersion": "13.6.0",
+      "chromium": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "throttlingMethod": "simulate",
+      "emulatedFormFactor": "mobile",
+      "report": "docs/perf-isolated-run2.json"
+    },
+    {
+      "formFactor": "mobile",
+      "path": "/",
+      "perf": 99,
+      "tbt": 0,
+      "lcp": 1560,
+      "cls": 0.005,
+      "fetchTime": "2026-12-15T08:44:56.900Z",
+      "lighthouseVersion": "13.6.0",
+      "chromium": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "throttlingMethod": "simulate",
+      "emulatedFormFactor": "mobile",
+      "report": "docs/perf-isolated-run3.json"
+    }
+  ],
+  "build": {
+    "profile": "informational",
+    "candidate": false,
+    "performance": "DEFERRED / UNVERIFIED (Founder decision 2026-12-02)",
+    "site": "https://findfix.net",
+    "commit": "faff501",
+    "builtAt": "2026-12-14T19:59:23.020Z"
+  }
+}

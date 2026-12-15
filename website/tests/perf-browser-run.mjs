@@ -34,7 +34,12 @@ const endpoint = `wss://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/browser
 
 const reports = [];
 for (let i = 1; i <= n; i++) {
-  const browser = await puppeteer.connect({ browserWSEndpoint: endpoint, headers: { Authorization: `Bearer ${TOKEN}` }, defaultViewport: null });
+  // Browser Run rate-limits new browser sessions (HTTP 429): wait and retry; any other error still fails the run.
+  let browser;
+  for (let a = 1; ; a++) {
+    try { browser = await puppeteer.connect({ browserWSEndpoint: endpoint, headers: { Authorization: `Bearer ${TOKEN}` }, defaultViewport: null }); break; }
+    catch (e) { if (a >= 4 || !/429/.test(String(e?.message ?? e?.error?.message ?? e))) throw e; console.log(`  browser session rate-limited (429), retry ${a}/3 in 30 s`); await new Promise((r) => setTimeout(r, 30000)); }
+  }
   try {
     const page = await browser.newPage();
     const result = await lighthouse(url, { output: 'json', onlyCategories: ['performance'], logLevel: 'error' }, undefined, page);
