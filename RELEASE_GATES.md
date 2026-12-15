@@ -89,6 +89,14 @@ HQ accepted `7d9e49e232ca232352e5144d44c634a9ab7f5992` in CI 48971277641. The Fo
 
 FF-V5-04-DISPATCH-LIVE-CLOSE-001 verified all three pending platform-admin cases on 2026-12-13 ICT through the normal Access and FindFix sign-in flow. Fixture cleanup preserved dispatch history and closed the synthetic accounts and open work. The Live SHA, schema and Controlled Synthetic Beta gates remain in force. See TEST_EVIDENCE.md.
 
+## FF-V5-05 / FF-V5-06 — Business workflows (2026-12-16 ICT)
+
+CI 49661752750 passed 45/45 steps. Independent scoped reviews and populated synthetic restore passed. Pending Founder authorization, server preflight, frozen backup rehearsal, deployment and public UAT.
+
+Candidate `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` requires separate approval for Controlled Synthetic Beta from `ce30a9b` / 073. **NOT DEPLOYED**. Verify the exact SHA and CI, freeze writes, verify a fresh backup and disposable restore including credit authorizations, rehearse 074 → 075 → 076, compare protected records and test upgrade, worker, branch scope and real workflows using synthetic accounts. No approval for real data, signup, real billing, top-up, credit pilot, external messaging or Marketplace projects.
+
+074 introduces compensation bases and branch policies. 075 protects one OWN project price. 076 lets the signed notification worker read the current tenant's subscription and associated plan. Rehearsal on local synthetic records cannot replace a frozen server restore. Reverse only before incompatible writes and with verified safeguards. After new payroll or project history, preserve records and recover forward. Do not roll back code alone.
+
 ## FF-V5-05-TOOLKIT-RELEASE-001 (2026-12-15 ICT)
 
 Founder authorized Codex to deploy `ce30a9b39b5d1947915b12ffc840b230510a4dfd` only, combining the reviewed Beta Guard fix and Dashboard calculator. Controlled Synthetic Beta released on Schema 073. Write freeze, verified backup and restore, protected history comparison, upgrade and live smoke passed. Prior `55b5e03` retained on the same schema. No commercial activation, public signup, real billing, real top-up or synthetic pilot. This approval excludes later releases.

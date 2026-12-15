@@ -299,3 +299,17 @@ Candidate `a17752a38777f4e0c0c135ec37d8df867521300a` on `fix/v5-04-beta-guard-si
 ## FF-V5-05
 
 FF-V5-05-TOOLKIT-RELEASE-001 shipped `ce30a9b39b5d1947915b12ffc840b230510a4dfd` to app.findfix.net with the guard fix and dashboard calculator. Schema 073, synthetic only, pilot and signup closed. Both test businesses are closed. See TEST_EVIDENCE.md for recovery and public verification. Next work follows the V5 queue under the Founder completion directive. Keep future candidates separate from this approval.
+
+### FF-V5-05 / FF-V5-06 — 2026-12-16 ICT
+
+CI 49661752750 and scoped reviews passed. Local upgrade from populated 073 and restore of 076 passed. Keep the code SHA below as the release target. Later documentation commits do not replace it.
+
+Combined candidate `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` on `feat/v5-05-business-workflows` awaits its own release authorization. Apply 074, 075 and 076 in order only after rehearsal against the verified frozen backup. Release status in RELEASE_GATES.md. No change to the Live schema, signup, credit pilot or commercial settings.
+
+**เส้นทางตรวจรับบน app.findfix.net หลังปล่อยรุ่นนี้** ใช้กิจการและบัญชีสมมติที่ได้รับอนุญาตเท่านั้น
+
+1. ร้าน Free ตั้งค่าบริการและทีม ให้ลูกค้าขอนัด ร้านยืนยัน ช่างทำงานและขออนุมัติงานเพิ่ม ลูกค้ารับงาน ตรวจใบแจ้งหนี้ ใบเสร็จ ประกัน โควตา และค่าธรรมเนียม OWN เป็นศูนย์
+2. ลูกค้าค้นหาร้านใน Marketplace จองนัดเดียวและหลายครั้ง ตรวจยอดรายนัด ให้ร้านยืนยันและส่งช่าง ตรวจเอกสารและการรีวิวหลังปิดงาน
+3. ร้านที่รับงานต่อไม่ได้ส่งคำขอถึง FindFix ตรวจผู้รับช่วง ปฏิทินและผู้รับผิดชอบหลังส่งมอบงาน
+4. เปรียบเทียบ Free กับ Business ลองใช้สิทธิ์ทดสอบ ตรวจรายรับ ต้นทุน ค่าแรงและกำไรขั้นต้น เปิดเอกสาร ประกันและรอบบริการจากประวัติลูกค้า เมื่อลดแพ็กเกจ การเตือนแบบเสียเงินต้องหยุด
+5. ให้ลูกค้าตอบรับใบเสนอราคา เจ้าของเลือกงานเดียวหลายวัน จัดสองวันแล้วตรวจว่าก่อนรับงานครบยังออกบิลไม่ได้ หลังรับครบมียอดเดียว ลองยกเลิกบางวันในโครงการอีกชุดและตกลงยอดใหม่ก่อนออกบิล

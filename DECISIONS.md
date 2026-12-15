@@ -1,6 +1,10 @@
 # Decisions
 Founder direction: SaaS-first, reuse CWF, original brand, token efficiency. Formal blueprint gates, pricing, budget, target segment, legal/PSP and production approvals remain pending.
 
+## FF-V5-03-R — Founder decision on single-price projects (2026-12-16 ICT)
+
+The Founder selected one charge after all work has been delivered and accepted by the customer. Start the applicable warranty at final acceptance. For a partially cancelled project, agree a revised amount with the customer before issuing billing documents. Limit this workflow to OWN. Marketplace project billing must remain closed pending a separate decision on credit and fee terms. Ordinary per-visit and recurring work retain their existing agreements. This decision authorizes implementation only.
+
 ## M01-LOCAL — Founder authorization, 2026-11-26 (Asia/Bangkok)
 Evidence: Founder instruction in the current Codex conversation approving Local Development Milestone 01, phases A–G of the attached Master Prompt, without per-task approval. FF-001/FF-002 accepted within their recorded scope; do not repeat those audits.
 Authorized: initialize FindFix Git/application; Node.js 22, Express and PostgreSQL modular monolith; foundation, design system, business management, booking, dispatch/field service, connected interfaces and local verification; synthetic fixtures only; logical checkpoint commits.
