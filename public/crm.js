@@ -6,7 +6,7 @@ import { showJob } from "./jobs.js";
 import { head } from "./workspace.js";
 import { listDetail, tabs, facts, agendaItem, tzOf, lineName } from "./kit.js";
 import { kpiTile } from "./ui.js";
-import { assetHistory } from "./history.js";
+import { assetHistory, scheduleList } from "./history.js";
 import { showDocument, quotationForm } from "./finance.js";
 
 const docKinds = { QUOTATION: "ใบเสนอราคา", INVOICE: "ใบแจ้งหนี้", TAX_INVOICE: "ใบกำกับภาษี", RECEIPT: "ใบเสร็จรับเงิน", CREDIT_NOTE: "ใบลดหนี้" };
@@ -144,6 +144,7 @@ export async function business(ctx) {
       { id: "warranty", label: "รับประกัน", badge: history.warranties.length, build: () => list(history.warranties, (w) => el("li", { class: "mini-item" },
         el("div", {}, el("strong", {}, w.service_name || "ใบรับประกัน"), el("small", {}, ` ${w.starts_on} – ${w.expires_on}`)),
         el("span", { class: `badge ${w.in_force ? "green" : "gray"}` }, w.in_force ? "ยังคุ้มครอง" : "หมดอายุ/ยกเลิก")), ["ยังไม่มีใบรับประกัน", "ใบรับประกันออกจากงานที่ตรวจรับแล้ว"]) },
+      ...(history.schedules.length ? [{ id: "schedules", label: "รอบบริการ", badge: history.schedules.length, build: () => scheduleList(history.schedules) }] : []),
     ], "overview");
     return el("div", { class: "stack" },
       el("div", { class: "cust-head" },

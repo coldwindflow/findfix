@@ -114,6 +114,10 @@ async function jobQuota(db, ctx, additional = 1) {
   if (n + additional > limit) fail(402, "PLAN_LIMIT_REACHED");
 }
 const featureOnPublic = featureOn;
+async function retentionEnabled(db, ctx) {
+  const e = await entitlements(db, ctx);
+  return e.writes && featureOn(e, "retention");
+}
 // Called by the route wrapper for every authenticated tenant request.
 async function enforce(db, ctx, req) {
   if (ALWAYS.some((r) => r.test(req.path))) return;
@@ -210,4 +214,4 @@ function installSubscription(route) {
     return { cancelled: true };
   });
 }
-module.exports = { PAGE_FEATURES, featureOfPath, FEATURE_ROUTES, jobQuota, featureOnPublic, featureOn, FEATURES, LIMITS, entitlements, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };
+module.exports = { PAGE_FEATURES, featureOfPath, FEATURE_ROUTES, jobQuota, featureOnPublic, featureOn, FEATURES, LIMITS, entitlements, retentionEnabled, enforce, effectiveState, usage, exceeded, installSubscription, limitFor, platformSetting, MS_DAY };

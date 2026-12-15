@@ -251,9 +251,16 @@ withTestDatabase(async () => {
     await pay.locator("[data-payroll]").getByText("฿200.00").waitFor();
     await noOverflow(pay);
     await accountant.context.close();
+    // The integration journey exercises actual schedule creation on customer acceptance.
+    await admin.query(`INSERT INTO service_schedules(tenant_id,customer_id,service_id,interval_days,reminder_offsets,last_service_on,next_due_on,source_job_id)
+      SELECT tenant_id,customer_id,(snapshot->'lines'->0->>'service_id')::uuid,30,'{7}',current_date,current_date+30,id
+      FROM jobs WHERE tenant_id=$1 AND state='ACCEPTED' ORDER BY start_at LIMIT 1`, [f.ops.tenant_id]);
     const customerDocs = await open(f.ops, 390, 844, "#/work/business");
     const crm = customerDocs.page;
     await crm.locator(".ld-row").filter({ hasText: "คุณลูกค้าทดสอบ" }).first().click();
+    await crm.getByRole("tab", { name: /รอบบริการ/ }).click();
+    await crm.locator(".mini-item").filter({ hasText: "ล้างแอร์ติดผนัง" }).getByText(/ครบกำหนด/).waitFor();
+    await noOverflow(crm);
     await click(crm, "สร้างใบเสนอราคา");
     const quote = crm.getByRole("dialog");
     assert.equal(await quote.locator("select[name=customer_id] option").innerText(), "คุณลูกค้าทดสอบ");

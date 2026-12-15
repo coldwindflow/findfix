@@ -21,10 +21,10 @@ function warrantyList(rows) {
     el("div", {}, el("strong", {}, w.service_name || "ใบรับประกัน"), el("small", {}, ` ${dateText(w.starts_text || w.starts_on)} – ${dateText(w.expires_text || w.expires_on)}`)),
     el("span", { class: `badge ${w.in_force ? "green" : "gray"}` }, w.in_force ? "ยังคุ้มครอง" : "หมดอายุ/ยกเลิก"))));
 }
-function scheduleList(rows) {
+export function scheduleList(rows) {
   if (!rows.length) return empty("ยังไม่มีนัดบริการตามรอบ", "รอบบริการถัดไปจะแสดงเมื่อกิจการตั้งรอบบริการไว้");
   return el("ul", { class: "mini-list" }, rows.map((s) => el("li", { class: "mini-item" },
-    el("div", {}, el("strong", {}, "ครบรอบบริการ"), el("small", {}, ` ${s.next_due_on ? dateText(s.next_due_on) : "-"}${s.last_service_on ? ` · ล่าสุด ${dateText(s.last_service_on)}` : ""}`)),
+    el("div", {}, el("strong", {}, [s.service_name, s.asset_name].filter(Boolean).join(" · ") || "ครบรอบบริการ"), el("small", {}, ` ครบกำหนด ${s.next_due_on ? dateText(s.next_due_on) : "-"}${s.last_service_on ? ` · ล่าสุด ${dateText(s.last_service_on)}` : ""}`)),
     el("span", { class: "badge" }, { ACTIVE: "ใช้งาน", REBOOKED: "จองรอบถัดไปแล้ว", PAUSED: "พักไว้", CANCELLED: "ยกเลิก" }[s.status] || s.status))));
 }
 

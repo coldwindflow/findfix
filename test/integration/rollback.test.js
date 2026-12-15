@@ -73,7 +73,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
     await migrate(ownerUrl.href, live);
     const installed = await installedMigrations();
     const compensation = "074_compensation_bases.sql";
-    assert.deepEqual(installed.slice(0, 9).map((row) => row.name), ["075_own_project.sql", compensation, "073_merchant_credit.sql", dispatch, marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
+    assert.deepEqual(installed.slice(0, 10).map((row) => row.name), ["076_retention_delivery.sql", "075_own_project.sql", compensation, "073_merchant_credit.sql", dispatch, marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
     const checkPayroll = async enabled => {
       const { rows: [r] } = await db.query("SELECT pg_get_constraintdef(oid) AS def, to_regclass('public.compensation_period') IS NOT NULL AS indexed FROM pg_constraint WHERE conrelid='public.compensation_records'::regclass AND conname='compensation_records_basis_check'");
       assert.equal(r.indexed, enabled);
@@ -101,6 +101,9 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
         await db.query("DELETE FROM service_comparison_groups WHERE code='rollback-fixture'");
       }
       await db.query(down(name));
+      if (name === "076_retention_delivery.sql") {
+        assert.equal((await db.query("SELECT 1 FROM pg_policies WHERE schemaname='public' AND policyname IN ('notify_plan','notify_subscription')")).rowCount, 0);
+      }
       if (name === "075_own_project.sql") {
         assert.equal((await db.query("SELECT to_regprocedure('public.own_project_guard()') AS fn")).rows[0].fn, null);
         assert.equal(await exists("public.own_project_agreement"), false);

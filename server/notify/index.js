@@ -199,6 +199,8 @@ async function campaignBlock(db, ctx, n) {
   return null;
 }
 async function ineligible(db, ctx, n, setting) {
+  if (["service.reminder", "quote.follow_up"].includes(n.event_type) &&
+      !(await require("../subscription").retentionEnabled(db, ctx))) return ["suppressed", "RETENTION_INACTIVE"];
   if (n.event_type === "campaign.message") {
     const blocked = await campaignBlock(db, ctx, n);
     if (blocked) return blocked;

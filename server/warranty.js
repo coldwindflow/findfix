@@ -4,6 +4,20 @@
 const { fail, text, integer, uuid, audit } = require("./lib");
 const { idempotent } = require("./jobs");
 const notify = require("./notify");
+const { branchScope } = require("./branches");
+
+async function historySchedules(db, ctx, customerId, assetId, scope) {
+  const { featureOn, entitlements } = require("./subscription");
+  if (!featureOn(await entitlements(db, ctx), "retention")) return [];
+  return (await db.query(
+    `SELECT s.id,s.service_id,sv.name AS service_name,a.name AS asset_name,s.status,s.interval_days,
+       s.last_service_on::text AS last_service_on,s.next_due_on::text AS next_due_on
+     FROM service_schedules s JOIN services sv ON sv.tenant_id=s.tenant_id AND sv.id=s.service_id
+     LEFT JOIN assets a ON a.tenant_id=s.tenant_id AND a.id=s.asset_id
+     WHERE s.tenant_id=$1 AND s.customer_id=$2 AND ($3::uuid IS NULL OR s.asset_id=$3)
+       AND ($4::uuid[] IS NULL OR EXISTS (SELECT 1 FROM jobs j WHERE j.tenant_id=s.tenant_id AND j.id=s.source_job_id AND j.branch_id=ANY($4)))
+     ORDER BY s.next_due_on,s.id`, [ctx.tenant_id, customerId, assetId, scope])).rows;
+}
 
 const staff = ["owner", "admin", "dispatcher"];
 const readers = [...staff, "accountant"];
@@ -41,7 +55,7 @@ async function issueForJob(db, ctx, job) {
 }
 const localToday = async (db, tenantId) => (await db.query("SELECT (now() AT TIME ZONE timezone)::date::text AS d FROM tenants WHERE id=$1", [tenantId])).rows[0].d;
 async function warrantyFor(db, ctx, id) {
-  const w = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.id=$2", [ctx.tenant_id, uuid(id)])).rows[0];
+  const w = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.id=$2 AND ($3::uuid[] IS NULL OR EXISTS (SELECT 1 FROM jobs j WHERE j.tenant_id=w.tenant_id AND j.id=w.job_id AND j.branch_id=ANY($3)))", [ctx.tenant_id, uuid(id), await branchScope(db, ctx)])).rows[0];
   if (!w) fail(404, "NOT_FOUND");
   return w;
 }
@@ -66,7 +80,8 @@ function installWarranty(route) {
   });
   route("get", "/api/warranties", [...readers, "customer"], async (db, req, ctx) => {
     const today = await localToday(db, ctx.tenant_id);
-    const rows = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND ($2::uuid IS NULL OR w.customer_id=$2) AND ($3::uuid IS NULL OR w.job_id=$3) ORDER BY w.issued_at DESC LIMIT 200", [ctx.tenant_id, req.query.customer_id ? uuid(req.query.customer_id) : null, req.query.job_id ? uuid(req.query.job_id) : null])).rows;
+    const scope = await branchScope(db, ctx);
+    const rows = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND ($2::uuid IS NULL OR w.customer_id=$2) AND ($3::uuid IS NULL OR w.job_id=$3) AND ($4::uuid[] IS NULL OR EXISTS (SELECT 1 FROM jobs j WHERE j.tenant_id=w.tenant_id AND j.id=w.job_id AND j.branch_id=ANY($4))) ORDER BY w.issued_at DESC LIMIT 200", [ctx.tenant_id, req.query.customer_id ? uuid(req.query.customer_id) : null, req.query.job_id ? uuid(req.query.job_id) : null, scope])).rows;
     return rows.map((w) => shape(w, today));
   });
   route("get", "/api/warranties/:id", [...readers, "customer"], async (db, req, ctx) => {
@@ -75,9 +90,10 @@ function installWarranty(route) {
     const events = ctx.role === "customer" ? [] : (await db.query("SELECT seq,at,action,detail,request_id FROM warranty_events WHERE tenant_id=$1 AND warranty_id=$2 ORDER BY seq", [ctx.tenant_id, w.id])).rows;
     return { ...shape(w, today), requests, events };
   });
-  route("post", "/api/warranties/:id/adjust", ["owner", "admin"], async (db, req, ctx) =>
-    idempotent(db, req, ctx, async () => {
-      const w = await warrantyFor(db, ctx, req.params.id), reason = text(req.body.reason, 500);
+  route("post", "/api/warranties/:id/adjust", ["owner", "admin"], async (db, req, ctx) => {
+    const w = await warrantyFor(db, ctx, req.params.id);
+    return idempotent(db, req, ctx, async () => {
+      const reason = text(req.body.reason, 500);
       if (w.status === "VOID") fail(409, "WARRANTY_VOID");
       if (req.body.action === "void") {
         await db.query("UPDATE warranties SET status='VOID' WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, w.id]);
@@ -89,40 +105,39 @@ function installWarranty(route) {
       } else fail(400, "INVALID_ACTION");
       await audit(db, ctx, `warranty.${req.body.action}`, w.id, { reason });
       return shape(await warrantyFor(db, ctx, w.id), await localToday(db, ctx.tenant_id));
-    }),
-  );
-  route("post", "/api/warranties/:id/requests", [...staff, "customer"], async (db, req, ctx) =>
-    idempotent(db, req, ctx, async () => {
-      const w = await warrantyFor(db, ctx, req.params.id);
+    });
+  });
+  route("post", "/api/warranties/:id/requests", [...staff, "customer"], async (db, req, ctx) => {
+    const w = await warrantyFor(db, ctx, req.params.id);
+    return idempotent(db, req, ctx, async () => {
       if (w.status === "VOID") fail(409, "WARRANTY_VOID");
       if (w.expires_text < (await localToday(db, ctx.tenant_id))) fail(409, "WARRANTY_EXPIRED");
       const r = await db.query("INSERT INTO warranty_requests(tenant_id,warranty_id,customer_id,description,requested_by) VALUES($1,$2,$3,$4,$5) RETURNING id,status,requested_at", [ctx.tenant_id, w.id, w.customer_id, text(req.body.description, 2000), ctx.user_id]);
       await logEvent(db, ctx, w.id, ctx.role === "customer" ? "request.opened" : "request.opened_on_behalf", {}, r.rows[0].id);
       await audit(db, ctx, "warranty.request_opened", r.rows[0].id, { warranty_id: w.id });
       return r.rows[0];
-    }),
-  );
+    });
+  });
   route("get", "/api/warranty-requests", readers, async (db, req, ctx) =>
-    (await db.query("SELECT r.id,r.warranty_id,r.description,r.status,r.requested_at,r.resolution,r.revisit_job_id,w.service_name,c.name AS customer_name FROM warranty_requests r JOIN warranties w ON w.tenant_id=r.tenant_id AND w.id=r.warranty_id JOIN customers c ON c.tenant_id=r.tenant_id AND c.id=r.customer_id WHERE r.tenant_id=$1 AND ($2::text IS NULL OR r.status=$2) ORDER BY r.requested_at DESC LIMIT 200", [ctx.tenant_id, req.query.status ? String(req.query.status) : null])).rows,
+    (await db.query("SELECT r.id,r.warranty_id,r.description,r.status,r.requested_at,r.resolution,r.revisit_job_id,w.service_name,c.name AS customer_name FROM warranty_requests r JOIN warranties w ON w.tenant_id=r.tenant_id AND w.id=r.warranty_id JOIN customers c ON c.tenant_id=r.tenant_id AND c.id=r.customer_id WHERE r.tenant_id=$1 AND ($2::text IS NULL OR r.status=$2) AND ($3::uuid[] IS NULL OR EXISTS (SELECT 1 FROM jobs j WHERE j.tenant_id=w.tenant_id AND j.id=w.job_id AND j.branch_id=ANY($3))) ORDER BY r.requested_at DESC LIMIT 200", [ctx.tenant_id, req.query.status ? String(req.query.status) : null, await branchScope(db, ctx)])).rows,
   );
-  route("patch", "/api/warranty-requests/:id", staff, async (db, req, ctx) =>
-    idempotent(db, req, ctx, async () => {
-      const r = (await db.query("SELECT * FROM warranty_requests WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
-      if (!r) fail(404, "NOT_FOUND");
+  route("patch", "/api/warranty-requests/:id", staff, async (db, req, ctx) => {
+    const r = (await db.query("SELECT * FROM warranty_requests WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+    if (!r) fail(404, "NOT_FOUND");
+    const w = await warrantyFor(db, ctx, r.warranty_id);
+    return idempotent(db, req, ctx, async () => {
       const b = req.body, note = opt(b.note, 1000);
       const status = b.status ?? r.status;
       if (!["OPEN", "INSPECTING", "APPROVED", "REJECTED", "RESOLVED"].includes(status)) fail(400, "INVALID_STATUS");
       const resolution = ["REJECTED", "RESOLVED"].includes(status) ? text(b.resolution, 2000) : r.resolution;
       let revisit = r.revisit_job_id;
       if (b.revisit_job_id) {
-        const w = await warrantyFor(db, ctx, r.warranty_id);
-        const job = (await db.query("SELECT customer_id FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(b.revisit_job_id)])).rows[0];
+        const job = (await db.query("SELECT customer_id FROM jobs WHERE tenant_id=$1 AND id=$2 AND ($3::uuid[] IS NULL OR branch_id=ANY($3))", [ctx.tenant_id, uuid(b.revisit_job_id), await branchScope(db, ctx)])).rows[0];
         if (!job || job.customer_id !== w.customer_id) fail(409, "REVISIT_JOB_MISMATCH");
         revisit = b.revisit_job_id;
       }
       let evidence = null;
       if (b.evidence_id) {
-        const w = await warrantyFor(db, ctx, r.warranty_id);
         if (!(await db.query("SELECT 1 FROM work_evidence WHERE tenant_id=$1 AND id=$2 AND job_id=$3", [ctx.tenant_id, uuid(b.evidence_id), w.job_id])).rowCount) fail(409, "EVIDENCE_NOT_FOUND");
         evidence = b.evidence_id;
       }
@@ -131,18 +146,19 @@ function installWarranty(route) {
       await logEvent(db, ctx, r.warranty_id, `request.${status.toLowerCase()}`, { from: r.status, note, evidence_id: evidence, revisit_job_id: revisit }, r.id);
       await audit(db, ctx, "warranty.request_updated", r.id, { from: r.status, to: status });
       return u.rows[0];
-    }),
-  );
+    });
+  });
 
   // Service history for a customer (staff or the customer themself) and for one asset.
   const customerHistory = async (db, ctx, customerId) => {
     const today = await localToday(db, ctx.tenant_id);
+    const scope = await branchScope(db, ctx);
     const jobs = (await db.query(
-      "SELECT j.id,j.state,j.start_at,j.price_satang,j.snapshot ? 'project' AS project_visit,j.source,j.rebook_of,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.customer_id=$2 ORDER BY j.start_at DESC LIMIT 100",
-      [ctx.tenant_id, customerId])).rows;
+      "SELECT j.id,j.state,j.start_at,j.price_satang,j.snapshot ? 'project' AS project_visit,j.source,j.rebook_of,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.customer_id=$2 AND ($3::uuid[] IS NULL OR j.branch_id=ANY($3)) ORDER BY j.start_at DESC LIMIT 100",
+      [ctx.tenant_id, customerId, scope])).rows;
     const documents = (await db.query("SELECT id,kind,number,status,total_satang,issued_at FROM documents WHERE tenant_id=$1 AND customer_id=$2 ORDER BY issued_at DESC LIMIT 100", [ctx.tenant_id, customerId])).rows;
-    const warranties = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.customer_id=$2 ORDER BY w.issued_at DESC", [ctx.tenant_id, customerId])).rows.map((w) => shape(w, today));
-    const schedules = (await db.query("SELECT s.id,s.service_id,s.status,s.last_service_on::text AS last_service_on,s.next_due_on::text AS next_due_on FROM service_schedules s WHERE s.tenant_id=$1 AND s.customer_id=$2 ORDER BY s.next_due_on", [ctx.tenant_id, customerId])).rows;
+    const warranties = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.customer_id=$2 AND ($3::uuid[] IS NULL OR EXISTS (SELECT 1 FROM jobs j WHERE j.tenant_id=w.tenant_id AND j.id=w.job_id AND j.branch_id=ANY($3))) ORDER BY w.issued_at DESC", [ctx.tenant_id, customerId, scope])).rows.map((w) => shape(w, today));
+    const schedules = await historySchedules(db, ctx, customerId, null, scope);
     return { jobs, documents, warranties, schedules };
   };
   route("get", "/api/customers/:id/history", readers, async (db, req, ctx) => {
@@ -161,11 +177,12 @@ function installWarranty(route) {
     if (!asset) fail(404, "NOT_FOUND");
     if (ctx.role === "customer" && (await db.query("SELECT 1 FROM customers WHERE tenant_id=$1 AND id=$2 AND user_id=$3", [ctx.tenant_id, asset.customer_id, ctx.user_id])).rowCount === 0) fail(404, "NOT_FOUND");
     const today = await localToday(db, ctx.tenant_id);
+    const scope = await branchScope(db, ctx);
     const jobs = (await db.query(
-      "SELECT j.id,j.state,j.start_at,j.price_satang,j.rebook_of,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.snapshot->'lines' @> $2::jsonb ORDER BY j.start_at DESC LIMIT 100",
-      [ctx.tenant_id, JSON.stringify([{ asset_id: asset.id }])])).rows;
-    const warranties = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.asset_id=$2 ORDER BY w.issued_at DESC", [ctx.tenant_id, asset.id])).rows.map((w) => shape(w, today));
-    const schedules = (await db.query("SELECT id,service_id,status,interval_days,last_service_on::text AS last_service_on,next_due_on::text AS next_due_on FROM service_schedules WHERE tenant_id=$1 AND asset_id=$2 ORDER BY next_due_on", [ctx.tenant_id, asset.id])).rows;
+      "SELECT j.id,j.state,j.start_at,j.price_satang,j.snapshot ? 'project' AS project_visit,j.rebook_of,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.snapshot->'lines' @> $2::jsonb AND ($3::uuid[] IS NULL OR j.branch_id=ANY($3)) ORDER BY j.start_at DESC LIMIT 100",
+      [ctx.tenant_id, JSON.stringify([{ asset_id: asset.id }]), scope])).rows;
+    const warranties = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.asset_id=$2 AND ($3::uuid[] IS NULL OR EXISTS (SELECT 1 FROM jobs j WHERE j.tenant_id=w.tenant_id AND j.id=w.job_id AND j.branch_id=ANY($3))) ORDER BY w.issued_at DESC", [ctx.tenant_id, asset.id, scope])).rows.map((w) => shape(w, today));
+    const schedules = await historySchedules(db, ctx, asset.customer_id, asset.id, scope);
     return { asset_id: asset.id, jobs, warranties, schedules };
   });
 }

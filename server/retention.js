@@ -6,6 +6,9 @@ const { fail, integer, uuid, audit } = require("./lib");
 const { idempotent } = require("./jobs");
 const notify = require("./notify");
 const { withEvent } = require("./security-context");
+const { branchScope } = require("./branches");
+const visibleSchedule = `($3::uuid[] IS NULL OR EXISTS (
+  SELECT 1 FROM jobs j WHERE j.tenant_id=s.tenant_id AND j.id=s.source_job_id AND j.branch_id=ANY($3)))`;
 
 const staff = ["owner", "admin", "dispatcher"];
 const NIL = "00000000-0000-0000-0000-000000000000";
@@ -31,7 +34,7 @@ async function planReminders(db, ctx, schedule, contact, serviceName) {
     "UPDATE notifications SET status='cancelled',status_reason='SCHEDULE_CHANGED',updated_at=now() WHERE tenant_id=$1 AND entity_id=$2 AND event_type='service.reminder' AND status='queued' AND entity_fingerprint IS DISTINCT FROM $3",
     [ctx.tenant_id, schedule.id, current],
   );
-  if (schedule.status !== "ACTIVE") return 0;
+  if (schedule.status !== "ACTIVE" || !(await require("./subscription").retentionEnabled(db, ctx))) return 0;
   let planned = 0;
   for (const offset of schedule.reminder_offsets) {
     const at = (await db.query("SELECT (($1::date - $2::int + time '09:00') AT TIME ZONE t.timezone) AS at FROM tenants t WHERE t.id=$3", [schedule.due_text, offset, ctx.tenant_id])).rows[0].at;
@@ -91,7 +94,7 @@ async function onCancelled(db, ctx, job) {
 }
 // Quote follow-up: one transactional reminder if the quotation is still undecided after the tenant-configured days.
 async function planQuoteFollowUp(db, ctx, doc, customer, tenantName, days) {
-  if (!days || days <= 0) return 0;
+  if (!days || days <= 0 || !(await require("./subscription").retentionEnabled(db, ctx))) return 0;
   const plan = (await db.query("SELECT ((((d.issued_at AT TIME ZONE t.timezone)::date + $3::int) + time '09:00') AT TIME ZONE t.timezone) AS at, (d.valid_until IS NOT NULL AND d.valid_until < ((d.issued_at AT TIME ZONE t.timezone)::date + $3::int)) AS beyond FROM documents d JOIN tenants t ON t.id=d.tenant_id WHERE d.tenant_id=$1 AND d.id=$2", [ctx.tenant_id, doc.id, days])).rows[0];
   if (plan.beyond) return 0; // the quotation expires before the follow-up would be due
   const at = plan.at;
@@ -125,14 +128,16 @@ function installRetention(route) {
       (SELECT count(*) FROM notifications n WHERE n.tenant_id=s.tenant_id AND n.entity_id=s.id AND n.event_type='service.reminder' AND n.status IN ('sent','delivered'))::int AS reminders_sent
       FROM service_schedules s JOIN customers c ON c.tenant_id=s.tenant_id AND c.id=s.customer_id JOIN services sv ON sv.tenant_id=s.tenant_id AND sv.id=s.service_id JOIN tenants t ON t.id=s.tenant_id LEFT JOIN assets a ON a.tenant_id=s.tenant_id AND a.id=s.asset_id`;
   route("get", "/api/service-schedules", [...staff, "customer"], async (db, req, ctx) => {
-    const own = ctx.role === "customer" ? "AND c.user_id=$2" : "";
-    return (await db.query(`${listSql} WHERE s.tenant_id=$1 ${own} ORDER BY s.next_due_on LIMIT 200`, ctx.role === "customer" ? [ctx.tenant_id, ctx.user_id] : [ctx.tenant_id])).rows;
+    return (await db.query(`${listSql} WHERE s.tenant_id=$1 AND ($2::uuid IS NULL OR c.user_id=$2)
+      AND ${visibleSchedule} ORDER BY s.next_due_on LIMIT 200`,
+      [ctx.tenant_id, ctx.role === "customer" ? ctx.user_id : null, await branchScope(db, ctx)])).rows;
   });
-  route("patch", "/api/service-schedules/:id", [...staff, "customer"], async (db, req, ctx) =>
-    idempotent(db, req, ctx, async () => {
+  route("patch", "/api/service-schedules/:id", [...staff, "customer"], async (db, req, ctx) => {
+    const s = (await db.query(`SELECT ${SCHEDULE} FROM service_schedules s WHERE s.tenant_id=$1 AND s.id=$2 AND ${visibleSchedule} FOR UPDATE`,
+      [ctx.tenant_id, uuid(req.params.id), await branchScope(db, ctx)])).rows[0];
+    if (!s) fail(404, "NOT_FOUND");
+    return idempotent(db, req, ctx, async () => {
       const b = req.body;
-      const s = (await db.query(`SELECT ${SCHEDULE} FROM service_schedules s WHERE s.tenant_id=$1 AND s.id=$2 FOR UPDATE`, [ctx.tenant_id, uuid(req.params.id)])).rows[0];
-      if (!s) fail(404, "NOT_FOUND");
       if (!Number.isSafeInteger(b.expected_version)) fail(428, "EXPECTED_VERSION_REQUIRED");
       if (s.version !== b.expected_version) fail(409, "VERSION_CONFLICT");
       const customer = ctx.role === "customer";
@@ -153,12 +158,12 @@ function installRetention(route) {
       const planned = await planReminders(db, ctx, row, contact, await serviceName(db, ctx.tenant_id, s.service_id));
       await audit(db, ctx, "retention.schedule_updated", s.id, { status, next_due_on: due, by_customer: customer });
       return { id: row.id, status: row.status, next_due_on: row.due_text, version: row.version, reminders_planned: planned };
-    }),
-  );
+    });
+  });
   // Due-service dashboard and open quotations awaiting follow-up.
   route("get", "/api/retention/due", staff, async (db, req, ctx) => {
     const days = req.query.days === undefined ? 30 : integer(Number(req.query.days), 0, 365);
-    const due = (await db.query(`${listSql} WHERE s.tenant_id=$1 AND s.status IN ('ACTIVE','REBOOKED','PAUSED') AND s.next_due_on <= (now() AT TIME ZONE t.timezone)::date + $2::int ORDER BY s.next_due_on`, [ctx.tenant_id, days])).rows;
+    const due = (await db.query(`${listSql} WHERE s.tenant_id=$1 AND s.status IN ('ACTIVE','REBOOKED','PAUSED') AND s.next_due_on <= (now() AT TIME ZONE t.timezone)::date + $2::int AND ${visibleSchedule} ORDER BY s.next_due_on`, [ctx.tenant_id, days, await branchScope(db, ctx)])).rows;
     const followDays = (await db.query("SELECT COALESCE((SELECT quote_follow_up_days FROM finance_settings WHERE tenant_id=$1),3) AS n", [ctx.tenant_id])).rows[0].n;
     const quotes = (
       await db.query(
