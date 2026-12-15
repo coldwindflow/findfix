@@ -300,6 +300,7 @@ async function createBooking(db, ctx, b, extra = {}) {
     if (mode === "scheduled" && !eligible.length)
       fail(409, "CUSTOMER_SLOT_STALE");
     const fee=eligible[0]?.after_hours_satang||0;
+    if (extra.project && fee) fail(409, "PROJECT_PRICE_FIXED");
     if((ctx.role==="customer" || (extra.series && b.after_hours_satang !== undefined)) && fee !== (b.after_hours_satang??0)) fail(409,"AFTER_HOURS_QUOTE_CHANGED");
     eligible=eligible.filter(t=>t.after_hours_satang===fee);
     const candidate = mode === "scheduled" ? eligible[0].id : null;
@@ -344,8 +345,8 @@ async function createBooking(db, ctx, b, extra = {}) {
      q.duration_min,
      ctx.buffer_min,
      q.units,
-     integer(q.price_satang+fee,0,2147483647),
-     { lines: q.lines, timezone: ctx.timezone, ...(extra.team ? { visit_team: { id: extra.team.id, name: extra.team.name } } : {}) },
+     extra.project ? 0 : integer(q.price_satang+fee,0,2147483647),
+     { lines: q.lines, timezone: ctx.timezone, ...(extra.project && { project: extra.project }), ...(extra.team ? { visit_team: { id: extra.team.id, name: extra.team.name } } : {}) },
      group,
      mode === "urgent" && b.allow_time_proposal === true,fee,
      rebook_of,
@@ -404,7 +405,7 @@ async function rescheduleSlot(db, ctx, job, date, minute, proposedBy = null, bra
   const eligible = (await candidates(db, { ...ctx, buffer_min: job.buffer_min }, date, minute, { ...job, lines: job.snapshot.lines }, {
     ignoreJob: job.id, urgent: job.mode === "urgent", urgentGroup: job.urgent_group, zone: await dispatchZone(db, ctx, job.site_id),
   })).filter((t) => (!branches || branches.includes(t.branch_id)) &&
-    (!isMarketplaceSeries(job) || t.after_hours_satang === job.after_hours_satang));
+    (!(isMarketplaceSeries(job) || job.snapshot.project) || t.after_hours_satang === job.after_hours_satang));
   const required = proposedBy || (job.snapshot.visit_team ? job.technician_id : null);
   const chosen = required ? eligible.find((t) => t.id === required) : eligible.find((t) => t.id === job.technician_id) || eligible[0];
   if (!chosen) fail(409, "CUSTOMER_SLOT_STALE");
@@ -960,6 +961,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
       const job = await jobFor(db, ctx, req.params.id, { lock: true });
       return idempotent(db, req, ctx, async () => {
         if (job.state !== "IN_PROGRESS") fail(409, "INVALID_TRANSITION");
+        if (job.snapshot.project) fail(409, "PROJECT_PRICE_FIXED");
         const delta = integer(req.body.delta_satang, 0, 100000000),
           extra = integer(req.body.extra_min, 0, 720);
         let afterHoursChange = 0;

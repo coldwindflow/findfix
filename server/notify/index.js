@@ -153,8 +153,20 @@ async function planFor(db, ctx, action, entityId, { includeTracking = true, deta
     if (job.technician_id) await base("job.cancelled_technician");
   } else if (action === "job.approve") {
     await base("job.completed");
-    await require("../warranty").issueForJob(db, ctx, job);
-    await retention.onAccepted(db, ctx, job);
+    if (job.snapshot?.project) {
+      // The calendar lock serializes acceptance. Only the final handover starts service clocks.
+      const visits = (await db.query(`SELECT id,state FROM jobs WHERE tenant_id=$1 AND booking_series_id=(
+        SELECT booking_series_id FROM jobs WHERE tenant_id=$1 AND id=$2) ORDER BY visit_number`, [ctx.tenant_id, job.id])).rows;
+      if (visits.length !== job.snapshot.project.visits || !visits.every(v => v.state === "ACCEPTED")) return;
+      for (const visit of visits) {
+        const accepted = await loadJob(db, ctx.tenant_id, visit.id);
+        await require("../warranty").issueForJob(db, ctx, accepted);
+        await retention.onAccepted(db, ctx, accepted);
+      }
+    } else {
+      await require("../warranty").issueForJob(db, ctx, job);
+      await retention.onAccepted(db, ctx, job);
+    }
   }
   else await base("job.status", { status_text: STATUS[action] });
   if (["booking.created", "job.assigned", "reschedule.applied", "job.cancel"].includes(action)) await planReminder(db, ctx, job, tracking);

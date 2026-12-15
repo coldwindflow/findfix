@@ -183,6 +183,33 @@ export function financeActions(job, ctx) {
   const box = el("section", { class: "card stack", "aria-label": "การเงินของงานนี้", "data-finance-job": job.id }, el("p", { role: "status" }, "กำลังโหลดข้อมูลการเงิน…"));
   async function draw() {
     try {
+      if (job.snapshot?.project) {
+        const state = await api(`/finance/jobs/${job.id}/project`);
+        const { anchor, agreement, invoice } = state;
+        const price = agreement && `${money(agreement.total_satang)} ตาม ${agreement.number}`;
+        const action = invoice ? button("เปิดใบแจ้งหนี้ " + invoice.number, () => showDocument(invoice.id, ctx, draw).catch(e => toast(e.message)), "small")
+          : !anchor ? el("p", { class: "hint" }, "รอส่งมอบและตรวจรับครบทุกนัดก่อนออกบิลและเริ่มรับประกัน")
+          : !agreement ? el("div", { class: "stack" },
+            el("p", {}, "มีการยกเลิกกลางทาง ต้องออกใบเสนอราคาฉบับแก้ไขและรอลูกค้าตกลงยอดใหม่"),
+            button("เปิดใบเสนอราคาเดิม", () => showDocument(job.snapshot.project.quote_id, ctx, draw).catch(e => toast(e.message)), "small"))
+          : button("ออกใบแจ้งหนี้รวม", () => {
+            const m = modal("ออกใบแจ้งหนี้ทั้งโครงการ", form([el("p", {}, "ยอดรวมครั้งเดียว " + price)], async () => {
+              await command("/invoices", { job_id: anchor, project_quote_id: agreement.id });
+              m.close();
+              toast("ออกใบแจ้งหนี้แล้ว");
+              await draw();
+            }, "ยืนยันออกใบแจ้งหนี้"));
+          }, "primary small");
+        box.replaceChildren(el("strong", {}, "การเงินทั้งโครงการ"), price ? el("p", {}, price) : null, action);
+        if (!ctx.plan?.partial?.finance?.includes("profitability")) {
+          box.append(button("บันทึกต้นทุนของนัดนี้", () => costForm(job, draw), "small"));
+          if (invoice) {
+            const summary = await api(`/finance/jobs/${anchor}/profit`);
+            box.append(el("strong", {}, "กำไรขั้นต้นตามต้นทุนที่บันทึกทุกนัด " + money(summary.gross_profit_satang)));
+          }
+        }
+        return;
+      }
       // SYS02-PX-CLOSURE: job profit is a plan feature; without it the documents part still works and the profit part says why it is absent.
       const [docs, profit] = await Promise.all([api(`/documents?job_id=${job.id}`), api(`/finance/jobs/${job.id}/profit`).catch((e) => { if (e.code === "PLAN_FEATURE_REQUIRED") return null; throw e; })]);
       const invoice = docs.find((d) => ["INVOICE", "TAX_INVOICE"].includes(d.kind) && d.status !== "VOID");

@@ -248,6 +248,101 @@ test("multi-day and recurring visits use the shared calendar, transactional deci
     assert.ok((await read(series.id, joined)).visits.every((v) => v.state === "CONFIRMED"));
   });
 
+  await t.test("OWN fixed project: one accepted quotation, no daily charge, final warranty and new agreement on cancellation", async () => {
+    await expect("PUT", "/api/warranty-policies/" + service.id, { period_days: 30, coverage: "Synthetic coverage" }, owner, 200);
+    const offer = (amount, parent) => expect("POST", "/api/quotations", {
+      customer_id: profile.id, supersedes: parent, lines: [{ description: "Fixed scope", qty: 1, unit_satang: amount }],
+    }, owner);
+    const approve = quote => expect("POST", "/api/documents/" + quote.id + "/decision", { decision: "APPROVED" }, customer);
+    const finish = async v => {
+      const path = "/api/jobs/" + v.id;
+      const step = (action, who) => expect("POST", path + "/transition", { action }, who);
+      await step("accept_assignment", tech);
+      h.setTime(v.start_at);
+      try {
+        await step("travel", tech);
+        await step("acknowledge_arrival", customer);
+        await step("checkin", tech);
+        await expect("POST", path + "/quotes", { reason: "duplicate", delta_satang: 1, extra_min: 0 }, tech, 409, "PROJECT_PRICE_FIXED");
+        await expect("POST", path + "/evidence", { note: "Synthetic completion", checklist: { safety: true, service: true, cleanup: true },
+          photo_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTioAAAAASUVORK5CYII=" }, tech);
+        await step("complete", tech);
+        await step("approve", customer);
+      } finally { h.setTime(null); }
+    };
+    for (const cancel of [false,true]) {
+      const offset = cancel ? 72 : 68;
+      const quote = await offer(99025);
+      const body = { ...base, kind: "MULTI_DAY_PROJECT", billing_basis: "PROJECT", project_quote_id: quote.id,
+        visits: [await makeVisit(day(offset), 600), await makeVisit(day(offset + 1), 600)] };
+      await expect("POST", create, body, customer, 403);
+      await expect("POST", create, body, owner, 409, "PROJECT_QUOTE_REQUIRED");
+      await approve(quote);
+      await expect("POST", create, { ...body, source: "MARKETPLACE" }, owner, 400);
+      await expect("POST", create, body, outsider, 404);
+      const series = await expect("POST", create, body, owner);
+      assert.equal(series.scheduled_price_satang, 99025);
+      assert.equal((await read(series.id)).billing_basis, "PROJECT");
+      const [a,b] = series.visits;
+      assert.deepEqual(series.visits.map(v => v.price_satang), [0,0]);
+      await expect("POST", create, body, owner, 409, "PROJECT_QUOTE_USED");
+      await assert.rejects(admin.query("UPDATE jobs SET price_satang=1 WHERE id=$1", [a.id]), { code: "23514" });
+      await assert.rejects(admin.query(readFileSync("migrations/rollback/075_own_project.down.sql", "utf8")), { message: "PROJECT_HISTORY_EXISTS" });
+      await finish(a);
+      const cover = async () => (await admin.query("SELECT job_id,starts_on::text AS start FROM warranties WHERE job_id=ANY($1)", [[a.id,b.id]])).rows;
+      assert.deepEqual(await cover(), []);
+      const bill = { job_id: a.id, project_quote_id: quote.id };
+      await expect("POST", "/api/invoices", bill, owner, 409, "PROJECT_NOT_DELIVERED");
+      await expect("POST", "/api/quotations", { supersedes: quote.id }, owner, 409, "PROJECT_PRICE_FIXED");
+      const cost = id => expect("POST", "/api/job-costs", { job_id: id, description: "Travel", category: "TRAVEL", amount_satang: 10000, incurred_on: day(0) }, owner);
+      await cost(a.id);
+      if (cancel) {
+        await expect("POST", create + "/" + series.id + "/cancel", { reason: "Synthetic partial cancellation", expected_visits: versions([b]) }, owner);
+        assert.equal((await read(series.id)).scheduled_price_satang, null);
+        const updated = await expect("PUT", "/api/finance-settings", { legal_name: "Synthetic", address: "Test", tax_id: "1101700230708", vat_registered: true, prices_include_vat: false }, owner, 200);
+        await expect("POST", "/api/quotations", { supersedes: quote.id, lines: [{ description: "Exclusive", qty: 1, unit_satang: 41010 }] }, owner, 409, "VAT_EXCLUSIVE_JOB_PRICING_UNSUPPORTED");
+        await expect("PUT", "/api/finance-settings", { version: updated.version, vat_registered: false, prices_include_vat: true }, owner, 200);
+        const revised = await offer(41010, quote.id);
+        await expect("POST", "/api/documents/" + revised.id + "/decision", { decision: "APPROVED", note: "staff note" }, owner, 403, "CUSTOMER_APPROVAL_REQUIRED");
+        await expect("POST", "/api/invoices", bill, owner, 409, "PROJECT_QUOTE_REQUIRED");
+        await approve(revised);
+        await expect("POST", "/api/invoices", bill, owner, 409, "PROJECT_QUOTE_REQUIRED");
+        bill.project_quote_id = revised.id;
+      } else {
+        await finish(b);
+        await cost(b.id);
+        const warranties = await cover();
+        assert.equal(warranties.length, 2);
+        assert.ok(warranties.every(w => w.start === day(0)));
+        await expect("POST", "/api/invoices", bill, owner, 409, "PROJECT_NOT_DELIVERED");
+        bill.job_id = b.id;
+      }
+      const info = await expect("GET", "/api/finance/jobs/" + a.id + "/project", undefined, owner, 200);
+      assert.equal(info.anchor, bill.job_id);
+      assert.equal(info.agreement.id, bill.project_quote_id);
+      await expect("POST", "/api/invoices", { ...bill, discount_satang: 1 }, owner, 409, "PROJECT_PRICE_FIXED");
+      const key = randomUUID();
+      const results = await Promise.all([key,key,randomUUID()].map(k => call("POST", "/api/invoices", bill, owner, k)));
+      assert.equal(results.filter(r => r.status === 201).length >= 1, true, JSON.stringify(results));
+      assert.ok(results.every(r => [201,409].includes(r.status)), JSON.stringify(results));
+      const invoice = results.find(r => r.status === 201).data;
+      assert.equal(invoice.total_satang, cancel ? 41010 : 99025);
+      assert.equal((await admin.query("SELECT id FROM documents WHERE kind='INVOICE' AND job_id=ANY($1)", [[a.id,b.id]])).rowCount, 1);
+      const profit = await expect("GET", "/api/finance/jobs/" + bill.job_id + "/profit", undefined, owner, 200);
+      assert.deepEqual([profit.gross_profit_satang, profit.marketplace_commission_satang], [cancel ? 31010 : 79025, 0]);
+      if (!cancel) {
+        await admin.query("UPDATE jobs SET branch_id=$2 WHERE id=$1", [b.id, branch2.id]);
+        await expect("GET", "/api/finance/jobs/" + b.id + "/profit", undefined, scoped, 404);
+        await expect("GET", "/api/documents/" + invoice.id, undefined, scoped, 404);
+        const summary = who => expect("GET", "/api/finance/summary", undefined, who, 200);
+        assert.ok(!(await summary(scoped)).jobs.some(j => j.job_id === b.id));
+        assert.equal((await summary(owner)).jobs.find(j => j.job_id === b.id).gross_profit_satang, 79025);
+        const branchSummary = await expect("GET", "/api/analytics?branch_id=" + branch2.id, undefined, owner, 200);
+        assert.equal(branchSummary.money.revenue.invoiced_jobs, 0);
+      }
+    }
+  });
+
   await t.test("series remaining quota is evaluated for every visit before writing", async () => {
     await admin.query("INSERT INTO platform_admins(user_id,role) VALUES($1,'admin')", [outsider.user_id]);
     const login = await h.request("POST", "/api/platform/login", { email: outsider.email, password: "Synthetic-password-123" });

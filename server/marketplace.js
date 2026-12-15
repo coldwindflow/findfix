@@ -295,6 +295,7 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
   async function book(client, req, network, batch) {
     await requireActive(client);
     const b = req.body || {};
+    if (b.billing_basis === "PROJECT" || b.project_quote_id != null) fail(409, "PROJECT_BILLING_UNAPPROVED");
     if (!batch && (b.visits !== undefined || b.recurrence !== undefined || ["MULTI_VISIT","RECURRING","MULTI_DAY_PROJECT"].includes(b.kind)))
       fail(400, "MARKETPLACE_SERIES_UNAVAILABLE");
     const schedule = batch ? seriesBookings.plan(b, "customer", { marketplace: true })

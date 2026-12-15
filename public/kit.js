@@ -140,7 +140,7 @@ export function agendaItem(j, ctx, open, { showDate = false, history = false } =
     el("div", { class: "ag-main" },
       el("strong", {}, lineName(j)),
       el("div", { class: "ag-meta" }, el("span", {}, j.customer_name || "ลูกค้า"), history ? null : el("span", { class: unassigned ? "ag-tech none" : "ag-tech" }, j.technician_name || (j.state === "REQUESTED" ? "ร้านยังไม่ยืนยัน" : "รอจัดช่าง"))),
-      el("small", { class: "hint" }, history ? `${money(j.price_satang || 0)} · ${channelLabel(j.source)}` : `${time(j.start_at, tz)}–${time(end, tz)} · ${j.duration_min} นาที · เผื่อเดินทาง ${j.buffer_min ?? 0} นาที · ${channelLabel(j.source)}`)),
+      el("small", { class: "hint" }, history ? `${j.project_visit ? "รวมในโครงการ" : money(j.price_satang || 0)} · ${channelLabel(j.source)}` : `${time(j.start_at, tz)}–${time(end, tz)} · ${j.duration_min} นาที · เผื่อเดินทาง ${j.buffer_min ?? 0} นาที · ${channelLabel(j.source)}`)),
     el("div", { class: "ag-side" }, badge(j.state), ...warnBadges(j), button("ดูงาน", () => open(j), canAssign ? "small primary" : "small")));
   // The whole card opens the job (a large tap target on a phone); the "ดูงาน" button stays for keyboard and screen-reader users.
   li.addEventListener("click", (e) => { if (!e.target.closest("button,a,input,select,textarea")) open(j); });

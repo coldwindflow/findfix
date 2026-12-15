@@ -73,7 +73,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
     await migrate(ownerUrl.href, live);
     const installed = await installedMigrations();
     const compensation = "074_compensation_bases.sql";
-    assert.deepEqual(installed.slice(0, 8).map((row) => row.name), [compensation, "073_merchant_credit.sql", dispatch, marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
+    assert.deepEqual(installed.slice(0, 9).map((row) => row.name), ["075_own_project.sql", compensation, "073_merchant_credit.sql", dispatch, marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
     const checkPayroll = async enabled => {
       const { rows: [r] } = await db.query("SELECT pg_get_constraintdef(oid) AS def, to_regclass('public.compensation_period') IS NOT NULL AS indexed FROM pg_constraint WHERE conrelid='public.compensation_records'::regclass AND conname='compensation_records_basis_check'");
       assert.equal(r.indexed, enabled);
@@ -101,6 +101,10 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
         await db.query("DELETE FROM service_comparison_groups WHERE code='rollback-fixture'");
       }
       await db.query(down(name));
+      if (name === "075_own_project.sql") {
+        assert.equal((await db.query("SELECT to_regprocedure('public.own_project_guard()') AS fn")).rows[0].fn, null);
+        assert.equal(await exists("public.own_project_agreement"), false);
+      }
       if (name === compensation) await checkPayroll(false);
       for (const t of tables[name.slice(0, 3)] ?? []) assert.equal(await exists(t), false, `${t} dropped by rollback ${name}`);
       assert.equal((await db.query("SELECT 1 FROM schema_migrations WHERE name=$1", [name])).rowCount, 0, `rollback ${name} forgets the migration`);

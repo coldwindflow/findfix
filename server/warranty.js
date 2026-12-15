@@ -138,7 +138,7 @@ function installWarranty(route) {
   const customerHistory = async (db, ctx, customerId) => {
     const today = await localToday(db, ctx.tenant_id);
     const jobs = (await db.query(
-      "SELECT j.id,j.state,j.start_at,j.price_satang,j.source,j.rebook_of,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.customer_id=$2 ORDER BY j.start_at DESC LIMIT 100",
+      "SELECT j.id,j.state,j.start_at,j.price_satang,j.snapshot ? 'project' AS project_visit,j.source,j.rebook_of,(SELECT string_agg(l->>'name',', ') FROM jsonb_array_elements(j.snapshot->'lines') l) AS services FROM jobs j WHERE j.tenant_id=$1 AND j.customer_id=$2 ORDER BY j.start_at DESC LIMIT 100",
       [ctx.tenant_id, customerId])).rows;
     const documents = (await db.query("SELECT id,kind,number,status,total_satang,issued_at FROM documents WHERE tenant_id=$1 AND customer_id=$2 ORDER BY issued_at DESC LIMIT 100", [ctx.tenant_id, customerId])).rows;
     const warranties = (await db.query("SELECT w.*,w.starts_on::text AS starts_text,w.expires_on::text AS expires_text FROM warranties w WHERE w.tenant_id=$1 AND w.customer_id=$2 ORDER BY w.issued_at DESC", [ctx.tenant_id, customerId])).rows.map((w) => shape(w, today));

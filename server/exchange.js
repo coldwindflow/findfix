@@ -22,7 +22,7 @@ function installExchange(route) {
     const b = req.body;
     const job = (await locked(db, "SELECT j.*,c.name AS customer_name,c.phone AS customer_phone,s.address,s.name AS site_name FROM jobs j JOIN customers c ON c.tenant_id=j.tenant_id AND c.id=j.customer_id JOIN sites s ON s.tenant_id=j.tenant_id AND s.id=j.site_id WHERE j.tenant_id=$1 AND j.id=$2 FOR UPDATE OF j", [ctx.tenant_id, uuid(b.job_id)])).rows[0];
     if (!job) fail(404, "NOT_FOUND");
-    if (!["CONFIRMED", "SEARCHING", "ADMIN_FALLBACK"].includes(job.state)) fail(409, "JOB_NOT_TRANSFERABLE");
+    if (job.snapshot.project || !["CONFIRMED", "SEARCHING", "ADMIN_FALLBACK"].includes(job.state)) fail(409, "JOB_NOT_TRANSFERABLE");
     const kind = b.kind;
     if (!["SUBCONTRACT", "REFERRAL", "TRANSFER"].includes(kind)) fail(400, "INVALID_KIND");
     const reason = b.reason || "CAPACITY";

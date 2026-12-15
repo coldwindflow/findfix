@@ -159,6 +159,10 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       const slot = av.slots[0];
       booked = await ok("POST", "/api/consumer/instant/book", { provider_slug: P.p1.slug, service: s1.id, date, quantity: 1, minute: slot.minute, quote_fingerprint: av.quote_fingerprint, attributes: { unit_size: "กลาง", units: 1 }, config_hash: s1.config_hash, after_hours_satang: slot.after_hours_satang, contact_name: "ลูกค้า 3", contact_phone: "0899991111", address: "5 ถนนสมมติ" }, customer, 201, NET);
       assert.equal(booked.state, "REQUESTED");
+      for (const p of ["/api/consumer/instant/book", "/api/consumer/instant/series"]) {
+        const blocked = await req("POST", p, { kind: "MULTI_DAY_PROJECT", billing_basis: "PROJECT", project_quote_id: randomUUID() }, customer, NET);
+        assert.deepEqual([blocked.status, blocked.data.error], [409, "PROJECT_BILLING_UNAPPROVED"]);
+      }
       const bookedJob = (await admin.query("SELECT id FROM jobs WHERE engagement_id=$1", [booked.engagement_id])).rows[0].id;
       await ok("POST", `/api/jobs/${bookedJob}/request/accept`, {}, P.p1.tenant.owner, 201);
       assert.deepEqual((await ok("GET", "/api/consumer/my-providers", undefined, customer, 200, NET)).providers.map((p) => p.slug), [P.p1.slug]);

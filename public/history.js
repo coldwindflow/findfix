@@ -12,7 +12,7 @@ function jobList(jobs, ctx, close) {
   if (!jobs.length) return empty("ยังไม่มีงานบริการ", "งานที่ผูกกับรายการนี้จะแสดงที่นี่");
   return el("ul", { class: "mini-list" }, jobs.map((j) => el("li", { class: "mini-item" },
     el("div", {}, el("strong", {}, j.services || "งานบริการ"), el("small", {}, ` ${day(j.start_at, tzOf(ctx))}${j.rebook_of ? " · นัดซ้ำ" : ""}`)),
-    el("div", { class: "row" }, badge(j.state), j.price_satang != null ? el("small", {}, money(j.price_satang)) : null,
+    el("div", { class: "row" }, badge(j.state), j.price_satang != null ? el("small", {}, j.project_visit ? "รวมในโครงการ" : money(j.price_satang)) : null,
       button("เปิดงาน", () => { close?.(); showJob(j.id, ctx); }, "small ghost")))));
 }
 function warrantyList(rows) {

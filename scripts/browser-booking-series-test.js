@@ -67,7 +67,7 @@ async function run() {
       work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: [inspection.id] }, owner);
     const cleaning = await call("POST", "/api/teams", { name: "Synthetic cleaning team", lead_technician_id: tech.user_id, branch_id: branch.id }, owner);
     const inspections = await call("POST", "/api/teams", { name: "Synthetic inspection team", lead_technician_id: secondTech.user_id, branch_id: branch.id }, owner);
-    await call("POST", "/api/customer-profile", { name: "Synthetic customer" }, customer);
+    const profile = await call("POST", "/api/customer-profile", { name: "Synthetic customer" }, customer);
     const site = await call("POST", "/api/sites", { name: "Synthetic site", address: "Synthetic" }, customer);
     const rejected = await h.request("POST", "/api/booking-series", { site_id: site.id, intake_note: "contact@invalid.test" }, customer);
     assert.equal(rejected.status, 403);
@@ -181,6 +181,35 @@ async function run() {
     const second = await call("GET", `/api/jobs/${recordedSeries.visits[1].id}`, undefined, owner, 200);
     assert.equal(second.technician_id, secondTech.user_id);
     assert.equal(second.booking_requirements.lines[0].attributes[0].value, "Synthetic staff access");
+    const agreement = await call("POST", "/api/quotations", { customer_id: profile.id, lines: [{ description: "Synthetic project", qty: 1, unit_satang: 99025 }] }, owner);
+    await call("POST", "/api/documents/" + agreement.id + "/decision", { decision: "APPROVED" }, customer);
+    await desktop.reload();
+    await nav.go(desktop, "สร้างงาน");
+    await desktop.getByRole("button", { name: "ถัดไป: เลือกเวลา" }).click();
+    await desktop.getByRole("button", { name: "นัดหลายครั้ง / นัดประจำ" }).click();
+    await multi.getByLabel("รูปแบบการนัด").selectOption("MULTI_DAY_PROJECT");
+    await multi.getByLabel("ใบเสนอราคาที่อนุมัติแล้ว").selectOption(agreement.id);
+    for (const [index, offset] of [25, 26].entries()) {
+      const visit = multi.getByRole("group", { name: `นัดที่ ${index + 1}`, exact: true });
+      await visit.getByLabel("วันที่").fill(day(offset));
+      await visit.getByLabel("เวลา").fill("10:00");
+    }
+    await multi.getByRole("button", { name: "ตรวจคิวทั้งชุด" }).click();
+    await expect(multi.getByText(/รวมทั้งโครงการ ฿990\.25/)).toBeVisible();
+    await noOverflow(desktop);
+    await shot(desktop, "project-1440.png");
+    const submitting = desktop.waitForResponse(r => r.url().endsWith("/api/booking-series") && r.request().method() === "POST");
+    await multi.getByRole("button", { name: "บันทึกชุดนัด" }).click();
+    const res = await submitting;
+    assert.equal(res.status(), 201, await res.text());
+    const project = await res.json();
+    assert.deepEqual([project.billing_basis, project.scheduled_price_satang], ["PROJECT", 99025]);
+    await phone.reload();
+    const projectDetail = await openSeries(phone, project.visits[0].id);
+    await expect(projectDetail.getByText(/ราคาเดียวทั้งโครงการ ฿990\.25/)).toBeVisible();
+    await noOverflow(phone);
+    await shot(phone, "project-390.png");
+    assert.deepEqual(errors, []);
     console.log("PASS 390px / 1440px: recurring requests, per-visit services, teams and totals, confirmation, reschedule consent, cancellation");
   } finally {
     await browser.close();

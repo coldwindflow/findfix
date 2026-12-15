@@ -4,6 +4,7 @@
 const { fail, text, integer, uuid, audit } = require("./lib");
 const { idempotent: replay } = require("./jobs");
 const { branchScope } = require("./branches");
+const projects = require("./own-project");
 
 // Scope can change between a command and its replay. A cached response must not
 // disclose a document, job or payment that the actor can no longer open.
@@ -233,6 +234,10 @@ function installFinance(route) {
       if (b.supersedes) {
         parent = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(b.supersedes)])).rows[0];
         if (!parent || parent.kind !== "QUOTATION") fail(404, "NOT_FOUND");
+        if (await projects.mayRevise(db, ctx, parent)) {
+          if (b.job_id) fail(409, "PROJECT_PRICE_FIXED");
+          if (settings.vat_registered && settings.prices_include_vat === false) fail(409, "VAT_EXCLUSIVE_JOB_PRICING_UNSUPPORTED");
+        }
         if (!["ISSUED", "APPROVED"].includes(parent.status)) fail(409, "QUOTATION_NOT_REVISABLE");
       }
       const customerId = parent ? parent.customer_id : uuid(b.customer_id);
@@ -266,6 +271,9 @@ function installFinance(route) {
       if (!["APPROVED", "REJECTED"].includes(decision)) fail(400, "INVALID_DECISION");
       if (doc.status !== "ISSUED") fail(409, "DOCUMENT_NOT_PENDING");
       const onBehalf = ctx.role !== "customer";
+      if (onBehalf && doc.parent_id && await projects.projectForQuote(db, ctx, doc) &&
+          (await db.query("SELECT 1 FROM customers WHERE tenant_id=$1 AND id=$2 AND user_id IS NOT NULL", [ctx.tenant_id, doc.customer_id])).rowCount)
+        fail(403, "CUSTOMER_APPROVAL_REQUIRED");
       const note = opt(req.body.note, 500);
       if (onBehalf && note.length < 3) fail(400, "DECISION_NOTE_REQUIRED");
       if (doc.valid_until && decision === "APPROVED") {
@@ -285,6 +293,14 @@ function installFinance(route) {
     });
   });
 
+  route("get", "/api/finance/project-quotes", ["owner"], (db, req, ctx) => projects.choices(db,ctx,req.query.customer_id));
+  route("get", "/api/finance/jobs/:id/project", finance, async (db, req, ctx) => {
+    const job = (await db.query("SELECT * FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+    if (!job?.snapshot.project) fail(404, "NOT_FOUND");
+    const { anchor, partial, quote } = await projects.terms(db, ctx, job);
+    const invoice = anchor && (await db.query("SELECT id,number FROM documents WHERE tenant_id=$1 AND job_id=$2 AND kind IN ('INVOICE','TAX_INVOICE') AND status<>'VOID'", [ctx.tenant_id, anchor])).rows[0];
+    return { anchor, partial, invoice, agreement: quote ? { id: quote.id, number: quote.number, total_satang: quote.total_satang } : null };
+  });
   // Invoice from the job's approved price snapshot.
   route("post", "/api/invoices", finance, async (db, req, ctx) => {
     return idempotent(db, req, ctx, async () => {
@@ -297,6 +313,22 @@ function installFinance(route) {
       // A VAT-exclusive total would add VAT on top of the price the customer approved at booking; that is not supported for job invoices.
       if (settings.vat_registered && settings.prices_include_vat === false) fail(409, "VAT_EXCLUSIVE_JOB_PRICING_UNSUPPORTED");
       const customer = await customerOf(db, ctx, job.customer_id);
+      if (job.snapshot.project) {
+        const { anchor, quote } = await projects.terms(db, ctx, job, true);
+        if (anchor !== job.id) fail(409, "PROJECT_NOT_DELIVERED");
+        if (!quote || quote.id !== b.project_quote_id) fail(409, "PROJECT_QUOTE_REQUIRED");
+        if (b.discount_satang || b.adjustment || quote.vat_mode === "EXCLUSIVE") fail(409, "PROJECT_PRICE_FIXED");
+        const result = await issue(db, ctx, settings, customer.tenant_name, customer, {
+          kind: settings.vat_registered ? "TAX_INVOICE" : "INVOICE", job_id: job.id,
+          lines: quote.lines, discount_satang: quote.discount_satang, discount_reason: quote.discount_reason,
+          source_quotation_id: quote.id, notes: "โครงการตามใบเสนอราคา " + quote.number,
+          due_date: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+        });
+        if (result.total_satang !== quote.total_satang || result.vat_satang !== quote.vat_satang || result.vat_mode !== quote.vat_mode)
+          fail(409, "PROJECT_PRICE_FIXED");
+        return result;
+      }
+      if (b.project_quote_id) fail(409, "PROJECT_QUOTE_REQUIRED");
       const lines = (job.snapshot?.lines || []).map((l) => {
         const qty = integer(l.quantity, 1, 100000), unit = integer(l.unit_price_satang, 0, MAX_SATANG);
         return { description: String(l.name).slice(0, 300), qty, unit_satang: unit, amount_satang: qty * unit };
@@ -314,6 +346,7 @@ function installFinance(route) {
         quotation = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(b.adjustment.quotation_id)])).rows[0];
         // Anything above the approved price needs the customer's own approved quotation; it can be consumed once.
         if (!quotation || quotation.kind !== "QUOTATION" || quotation.status !== "APPROVED" || quotation.customer_id !== job.customer_id) fail(409, "ADJUSTMENT_NOT_APPROVED");
+        if (await projects.projectForQuote(db, ctx, quotation)) fail(409, "PROJECT_QUOTE_USED");
         adjustment = money(b.adjustment.amount_satang, quotation.total_satang);
         if (!adjustment) fail(400, "INVALID_ADJUSTMENT");
       }
@@ -330,6 +363,7 @@ function installFinance(route) {
       const doc = (await db.query("SELECT * FROM documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
       if (!doc) fail(404, "NOT_FOUND");
       if (!["INVOICE", "TAX_INVOICE", "QUOTATION"].includes(doc.kind)) fail(409, "DOCUMENT_NOT_VOIDABLE");
+      if (doc.kind === "QUOTATION" && doc.status === "APPROVED" && await projects.projectForQuote(db, ctx, doc)) fail(409, "PROJECT_PRICE_FIXED");
       const reason = text(req.body.reason, 500);
       if (doc.kind !== "QUOTATION") {
         const net = (await db.query("SELECT COALESCE(sum(CASE kind WHEN 'PAYMENT' THEN amount_satang ELSE -amount_satang END),0)::int AS n FROM payments WHERE tenant_id=$1 AND invoice_id=$2", [ctx.tenant_id, doc.id])).rows[0].n;

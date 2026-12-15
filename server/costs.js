@@ -19,7 +19,7 @@ const marginBp = (gross, net) => (net > 0 ? Math.round((gross * 10000) / net) : 
 
 // All figures for one job, in integer satang. Revenue is the live invoice only (no estimate for unbilled jobs).
 async function jobProfit(db, tenantId, jobId) {
-  const job = (await db.query("SELECT id,price_satang,marketplace_fee_satang,source FROM jobs WHERE tenant_id=$1 AND id=$2", [tenantId, jobId])).rows[0];
+  const job = (await db.query("SELECT id,price_satang,marketplace_fee_satang,source,booking_series_id,snapshot ? 'project' AS project FROM jobs WHERE tenant_id=$1 AND id=$2", [tenantId, jobId])).rows[0];
   if (!job) fail(404, "NOT_FOUND");
   const invoice = (
     await db.query(
@@ -32,8 +32,9 @@ async function jobProfit(db, tenantId, jobId) {
     )
   ).rows[0];
   const direct = Object.fromEntries(CATEGORIES.map((c) => [c, 0]));
-  for (const r of (await db.query("SELECT category,sum(CASE kind WHEN 'COST' THEN amount_satang ELSE -amount_satang END)::int AS n FROM job_costs WHERE tenant_id=$1 AND job_id=$2 GROUP BY category", [tenantId, jobId])).rows) direct[r.category] = r.n;
-  const comp = Object.fromEntries((await db.query("SELECT payee_kind,sum(CASE kind WHEN 'RECORD' THEN amount_satang ELSE -amount_satang END)::int AS n FROM compensation_records WHERE tenant_id=$1 AND job_id=$2 GROUP BY payee_kind", [tenantId, jobId])).rows.map((r) => [r.payee_kind, r.n]));
+  const ids = invoice && job.project ? (await db.query("SELECT id FROM jobs WHERE tenant_id=$1 AND booking_series_id=$2", [tenantId,job.booking_series_id])).rows.map(v => v.id) : [jobId];
+  for (const r of (await db.query("SELECT category,sum(CASE kind WHEN 'COST' THEN amount_satang ELSE -amount_satang END)::int AS n FROM job_costs WHERE tenant_id=$1 AND job_id=ANY($2::uuid[]) GROUP BY category", [tenantId, ids])).rows) direct[r.category] = r.n;
+  const comp = Object.fromEntries((await db.query("SELECT payee_kind,sum(CASE kind WHEN 'RECORD' THEN amount_satang ELSE -amount_satang END)::int AS n FROM compensation_records WHERE tenant_id=$1 AND job_id=ANY($2::uuid[]) GROUP BY payee_kind", [tenantId, ids])).rows.map((r) => [r.payee_kind, r.n]));
   // Credit notes reduce revenue and VAT; they never edit the invoice.
   const revenueNet = invoice ? invoice.total_satang - invoice.vat_satang - (invoice.credited_satang - invoice.credited_vat) : 0;
   const directTotal = Object.values(direct).reduce((a, b) => a + b, 0);
@@ -59,7 +60,9 @@ async function summary(db, ctx, from, to, branches = null) {
     await db.query(
       `SELECT DISTINCT d.job_id FROM documents d JOIN tenants t ON t.id=d.tenant_id WHERE d.tenant_id=$1 AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID' AND d.job_id IS NOT NULL
          AND (d.issued_at AT TIME ZONE t.timezone)::date BETWEEN $2 AND $3
-         AND ($4::uuid[] IS NULL OR EXISTS(SELECT 1 FROM jobs bj WHERE bj.tenant_id=d.tenant_id AND bj.id=d.job_id AND bj.branch_id=ANY($4)))`,
+         AND ($4::uuid[] IS NULL OR EXISTS(SELECT 1 FROM jobs bj WHERE bj.tenant_id=d.tenant_id AND bj.id=d.job_id AND bj.branch_id=ANY($4)
+           AND (NOT (bj.snapshot ? 'project') OR NOT EXISTS (SELECT 1 FROM jobs v WHERE v.tenant_id=bj.tenant_id
+            AND v.booking_series_id=bj.booking_series_id AND (v.branch_id IS NULL OR NOT (v.branch_id=ANY($4)))))))`,
       [ctx.tenant_id, from, to, branches],
     )
   ).rows.map((r) => r.job_id);
@@ -70,7 +73,9 @@ async function summary(db, ctx, from, to, branches = null) {
     await db.query(
       `SELECT COALESCE(sum(CASE kind WHEN 'PAYMENT' THEN amount_satang ELSE -amount_satang END),0)::int AS n FROM payments p JOIN tenants t ON t.id=p.tenant_id
         WHERE p.tenant_id=$1 AND (p.received_at AT TIME ZONE t.timezone)::date BETWEEN $2 AND $3
-          AND ($4::uuid[] IS NULL OR EXISTS(SELECT 1 FROM documents pd JOIN jobs bj ON bj.tenant_id=pd.tenant_id AND bj.id=pd.job_id WHERE pd.tenant_id=p.tenant_id AND pd.id=p.invoice_id AND bj.branch_id=ANY($4)))`,
+          AND ($4::uuid[] IS NULL OR EXISTS(SELECT 1 FROM documents pd JOIN jobs bj ON bj.tenant_id=pd.tenant_id AND bj.id=pd.job_id WHERE pd.tenant_id=p.tenant_id AND pd.id=p.invoice_id AND bj.branch_id=ANY($4)
+            AND (NOT (bj.snapshot ? 'project') OR NOT EXISTS (SELECT 1 FROM jobs v WHERE v.tenant_id=bj.tenant_id
+              AND v.booking_series_id=bj.booking_series_id AND (v.branch_id IS NULL OR NOT (v.branch_id=ANY($4)))))))`,
       [ctx.tenant_id, from, to, branches],
     )
   ).rows[0].n;
@@ -192,7 +197,9 @@ function installCosts(route) {
   route("get", "/api/finance/jobs/:id/profit", finance, async (db, req, ctx) => {
     const id = uuid(req.params.id), branches = await branchScope(db, ctx);
     if (branches && !(await db.query(
-      "SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2 AND branch_id=ANY($3::uuid[])", [ctx.tenant_id, id, branches],
+      `SELECT 1 FROM jobs j WHERE tenant_id=$1 AND id=$2 AND branch_id=ANY($3::uuid[])
+         AND (NOT (j.snapshot ? 'project') OR NOT EXISTS (SELECT 1 FROM jobs v WHERE v.tenant_id=j.tenant_id
+          AND v.booking_series_id=j.booking_series_id AND (v.branch_id IS NULL OR NOT (v.branch_id=ANY($3)))))`, [ctx.tenant_id, id, branches],
     )).rowCount) fail(404, "NOT_FOUND");
     return jobProfit(db, ctx.tenant_id, id);
   });

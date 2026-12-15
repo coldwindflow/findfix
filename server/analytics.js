@@ -111,7 +111,9 @@ async function money(db, ctx, from, to, branches) {
   )).rows.filter((r) => r.bal > 0);
   const bucket = (lo, hi) => open.filter((r) => r.late >= lo && r.late <= hi).reduce((a, r) => a + r.bal, 0);
   const t = s.totals;
-  const branchRows = (await db.query("SELECT id,branch_id FROM jobs WHERE tenant_id=$1 AND id=ANY($2::uuid[])", [ctx.tenant_id, s.jobs.map((r) => r.job_id)])).rows;
+  const branchRows = (await db.query(`SELECT j.id,CASE WHEN j.snapshot ? 'project' AND EXISTS (
+    SELECT 1 FROM jobs v WHERE v.tenant_id=j.tenant_id AND v.booking_series_id=j.booking_series_id AND v.branch_id IS DISTINCT FROM j.branch_id)
+    THEN NULL ELSE j.branch_id END AS branch_id FROM jobs j WHERE j.tenant_id=$1 AND j.id=ANY($2::uuid[])`, [ctx.tenant_id, s.jobs.map((r) => r.job_id)])).rows;
   const branchOf = Object.fromEntries(branchRows.map((r) => [r.id, r.branch_id]));
   const perBranch = {};
   for (const j of s.jobs) {

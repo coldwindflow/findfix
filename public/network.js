@@ -110,7 +110,7 @@ export async function exchangeOrigin(ctx, refresh) {
   const role = ctx.session.role;
   if (!["owner", "admin", "dispatcher"].includes(role)) return el("div");
   const transfers = await api("/exchange/transfers");
-  const jobs = (await api("/jobs")).filter((j) => ["CONFIRMED", "SEARCHING", "ADMIN_FALLBACK"].includes(j.state) && !j.transfer_status);
+  const jobs = (await api("/jobs")).filter((j) => ["CONFIRMED", "SEARCHING", "ADMIN_FALLBACK"].includes(j.state) && !j.transfer_status && !j.snapshot?.project);
   const cats = await api("/network/categories");
   return list("ขอให้ FindFix จัดหาพันธมิตร", ["งาน", "ชนิด", "สถานะ", "ความยินยอม", ""], transfers.map((t) => [t.origin_job_id.slice(0, 8), t.kind, t.resolved_at ? "FindFix ปิดงานแล้ว" : labelOf(transferSt,t.status), labelOf({PENDING:"รอลูกค้า",GRANTED:"ยินยอมแล้ว",DENIED:"ไม่ยินยอม",NOT_REQUIRED:"บันทึกไว้ตามเงื่อนไขเดิม"},t.consent),
     row(["PENDING","NOT_REQUIRED"].includes(t.consent) && t.status === "OPEN" ? small("บันทึกความยินยอมลูกค้า", () => dialog("บันทึกความยินยอมของลูกค้า", [select("ผล", "state", [{ value: "GRANTED", label: "ลูกค้ายินยอม" }, { value: "DENIED", label: "ลูกค้าไม่ยินยอม" }]), field("หลักฐาน/ช่องทางที่ยืนยัน", "note")], (d) => command(`/exchange/transfers/${t.id}/consent`, d), "บันทึก", refresh)) : null,

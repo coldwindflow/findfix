@@ -172,6 +172,8 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
   let dialog;
   try {
     const job = await api(`/jobs/${id}`);
+    const project = job.snapshot?.project;
+    const priceText = project ? `รวมในโครงการ ${project.number} · ราคาเหมาทั้งโครงการ ${money(project.total_satang)}` : money(job.price_satang);
     const mutate = (path, body) =>
       command(path, { ...body, expected_version: job.version });
     const role = ctx.session.role;
@@ -263,7 +265,7 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
           "div",
           {},
           el("dt", {}, "ค่าบริการตามข้อตกลง"),
-          el("dd", {}, money(job.price_satang)),
+          el("dd", {}, priceText),
         ),
         el(
           "div",
@@ -288,7 +290,7 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
               "div",
               { class: "row spread" },
               el("span", {}, `${l.name} × ${l.quantity}`),
-              el("strong", {}, money(l.unit_price_satang * l.quantity)),
+              el("strong", {}, project ? "รวมในโครงการ" : money(l.unit_price_satang * l.quantity)),
             ),
           ),
         ),
@@ -482,7 +484,7 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
               el(
                 "p",
                 {},
-                `ยืนยันว่าช่างถึงหน้างาน และยอมรับรายการบริการข้างต้น รวม ${money(job.price_satang)} ก่อนเริ่มงาน`,
+                `ยืนยันว่าช่างถึงหน้างาน และยอมรับรายการบริการข้างต้น ${project ? priceText : "รวม " + priceText} ก่อนเริ่มงาน`,
               ),
             ],
             async () => {
@@ -511,7 +513,7 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
     if (["owner", "admin", "dispatcher"].includes(role) && job.customer_app_account === false) {
       if (job.state === "EN_ROUTE" && !job.arrival_acknowledged_at)
         action("บันทึกการยืนยันช่างถึงหน้างาน (แทนลูกค้า)", recordFor("บันทึกการยืนยันช่างถึงหน้างาน", "record_arrival",
-          `ลูกค้ารายนี้ไม่มีบัญชีแอป บันทึกว่าคุณได้ยืนยันกับลูกค้าแล้วว่าช่างถึงหน้างาน และลูกค้ายอมรับรายการบริการ รวม ${money(job.price_satang)} ระบบจะบันทึกชื่อคุณและหลักฐานนี้ไว้ในประวัติ`));
+          `ลูกค้ารายนี้ไม่มีบัญชีแอป บันทึกว่าคุณได้ยืนยันกับลูกค้าแล้วว่าช่างถึงหน้างาน และลูกค้ายอมรับรายการบริการ ${project ? priceText : "รวม " + priceText} ระบบจะบันทึกชื่อคุณและหลักฐานนี้ไว้ในประวัติ`));
       if (job.state === "COMPLETION_SUBMITTED")
         action("บันทึกการตรวจรับงาน (แทนลูกค้า)", recordFor("บันทึกการตรวจรับงาน", "record_acceptance",
           "ลูกค้ารายนี้ไม่มีบัญชีแอป บันทึกว่าลูกค้าได้ตรวจงานและหลักฐานแล้วและยืนยันรับมอบงาน การบันทึกนี้ไม่ตัดสิทธิ์ตามกฎหมายของลูกค้า ระบบจะบันทึกชื่อคุณและหลักฐานนี้ไว้ในประวัติ"));
@@ -650,7 +652,7 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
                 ),
                 p.technician_name ? el("p", {}, p.technician_name) : null,
                 el("p", {}, p.reason),
- el("p",{}, "ราคาหลังยืนยัน "+money(job.price_satang-job.after_hours_satang+p.after_hours_satang)),
+ el("p",{}, project ? priceText : "ราคาหลังยืนยัน "+money(job.price_satang-job.after_hours_satang+p.after_hours_satang)),
                 el("small", {}, p.status),
                 ["owner", "admin"].includes(role) &&
                   p.offered_time &&
@@ -781,7 +783,7 @@ export async function showJob(id, ctx, { fromBooking = false } = {}) {
           : el("p", { class: "muted" }, "ยังไม่มีหลักฐานที่บันทึก"),
       ),
     );
-    if ((role === "technician" || staff(role)) && job.state === "IN_PROGRESS")
+    if (!project && (role === "technician" || staff(role)) && job.state === "IN_PROGRESS")
       body.append(
         card(
           "เสนอราคาเพิ่มเติม",

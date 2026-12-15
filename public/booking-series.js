@@ -79,13 +79,22 @@ export async function newBookingSeries(ctx, { base, services, date, onCreated })
     try { teams = (await api("/teams")).filter((team) => team.active); }
     catch (error) { if (error.code !== "PLAN_FEATURE_REQUIRED") toast(error.message); }
   }
+  let agreements = [], quoteError;
+  if (ctx.session.role === "owner") {
+    try { agreements = await api("/finance/project-quotes?customer_id=" + encodeURIComponent(base.customer_id)); }
+    catch (e) { quoteError = e.message; }
+  }
   const kindField = select("รูปแบบการนัด", "kind", [
     { value: "MULTI_VISIT", label: "หลายครั้ง · คิดค่าบริการรายนัด" },
     { value: "RECURRING", label: "นัดประจำ · คิดค่าบริการรายนัด" },
-    { value: "MULTI_DAY_PROJECT", label: "งานเดียวหลายวัน · รอรองรับใบเสนอราคาโครงการ" },
+    { value: "MULTI_DAY_PROJECT", label: "งานเดียวหลายวัน · ราคาเดียวทั้งโครงการ" },
   ]);
   const kind = kindField.querySelector("select");
-  kind.querySelector('[value="MULTI_DAY_PROJECT"]').disabled = true;
+  kind.querySelector('[value="MULTI_DAY_PROJECT"]').disabled = !agreements.length;
+  const agreement = el("div", { class: "stack" },
+    select("ใบเสนอราคาที่อนุมัติแล้ว", "project_quote_id", [{ value: "", label: "เลือกใบเสนอราคา" },
+      ...agreements.map(q => ({ value: q.id, label: `${q.number} · ${money(q.total_satang)} · ${q.description}` }))]),
+    el("p", { class: "hint" }, "เลือกอย่างน้อย 2 วันตามข้อตกลง ออกบิลครั้งเดียวและเริ่มรับประกันเมื่อลูกค้ารับมอบครบ หากยกเลิกกลางทางต้องตกลงยอดใหม่ก่อนออกบิล"));
   const dates = el("div", { class: "stack" });
   const multiEditors = new Map();
   const add = button("เพิ่มนัด", () => {
@@ -151,20 +160,23 @@ export async function newBookingSeries(ctx, { base, services, date, onCreated })
   addVisit(date);
   addVisit(shiftDate(date, 1));
   function showKind() {
-    for (const [section, visible] of [[multiple, kind.value === "MULTI_VISIT"], [repeats, kind.value === "RECURRING"]]) {
+    for (const [section, visible] of [[multiple, kind.value !== "RECURRING"], [repeats, kind.value === "RECURRING"], [agreement, kind.value === "MULTI_DAY_PROJECT"]]) {
       section.hidden = !visible;
       for (const input of section.querySelectorAll("input,select")) input.disabled = !visible;
     }
     invalidate();
   }
   kind.addEventListener("change", showKind);
-  const editor = form([kindField, multiple, repeats, customer ? null : select("ตกลงงานกับลูกค้าผ่าน", "intake_channel", [
+  const editor = form([kindField, agreement, agreements.length ? null : el("p", { class: "hint" }, quoteError ||
+    (ctx.session.role === "owner" ? "สำหรับงานราคาเดียวหลายวัน ให้เปิดหน้าลูกค้า สร้างใบเสนอราคาและให้ลูกค้าตอบรับก่อน" : "งานราคาเดียวหลายวันให้เจ้าของร้านจัดนัดตามใบเสนอราคาที่อนุมัติแล้ว")),
+    multiple, repeats, customer ? null : select("ตกลงงานกับลูกค้าผ่าน", "intake_channel", [
     { value: "", label: "ไม่ระบุ" }, { value: "PHONE", label: "โทรศัพท์" }, { value: "LINE", label: "LINE" },
     { value: "WALK_IN", label: "ลูกค้าหน้าร้าน" }, { value: "OTHER", label: "ช่องทางอื่น" },
   ], "", false), customer ? null : field("บันทึกหลักฐานการนัด (ไม่บังคับ)", "intake_note", { required: false, maxlength: 500 })], async (values) => {
     invalidate();
     const current = revision;
     const isRecurring = values.kind === "RECURRING";
+    const project = values.kind === "MULTI_DAY_PROJECT" && agreements.find(q => q.id === values.project_quote_id);
     const interval = Number(values.interval);
     const count = Number(values.count);
     if (isRecurring && (count - 1) * interval > 366) throw new Error("ชุดนัดต้องอยู่ในช่วงจองล่วงหน้าไม่เกิน 366 วัน");
@@ -174,6 +186,7 @@ export async function newBookingSeries(ctx, { base, services, date, onCreated })
       : [...multiEditors.values()].map((v) => v.value()).sort((a, b) => a.date.localeCompare(b.date) || a.minute - b.minute);
     if (new Set(visits.map((v) => v.date + "/" + v.minute)).size !== visits.length) throw new Error("กรุณาเลือกเวลาให้แต่ละนัดไม่ซ้ำกัน");
     const checked = [];
+    if (project && new Set(visits.map(v => v.date)).size < 2) throw new Error("กรุณาเลือกวันทำงานอย่างน้อย 2 วัน");
     let total = 0;
     for (const [i, visit] of visits.entries()) {
       const availability = await post("/availability", { ...visit, site_id: base.site_id, mode: "scheduled", visit_quote: true });
@@ -181,6 +194,7 @@ export async function newBookingSeries(ctx, { base, services, date, onCreated })
       const slot = availability.slots.find((s) => s.minute === visit.minute);
       if (!slot) throw new Error(`นัดที่ ${i + 1} (${visit.date}) ไม่มีคิวว่างตามเวลาที่เลือก`);
       const fee = slot.after_hours_satang || 0;
+      if (project && fee) throw new Error("กรุณาเลือกเวลาในเวลาทำการที่ไม่มีค่าบริการเพิ่ม");
       total += availability.price_satang + fee;
       checked.push({ ...visit, start: slot.start, price: availability.price_satang + fee, duration: availability.duration_min,
         services: availability.lines.map((l) => `${l.name} × ${l.quantity}`).join(", "),
@@ -188,14 +202,14 @@ export async function newBookingSeries(ctx, { base, services, date, onCreated })
     }
     const quotes = checked.map(({ start, price, duration, services, ...slot }) => slot);
     const intake = values.intake_channel ? { intake_channel: values.intake_channel, intake_note: values.intake_note } : {};
-    const payload = { ...base, ...intake, kind: values.kind, billing_basis: "PER_VISIT", ...(isRecurring
+    const payload = { ...base, ...intake, kind: values.kind, ...(project ? { billing_basis: "PROJECT", project_quote_id: project.id } : { billing_basis: "PER_VISIT" }), ...(isRecurring
       ? { recurrence: { date: values.recurring_date, minute: minutes(values.recurring_time), interval_days: interval, count, overrides: quotes } }
       : { visits: quotes }) };
     const completion = form([
       el("ol", {}, [...checked].sort((a, b) => a.date.localeCompare(b.date) || a.minute - b.minute).map((v) => el("li", {},
-        `${v.date} · ${v.start} · ${v.services} · ${v.duration} นาที · ${money(v.price)}`,
+        `${v.date} · ${v.start} · ${v.services} · ${v.duration} นาที${project ? "" : " · " + money(v.price)}`,
         v.team_id ? el("div", {}, teams.find((t) => t.id === v.team_id)?.name) : null))),
-      el("strong", {}, `รวมค่าบริการรายนัด ${money(total)}`),
+      el("strong", {}, project ? `รวมทั้งโครงการ ${money(project.total_satang)} ตาม ${project.number}` : `รวมค่าบริการรายนัด ${money(total)}`),
       el("p", {}, "ระบบตรวจคิวทุกนัดอีกครั้งก่อนบันทึก หากมีคิวไม่ว่าง ระบบจะไม่บันทึกทั้งชุด"),
     ], async () => {
       if (revision !== current) return;
@@ -255,11 +269,12 @@ export async function manageBookingSeries(ctx, id, { openVisit, afterMutation = 
           { value: "decline", label: p.pending ? "ปฏิเสธและยกเลิกคำขอที่เสนอ" : "ใช้เวลาเดิมทุกนัด" },
         ])], (v) => mutate(`/reschedule/${p.id}/decision`, { accept: v.answer === "accept" }, "บันทึกการตัดสินใจแล้ว"), "ยืนยันการตัดสินใจ") : null);
       content.replaceChildren(el("p", {}, series.kind === "RECURRING" ? `นัดประจำ · รอบปกติทุก ${series.interval_days} วัน · ${series.visit_count} ครั้ง` : `ชุดนัด ${series.visit_count} ครั้ง`),
-        el("p", {}, `ค่าบริการรวมของนัดที่ยังไม่ยกเลิก ${money(series.scheduled_price_satang)}`),
+        el("p", {}, series.project ? (series.scheduled_price_satang === null ? "มีนัดยกเลิก ให้ตรวจข้อตกลงใหม่ก่อนออกบิล" :
+          `ราคาเดียวทั้งโครงการ ${money(series.project.total_satang)} ตาม ${series.project.number}`) : `ค่าบริการรวมของนัดที่ยังไม่ยกเลิก ${money(series.scheduled_price_satang)}`),
         el("ol", { class: "stack", "data-series-visits": "" }, series.visits.map((v) => el("li", { "data-series-visit": v.id, "data-state": v.state },
           el("div", { class: "row spread" },
             el("span", {}, `นัดที่ ${v.visit_number} · ${datetime(v.start_at, ctx.session.timezone)}`), badge(v.state)),
-          el("p", {}, `${v.items.map((line) => `${line.name} × ${line.quantity}`).join(", ")} · ${v.duration_min} นาที · ${money(v.price_satang)}`),
+          el("p", {}, `${v.items.map((line) => `${line.name} × ${line.quantity}`).join(", ")} · ${v.duration_min} นาที · ${series.project ? "รวมในโครงการ" : money(v.price_satang)}`),
           v.team ? el("p", {}, `ทีมรับผิดชอบ ${v.team.name}`) : null,
           button(`ดูนัดที่ ${v.visit_number}`, () => { dialog.close(); openVisit(v.id); })))),
         ...[proposal, ...actions].filter(Boolean));
