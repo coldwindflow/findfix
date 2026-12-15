@@ -5,6 +5,7 @@
 const { fail, text, integer, uuid, audit } = require("./lib");
 const { idempotent } = require("./jobs");
 const { withEvent } = require("./security-context");
+const { branchScope } = require("./branches");
 
 const fin = ["owner", "admin", "accountant"];
 const ops = ["owner", "admin", "accountant", "dispatcher"];
@@ -159,28 +160,34 @@ function installInventory(baseRoute) {
     return m;
   }));
   // Job consumption: idempotent per client key (no duplicate deduction), cost posted to the job exactly once by the database.
-  route("post", "/api/inventory/issue-to-job", [...stockers, "technician"], async (db, req, ctx) => idempotent(db, req, ctx, async () => {
+  route("post", "/api/inventory/issue-to-job", [...stockers, "technician"], async (db, req, ctx) => {
     const job = uuid(req.body.job_id);
+    const branches = await branchScope(db, ctx);
+    if (branches && !(await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2 AND branch_id=ANY($3::uuid[])", [ctx.tenant_id, job, branches])).rowCount) fail(404, "NOT_FOUND");
     if (ctx.role === "technician" && !(await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2 AND technician_id=$3", [ctx.tenant_id, job, ctx.user_id])).rowCount) fail(404, "NOT_FOUND");
-    const m = await move(db, ctx, { item: uuid(req.body.item_id), location: uuid(req.body.location_id), kind: "ISSUE", qty: qty(req.body.qty), job, reason: opt(req.body.reason, 300), key: `job:${job}:${keyOf(req)}` });
-    await audit(db, ctx, "stock.issued_to_job", m.id, { job_id: job });
-    return fin.includes(ctx.role) ? m : { id: m.id, qty_delta: m.qty_delta, kind: m.kind, job_id: m.job_id };
-  }));
-  route("post", "/api/inventory/returns", stockers, async (db, req, ctx) => idempotent(db, req, ctx, async () => {
+    return idempotent(db, req, ctx, async () => {
+      const m = await move(db, ctx, { item: uuid(req.body.item_id), location: uuid(req.body.location_id), kind: "ISSUE", qty: qty(req.body.qty), job, reason: opt(req.body.reason, 300), key: `job:${job}:${keyOf(req)}` });
+      await audit(db, ctx, "stock.issued_to_job", m.id, { job_id: job });
+      return fin.includes(ctx.role) ? m : { id: m.id, qty_delta: m.qty_delta, kind: m.kind, job_id: m.job_id };
+    });
+  });
+  route("post", "/api/inventory/returns", stockers, async (db, req, ctx) => {
     const orig = (await db.query("SELECT * FROM stock_movements WHERE tenant_id=$1 AND id=$2 AND kind='ISSUE' AND job_id IS NOT NULL", [ctx.tenant_id, uuid(req.body.movement_id)])).rows[0];
     if (!orig) fail(404, "NOT_FOUND");
-    await db.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [ctx.tenant_id, orig.id]);
-    const done = (await db.query("SELECT COALESCE(sum(qty_delta),0)::text AS q,COALESCE(sum(value_delta_satang),0)::text AS v FROM stock_movements WHERE tenant_id=$1 AND reverses_id=$2", [ctx.tenant_id, orig.id])).rows[0];
-    const q = qty(req.body.qty);
-    const issuedQ = thousandths(String(-Number(orig.qty_delta))), returnedQ = thousandths(done.q);
-    if (returnedQ + thousandths(q) > issuedQ) fail(409, "OVER_RETURN");
-    // The returned value is the same share of the original cost; the last return takes exactly what is left (no rounding drift).
-    const issuedValue = -BigInt(orig.value_delta_satang), returnedValue = BigInt(done.v);
-    const value = returnedQ + thousandths(q) === issuedQ ? issuedValue - returnedValue : (issuedValue * thousandths(q) * 2n + issuedQ) / (2n * issuedQ);
-    const m = await move(db, ctx, { item: orig.item_id, location: orig.location_id, kind: "RETURN", qty: q, total: Number(value), job: orig.job_id, reverses: orig.id, reason: opt(req.body.reason, 300) || "คืนวัสดุ", key: keyOf(req) });
-    await audit(db, ctx, "stock.returned", m.id, { job_id: orig.job_id });
-    return m;
-  }));
+    return idempotent(db, req, ctx, async () => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [ctx.tenant_id, orig.id]);
+      const done = (await db.query("SELECT COALESCE(sum(qty_delta),0)::text AS q,COALESCE(sum(value_delta_satang),0)::text AS v FROM stock_movements WHERE tenant_id=$1 AND reverses_id=$2", [ctx.tenant_id, orig.id])).rows[0];
+      const q = qty(req.body.qty);
+      const issuedQ = thousandths(String(-Number(orig.qty_delta))), returnedQ = thousandths(done.q);
+      if (returnedQ + thousandths(q) > issuedQ) fail(409, "OVER_RETURN");
+      // The returned value is the same share of the original cost; the last return takes exactly what is left (no rounding drift).
+      const issuedValue = -BigInt(orig.value_delta_satang), returnedValue = BigInt(done.v);
+      const value = returnedQ + thousandths(q) === issuedQ ? issuedValue - returnedValue : (issuedValue * thousandths(q) * 2n + issuedQ) / (2n * issuedQ);
+      const m = await move(db, ctx, { item: orig.item_id, location: orig.location_id, kind: "RETURN", qty: q, total: Number(value), job: orig.job_id, reverses: orig.id, reason: opt(req.body.reason, 300) || "คืนวัสดุ", key: keyOf(req) });
+      await audit(db, ctx, "stock.returned", m.id, { job_id: orig.job_id });
+      return m;
+    });
+  });
 
   // --- reads ---
   route("get", "/api/inventory/movements", [...ops, "technician"], async (db, req, ctx) => {
@@ -199,13 +206,14 @@ function installInventory(baseRoute) {
   route("get", "/api/inventory/valuation", fin, async (db, req, ctx) => {
     const rows = (await db.query("SELECT i.id AS item_id,i.sku,i.name,i.unit,sum(b.qty)::text AS qty,sum(b.value_satang)::bigint AS value_satang FROM stock_balances b JOIN inventory_items i ON i.tenant_id=b.tenant_id AND i.id=b.item_id WHERE b.tenant_id=$1 AND ($2::uuid IS NULL OR b.location_id=$2) AND b.qty>0 GROUP BY i.id,i.sku,i.name,i.unit ORDER BY i.name", [ctx.tenant_id, req.query.location_id ? uuid(req.query.location_id) : null])).rows;
     const items = rows.map((r) => ({ ...r, value_satang: Number(r.value_satang), avg_unit_cost_satang: Number(r.qty) > 0 ? Math.round(Number(r.value_satang) / Number(r.qty)) : 0 }));
-    return { method: "WEIGHTED_AVERAGE", items, total_value_satang: items.reduce((s, r) => s + Number(r.value_satang), 0) };
+    return { method: "WEIGHTED_AVERAGE", can_reconcile: !(await branchScope(db, ctx)), items, total_value_satang: items.reduce((s, r) => s + Number(r.value_satang), 0) };
   });
   route("get", "/api/inventory/low-stock", ops, async (db, req, ctx) =>
     (await db.query("SELECT i.id,i.sku,i.name,i.unit,i.low_stock_threshold::text AS threshold,COALESCE(sum(b.qty),0)::text AS qty FROM inventory_items i LEFT JOIN stock_balances b ON b.tenant_id=i.tenant_id AND b.item_id=i.id WHERE i.tenant_id=$1 AND i.active AND i.low_stock_threshold IS NOT NULL GROUP BY i.tenant_id,i.id HAVING COALESCE(sum(b.qty),0)<=i.low_stock_threshold ORDER BY i.name", [ctx.tenant_id])).rows,
   );
   // Reconciliation: balances must equal the sum of the movement history (quantity and value); any difference is an integrity alarm.
   route("get", "/api/inventory/reconcile", fin, async (db, req, ctx) => {
+    if (await branchScope(db, ctx)) fail(403, "BRANCH_SCOPE_FORBIDDEN"); // Needs complete tenant movement history.
     const rows = (await db.query(
       `SELECT b.item_id,b.location_id,b.qty::text AS balance_qty,COALESCE(m.q,0)::text AS history_qty,b.value_satang::text AS balance_value,COALESCE(m.v,0)::text AS history_value
          FROM stock_balances b LEFT JOIN (SELECT item_id,location_id,sum(qty_delta) q,sum(value_delta_satang) v FROM stock_movements WHERE tenant_id=$1 GROUP BY item_id,location_id) m ON m.item_id=b.item_id AND m.location_id=b.location_id

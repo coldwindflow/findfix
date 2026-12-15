@@ -7,7 +7,16 @@ CREATE INDEX compensation_period ON public.compensation_records(tenant_id,incurr
 
 -- Keep the 024 tenant/role policies. A restricted administrator can only see expenses
 -- carried by jobs in their branches. Unallocated expenses stay at tenant level.
-CREATE POLICY expense_branch ON public.job_costs AS RESTRICTIVE USING (
+-- Inventory posts derived costs as findfix_authz. Scope the originating movement
+-- under the caller before that trigger runs, without extending the helper's grants.
+CREATE POLICY movement_branch ON public.stock_movements AS RESTRICTIVE TO findfix_app USING (
+ job_id IS NULL OR public.context_role() NOT IN ('admin','dispatcher') OR NOT EXISTS (
+   SELECT 1 FROM public.membership_branches b WHERE b.tenant_id=stock_movements.tenant_id AND b.user_id=(public.request_context()->>'user')::uuid
+ ) OR EXISTS (
+   SELECT 1 FROM public.jobs j JOIN public.membership_branches b ON b.tenant_id=j.tenant_id AND b.branch_id=j.branch_id
+   WHERE j.tenant_id=stock_movements.tenant_id AND j.id=stock_movements.job_id AND b.user_id=(public.request_context()->>'user')::uuid
+ ));
+CREATE POLICY expense_branch ON public.job_costs AS RESTRICTIVE TO findfix_app USING (
  public.context_role()<>'admin' OR NOT EXISTS (
    SELECT 1 FROM public.membership_branches b WHERE b.tenant_id=job_costs.tenant_id AND b.user_id=(public.request_context()->>'user')::uuid
  ) OR EXISTS (

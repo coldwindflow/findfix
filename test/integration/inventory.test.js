@@ -218,6 +218,30 @@ test("inventory: weighted-average valuation, concurrency, no duplicate deduction
       assert.deepEqual((await ok("GET", "/api/inventory/reconcile", undefined, owner, 200)).consistent, true);
     });
 
+    await t.test("branch authorization precedes inventory posting and replay, including reversals", async () => {
+      const scoped = await h.invite(owner, "admin", "invscope");
+      const limit = (id) => ok("PUT", `/api/members/${scoped.user_id}/branches`, { branch_ids: [id] }, owner, 200);
+      const elsewhere = await ok("POST", "/api/branches", { name: "B2", address: "Synthetic" }, owner);
+      const job = await newJob(), part = await item("SCOPE", "สายไฟ");
+      await receipt(part, wh, "5", 500);
+      await limit(branch.id);
+      const key = randomUUID(), undo = randomUUID();
+      const issued = await issue(part, wh, "3", job, scoped, key);
+      assert.equal(issued.status, 201);
+      const back = (id) => req("POST", "/api/inventory/returns", { movement_id: issued.data.id, qty: "1" }, scoped, id);
+      assert.equal((await back(undo)).status, 201);
+      await limit(elsewhere.id);
+      for (const k of [key, randomUUID()]) assert.equal((await issue(part, wh, "3", job, scoped, k)).status, 404);
+      for (const k of [undo, randomUUID()]) assert.equal((await back(k)).status, 404);
+      assert.deepEqual(await ok("GET", `/api/inventory/movements?job_id=${job.id}`, undefined, scoped, 200), []);
+      assert.equal((await req("GET", "/api/inventory/reconcile", undefined, scoped)).status, 403);
+      assert.equal((await ok("GET", "/api/inventory/valuation", undefined, scoped, 200)).can_reconcile, false);
+      assert.equal((await ok("GET", "/api/inventory/valuation", undefined, owner, 200)).can_reconcile, true);
+      assert.deepEqual((await costs(job)).map(c => [c.kind, c.amount_satang]), [["COST", 300], ["REVERSAL", 100]]);
+      assert.equal((await bal(part, wh)).value_satang, "300");
+      assert.equal((await ok("GET", "/api/inventory/reconcile", undefined, owner, 200)).consistent, true);
+    });
+
     await t.test("the inventory entitlement gates every inventory route on the backend", async () => {
       const plan = (await admin.query("INSERT INTO plans(code,name,features,limits) VALUES('no-inv','No','{\"finance\":true}','{}') RETURNING id")).rows[0].id;
       await admin.query("INSERT INTO subscriptions(tenant_id,plan_id,status,period_start,period_end,activation_basis,activation_reason,activated_by,activated_at) VALUES($1,$2,'ACTIVE',now()-interval '1 day',now()+interval '30 days','GRANT','synthetic test fixture grant',$1,now())", [owner.tenant_id, plan]);

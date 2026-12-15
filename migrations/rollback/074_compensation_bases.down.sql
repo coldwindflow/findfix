@@ -9,6 +9,7 @@ DROP POLICY finance_branch ON public.payments;
 DROP POLICY finance_branch ON public.documents;
 DROP POLICY expense_branch ON public.compensation_records;
 DROP POLICY expense_branch ON public.job_costs;
+DROP POLICY movement_branch ON public.stock_movements;
 DROP POLICY owner_scope_changes ON public.membership_branches;
 DROP POLICY owner_scope_updates ON public.membership_branches;
 DROP POLICY owner_scope_inserts ON public.membership_branches;
