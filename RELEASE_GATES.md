@@ -89,6 +89,10 @@ HQ accepted `7d9e49e232ca232352e5144d44c634a9ab7f5992` in CI 48971277641. The Fo
 
 FF-V5-04-DISPATCH-LIVE-CLOSE-001 verified all three pending platform-admin cases on 2026-12-13 ICT through the normal Access and FindFix sign-in flow. Fixture cleanup preserved dispatch history and closed the synthetic accounts and open work. The Live SHA, schema and Controlled Synthetic Beta gates remain in force. See TEST_EVIDENCE.md.
 
+## FF-V5-05-TOOLKIT-RELEASE-001 (2026-12-15 ICT)
+
+Founder authorized Codex to deploy `ce30a9b39b5d1947915b12ffc840b230510a4dfd` only, combining the reviewed Beta Guard fix and Dashboard calculator. Controlled Synthetic Beta released on Schema 073. Write freeze, verified backup and restore, protected history comparison, upgrade and live smoke passed. Prior `55b5e03` retained on the same schema. No commercial activation, public signup, real billing, real top-up or synthetic pilot. This approval excludes later releases.
+
 ## FF-V5-04-CREDIT-RELEASE-001 (2026-12-15 ICT)
 
 HQ accepted `55b5e031e1fa6820750364a9643b7ce0089a35c3` and the Founder authorized Codex to deploy only this release and Migration 073 to Controlled Synthetic Beta. Both the frozen 072 restore and post-cleanup 073 restore passed. The synthetic pilot ended with zero active authorizations. Keep real funding, billing, signup and synthetic writes off. Preserve credit history and recover forward with Schema 073. Before reopening after restore, verify ledger reconciliation, revocations, runtime denial and the authorization table fingerprints in TEST_EVIDENCE.md. No code-only or destructive rollback. The single-booking guard limitation remains open.

@@ -298,4 +298,4 @@ Candidate `a17752a38777f4e0c0c135ec37d8df867521300a` on `fix/v5-04-beta-guard-si
 
 ## FF-V5-05
 
-First slice from `0aa188e` on a separate branch. The dashboard calculator uses only manually entered assumptions for one kind of job. Owners, admins and accountants can model a monthly target. Estimates use integer satang and the minimum price rounds up to meet the target. Closing clears the inputs. No saved prices, paid profitability reports, billing, schema or entitlement changes. This branch includes the earlier guard candidate and has no deployment approval.
+FF-V5-05-TOOLKIT-RELEASE-001 shipped `ce30a9b39b5d1947915b12ffc840b230510a4dfd` to app.findfix.net with the guard fix and dashboard calculator. Schema 073, synthetic only, pilot and signup closed. Both test businesses are closed. See TEST_EVIDENCE.md for recovery and public verification. Next work follows the V5 queue under the Founder completion directive. Keep future candidates separate from this approval.
