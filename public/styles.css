@@ -1517,6 +1517,23 @@ button.kpi:hover { border-color: #c3d3e8; box-shadow: var(--shadow-2); }
 .store footer { text-align: center; padding-top: 12px; }
 @media (max-width: 900px) { .console-group { flex: 0 0 auto; } }
 .kpi-icon.green { color: #0f6b2e; }
+.pay-dates, .pay-totals { display: grid; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.pay-dates { max-width: 32rem; }
+.pay-dates :is(label,input), .pay-totals .kpi { min-width: 0; }
+.pay-breakdown { border: 1px solid var(--line); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.pay-breakdown summary { cursor: pointer; display: grid; grid-template-columns: 1fr auto 10px; gap: 12px; align-items: center; padding: 12px 16px; }
+.pay-breakdown summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--blue); border-bottom: 2px solid var(--blue); transform: rotate(45deg); }
+.pay-breakdown[open] summary::after { transform: rotate(225deg); }
+.pay-breakdown summary small { display: block; }
+.pay-breakdown .details { padding: 12px 16px; border-top: 1px solid var(--line); margin: 0; }
+@media (max-width: 600px) {
+  .pay-dates, .pay-totals { gap: 8px; }
+  .pay-dates input { width: 100%; padding-inline: 4px; }
+  .pay-totals .kpi { display: block; padding: 10px; }
+  .pay-totals .kpi-icon { display: none; }
+  .pay-totals .kpi-value { display: block; font-size: 18px; }
+  .pay-breakdown summary { padding: 12px; gap: 8px; }
+}
 .details dd small { display: block; font-weight: 400; color: var(--text-2); }
 @media (max-width: 480px) { .board-grid { grid-template-columns: 92px minmax(0, 1fr); } .board-name { padding: 8px; font-size: 13px; } }
 

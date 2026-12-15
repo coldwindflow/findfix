@@ -763,7 +763,7 @@ async function dataSection(ctx) {
   const err = errorBox();
   const btn = button("ดาวน์โหลดสำเนาข้อมูลกิจการ", () => busy(btn, async () => {
     err.textContent = "";
-    try { const data = await api("/export"); download(`findfix-${ctx.session.slug}-${new Date().toISOString().slice(0, 10)}.json`, data); toast("ดาวน์โหลดสำเนาแล้ว"); } catch (e) { err.textContent = e.message; }
+    try { const data = await api("/export"); download(`findfix-${ctx.session.slug}-${new Date().toISOString().slice(0, 10)}.json`, data); toast("ดาวน์โหลดสำเนาแล้ว"); } catch (e) { err.textContent = e.code === "BRANCH_SCOPE_FORBIDDEN" ? "สำเนารวมข้อมูลทุกสาขา กรุณาให้เจ้าของกิจการหรือผู้ดูแลที่มีสิทธิ์ทุกสาขาดาวน์โหลด" : e.message; }
   }), "primary");
   return card("จัดการข้อมูล", el("div", { class: "stack" },
     el("p", {}, "ดาวน์โหลดสำเนาข้อมูลของกิจการนี้ลงอุปกรณ์ของคุณเป็นไฟล์ JSON เพื่อเก็บไว้เป็นสำเนา หรือนำไปใช้ต่อกับโปรแกรมที่อ่านไฟล์ JSON ได้"),

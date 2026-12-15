@@ -244,7 +244,7 @@ async function createBooking(db, ctx, b, extra = {}) {
       fail(404, "SITE_NOT_FOUND");
     const q = await quote(db, ctx, b.items, extra.prices);
     const isVisitQuote = extra.series && b.visit_quote;
-    if (!isVisitQuote && (ctx.role === "customer" || (extra.series && b.quote_fingerprint !== undefined)) &&
+    if (!isVisitQuote && (ctx.role === "customer" || ((extra.series || extra.verifySubmittedQuote) && b.quote_fingerprint !== undefined)) &&
         b.quote_fingerprint !== hash(JSON.stringify(canonical(q)))) fail(409, "QUOTE_CHANGED");
     // Contract visits and Network award conversions carry their terms from the agreement or the accepted quotation (extra.requirements = "exempt").
     const requirementSnapshot = extra.requirements === "exempt" ? [] : await requirementLines(db, ctx, b.items, { withAnswers: true });
@@ -537,7 +537,8 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
   route("post", "/api/jobs", [...staff, "customer"], async (db, req, ctx) => {
     await calendarLock(db, ctx);
     return idempotent(db, req, ctx, async () => {
-      const extra = req.body.agreement_id ? await require("./agreements").bookingExtra(db, ctx, req.body) : {};
+      // Direct staff intake may omit a preview. When provided it must still match the stored catalogue.
+      const extra = req.body.agreement_id ? await require("./agreements").bookingExtra(db, ctx, req.body) : { verifySubmittedQuote: true };
       return createBooking(db, ctx, req.body, extra);
     });
   });

@@ -8,11 +8,11 @@ const { branchScope } = require("./branches");
 
 const finance = ["owner", "admin", "accountant"];
 const CATEGORIES = ["MATERIAL", "PART", "TRAVEL", "OTHER"];
-const BASES = ["PER_JOB", "HOURLY", "SALARY_ALLOCATION", "AGREED_AMOUNT", "OTHER"];
+const BASES = ["PER_JOB", "HOURLY", "SALARY_ALLOCATION", "AGREED_AMOUNT", "OTHER", "DAILY", "COMMISSION", "OVERTIME"];
 const MAX = 2147483647;
 const opt = (v, max) => (v === undefined || v === null || v === "" ? "" : text(v, max));
 const date = (v) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(Date.parse(v))) fail(400, "INVALID_DATE");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) fail(400, "INVALID_DATE");
   return v;
 };
 const marginBp = (gross, net) => (net > 0 ? Math.round((gross * 10000) / net) : null);
@@ -88,6 +88,17 @@ async function summary(db, ctx, from, to, branches = null) {
     },
   };
 }
+// Check the current assignment before returning even a previously stored idempotent response.
+async function checkJob(db, ctx, job, scope) {
+  if (!(await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2 AND ($3::uuid[] IS NULL OR branch_id=ANY($3))",
+    [ctx.tenant_id, job, scope])).rowCount) fail(404, "NOT_FOUND");
+}
+// Individual details also require access to the payee. A job's aggregate costs must
+// still include historical labour when the technician moves to another branch.
+const payrollScope = `($2::uuid[] IS NULL OR (t.branch_id=ANY($2) AND EXISTS
+  (SELECT 1 FROM jobs j WHERE j.tenant_id=r.tenant_id AND j.id=r.job_id AND j.branch_id=ANY($2))))`;
+const payrollRows = `FROM compensation_records r JOIN technicians t ON t.tenant_id=r.tenant_id AND t.id=r.technician_id
+  WHERE r.tenant_id=$1 AND ${payrollScope}`;
 function installCosts(route) {
   // Default period ends on the tenant's local today (it used the UTC date, which dropped the morning's invoices in Asia/Bangkok).
   const periodOf = (q, today) => {
@@ -96,74 +107,88 @@ function installCosts(route) {
     if (from > to || Date.parse(to) - Date.parse(from) > 366 * 86400000) fail(400, "INVALID_PERIOD");
     return { from, to };
   };
-  route("post", "/api/job-costs", finance, async (db, req, ctx) =>
-    idempotent(db, req, ctx, async () => {
+  route("post", "/api/job-costs", finance, async (db, req, ctx) => {
+    const job = uuid(req.body.job_id);
+    await checkJob(db, ctx, job, await branchScope(db, ctx));
+    return idempotent(db, req, ctx, async () => {
       const b = req.body;
       if (!CATEGORIES.includes(b.category)) fail(400, "INVALID_CATEGORY");
-      const job = uuid(b.job_id);
-      if (!(await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, job])).rowCount) fail(404, "NOT_FOUND");
       const r = await db.query(
         "INSERT INTO job_costs(tenant_id,job_id,category,description,amount_satang,incurred_on,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",
         [ctx.tenant_id, job, b.category, text(b.description, 300), integer(b.amount_satang, 1, MAX), date(b.incurred_on), ctx.user_id],
       );
       await audit(db, ctx, "job_cost.recorded", r.rows[0].id, { job_id: job, category: b.category, amount_satang: b.amount_satang });
       return r.rows[0];
-    }),
-  );
-  route("post", "/api/job-costs/:id/reverse", finance, async (db, req, ctx) =>
-    idempotent(db, req, ctx, async () => {
-      const o = (await db.query("SELECT * FROM job_costs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
-      if (!o) fail(404, "NOT_FOUND");
+    });
+  });
+  route("post", "/api/job-costs/:id/reverse", finance, async (db, req, ctx) => {
+    const o = (await db.query("SELECT * FROM job_costs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
+    if (!o) fail(404, "NOT_FOUND");
+    await checkJob(db, ctx, o.job_id, await branchScope(db, ctx));
+    return idempotent(db, req, ctx, async () => {
       const r = await db.query(
         "INSERT INTO job_costs(tenant_id,job_id,category,kind,description,amount_satang,reverses_id,reason,incurred_on,recorded_by) VALUES($1,$2,$3,'REVERSAL',$4,$5,$6,$7,CURRENT_DATE,$8) RETURNING *",
         [ctx.tenant_id, o.job_id, o.category, `ยกเลิก: ${o.description}`.slice(0, 300), integer(req.body.amount_satang, 1, MAX), o.id, text(req.body.reason, 500), ctx.user_id],
       );
       await audit(db, ctx, "job_cost.reversed", r.rows[0].id, { reverses: o.id, amount_satang: req.body.amount_satang });
       return r.rows[0];
-    }),
-  );
+    });
+  });
   route("get", "/api/job-costs", finance, async (db, req, ctx) => {
     const jobId = uuid(req.query.job_id);
     // Object-level contract: a job outside this tenant is 404, not an empty 200.
-    if (!(await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, jobId])).rowCount) fail(404, "NOT_FOUND");
+    await checkJob(db, ctx, jobId, await branchScope(db, ctx));
     return (await db.query("SELECT * FROM job_costs WHERE tenant_id=$1 AND job_id=$2 ORDER BY created_at", [ctx.tenant_id, jobId])).rows;
   });
   // Compensation is a manual record. The system neither computes wages nor deducts them from anyone.
-  route("post", "/api/compensation-records", finance, async (db, req, ctx) =>
-    idempotent(db, req, ctx, async () => {
-      const b = req.body;
+  route("post", "/api/compensation-records", finance, async (db, req, ctx) => {
+    const b = req.body, scope = await branchScope(db, ctx);
+    const job = b.job_id ? uuid(b.job_id) : null;
+    if (scope && !job) fail(403, "BRANCH_SCOPE_FORBIDDEN");
+    if (job) await checkJob(db, ctx, job, scope);
+    const tech = (await db.query("SELECT employment_type FROM technicians WHERE tenant_id=$1 AND id=$2 AND ($3::uuid[] IS NULL OR branch_id=ANY($3))",
+      [ctx.tenant_id, uuid(b.technician_id), scope])).rows[0];
+    if (!tech) fail(404, "NOT_FOUND");
+    return idempotent(db, req, ctx, async () => {
       if (!["EMPLOYEE", "PARTNER_PROVIDER"].includes(b.payee_kind) || !BASES.includes(b.basis)) fail(400, "INVALID_COMPENSATION");
-      const tech = (await db.query("SELECT employment_type FROM technicians WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(b.technician_id)])).rows[0];
-      if (!tech) fail(404, "NOT_FOUND");
       if ((b.payee_kind === "PARTNER_PROVIDER") !== (tech.employment_type === "partner")) fail(409, "PAYEE_KIND_MISMATCH");
-      const job = b.job_id ? uuid(b.job_id) : null;
       const r = await db.query(
         "INSERT INTO compensation_records(tenant_id,job_id,technician_id,payee_kind,basis,amount_satang,note,incurred_on,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
         [ctx.tenant_id, job, b.technician_id, b.payee_kind, b.basis, integer(b.amount_satang, 1, MAX), opt(b.note, 500), date(b.incurred_on), ctx.user_id],
       );
       await audit(db, ctx, "compensation.recorded", r.rows[0].id, { payee_kind: b.payee_kind, amount_satang: b.amount_satang });
       return r.rows[0];
-    }),
-  );
-  route("post", "/api/compensation-records/:id/reverse", finance, async (db, req, ctx) =>
-    idempotent(db, req, ctx, async () => {
-      const o = (await db.query("SELECT * FROM compensation_records WHERE tenant_id=$1 AND id=$2", [ctx.tenant_id, uuid(req.params.id)])).rows[0];
-      if (!o) fail(404, "NOT_FOUND");
+    });
+  });
+  route("post", "/api/compensation-records/:id/reverse", finance, async (db, req, ctx) => {
+    const o = (await db.query(`SELECT r.* ${payrollRows} AND r.id=$3`, [ctx.tenant_id, await branchScope(db, ctx), uuid(req.params.id)])).rows[0];
+    if (!o) fail(404, "NOT_FOUND");
+    return idempotent(db, req, ctx, async () => {
       const r = await db.query(
-        "INSERT INTO compensation_records(tenant_id,job_id,technician_id,payee_kind,basis,kind,amount_satang,reverses_id,reason,incurred_on,recorded_by) VALUES($1,$2,$3,$4,$5,'REVERSAL',$6,$7,$8,CURRENT_DATE,$9) RETURNING *",
-        [ctx.tenant_id, o.job_id, o.technician_id, o.payee_kind, o.basis, integer(req.body.amount_satang, 1, MAX), o.id, text(req.body.reason, 500), ctx.user_id],
+        "INSERT INTO compensation_records(tenant_id,job_id,technician_id,payee_kind,basis,kind,amount_satang,reverses_id,reason,incurred_on,recorded_by) VALUES($1,$2,$3,$4,$5,'REVERSAL',$6,$7,$8,$9,$10) RETURNING *",
+        [ctx.tenant_id, o.job_id, o.technician_id, o.payee_kind, o.basis, integer(req.body.amount_satang, 1, MAX), o.id, text(req.body.reason, 500), await tenantToday(db, ctx), ctx.user_id],
       );
       await audit(db, ctx, "compensation.reversed", r.rows[0].id, { reverses: o.id, amount_satang: req.body.amount_satang });
       return r.rows[0];
-    }),
-  );
+    });
+  });
   // Minimum data needed to record compensation: id, display name and employment type of this tenant's technicians (no contact data, no schedule, no other workforce fields).
   route("get", "/api/compensation-records/payees", finance, async (db, req, ctx) =>
-    (await db.query("SELECT t.id,u.name,t.employment_type FROM technicians t JOIN users u ON u.id=t.id WHERE t.tenant_id=$1 ORDER BY u.name", [ctx.tenant_id])).rows,
+    (await db.query("SELECT t.id,u.name,t.employment_type FROM technicians t JOIN users u ON u.id=t.id WHERE t.tenant_id=$1 AND ($2::uuid[] IS NULL OR t.branch_id=ANY($2)) ORDER BY u.name", [ctx.tenant_id, await branchScope(db, ctx)])).rows,
   );
   route("get", "/api/compensation-records", finance, async (db, req, ctx) =>
-    (await db.query("SELECT * FROM compensation_records WHERE tenant_id=$1 AND ($2::uuid IS NULL OR job_id=$2) AND ($3::uuid IS NULL OR technician_id=$3) ORDER BY created_at DESC LIMIT 200", [ctx.tenant_id, req.query.job_id ? uuid(req.query.job_id) : null, req.query.technician_id ? uuid(req.query.technician_id) : null])).rows,
+    (await db.query(`SELECT r.*,r.incurred_on::text AS incurred_on ${payrollRows} AND ($3::uuid IS NULL OR r.job_id=$3) AND ($4::uuid IS NULL OR r.technician_id=$4)
+      ORDER BY r.created_at DESC,r.id LIMIT 200`, [ctx.tenant_id, await branchScope(db, ctx), req.query.job_id ? uuid(req.query.job_id) : null, req.query.technician_id ? uuid(req.query.technician_id) : null])).rows,
   );
+  // Accountants cannot access /jobs. Supply only financial identifiers, never contacts or site information.
+  route("get", "/api/compensation-records/jobs", finance, async (db, req, ctx) => {
+    const scope = await branchScope(db, ctx);
+    const jobs = (await db.query(`SELECT j.id,j.start_at,d.number AS invoice FROM jobs j LEFT JOIN documents d ON
+      d.tenant_id=j.tenant_id AND d.job_id=j.id AND d.kind IN ('INVOICE','TAX_INVOICE') AND d.status<>'VOID'
+      WHERE j.tenant_id=$1 AND ($2::uuid[] IS NULL OR j.branch_id=ANY($2)) AND j.state NOT IN ('CANCELLED','REQUESTED')
+      ORDER BY j.start_at DESC,j.id LIMIT 200`, [ctx.tenant_id, scope])).rows;
+    return { branch_scoped: !!scope, jobs };
+  });
   route("get", "/api/finance/jobs/:id/profit", finance, async (db, req, ctx) => {
     const id = uuid(req.params.id), branches = await branchScope(db, ctx);
     if (branches && !(await db.query(
@@ -180,6 +205,34 @@ function installCosts(route) {
     totals: { invoiced_total_satang: s.totals.invoiced_total_satang, vat_satang: s.totals.vat_satang, net_revenue_satang: s.totals.net_revenue_satang, receivable_satang: s.totals.receivable_satang, cash_received_net_satang: s.totals.cash_received_net_satang },
   });
   const profitable = async (db, ctx) => featureOn(await entitlements(db, ctx), "profitability");
+  route("get", "/api/compensation-records/summary", finance, async (db, req, ctx) => {
+    if (!(await profitable(db, ctx))) fail(402, "PLAN_FEATURE_REQUIRED");
+    const today = await tenantToday(db, ctx);
+    const { from, to } = periodOf({ from: today.slice(0, 8) + "01", ...req.query }, today);
+    const scope = await branchScope(db, ctx);
+    const groups = (await db.query(`SELECT r.technician_id,r.payee_kind,r.basis,count(*)::int AS entries,
+      sum(CASE WHEN r.kind='RECORD' THEN r.amount_satang ELSE 0 END) AS recorded,
+      sum(CASE WHEN r.kind='REVERSAL' THEN r.amount_satang ELSE 0 END) AS reversed
+      ${payrollRows} AND r.incurred_on BETWEEN $3 AND $4
+      GROUP BY r.technician_id,r.payee_kind,r.basis ORDER BY r.payee_kind,r.technician_id,r.basis`,
+    [ctx.tenant_id, scope, from, to])).rows;
+    const people = new Map(), totals = { EMPLOYEE: 0, PARTNER_PROVIDER: 0 };
+    const safe = n => { if (!Number.isSafeInteger(n)) fail(422, "AMOUNT_OUT_OF_RANGE"); return n; };
+    for (const g of groups) {
+      const key = g.technician_id + g.payee_kind;
+      const person = people.get(key) || { technician_id: g.technician_id, payee_kind: g.payee_kind, entries: 0,
+        recorded_satang: 0, reversed_satang: 0, net_satang: 0, by_basis: {} };
+      const recorded = safe(Number(g.recorded)), reversed = safe(Number(g.reversed));
+      person.entries += g.entries;
+      person.recorded_satang = safe(person.recorded_satang + recorded);
+      person.reversed_satang = safe(person.reversed_satang + reversed);
+      person.net_satang = person.recorded_satang - person.reversed_satang;
+      person.by_basis[g.basis] = recorded - reversed;
+      totals[g.payee_kind] = safe(totals[g.payee_kind] + (recorded - reversed));
+      people.set(key, person);
+    }
+    return { from, to, branch_scoped: !!scope, totals, people: [...people.values()] };
+  });
   route("get", "/api/finance/summary", finance, async (db, req, ctx) => {
     const { from, to } = periodOf(req.query, await tenantToday(db, ctx));
     const s = await summary(db, ctx, from, to, await branchScope(db, ctx));

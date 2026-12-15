@@ -55,7 +55,7 @@ function scanServiceHashes(rows) {
 }
 const scanServiceHash = (row) => typeof row?.config_hash === "string" && SERVICE_CONFIG_HASH.test(row.config_hash)
   ? { ...row, config_hash: "" } : row;
-// Mask only the quote on this visit for contact scanning. bookVisit verifies the original value under the calendar lock.
+// Mask only this visit's quote for contact scanning. Booking handlers verify the original under the calendar lock.
 const scanQuoteFingerprint = (row) => typeof row?.quote_fingerprint === "string" && SCHEDULE_RECEIPT.test(row.quote_fingerprint)
   ? { ...row, quote_fingerprint: "" } : row;
 function inspectBookingSeries(body) {
@@ -89,8 +89,10 @@ function installBetaGuard(app, db, { isPlatform, maxDbMb, now = () => Date.now()
       const visitPreview = req.method === "POST" && /^\/api\/availability\/?$/i.test(req.path) && req.body?.visit_quote === true;
       const marketplacePreview = req.method === "POST" && req.path === "/api/consumer/instant/series/preview";
       const singleBooking = req.method === "POST" && req.path === "/api/consumer/instant/book";
+      const ownBooking = req.method === "POST" && req.path === "/api/jobs" && !req.body?.agreement_id &&
+        Array.isArray(req.body?.items) && req.body.items.length > 0 && typeof req.body.site_id === "string";
       const verdict = seriesCreate ? inspectBookingSeries(req.body)
-        : singleBooking ? inspect(scanQuoteFingerprint(req.body))
+        : singleBooking || ownBooking ? inspect(scanQuoteFingerprint(req.body))
         : visitPreview ? inspect({ ...req.body, items: scanServiceHashes(req.body.items) })
           : inspect(marketplacePreview ? scanServiceHash(req.body) : req.body, "", scheduleSave);
       if (verdict === "PAYLOAD_TOO_LARGE") return res.status(413).json({ error: verdict });

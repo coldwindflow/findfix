@@ -231,13 +231,16 @@ export async function financeView(ctx) {
     } catch { overview.hidden = true; }
   })();
   const bar = el("div", { class: "tabbar", role: "tablist" }, tabs.map(([key, label]) => el("button", { role: "tab", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label)));
+  let renderId = 0;
   async function draw() {
+    const id = ++renderId;
     bar.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     try {
       panel.replaceChildren(el("p", { role: "status" }, "กำลังโหลด…"));
-      panel.replaceChildren(await tabs_[tab]());
+      const content = await tabs_[tab]();
+      if (id === renderId) panel.replaceChildren(content);
     } catch (e) {
-      panel.replaceChildren(el("p", { class: "error", role: "alert" }, e.message));
+      if (id === renderId) panel.replaceChildren(el("p", { class: "error", role: "alert" }, e.message));
     }
   }
   const tabs_ = {
@@ -288,18 +291,58 @@ export async function financeView(ctx) {
     async compensation() {
       const [rows, techs] = await Promise.all([api("/compensation-records"), api("/compensation-records/payees")]);
       const nameOf = Object.fromEntries(techs.map((x) => [x.id, x.name]));
-      const basis = { PER_JOB: "ต่องาน", HOURLY: "รายชั่วโมง", SALARY_ALLOCATION: "จัดสรรจากเงินเดือน", AGREED_AMOUNT: "ตามที่ตกลง", OTHER: "อื่น ๆ" };
+      const basis = { PER_JOB: "ต่องาน", DAILY: "รายวัน", HOURLY: "รายชั่วโมง", SALARY_ALLOCATION: "จัดสรรจากเงินเดือน", COMMISSION: "ค่าคอมมิชชัน", OVERTIME: "ค่าล่วงเวลา", AGREED_AMOUNT: "ตามที่ตกลง", OTHER: "อื่น ๆ" };
       const payee = { EMPLOYEE: "พนักงาน", PARTNER_PROVIDER: "พาร์ตเนอร์" };
       const net = rows.filter((r) => r.kind !== "REVERSAL").reduce((a, r) => a + r.amount_satang, 0) - rows.filter((r) => r.kind === "REVERSAL").reduce((a, r) => a + r.amount_satang, 0);
+      const summary = el("div", { class: "stack", "aria-live": "polite" });
+      const from = field("ตั้งแต่วันที่", "pay_from", { type: "date" }), to = field("ถึงวันที่", "pay_to", { type: "date" });
+      const start = from.querySelector("input"), end = to.querySelector("input");
+      let request = 0;
+      async function loadSummary() {
+        const id = ++request;
+        if ((start.value || end.value) && (!start.value || !end.value || start.value > end.value)) {
+          summary.replaceChildren(el("p", { role: "alert" }, "เลือกวันที่เริ่มต้นและสิ้นสุดให้ครบตามลำดับ"));
+          return;
+        }
+        summary.replaceChildren(el("p", { role: "status" }, "กำลังรวมค่าตอบแทน…"));
+        try {
+          const range = start.value ? `?from=${start.value}&to=${end.value}` : "";
+          const s = await api("/compensation-records/summary" + range);
+          if (id !== request) return;
+          start.value = s.from;
+          end.value = s.to;
+          const person = p => el("details", { class: "pay-breakdown" },
+            el("summary", {}, el("span", {}, el("strong", {}, nameOf[p.technician_id] || p.technician_id.slice(0, 8)),
+              el("small", { class: "hint" }, `${payee[p.payee_kind]} · ${p.entries} รายการ`)), el("strong", {}, money(p.net_satang))),
+            el("dl", { class: "details" }, ...Object.entries(p.by_basis).map(([k, v]) => el("div", {}, el("dt", {}, basis[k]), el("dd", {}, money(v)))),
+              el("div", {}, el("dt", {}, "ยอดบันทึกก่อนกลับรายการ"), el("dd", {}, money(p.recorded_satang))),
+              el("div", {}, el("dt", {}, "กลับรายการ"), el("dd", {}, money(p.reversed_satang)))));
+          summary.replaceChildren(
+            el("small", { class: "hint" }, "รวมทุกรายการตามวันที่เกิดรายการ หักยอดกลับในช่วงที่เลือก ร้านจ่ายเงินให้ผู้รับโดยตรง" +
+              (s.branch_scoped ? " · เฉพาะงานและช่างในสาขาที่ดูแล" : "")),
+            ...(s.people.length ? [el("div", { class: "pay-totals", "data-payroll": "" },
+              kpiTile("฿", "green", "ค่าแรงพนักงานสุทธิ", money(s.totals.EMPLOYEE)),
+              kpiTile("฿", "", "ค่าพาร์ตเนอร์สุทธิ", money(s.totals.PARTNER_PROVIDER))), ...s.people.map(person)]
+              : [empty("ไม่มีค่าตอบแทนในช่วงนี้", "เลือกช่วงอื่นหรือบันทึกค่าตอบแทนด้านล่าง")]));
+        } catch (e) {
+          if (id === request) summary.replaceChildren(el("p", { role: "alert", class: "error" }, e.message), button("ลองอีกครั้ง", loadSummary, "small"));
+        }
+      }
+      start.onchange = end.onchange = loadSummary;
+      if (!profitLocked) await loadSummary();
       const add = async () => {
-        const jobs = (await api("/jobs").catch(() => [])).filter((j) => j.state !== "CANCELLED").slice(0, 100);
-        const day = (j) => new Date(j.start_at).toLocaleDateString("th-TH", { timeZone: ctx.session.timezone, day: "numeric", month: "short" });
+        const current = renderId;
+        let options;
+        try { options = await api("/compensation-records/jobs"); } catch (e) { toast(e.message); return; }
+        if (current !== renderId || !root.isConnected) return;
+        const { jobs, branch_scoped: scoped } = options;
+        if (scoped && !jobs.length) { toast("ยังไม่มีงานในสาขาที่คุณดูแลให้บันทึกค่าตอบแทน"); return; }
         let m;
         m = modal("บันทึกค่าตอบแทนช่าง", form([
           select("ช่าง", "technician_id", techs.map((x) => ({ value: x.id, label: `${x.name}${x.employment_type === "partner" ? " (พาร์ตเนอร์)" : ""}` }))),
           select("ฐานการคิด", "basis", Object.entries(basis).map(([value, label]) => ({ value, label }))),
           field("จำนวนเงิน (บาท)", "amount", { inputmode: "decimal" }), field("วันที่เกิดรายการ", "incurred_on", { type: "date", value: new Date().toLocaleDateString("en-CA", { timeZone: ctx.session.timezone }) }),
-          select("งานที่เกี่ยวข้อง (ถ้ามี)", "job_id", [{ value: "", label: "— ไม่ผูกกับงาน —" }, ...jobs.map((j) => ({ value: j.id, label: `${day(j)} · ${j.customer_name}` }))], "", false), field("หมายเหตุ", "note", { required: false })],
+          select(scoped ? "งานในสาขา" : "งานที่เกี่ยวข้อง (ถ้ามี)", "job_id", [{ value: "", label: scoped ? "เลือกงาน" : "— ไม่ผูกกับงาน —" }, ...jobs.map((j) => ({ value: j.id, label: `${datetime(j.start_at, ctx.session.timezone)} · ${j.invoice || j.id.slice(0, 8)}` }))], "", scoped), field("หมายเหตุ", "note", { required: false })],
         async (d) => { const t = techs.find((x) => x.id === d.technician_id); await command("/compensation-records", { technician_id: d.technician_id, payee_kind: t?.employment_type === "partner" ? "PARTNER_PROVIDER" : "EMPLOYEE", basis: d.basis, amount_satang: toSatang(d.amount), incurred_on: d.incurred_on, ...(d.job_id ? { job_id: d.job_id } : {}), ...(d.note ? { note: d.note } : {}) }); m.close(); toast("บันทึกแล้ว"); refresh(); }, "บันทึก"));
       };
       const reverse = (r) => {
@@ -307,10 +350,12 @@ export async function financeView(ctx) {
         m = modal("กลับรายการค่าตอบแทน", form([field("จำนวนที่กลับ (บาท)", "amount", { inputmode: "decimal", value: (r.amount_satang / 100).toFixed(2) }), field("เหตุผล", "reason")],
           async (d) => { await command(`/compensation-records/${r.id}/reverse`, { amount_satang: toSatang(d.amount), reason: d.reason }); m.close(); toast("กลับรายการแล้ว"); refresh(); }, "กลับรายการ"));
       };
-      return card("ค่าตอบแทนช่าง (บันทึกด้วยมือ)", el("div", { class: "stack" },
+      return el("div", { class: "stack" }, profitLocked ? null : card("สรุปค่าตอบแทนรายคน", el("div", { class: "stack" }, el("div", { class: "pay-dates" }, from, to), summary)),
+        card("ค่าตอบแทนช่าง (บันทึกด้วยมือ)", el("div", { class: "stack" },
         el("p", { class: "hint" }, "ระบบไม่คำนวณหรือหักค่าแรงอัตโนมัติ รายการที่บันทึกแล้วแก้ไขไม่ได้ ใช้การกลับรายการเท่านั้น ยอดสุทธิใช้ในรายงานต้นทุนและกำไร"),
-        el("div", { class: "row spread" }, el("strong", {}, `ยอดสุทธิที่แสดง ${money(net)}`), techs.length ? button("＋ บันทึกค่าตอบแทน", add, "primary small") : el("small", { class: "hint" }, "ต้องใช้บัญชีเจ้าของหรือผู้ดูแลเพื่อเลือกช่าง")),
-        rows.length ? table(["วันที่", "ช่าง", "ประเภท", "ฐาน", "จำนวน", "หมายเหตุ", ""], rows.map((r) => [dayOf(r.incurred_on), nameOf[r.technician_id] || r.technician_id.slice(0, 8), payee[r.payee_kind] || r.payee_kind, basis[r.basis] || r.basis, (r.kind === "REVERSAL" ? "−" : "") + money(r.amount_satang), r.kind === "REVERSAL" ? `กลับรายการ: ${r.reason || ""}` : r.note || "-", r.kind === "REVERSAL" ? "" : button("กลับรายการ", () => reverse(r), "small ghost")])) : empty("ยังไม่มีบันทึกค่าตอบแทน", "บันทึกเมื่อจ่ายค่าแรงหรือส่วนแบ่งให้ช่าง เพื่อให้กำไรของงานสะท้อนต้นทุนจริง")));
+        el("small", { class: "hint" }, "ประวัติล่าสุดไม่เกิน 200 รายการ รวมทุกช่วงเวลา"),
+        el("div", { class: "row spread" }, el("strong", {}, `ยอดสุทธิที่แสดง ${money(net)}`), techs.length ? button("＋ บันทึกค่าตอบแทน", add, "primary small") : el("small", { class: "hint" }, "ยังไม่มีช่างในขอบเขตที่คุณดูแล")),
+        rows.length ? table(["วันที่", "ช่าง", "ประเภท", "ฐาน", "จำนวน", "หมายเหตุ", ""], rows.map((r) => [dayOf(r.incurred_on), nameOf[r.technician_id] || r.technician_id.slice(0, 8), payee[r.payee_kind] || r.payee_kind, basis[r.basis] || r.basis, (r.kind === "REVERSAL" ? "−" : "") + money(r.amount_satang), r.kind === "REVERSAL" ? `กลับรายการ: ${r.reason || ""}` : r.note || "-", r.kind === "REVERSAL" ? "" : button("กลับรายการ", () => reverse(r), "small ghost")])) : empty("ยังไม่มีบันทึกค่าตอบแทน", "บันทึกเมื่อจ่ายค่าแรงหรือส่วนแบ่งให้ช่าง เพื่อให้กำไรของงานสะท้อนต้นทุนจริง"))));
     },
     async settings() {
       const s = await api("/finance-settings");

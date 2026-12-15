@@ -72,7 +72,15 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
     assert.equal(manifest.tables.service_categories.rows, 2);
     await migrate(ownerUrl.href, live);
     const installed = await installedMigrations();
-    assert.deepEqual(installed.slice(0, 7).map((row) => row.name), ["073_merchant_credit.sql", dispatch, marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
+    const compensation = "074_compensation_bases.sql";
+    assert.deepEqual(installed.slice(0, 8).map((row) => row.name), [compensation, "073_merchant_credit.sql", dispatch, marketplaceSeries, bookingSeries, bookingLifecycle, catalogue, "067_booking_requests.sql"]);
+    const checkPayroll = async enabled => {
+      const { rows: [r] } = await db.query("SELECT pg_get_constraintdef(oid) AS def, to_regclass('public.compensation_period') IS NOT NULL AS indexed FROM pg_constraint WHERE conrelid='public.compensation_records'::regclass AND conname='compensation_records_basis_check'");
+      assert.equal(r.indexed, enabled);
+      for (const basis of ["DAILY", "COMMISSION", "OVERTIME"]) assert.equal(r.def.includes(basis), enabled);
+      for (const basis of ["PER_JOB", "HOURLY", "SALARY_ALLOCATION", "AGREED_AMOUNT", "OTHER"]) assert.ok(r.def.includes(basis));
+    };
+    await checkPayroll(true);
     assert.deepEqual(await originalCategories(), original);
     const seeded = async () => (await db.query("SELECT category_id FROM authz.service_catalog_068_insertions ORDER BY category_id")).rows.map((r) => r.category_id);
     const insertedIds = await seeded();
@@ -93,6 +101,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
         await db.query("DELETE FROM service_comparison_groups WHERE code='rollback-fixture'");
       }
       await db.query(down(name));
+      if (name === compensation) await checkPayroll(false);
       for (const t of tables[name.slice(0, 3)] ?? []) assert.equal(await exists(t), false, `${t} dropped by rollback ${name}`);
       assert.equal((await db.query("SELECT 1 FROM schema_migrations WHERE name=$1", [name])).rowCount, 0, `rollback ${name} forgets the migration`);
       if (name === bookingLifecycle) await assertBookingLifecycleSchema(db, false);
@@ -118,6 +127,7 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
     await migrate(ownerUrl.href, live);
     for (const t of Object.values(tables).flat()) assert.ok(await exists(t), `${t} exists after rolling forward again`);
     assert.deepEqual(await installedMigrations(), installed);
+    await checkPayroll(true);
     assert.equal(installed.length, fs.readdirSync(live).filter((f) => f.endsWith(".sql")).length);
     assert.equal((await seeded()).length, 18);
     await assertBookingLifecycleSchema(db, true);

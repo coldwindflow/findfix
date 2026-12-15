@@ -513,6 +513,8 @@ function installBusiness(route) {
       ).rows,
   );
   route("get", "/api/export", ["owner", "admin"], async (db, req, ctx) => {
+    // This archive includes tenant-wide payroll, customers and documents and cannot represent one branch.
+    if (await require("./branches").branchScope(db, ctx)) fail(403, "BRANCH_SCOPE_FORBIDDEN");
     const result = { tenant_id: ctx.tenant_id };
     for (const table of [
       "branches",

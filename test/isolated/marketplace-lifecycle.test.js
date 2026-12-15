@@ -150,7 +150,7 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       await admin.query("UPDATE platform_settings SET value='true' WHERE key='public_directory_active'");
     });
 
-    let booked, customer;
+    let booked, customer, buyer, job;
     await t.test("customer lifecycle: the bridge opens only the customer's own provider views; no CRM, no other customer, no other tenant", async () => {
       customer = await consumer(3);
       const s1 = (await services(P.p1))[0];
@@ -174,6 +174,8 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       const me = await h.request("GET", "/api/session", undefined, { cookie: br.cookie });
       assert.deepEqual([me.data.role, me.data.tenant_id], ["customer", P.p1.tenant.id]);
       const S = { cookie: br.cookie, csrf: me.data.csrf_token };
+      buyer = S;
+      job = bookedJob;
       const jobs = await ok("GET", "/api/jobs", undefined, S, 200);
       assert.deepEqual(jobs.map((j) => j.source), ["MARKETPLACE"], "my bookings: only my own job, with its Marketplace attribution");
       for (const path of ["/api/customers", "/api/finance/summary", "/api/technicians"]) assert.ok([403, 404].includes((await req("GET", path, undefined, S)).status), `${path} is not available to a customer`);
@@ -206,7 +208,29 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       const award = (await admin.query("SELECT id FROM engagement_awards WHERE engagement_id=$1", [booked.engagement_id])).rows[0].id;
       const reviewable = async (b, s = customer) => req("POST", "/api/consumer/reviews", { engagement_id: booked.engagement_id, ...b }, s, NET);
       assert.ok((await reviewable({ rating: 5, body: "ดีมาก" })).status >= 400, "no review before the work is completed");
-      await admin.query("UPDATE jobs SET state='ACCEPTED' WHERE engagement_id=$1", [booked.engagement_id]); // fixture: lifecycle transitions are covered by workflow tests
+      const { owner, technician } = P.p1.tenant;
+      const path = "/api/jobs/" + job;
+      const step = (action, actor) => ok("POST", path + "/transition", { action }, actor);
+      const confirmed = await ok("GET", path, undefined, owner, 200);
+      assert.equal(confirmed.state, "CONFIRMED");
+      await step("accept_assignment", technician);
+      h.setTime(confirmed.start_at);
+      try {
+        await step("travel", technician);
+        await step("acknowledge_arrival", buyer);
+        await step("checkin", technician);
+        await ok("POST", path + "/evidence", { note: "Synthetic completion", checklist: { safety: true, service: true, cleanup: true },
+          photo_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTioAAAAASUVORK5CYII=" }, technician);
+        await step("complete", technician);
+        await step("approve", buyer);
+      } finally { h.setTime(null); }
+      const done = await ok("GET", path, undefined, buyer, 200);
+      assert.deepEqual([done.state, done.source, done.price_satang], ["ACCEPTED", "MARKETPLACE", confirmed.price_satang]);
+      const invoice = await ok("POST", "/api/invoices", { job_id: job }, owner);
+      assert.equal(invoice.total_satang, done.price_satang);
+      const payment = await ok("POST", "/api/payments", { invoice_id: invoice.id, method: "CASH", amount_satang: invoice.total_satang }, owner);
+      const receipt = await ok("GET", "/api/documents/" + payment.receipt.id, undefined, buyer, 200);
+      assert.deepEqual([receipt.kind, receipt.related_document_id, receipt.total_satang], ["RECEIPT", invoice.id, done.price_satang]);
       await ok("POST", `/api/network/awards/${award}/progress`, { status: "COMPLETED" }, P.p1.tenant.owner, 201);
       const stranger = await consumer(6);
       assert.ok((await reviewable({ rating: 5 }, stranger)).status >= 400, "only the customer of that work");

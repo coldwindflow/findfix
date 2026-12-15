@@ -2,7 +2,28 @@
 // M02 Phase E: quotations, invoices, receipts, manual payments, refunds and document history.
 // Money is integer satang. Approved prices are snapshots: invoices are built from the job's stored approved price, never recomputed.
 const { fail, text, integer, uuid, audit } = require("./lib");
-const { idempotent } = require("./jobs");
+const { idempotent: replay } = require("./jobs");
+const { branchScope } = require("./branches");
+
+// Scope can change between a command and its replay. A cached response must not
+// disclose a document, job or payment that the actor can no longer open.
+async function idempotent(db, req, ctx, work) {
+  const branches = await branchScope(db, ctx);
+  if (branches) {
+    const b = req.body;
+    const visible = async (sql, id) => {
+      if (!(await db.query(sql, [ctx.tenant_id, uuid(id)])).rowCount) fail(404, "NOT_FOUND");
+    };
+    if (b.job_id && !(await db.query("SELECT 1 FROM jobs WHERE tenant_id=$1 AND id=$2 AND branch_id=ANY($3::uuid[])",
+      [ctx.tenant_id, uuid(b.job_id), branches])).rowCount) fail(404, "NOT_FOUND");
+    if (req.params.id && /^\/api\/payments\//i.test(req.path))
+      await visible("SELECT 1 FROM payments WHERE tenant_id=$1 AND id=$2", req.params.id);
+    for (const id of [b.supersedes, b.invoice_id, b.adjustment?.quotation_id, /^\/api\/documents\//i.test(req.path) && req.params.id]) {
+      if (id) await visible("SELECT 1 FROM documents WHERE tenant_id=$1 AND id=$2", id);
+    }
+  }
+  return replay(db, req, ctx, work);
+}
 const notify = require("./notify");
 
 const finance = ["owner", "admin", "accountant"];

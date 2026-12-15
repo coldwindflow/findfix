@@ -79,6 +79,42 @@ test("SYS02-PX: dashboard money, plan rights for profit data, roles, tenant isol
       assert.equal(exported.data.csv.trim().split("\r\n").length, 2);
       assert.doesNotMatch(exported.data.csv, new RegExp(invoices[1].job_id));
       assert.equal((await get(`/api/finance/jobs/${invoices[1].job_id}/profit`, member)).status, 404);
+      const outside = invoices[2].job_id;
+      const records = "/api/compensation-records";
+      const payees = (await get(records + "/payees", ops)).data;
+      const tech = payees.find(p => p.employment_type !== "partner");
+      const post = (path, body) => h.request("POST", path, body, member, { "Idempotency-Key": randomUUID() });
+      const reversal = { amount_satang: 1, reason: "outside scope" };
+      const hidden = (await get(records, ops)).data.find(r => r.job_id === invoices[1].job_id);
+      const cost = (await get("/api/job-costs?job_id=" + outside, ops)).data[0];
+      assert.equal((await get("/api/job-costs?job_id=" + outside, member)).status, 404);
+      assert.equal((await post("/api/job-costs/" + cost.id + "/reverse", reversal)).status, 404);
+      assert.equal((await post("/api/job-costs", { job_id: outside, category: "PART", description: "outside", amount_satang: 1, incurred_on: dash.data.to })).status, 404);
+      assert.equal((await get("/api/export", member)).status, 403);
+      const offInvoice = (await get("/api/documents?job_id=" + outside, ops)).data.find(d => d.kind === "INVOICE");
+      assert.equal((await get("/api/documents/" + offInvoice.id, member)).status, 404);
+      assert.equal((await get("/api/documents/" + offInvoice.id + "/pdf", member)).status, 404);
+      assert.ok((await get("/api/documents", member)).data.every(d => d.job_id === invoices[0].job_id));
+      assert.equal((await get("/api/finance/receivables", member)).data.total_outstanding_satang, 0);
+      assert.equal((await post("/api/payments", { invoice_id: offInvoice.id, amount_satang: 1, method: "CASH" })).status, 404);
+      assert.deepEqual((await get(records, member)).data, []);
+      assert.equal((await post(records + "/" + hidden.id + "/reverse", reversal)).status, 404);
+      await admin.query("UPDATE technicians SET branch_id=$2 WHERE tenant_id=$1 AND id=$3", [ops.tenant_id, branch, tech.id]);
+      assert.deepEqual((await get(records + "/payees", member)).data.map(p => p.id), [tech.id]);
+      const draft = { technician_id: tech.id, payee_kind: "EMPLOYEE", basis: "PER_JOB", amount_satang: 1, incurred_on: dash.data.to };
+      assert.equal((await post(records, { ...draft, job_id: outside })).status, 404);
+      assert.equal((await post(records, { ...draft, job_id: invoices[0].job_id, technician_id: hidden.technician_id, payee_kind: "PARTNER_PROVIDER" })).status, 404);
+      assert.equal((await post(records, draft)).status, 403);
+      assert.deepEqual((await get(records, member)).data.map(r => r.job_id), [invoices[0].job_id]);
+      const scoped = (await get(records + "/summary", member)).data;
+      assert.equal(scoped.branch_scoped, true);
+      assert.deepEqual(scoped.people.map(p => [p.technician_id, p.net_satang]), [[tech.id, 20000]]);
+      assert.deepEqual((await get(records + "/jobs", member)).data.jobs.map(j => j.id), [invoices[0].job_id]);
+      await h.tenantTx(member, async c => {
+        assert.equal((await c.query("DELETE FROM membership_branches WHERE user_id=$1", [member.user_id])).rowCount, 0);
+        assert.equal((await c.query("SELECT 1 FROM job_costs WHERE id=$1", [cost.id])).rowCount, 0);
+        assert.equal((await c.query("SELECT 1 FROM compensation_records WHERE id=$1", [hidden.id])).rowCount, 0);
+      });
       const whole = await get("/api/finance/export", ops);
       const lines = whole.data.csv.split("\r\n");
       const profitColumn = lines[0].split(",").indexOf("gross_profit_satang");
@@ -169,6 +205,47 @@ test("SYS02-PX: dashboard money, plan rights for profit data, roles, tenant isol
       assert.equal(d.profit.jobs_without_costs, 1);
     });
 
+    await t.test("payroll uses the entire local period, keeps reversals and never counts partner costs as wages", async () => {
+      const path = "/api/compensation-records", report = path + "/summary";
+      const tech = ops.technician.user_id;
+      const before = await get(report, ops.accountant);
+      assert.equal(before.status, 200);
+      const { to } = before.data;
+      assert.deepEqual(before.data.totals, { EMPLOYEE: 20000, PARTNER_PROVIDER: 35000 });
+      assert.equal((await get(report, freebiz)).status, 402);
+      assert.equal((await get(report, ops.dispatcher)).status, 403);
+      assert.equal((await get(report, ops.technician)).status, 403);
+      assert.equal((await get(report + "?from=2026-02-30&to=2026-03-01", ops)).status, 400);
+      assert.deepEqual((await get(report, f.neg)).data.people, []);
+      const picker = (await get(path + "/jobs", ops.accountant)).data;
+      assert.ok(picker.jobs.some(j => j.invoice));
+      assert.deepEqual(Object.keys(picker.jobs[0]).sort(), ["id","invoice","start_at"]);
+      const post = (url, data, key = randomUUID()) => h.request("POST", url, data, ops.accountant, { "Idempotency-Key": key });
+      const body = { technician_id: tech, payee_kind: "EMPLOYEE", amount_satang: 1001, incurred_on: to };
+      for (const basis of ["DAILY", "COMMISSION", "OVERTIME"]) {
+        const key = randomUUID(), data = { ...body, basis };
+        const row = await post(path, data, key);
+        assert.equal(row.status, 201);
+        assert.equal((await post(path, data, key)).data.id, row.data.id);
+      }
+      const orig = await post(path, { ...body, basis: "OVERTIME", incurred_on: "2020-01-01" });
+      const undo = await post(path + "/" + orig.data.id + "/reverse", { amount_satang: 501, reason: "partial correction" });
+      assert.equal(undo.status, 201);
+      const isolated = await get(report + "?from=2020-01-01&to=2020-01-01", ops);
+      assert.equal(isolated.data.totals.EMPLOYEE, 1001);
+      await admin.query(`INSERT INTO compensation_records(tenant_id,technician_id,payee_kind,basis,amount_satang,incurred_on,recorded_by)
+        SELECT $1,$2,'EMPLOYEE','HOURLY',1,$3,$4 FROM generate_series(1,201)`, [ops.tenant_id, tech, to, orig.data.recorded_by]);
+      assert.equal((await get(path, ops.accountant)).data.length, 200);
+      const current = (await get(report, ops)).data;
+      assert.deepEqual(current.totals, { EMPLOYEE: 22703, PARTNER_PROVIDER: 35000 });
+      const employee = current.people.find(p => p.technician_id === tech);
+      assert.deepEqual([employee.entries, employee.recorded_satang, employee.reversed_satang], [206, 23204, 501]);
+      assert.deepEqual(employee.by_basis, { PER_JOB: 20000, DAILY: 1001, COMMISSION: 1001, OVERTIME: 500, HOURLY: 201 });
+      const down = require("node:fs").readFileSync("migrations/rollback/074_compensation_bases.down.sql", "utf8");
+      await assert.rejects(admin.query(down), { code: "23514" });
+      assert.deepEqual((await get(report, ops)).data, current);
+    });
+
     await t.test("FIX 06: a plan with analytics but without profitability gets no cost or profit anywhere; data is kept across plan changes", async () => {
       const { PLANS } = require("../../scripts/lib/commercial-catalogue");
       const business = PLANS.find((p) => p.code === "business");
@@ -191,6 +268,7 @@ test("SYS02-PX: dashboard money, plan rights for profit data, roles, tenant isol
       const ent = (await get("/api/entitlements", ops)).data;
       assert.equal(ent.features.analytics, true);
       assert.equal(ent.features.profitability, false);
+      assert.equal((await get("/api/compensation-records/summary", ops)).status, 402);
       const a = await get("/api/analytics", ops);
       assert.equal(a.status, 200, "analytics stays available");
       assert.equal(a.data.money.profit_locked, true);

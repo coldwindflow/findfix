@@ -7,9 +7,10 @@ import { head } from "./workspace.js";
 import { listDetail, tabs, facts, agendaItem, tzOf, lineName } from "./kit.js";
 import { kpiTile } from "./ui.js";
 import { assetHistory } from "./history.js";
+import { showDocument, quotationForm } from "./finance.js";
 
 const docKinds = { QUOTATION: "ใบเสนอราคา", INVOICE: "ใบแจ้งหนี้", TAX_INVOICE: "ใบกำกับภาษี", RECEIPT: "ใบเสร็จรับเงิน", CREDIT_NOTE: "ใบลดหนี้" };
-const docStatus = { DRAFT: "ร่าง", ISSUED: "ออกแล้ว", PAID: "ชำระแล้ว", VOID: "ยกเลิก", ACCEPTED: "ลูกค้าตอบรับ", REJECTED: "ลูกค้าปฏิเสธ" };
+const docStatus = { DRAFT: "ร่าง", ISSUED: "ออกแล้ว", PAID: "ชำระแล้ว", VOID: "ยกเลิก", ACCEPTED: "ลูกค้าตอบรับ", APPROVED: "อนุมัติแล้ว", SUPERSEDED: "มีฉบับใหม่", REJECTED: "ลูกค้าปฏิเสธ" };
 const option = (rows) => rows.map((r) => ({ value: r.id, label: r.name }));
 function editor(title, fields, save) {
   let dialog;
@@ -138,7 +139,8 @@ export async function business(ctx) {
         : empty("ยังไม่มีประวัติงาน", "งานของลูกค้ารายนี้จะแสดงที่นี่") },
       { id: "docs", label: "เอกสาร", badge: history.documents.length, build: () => list(history.documents, (d) => el("li", { class: "mini-item" },
         el("div", {}, el("strong", {}, `${docKinds[d.kind] || d.kind} ${d.number || ""}`), el("small", {}, ` ${new Date(d.issued_at).toLocaleDateString("th-TH", { timeZone: tz, day: "numeric", month: "short", year: "numeric" })}`)),
-        el("div", { class: "row" }, el("span", { class: "badge" }, docStatus[d.status] || d.status), el("strong", {}, money(d.total_satang)))), ["ยังไม่มีเอกสาร", "ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จของลูกค้าจะแสดงที่นี่"]) },
+        el("div", { class: "row" }, el("span", { class: "badge" }, docStatus[d.status] || d.status), el("strong", {}, money(d.total_satang)),
+          button("เปิดเอกสาร", () => showDocument(d.id, ctx, refresh).catch(e => toast(e.message)), "small", { "aria-label": "เปิดเอกสาร " + d.number }))), ["ยังไม่มีเอกสาร", "ใบเสนอราคา ใบแจ้งหนี้ และใบเสร็จของลูกค้าจะแสดงที่นี่"]) },
       { id: "warranty", label: "รับประกัน", badge: history.warranties.length, build: () => list(history.warranties, (w) => el("li", { class: "mini-item" },
         el("div", {}, el("strong", {}, w.service_name || "ใบรับประกัน"), el("small", {}, ` ${w.starts_on} – ${w.expires_on}`)),
         el("span", { class: `badge ${w.in_force ? "green" : "gray"}` }, w.in_force ? "ยังคุ้มครอง" : "หมดอายุ/ยกเลิก")), ["ยังไม่มีใบรับประกัน", "ใบรับประกันออกจากงานที่ตรวจรับแล้ว"]) },
@@ -147,7 +149,8 @@ export async function business(ctx) {
       el("div", { class: "cust-head" },
         el("div", { class: "avatar big", "aria-hidden": true }, c.name.slice(0, 1)),
         el("div", {}, el("h2", {}, c.name), el("div", { class: "hint" }, [c.phone, c.email].filter(Boolean).join(" · ") || "ยังไม่มีข้อมูลติดต่อ")),
-        el("div", { class: "row" }, button("＋ สถานที่", () => addSite(c), "small"))),
+        el("div", { class: "row" }, button("＋ สถานที่", () => addSite(c), "small"),
+          ["owner", "admin"].includes(ctx.session.role) ? button("สร้างใบเสนอราคา", () => quotationForm(ctx, { customers: [c] }, refresh), "small primary") : null)),
       t.node);
   }
 

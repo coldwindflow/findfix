@@ -52,6 +52,7 @@ async function seedMarketplace({ req, admin, tag, day, second }) {
       const branch = (await must("POST", "/api/branches", { name: "สาขาหลัก", address: "Synthetic" }, s)).data;
       const inv = (await must("POST", "/api/invitations", { email: `${tag}-${d.key}-tech@example.test`, role: "technician" }, s)).data;
       const acc = await must("POST", "/api/invitations/accept", { token: new URL(inv.invitation_url).hash.slice(8), name: "ช่างทดสอบ", password: PASSWORD });
+      tenant.technician = session(acc);
       await must("POST", "/api/technicians", { user_id: acc.data.user_id, branch_id: branch.id, visible: true, work_start: 480, work_end: 1200, work_days: [0, 1, 2, 3, 4, 5, 6], max_jobs: 8, max_units: 20, service_ids: [tenant.service.id] }, s);
     } else {
       const r = await must("POST", "/api/network/register", { email: `${tag}-${d.key}@example.test`, password: PASSWORD, name: d.name, role: "provider" });
