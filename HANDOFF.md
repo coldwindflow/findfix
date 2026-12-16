@@ -302,11 +302,13 @@ FF-V5-05-TOOLKIT-RELEASE-001 shipped `ce30a9b39b5d1947915b12ffc840b230510a4dfd` 
 
 ### FF-V5-05 / FF-V5-06 — 2026-12-16 ICT
 
-**P0 public access incident** — During the final check at 05:37 ICT the approved Live app `ce30a9b` was healthy locally, but app.findfix.net returned Cloudflare 1033. Restoring public connectivity and verifying the current SHA externally must precede a new deployment. No change to the release or Cloudflare configuration.
+**Live** — https://app.findfix.net runs `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` on Schema 076. The 05:37 ICT 1033 incident is resolved. Dedicated FindFix tunnel uses HTTP/2. Do not redeploy or repeat CI.
 
-CI 49661752750 and scoped reviews passed. Local upgrade from populated 073 and restore of 076 passed. Keep the code SHA below as the release target. Later documentation commits do not replace it.
+CI 49661752750 and scoped reviews passed. The server rehearsal and frozen restore passed. Keep the original 073 recovery point and use forward recovery for new 076 history. See TEST_EVIDENCE.md.
 
-Combined candidate `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` on `feat/v5-05-business-workflows` awaits its own release authorization. Apply 074, 075 and 076 in order only after rehearsal against the verified frozen backup. Release status in RELEASE_GATES.md. No change to the Live schema, signup, credit pilot or commercial settings.
+**Partial Live acceptance** — Journeys 1 and 5 passed with synthetic accounts. The second visit in the full project was moved to the same day with buyer consent. Journey 4 passed for Free upgrade request and cancellation, Team payroll, stock, profit, CRM, warranty and cycle creation. The upgrade did not activate a paid plan. No change to billing or signup.
+
+Resume through normal Cloudflare Access and authorized Platform Admin. Complete journey 2 (Marketplace activation of the approved synthetic provider, single and batch, handover and review), journey 3 (positive partner dispatch) and journey 4 (test plan activation and downgrade suppression). Complete fixture closure through Platform Admin, preserving history. Prior CI and earlier Live dispatch results are separate evidence. Founder product UAT and launch approval remain open.
 
 **เส้นทางตรวจรับบน app.findfix.net หลังปล่อยรุ่นนี้** ใช้กิจการและบัญชีสมมติที่ได้รับอนุญาตเท่านั้น
 
