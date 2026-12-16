@@ -58,6 +58,10 @@ const scanServiceHash = (row) => typeof row?.config_hash === "string" && SERVICE
 // Mask only this visit's quote for contact scanning. Booking handlers verify the original under the calendar lock.
 const scanQuoteFingerprint = (row) => typeof row?.quote_fingerprint === "string" && SCHEDULE_RECEIPT.test(row.quote_fingerprint)
   ? { ...row, quote_fingerprint: "" } : row;
+// Canonical single Marketplace booking: the UI sends this visit's quote and the service's configuration hash at the top level.
+// Both are recomputed and verified by the booking handler; every other field and any malformed value is still scanned.
+const inspectSingleBooking = (body) => body && typeof body === "object" && !Array.isArray(body)
+  ? inspect(scanQuoteFingerprint(scanServiceHash(body))) : inspect(body);
 function inspectBookingSeries(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return inspect(body);
   // The booking handler recomputes these exact fingerprints. Other fields and all malformed fingerprints still go through the contact-data check.
@@ -92,7 +96,8 @@ function installBetaGuard(app, db, { isPlatform, maxDbMb, now = () => Date.now()
       const ownBooking = req.method === "POST" && req.path === "/api/jobs" && !req.body?.agreement_id &&
         Array.isArray(req.body?.items) && req.body.items.length > 0 && typeof req.body.site_id === "string";
       const verdict = seriesCreate ? inspectBookingSeries(req.body)
-        : singleBooking || ownBooking ? inspect(scanQuoteFingerprint(req.body))
+        : singleBooking ? inspectSingleBooking(req.body)
+        : ownBooking ? inspect(scanQuoteFingerprint(req.body))
         : visitPreview ? inspect({ ...req.body, items: scanServiceHashes(req.body.items) })
           : inspect(marketplacePreview ? scanServiceHash(req.body) : req.body, "", scheduleSave);
       if (verdict === "PAYLOAD_TOO_LARGE") return res.status(413).json({ error: verdict });
@@ -107,4 +112,4 @@ function installBetaGuard(app, db, { isPlatform, maxDbMb, now = () => Date.now()
     }
   });
 }
-module.exports = { installBetaGuard, inspect, inspectBookingSeries, SIGNUPS_PER_HOUR };
+module.exports = { installBetaGuard, inspect, inspectBookingSeries, inspectSingleBooking, SIGNUPS_PER_HOUR };

@@ -3,7 +3,7 @@
 // business values (dates, ids, prices, postcodes, model numbers) pass.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { inspect, inspectBookingSeries } = require("../server/beta-guard");
+const { inspect, inspectBookingSeries, inspectSingleBooking } = require("../server/beta-guard");
 
 test("real contact data is refused wherever it appears", () => {
   for (const body of [
@@ -57,4 +57,19 @@ test("series only treats exact server fingerprint fields as hashes", () => {
     { recurrence: { overrides: [{ quote_fingerprint, items: [{ config_hash, answers: { note: "Contact a@b.com" } }] }] } },
     { visits: [{ quote_fingerprint, config_hash, attributes: { note: "Contact a@b.com" } }] },
   ]) assert.equal(inspectBookingSeries(input), "REAL_DATA_NOT_APPROVED");
+});
+
+test("single Marketplace booking accepts the UI's exact quote and configuration hash, nothing else", () => {
+  // FF-V5-06: Live config hash of a synthetic service; "9331980363" is a 10-digit run the contact scan reads as a phone number.
+  const config_hash = "d751713988987e9331980363e24189ce";
+  const quote_fingerprint = "898c64f3999f932fb87c9e15c69f8c4fbb8a264027271691af36210917bfa444";
+  const ui = { provider_slug: "synthetic", service: "990befd7-221a-40a0-8c1e-77fb345cdea6", date: "2026-12-17", quantity: 1, minute: 540,
+    quote_fingerprint, after_hours_satang: 0, attributes: {}, config_hash, contact_name: "Synthetic buyer", contact_phone: "0000000003", address: "Synthetic" };
+  assert.equal(inspect({ config_hash }), "REAL_DATA_NOT_APPROVED", "the raw hash trips the number-run rule");
+  assert.equal(inspectSingleBooking(ui), null);
+  for (const input of [
+    { ...ui, config_hash: "0812345678" }, { ...ui, config_hash: config_hash + "0" }, { ...ui, config_hash: config_hash.toUpperCase() },
+    { ...ui, config_hash: [config_hash] }, { ...ui, attributes: { config_hash } }, { ...ui, notes: config_hash },
+    { ...ui, contact_phone: "0812345678" }, { ...ui, address: "buyer@example.invalid" }, [ui],
+  ]) assert.equal(inspectSingleBooking(input), "REAL_DATA_NOT_APPROVED", JSON.stringify(input).slice(0, 120));
 });

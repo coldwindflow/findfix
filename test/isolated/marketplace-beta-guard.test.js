@@ -66,7 +66,7 @@ test("single Marketplace booking verifies a genuine numeric-run quote under the 
     for (const extra of [
       { notes: fp }, { contact_phone: "123-456-7890" }, { address: "buyer@example.invalid" },
       { attributes: { quote_fingerprint: fp } }, { extra: [{ notes: "buyer@example.invalid" }] },
-      { visits: [{ quote_fingerprint: fp }] }, { config_hash: fp.slice(32) }, { [fp]: "value" },
+      { visits: [{ quote_fingerprint: fp }] }, { config_hash: fp.slice(32) + "0" }, { config_hash: "0812345678" }, { attributes: { config_hash: fp.slice(32) } }, { [fp]: "value" },
     ]) await denied({ ...body, ...extra });
     await denied([body]);
     await denied(body, 403, "REAL_DATA_NOT_APPROVED", book, "PUT");
@@ -86,7 +86,8 @@ test("single Marketplace booking verifies a genuine numeric-run quote under the 
     await admin.query("UPDATE services SET price_satang=60000 WHERE tenant_id=$1 AND id=$2", [tenant.id, id]);
     assert.equal((await quote(1)).quote_fingerprint, fp);
     assert.deepEqual(await counts(), before);
-    const result = await send(body);
+    // FF-V5-06: the Marketplace UI also sends the service configuration hash; an exact top-level hash is verified by the handler.
+    const result = await send({ ...body, attributes: {}, config_hash: service.config_hash });
     assert.equal(result.status, 201, result.data.error);
     assert.deepEqual([result.data.source, result.data.state, result.data.price_satang], ["MARKETPLACE", "REQUESTED", av.price_satang]);
     const after = await counts();
