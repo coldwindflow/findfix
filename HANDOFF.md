@@ -324,11 +324,11 @@ CI 49661752750 and scoped reviews passed. The server rehearsal and frozen restor
 
 **Platform Admin access** — `cloudflared access login https://app.findfix.net/platform.html` opens the Founder's Access sign-in; then the documented synthetic Platform Admin. Platform login is limited to 10 per 15 minutes; batch admin operations into one session.
 
-**Update 23 Dec** — `cb688c1` deployed on 076. See TEST_EVIDENCE.md for checkout and `ca52f0b` for the separate pending appointment display fix.
+**23 Dec** — `cb688c1` followed by `ca52f0b` deployed on 076. Engineering handoff complete for FF-V5-06. Founder Product UAT is open.
 
 ### FF-V5-06 — ตรวจรับตามบทบาทบน [app.findfix.net](https://app.findfix.net) · 23 ธันวาคม 2569
 
-ตรวจรุ่น `cb688c1` ที่เมนูบัญชี ใช้ข้อมูลสมมติเท่านั้น บนเครื่องทดสอบที่มีสิทธิ์ให้เปิด `.local/ff506-final/Founder-UAT.cmd` ใน worktree FindFix-V504-Credit แล้วเลือกบทบาทและร้าน เปิดอีกหน้าต่างเมื่อต้องสลับบทบาท ออกจากระบบหลังทดสอบ บัญชี Platform ใช้ Cloudflare Access และการเข้าสู่ระบบเดิม
+ตรวจรุ่น `ca52f0b` ที่เมนูบัญชี ใช้ข้อมูลสมมติเท่านั้น บนเครื่องทดสอบที่ได้รับสิทธิ์ เปิด `.local/ff506-final/Founder-UAT.cmd` ใน worktree FindFix-V504-Credit แล้วเลือกบทบาทและร้าน เปิดอีกหน้าต่างเพื่อทดสอบข้ามบทบาท ออกจากระบบหลังทดสอบ บัญชี Platform ใช้ Cloudflare Access และการเข้าสู่ระบบเดิม
 
 - เลือก 1 ร้าน Free `ff-uat-tapqhjba` หรือ 3 ร้าน Team ต้นทาง `ff-uat-tqtmxrlf` เพื่อลองงานภายในและการส่งต่อ
 - เลือก 2 ร้าน Team [แอร์ทดสอบ FindFix](https://app.findfix.net/marketplace.html#/p/ff-uat-pztbtvgm) เพื่อรับงาน ใช้บทบาท 7 เป็นผู้ซื้อและ 8 เป็นช่างอิสระ นัดทดสอบวันที่ 25 ธ.ค. เวลา 09:00 น. ราคา 600 บาท ร้านยืนยันแล้ว
@@ -345,6 +345,10 @@ CI 49661752750 and scoped reviews passed. The server rehearsal and frozen restor
 | พันธมิตร [ช่างอิสระ](https://app.findfix.net/portal.html) หรือร้านพันธมิตร [ร้านค้า](https://app.findfix.net/?login) | หลังเปิดสิทธิ์ทดสอบตามขั้นตอน ให้ร้านต้นทางขอส่งต่อโดยมีความยินยอม พันธมิตรตอบข้อเสนอ จัดคิว ทำงาน แล้วปิดงาน | FindFix มอบหมายงาน คิวไม่ซ้อน ประวัติผู้รับผิดชอบครบ |
 | [Platform Admin](https://app.findfix.net/platform.html) ผู้อนุมัติและผู้ตรวจรีวิว | ผ่าน Cloudflare Access ด้วยบัญชีที่กำหนด ตรวจร้าน อนุมัติสิทธิ์แบบ GRANT เฉพาะการทดสอบ มอบหมายงานและตรวจรีวิว | มีประวัติการตัดสินใจ ไม่มีการเรียกเงินจริง |
 
-**ข้อควรระวัง** บน Live คำว่า “ผู้ให้บริการตอบรับแล้ว” อาจขึ้นก่อนร้านยืนยัน ให้ตรวจสถานะงานในร้านประกอบ การยืนยันต้องเปลี่ยนงานจาก REQUESTED เป็น CONFIRMED ตัวแก้หน้าจอ `ca52f0b` ยังรออนุมัติปล่อยรุ่น
+**เริ่มตรวจรับ** เลือก 7 จองบริการที่ร้านทดสอบ เปิดอีกหน้าต่างเลือก 1 แล้วเลือกร้าน 2 เพื่อยืนยันคำขอ กลับไปโหลดหน้าลูกค้าใหม่ สถานะต้องเปลี่ยนจาก “รอร้านยืนยัน” เป็น “ผู้ให้บริการนัดหมายแล้ว” จากนั้นตรวจตามบทบาทในตาราง
+
+**ข้อบกพร่องที่ทราบแล้ว UAT-01** นัดเดี่ยววันที่ 26 ธ.ค. เวลา 09:00 น. ถูกยกเลิกและคืนคิวแล้ว แต่ฝั่งลูกค้ายังขึ้นว่านัดอยู่ อย่าใช้รายการนี้ทดสอบงานต่อ นัดวันที่ 25 ธ.ค. เป็นคนละรายการ
+
+**รวมข้อเสนอแนะรอบเดียว** แจ้งบทบาท ร้านทดสอบ หน้าจอ สิ่งที่ทำ ผลที่เห็น และผลที่คาดหวัง พร้อมภาพที่ไม่มีข้อมูลจริงหรือรหัสผ่าน บันทึกเพิ่มเติมใต้ FF-PRODUCT-ALIGNMENT-CLOSURE-001 ใน TASKS.md
 
 ผลตรวจทางเทคนิคอยู่ใน TEST_EVIDENCE.md ส่วนชุดตัดสินใจก่อนเปิดบริการอยู่ใน RELEASE_GATES.md การตรวจรับของ Founder ยังรอดำเนินการ

@@ -2,6 +2,18 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-06 — engineering closure and Founder Product UAT · 23 Dec 2026 ICT
+
+- Founder authorized only `ca52f0beeb892843fc37a65d383773a19afb179a` for Controlled Synthetic Beta. Parent and preflight Live `cb688c10f9475b57c69365e2efbd3fcd5e062a55`. Git archive and transfer verified, dependencies and migrations identical. Retained [CI 51366022292](https://github.com/coldwindflow/findfix/actions/runs/51366022292), 45/45. No rerun.
+- At 23:44 ICT the dedicated FindFix tunnel and app paused for backup. `findfix_staging_beta-2026-12-23T16-44-12-825Z.dump` SHA-256 `986d7ffaa7e8ae85915bcaf30482ee68041f800cc04b082812797a47a67818b4`. Isolated restore matched all 197 public tables and credit ACL/data fingerprints. Both authorizations revoked, no pilot, runtime denied. After switch 197/197 unchanged and protected financial digest identical. Schema 076. No rollback.
+- Server, public release and Marketplace HTML match `ca52f0b`. Asset version `dabf5b99b35b5a2c5e5a6643e338253c7768ae8343f00997bdbb0e908a3c313d`. Persistent Chromium buyer session HTTP 200, 47 versioned resources, zero missing JS/CSS. Health and internal readiness OK, worker active with zero errors, Platform Access 302. Protected CWF, AEON and shared services match preflight. Synthetic-only, signup closed, real billing off.
+- Live synthetic buyer requested a single visit on 26 Dec at 09:00 ICT. HTTP 201 REQUESTED, unchanged config hash, 60,000 satang, fee 0. Single job `b0c27644-6255-45c8-ad84-1ac506a94e20`, engagement `dfff0ea7-4591-4834-a035-68bb8455b873`, one active allocation. List and reloaded detail showed “รอร้านยืนยัน”. Owner confirmed from the Live job dialog (HTTP 201). CONFIRMED / SCHEDULED, same allocation count and price. Both buyer views showed “ผู้ให้บริการนัดหมายแล้ว”. Detail at 390 and 1440 px. Evidence on the UAT machine under `.local/ff506-close/` (pending, confirmed, desktop, list and merchant PNGs). FF-V5-06 engineering criterion passed. Founder sign-off pending.
+
+### UAT-01 · P1 · open in the Founder Product UAT batch
+
+- During cleanup the owner cancelled only that confirmed single visit from the web dialog (HTTP 201). The first read-back hit a transient fetch failure. Subsequent scoped DB read showed job CANCELLED v3 and 0 active allocations but engagement SCHEDULED, award ACCEPTED and service request AWARDED. Authenticated customer detail API HTTP 200 SCHEDULED. List and reloaded detail still said “ผู้ให้บริการนัดหมายแล้ว”. See `merchant-cancel.png`, `cancel-list.png`, `cancel-detail.png`. Separate 25 Dec UAT booking untouched.
+- `server/jobs.js:390–399` changes job state and frees capacity. The trigger in `069_booking_request_lifecycle.sql:133–136` excludes CONFIRMED → CANCELLED with request_status ACCEPTED. `071_marketplace_booking_series.sql:98–101` covers series only. These paths are unchanged by this display release. No manual state edits or unapproved deployments. Track alongside Founder findings in TASKS.md.
+
 ## FF-V5-06-FINAL-CLOSURE-001 — 23 December 2026 ICT
 
 - Founder-authorized Controlled Synthetic Beta. Claude Code unavailable before execution. Codex completed the code-only change from `bb02922` to `cb688c10f9475b57c69365e2efbd3fcd5e062a55` on [app.findfix.net](https://app.findfix.net). Retained CI 49918488823 (45/45) and existing scoped review. No schema changes or CI rerun.
