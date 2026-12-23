@@ -331,7 +331,8 @@ async function engagementView(id) {
   const e = await call(`/consumer/engagements/${id}`, { auth: true });
   const booking = instant(e);
   const back = booking ? "#/mine" : "#/requests";
-  const hint = pendingBooking(e) ? "ส่งคำขอแล้ว นัดนี้จะยืนยันเมื่อร้านตอบรับ"
+  const hint = booking && e.status === "CANCELLED" ? "นัดนี้ยกเลิกแล้ว หากยังต้องการบริการ กรุณาเลือกวันและเวลาใหม่"
+    : pendingBooking(e) ? "ส่งคำขอแล้ว นัดนี้จะยืนยันเมื่อร้านตอบรับ"
     : e.status === "AWARDED" ? "รอผู้ให้บริการตอบรับ หากปฏิเสธ คุณเลือกใบเสนอราคาอื่นได้จากคำขอเดิม"
     : e.status === "ACCEPTED" ? "ผู้ให้บริการจะนัดหมายเวลากับคุณตามข้อมูลติดต่อที่คุณให้ไว้" : null;
   return shell(back, el("div", { class: "stack" }, el("div", { class: "row" }, button(booking ? "‹ งานและการจองของฉัน" : "‹ คำขอทั้งหมด", () => go(back), "ghost small")),
@@ -340,7 +341,7 @@ async function engagementView(id) {
       el("dt", {}, booking ? "ค่าบริการ" : "ราคาตามใบเสนอราคา"), el("dd", {}, money(e.price_satang))),
     hint ? el("p", { class: "hint" }, hint) : null,
     e.status === "COMPLETED" ? ext.reviewForm(id) : null,
-    e.responsibility?.length ? el("p", { class: "hint" }, "ผู้ให้บริการที่ได้รับงานเป็นผู้ทำสัญญาและรับประกันงาน") : null));
+    e.status !== "CANCELLED" && e.responsibility?.length ? el("p", { class: "hint" }, "ผู้ให้บริการที่ได้รับงานเป็นผู้ทำสัญญาและรับประกันงาน") : null));
 }
 
 // ---------- instant booking (published services with an instant mode; the tenant's own booking engine decides price, duration and slots)

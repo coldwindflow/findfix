@@ -182,6 +182,32 @@ async function run() {
     await expect(phone.locator(".facts dd").first()).toHaveText("ผู้ให้บริการนัดหมายแล้ว");
     await expect(phone.getByText(/ผู้ให้บริการจะนัดหมายเวลากับคุณ/)).toHaveCount(0);
     await shot(phone, "single-confirmed-390.png");
+    // UAT-01: one merchant action, both customer surfaces, no second transition on retry.
+    const projection = async () => (await admin.query(`
+      SELECT j.state,j.version,j.price_satang,e.status AS engagement,a.status AS award,r.status AS request,
+        (SELECT count(*)::int FROM allocations x WHERE x.tenant_id=j.tenant_id AND x.job_id=j.id AND x.active) AS held,
+        (SELECT count(*)::int FROM responsibility_snapshots s WHERE s.engagement_id=e.id) AS snapshots
+      FROM jobs j JOIN engagements e ON e.id=j.engagement_id
+      JOIN engagement_awards a ON a.id=e.current_award_id JOIN service_requests r ON r.id=e.request_id
+      WHERE j.tenant_id=$1 AND j.id=$2`, [tenant.id, job.id])).rows[0];
+    const confirmed = await projection();
+    assert.ok(confirmed.held > 0);
+    const cancel = () => req("POST", `/api/jobs/${job.id}/transition`,
+      { action: "cancel", reason: "Synthetic UAT-01", expected_version: confirmed.version }, tenant.owner,
+      { "Idempotency-Key": job.id });
+    const result = await cancel();
+    assert.equal(result.status, 201);
+    assert.deepEqual((await cancel()).data, result.data);
+    assert.deepEqual(await projection(), { ...confirmed, version: confirmed.version + 1, state: "CANCELLED",
+      engagement: "CANCELLED", award: "RELEASED", request: "CANCELLED", held: 0 });
+    await phone.reload();
+    await expect(phone.locator(".facts dd").first()).toHaveText("ยกเลิก");
+    await expect(phone.getByText(/นัดนี้ยกเลิกแล้ว/)).toBeVisible();
+    assert.ok(await responsive(phone));
+    await shot(phone, "single-cancelled-390.png");
+    await phone.goto(origin + "/marketplace.html#/requests");
+    await phone.reload();
+    await expect(card.locator(".badge")).toHaveText("ยกเลิก");
     const cancelledVisit = (await admin.query("SELECT id FROM engagements WHERE origin_evidence->>'booking_series_id'=$1 LIMIT 1", [series.id])).rows[0];
     await phone.goto(`${origin}/marketplace.html#/e/${cancelledVisit.id}`);
     await expect(phone.locator(".facts dd").first()).toHaveText("ยกเลิก");

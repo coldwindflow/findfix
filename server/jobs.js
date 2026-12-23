@@ -391,7 +391,10 @@ async function cancelJob(db, ctx, job, reason) {
   const args = [ctx.tenant_id, job.id];
   const update = () => db.query(
     "UPDATE jobs SET state='CANCELLED',version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *", args);
-  const { rows: [cancelled] } = await (isMarketplaceSeries(job) ? withEvent(db, "marketplace_series_change", update) : update());
+  // 077 reuses the signed cancellation path of 071 for confirmed instant bookings.
+  const projectCancellation = isMarketplaceSeries(job) ||
+    (job.source === "MARKETPLACE" && job.request_status === "ACCEPTED" && job.booking_series_id == null);
+  const { rows: [cancelled] } = await (projectCancellation ? withEvent(db, "marketplace_series_change", update) : update());
   await db.query("UPDATE allocations SET active=false WHERE tenant_id=$1 AND job_id=$2 AND active", args);
   await db.query("UPDATE offers SET status='cancelled' WHERE tenant_id=$1 AND job_id=$2 AND status='pending'", args);
   if (job.source === "JOB_EXCHANGE" && job.engagement_id) await require("./exchange").releaseCancelledBooking(db,ctx,job,reason);
