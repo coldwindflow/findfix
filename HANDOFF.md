@@ -308,7 +308,7 @@ CI 49661752750 and scoped reviews passed. The server rehearsal and frozen restor
 
 **Partial Live acceptance** — Journeys 1 and 5 passed with synthetic accounts. The second visit in the full project was moved to the same day with buyer consent. Journey 4 passed for Free upgrade request and cancellation, Team payroll, stock, profit, CRM, warranty and cycle creation. The upgrade did not activate a paid plan. No change to billing or signup.
 
-Resume through normal Cloudflare Access and authorized Platform Admin. Complete journey 2 (Marketplace activation of the approved synthetic provider, single and batch, handover and review), journey 3 (positive partner dispatch) and journey 4 (test plan activation and downgrade suppression). Complete fixture closure through Platform Admin, preserving history. Prior CI and earlier Live dispatch results are separate evidence. Founder product UAT and launch approval remain open.
+**Update 23 December** — The Access-dependent checks and closure are recorded below. Use the latest UAT section for outstanding prerequisites. Preserve the single-checkout exception until the approved fix passes on Live.
 
 **เส้นทางตรวจรับบน app.findfix.net หลังปล่อยรุ่นนี้** ใช้กิจการและบัญชีสมมติที่ได้รับอนุญาตเท่านั้น
 
@@ -317,3 +317,30 @@ Resume through normal Cloudflare Access and authorized Platform Admin. Complete 
 3. ร้านที่รับงานต่อไม่ได้ส่งคำขอถึง FindFix ตรวจผู้รับช่วง ปฏิทินและผู้รับผิดชอบหลังส่งมอบงาน
 4. เปรียบเทียบ Free กับ Business ลองใช้สิทธิ์ทดสอบ ตรวจรายรับ ต้นทุน ค่าแรงและกำไรขั้นต้น เปิดเอกสาร ประกันและรอบบริการจากประวัติลูกค้า เมื่อลดแพ็กเกจ การเตือนแบบเสียเงินต้องหยุด
 5. ให้ลูกค้าตอบรับใบเสนอราคา เจ้าของเลือกงานเดียวหลายวัน จัดสองวันแล้วตรวจว่าก่อนรับงานครบยังออกบิลไม่ได้ หลังรับครบมียอดเดียว ลองยกเลิกบางวันในโครงการอีกชุดและตกลงยอดใหม่ก่อนออกบิล
+
+### FF-V5-06-TAKEOVER — Claude Code (2026-12-17 ICT)
+
+**Live** — unchanged `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68`, Schema 076. Synthetic dispatch, subscription and Marketplace API evidence in TEST_EVIDENCE.md. See the 23 December handoff below for the browser exception and actual closure. Kept older 6–11 December test data, AI Browser and Founder accounts outside this release cleanup.
+
+**Platform Admin access** — `cloudflared access login https://app.findfix.net/platform.html` opens the Founder's Access sign-in; then the documented synthetic Platform Admin. Platform login is limited to 10 per 15 minutes; batch admin operations into one session.
+
+**Candidate waiting for authorization** — `cb688c1` (`fix/v5-06-beta-guard-config-hash`): single Marketplace checkout from the UI is refused on Beta for services whose config hash contains a long digit run. CI 49918488823 PASS, independent review APPROVE WITH NOTES. Code-only switch from `bb02922`; no migration.
+
+### FF-V5-06 — ตรวจรับตามบทบาทบน [app.findfix.net](https://app.findfix.net) · 23 ธันวาคม 2569
+
+ใช้บัญชีสมมติเดิมแยกตามบทบาท เลือกร้านให้ตรงก่อนทำรายการ เปิดเมนูบัญชีเพื่อตรวจรุ่น `bb02922` ห้ามใส่ข้อมูลจริงหรือชำระเงินจริง ไม่มีการเปลี่ยนรหัสผ่านหรือบัญชี Founder
+
+| บทบาทและทางเข้า | สิ่งที่ตรวจ | ผลที่ควรเห็น |
+|---|---|---|
+| เจ้าของร้าน [ร้านค้า](https://app.findfix.net/?login) | ใช้ trial-shop-a ตั้งบริการ สาขา เวลา และผูกบัญชีช่างกับทีม จากนั้นเข้าด้วยบัญชีร้าน trial-shop-b แยกต่างหาก | รายการที่บันทึกยังอยู่เมื่อโหลดใหม่ ข้อมูลแยกกันตามร้าน |
+| ผู้ดูแลร้านและผู้จัดคิว [ร้านค้า](https://app.findfix.net/?login) | ยืนยันคำขอของลูกค้า มอบหมายช่าง แล้วลองเวลาซ้ำ | เห็นคิวตรงกัน เปลี่ยนเวลาตามสิทธิ์ เห็นเฉพาะสาขาที่รับผิดชอบ |
+| ช่างและลูกค้าประจำร้าน [เข้าตามบทบาท](https://app.findfix.net/?login) | ลูกค้าขอนัด ช่างรับงาน แจ้งเดินทาง ขออนุมัติงานเพิ่ม เก็บหลักฐาน ลูกค้าตรวจรับ | ช่างอนุมัติแทนไม่ได้ ลูกค้าเปิดเอกสารและประกันได้ งาน OWN ไม่มีค่าธรรมเนียม Marketplace |
+| เจ้าของและบัญชี [ร้านค้า](https://app.findfix.net/?login) | เปรียบเทียบ Free กับสิทธิ์ Business ทดสอบ ตรวจต้นทุน ค่าแรง กำไรขั้นต้น เอกสารและรอบบริการ แล้วลดกลับ Free | คำขออย่างเดียวไม่ปลดสิทธิ์ หลังลดแพ็กเกจรายงานตามสิทธิ์ถูกล็อกและหยุดการเตือนแบบเสียเงิน |
+| เจ้าของและลูกค้าโครงการ | อนุมัติใบเสนอราคาเดียวของร้าน จัดสองนัด รับงานครบ แล้วลองอีกชุดที่ยกเลิกบางส่วน | บิลเดียวหลังรับครบ กรณียกเลิกบางส่วนต้องตกลงยอดใหม่ก่อนออกบิล |
+| ผู้ซื้อ [Marketplace](https://app.findfix.net/marketplace.html) และเจ้าของร้านพันธมิตร | หลังเปิดรายการทดสอบโดยเจ้าของร้าน ให้ลองจองนัดเดียวและสองนัด ตรวจราคารายนัด ยืนยันงาน ออกเอกสารและรีวิว | ผู้ซื้อเลือกช่างเองไม่ได้ เจ้าของร้านต้องยืนยัน รีวิวซ้ำไม่ได้ ข้อความทดสอบไม่แสดงต่อสาธารณะ |
+| พันธมิตร [ช่างอิสระ](https://app.findfix.net/portal.html) หรือร้านพันธมิตร [ร้านค้า](https://app.findfix.net/?login) | หลังเปิดสิทธิ์ทดสอบตามขั้นตอน ให้ร้านต้นทางขอส่งต่อโดยมีความยินยอม พันธมิตรตอบข้อเสนอ จัดคิว ทำงาน แล้วปิดงาน | FindFix มอบหมายงาน คิวไม่ซ้อน ประวัติผู้รับผิดชอบครบ |
+| [Platform Admin](https://app.findfix.net/platform.html) ผู้อนุมัติและผู้ตรวจรีวิว | ผ่าน Cloudflare Access ด้วยบัญชีที่กำหนด ตรวจร้าน อนุมัติสิทธิ์แบบ GRANT เฉพาะการทดสอบ มอบหมายงานและตรวจรีวิว | มีประวัติการตัดสินใจ ไม่มีการเรียกเงินจริง |
+
+**ข้อจำกัดก่อนนัดตรวจครบวงจร** — trial-shop-a มีสมาชิกครบแต่ยังต้องตั้งบริการและช่าง ร้านทดสอบใช้ Free อยู่ การเปลี่ยนสิทธิ์และเปิด JOB_EXCHANGE ให้ทำในรอบตรวจที่มี Platform Admin เท่านั้น มีผู้ให้บริการทดสอบ 5 ราย แต่ไม่มีรายการเปิดจองหลังปิดร้าน QA ทั้ง 8 แห่ง เจ้าของ beta-p1 หรือ beta-p6 ต้องเลือกเผยแพร่บริการทดสอบเอง ทั้งสองบริการใช้ค่า config_hash ที่มีปัญหาบน Live จึงยังตรวจรับการจองนัดเดียวจากหน้าเว็บไม่ผ่าน ห้ามใช้การตัดฟิลด์ออกแทนหลักฐานการตรวจหน้าเว็บ
+
+ผลตรวจทางเทคนิคอยู่ใน TEST_EVIDENCE.md ส่วนชุดตัดสินใจก่อนเปิดบริการอยู่ใน RELEASE_GATES.md การตรวจรับของ Founder ยังรอดำเนินการ

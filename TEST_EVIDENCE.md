@@ -2,6 +2,60 @@
 Record task, commit, environment, command, result, evidence and reviewer.
 Founder accepted FF-001/FF-002 within the recorded scope in the 2026-11-26 handoff instruction; their historical commands/results below are retained, not rerun.
 
+## FF-V5-06 — Final Live workflow checks (2026-12-23 ICT)
+
+Codex resumed from `0a7d7e2` and the 17 December handoff below. Used existing evidence for the completed work. No new build, migration, CI run or deployment. Server RELEASE and public API match `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68`. 76 schema entries, last `076_retention_delivery.sql`. Test data only, signup closed.
+
+- **Batch reviews.** The earlier run completed both appointments but only reviewed the single booking. Matched both 60,000-satang visits to their original synthetic buyer, ACCEPTED jobs and separate COMPLETED Marketplace engagements. That buyer submitted two private reviews via POST /api/consumer/reviews. Each duplicate returned 409. Platform Admin authenticated through Cloudflare Access, matched each review to its engagement and marked both HIDDEN. Two matching rows, zero public text. Public reviews empty. No republishing or reopening of the shop.
+- **Paid reminders.** Read the original due item with `tk.js j4c`. Live worker processed the queued IN_APP service reminder on 17 December at 09:00:41.853 ICT (due 09:00). One attempt, `suppressed` with `RETENTION_INACTIVE`. This is separate from the earlier cancellation on rescheduling. No test clock change.
+- **Closure.** Free was still in trial. Verified no outstanding jobs, active future work, transfers, provider, billing invoices or pending plan requests. Authenticated Platform Admin closed only that remaining fixture. `tk.js revoke` and scoped queries verified all eight fixtures closed including the dispatch pair and four prior leftovers. No Free/Team tenant or buyer sessions remained. Deleted only `smoke-state.json` from the two temporary FindFix toolkit smoke directories (Free and Team). Preserved history. Team service's internal publication flag remains set after the earlier failed unlist, but its profile is unpublished (404), provider withdrawn, channel off, tenant permanently closed and public service list empty. Its three appointment and three service reminders remain IN_APP only, queued with zero attempts. Closed tenants are excluded by server/notify/index.js:281.
+- **UAT inventory.** Checked synthetic membership and role mappings without displaying credentials or signing in as the Founder. The login, Marketplace and partner pages returned 200. Unauthenticated Platform UI/API returned 302. Five public test profiles, none verified as real and zero bookable listings. Both designated beta shop services have the same empty service-requirement hash identified below. No service or channel published for Founder accounts. See HANDOFF.md for prerequisites.
+- **Runtime.** Public health 200, DB ready, worker 10,260 ticks and zero errors. Backup timer active. Rehashed 23 December 03:35 ICT backup, matched its SHA-256 and checked the successful restore manifest (197 tables, zero mismatches, schema 076). No off-host proof. No real billing, ten unchanged credit entries, zero active pilot buckets or authorizations. CWF/AEON container start, restart and status fingerprint unchanged from pre-deploy.
+- **Exception.** The positive single test on 17 December omitted the UI configuration field. It cannot prove successful browser checkout. Live remains affected until a separately approved release and a real UI retest. Previous results below cover only the paths run.
+
+## FF-V5-06-TAKEOVER — Claude Code (2026-12-17 ICT)
+
+Live [app.findfix.net](https://app.findfix.net) unchanged on `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68`, Schema 076. No deploy, no CI rerun of the release, no source change on Live. The Founder authenticated once through the normal Cloudflare Access CLI flow (05:10 ICT). The documented synthetic Platform Admin signed in with the resulting token. Credentials stayed in memory and were not printed. The token log was deleted. Tenant and buyer actions used their own synthetic sessions on the public API. Scripts are kept outside the repository in `.local/v506-takeover` (local) and in root-only server stage directories.
+
+- **Journey 2 — Marketplace (Team fixture `ff-mp-smoke-lxrznznp`).**
+  - **Activation:** Platform Admin approved the existing draft provider `8666b577…` (ACTIVE, VERIFIED, method `SYNTHETIC_FIXTURE`). MARKETPLACE channel on. Profile published. Listing shown in test-data mode.
+  - **Single booking, same day:**
+    - Forged quote refused with 409. Replay with the same key returned the same booking.
+    - Shop confirmed. Technician accepted, travelled, checked in, submitted evidence and completed. Buyer acknowledged arrival and approved through the consumer bridge; technician self-approval refused with 403.
+    - Invoice and receipt 60,000 satang. Replayed payment returned the same receipt. One warranty issued. Award progress COMPLETED.
+  - **Fee terms:** 800 bp, 4,800 satang, `charged:false`. `jobs.marketplace_fee_satang` 0. Credit ledger unchanged at 10 entries; zero pilots with a bucket.
+  - **Review:** refused before completion. One review per engagement (the second returned 409). Platform moderation set it PUBLISHED. Public review text stays empty in test-data mode.
+  - **Batch booking:**
+    - Atomic MULTI_VISIT of two visits today, 120,000 satang (60,000 + 60,000). Altered after-hours quote refused with 409. Replay returned the same series.
+    - Buyer cannot confirm (401). Merchant confirmed.
+    - Both visits completed, invoiced and receipted per visit; both engagements COMPLETED with uncharged fee terms.
+- **DEFECT found (Journey 2).**
+  - **Symptom:** `public/marketplace.js:383` sends `config_hash` on single booking. `d751713988987e9331980363e24189ce` triggers 403 `REAL_DATA_NOT_APPROVED` without a write. Migration 059 uses a common empty list when no questions are configured, so affected service prevalence cannot be estimated from random hashes.
+  - **Live run:** the positive single path used the API shape of earlier smokes, without `config_hash`.
+  - **Fix candidate:** `cb688c1` on `fix/v5-06-beta-guard-config-hash`, from `bb02922`. Masks only a top-level, exact 32-hex `config_hash` on the canonical single-booking route, as series already does.
+  - **Verification:** [CI 49918488823](https://github.com/coldwindflow/findfix/actions/runs/49918488823) 45/45 PASS. Independent review APPROVE WITH NOTES: no persistence path for an unverified hash; optional hardening is to reject a non-catalogue hash when the service has no attributes.
+  - **NOT DEPLOYED.** Requires release authorization.
+- **Journey 3 — positive partner dispatch (new operator-provisioned Team pair `ff-mp-smoke-kqwttwmw-origin/-partner`, adapted V5-04 live-close tooling).**
+  - **Flow:** Platform Admin approved and verified the partner and enabled JOB_EXCHANGE. Origin requested FindFix dispatch with consent GRANTED. FindFix invited the partner; partner offered 42,000 satang; FindFix awarded; partner accepted and scheduled.
+  - **Field work:** technician completed it with evidence. Staff recorded arrival and acceptance. Award COMPLETED.
+  - **Result:** transfer and engagement COMPLETED. Partner job ACCEPTED at 42,000 satang, fee 0. Lineage OWN → JOB_EXCHANGE, hop 1. Two responsibility snapshots. Platform audit includes `network.dispatch_invited` and `network.dispatch_awarded`. Technician in-app notification present. Origin job is CONFIRMED / TRANSFERRED with 0 allocations, the same as V5-04 evidence.
+  - **Transient:** one transient `fetch failed` before the invite; the run resumed from the recorded transfer with no duplicate.
+- **Journey 4 — plan activation and downgrade suppression (Free fixture `ff-mp-smoke-mgjukeww`).**
+  - **Upgrade:**
+    - Request without consent refused with 409 `UPGRADE_CONSENT_REQUIRED`. Consented request to Business left Free entitlements unchanged until Platform Admin GRANT (`1eb001a2…`, synthetic, no charge).
+    - Then: subscription ACTIVE, basis GRANT. Profit unlocked. Zero billing invoices or payments created. Recurrence rule permitted.
+  - **Paid cycle:** the accepted OWN job created service cycle `2c652fd6…` and one IN_APP `service.reminder`.
+  - **Downgrade:** request to Free plus Platform Admin GRANT (`d2986c58…`). Terms history `DOWNGRADE`. Profit locked again.
+  - **Planning suppression:** an accepted job after the downgrade planned zero paid reminders. It also rebooked the cycle, which correctly cancelled the earlier reminder (`SCHEDULE_CHANGED`).
+  - **Send-time retest:** second test grant `0fe20280…`. Schedule due moved to 2026-12-24, so reminder `506ad1af…` is due 2026-12-17 09:00 ICT. Downgraded with `b23766a6…` before it was due. Reminder left queued; schedule untouched.
+  - **Send-time result:** verified on 23 December from the original worker outcome above.
+- **Fixture closure.**
+  - **Closed through Platform Admin:** Team QA fixture, both dispatch fixtures (partner withdrawn, JOB_EXCHANGE off, 2 sessions revoked, temporary credential file removed), and four idle 2026-12-12 leftovers (`ff-mp-smoke-skscyuzp`, `-vnlmqogd`, `-mlvkqcab`, `-bdqpglmx`; `example.test` members only, no providers, channels, allocations or open transfers).
+  - **Team clean-up:** profile unpublished, MARKETPLACE off, provider withdrawn. The public services list is empty and the profile returns 404. A clean-up script call to unlist the service omitted `category_id` (400); the listing was already removed by the steps above.
+  - **History:** preserved; no deletion.
+  - **Free fixture:** closed through Platform Admin on 23 December after the send-time check.
+- **Health.** App and tunnel 0 restarts since the 2026-12-16 18:48 ICT cutover. Readiness: database ok, worker 641 ticks, 0 errors. No error lines in the app log during the run. CWF and AEON containers up and healthy, untouched. Signup closed (403), Access 302, `test_data_only` true. No email, SMS or LINE provider secret configured on Beta.
+
 ## FF-V5-06 — Controlled Synthetic Beta release (2026-12-16 ICT)
 
 **DEPLOYED, Live acceptance PARTIAL.** Codex verified [app.findfix.net](https://app.findfix.net) on `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68`, previously `ce30a9b39b5d1947915b12ffc840b230510a4dfd`. Founder authorized only FindFix HTTP/2 and this build with migrations 074–076. Existing [CI 49661752750](https://github.com/coldwindflow/findfix/actions/runs/49661752750) and scoped reviews below retained. No CI rerun.
