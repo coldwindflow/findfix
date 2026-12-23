@@ -30,6 +30,10 @@ const messages = {
 const regionLabel = PROVINCE_NAME;
 const region = (c) => regionLabel[c] || c;
 const engagementStatus = { AWARDED: "รอผู้ให้บริการตอบรับ", ACCEPTED: "ผู้ให้บริการตอบรับแล้ว", SCHEDULED: "ผู้ให้บริการนัดหมายแล้ว", IN_PROGRESS: "กำลังให้บริการ", COMPLETED: "งานเสร็จสิ้น", CANCELLED: "ยกเลิก", REPLACEMENT_PENDING: "กำลังหาผู้ให้บริการทดแทน" };
+// Instant bookings reserve an award before the merchant confirms the appointment.
+const instant = (e) => e.instant_booking === true || e.origin_evidence?.via === "instant_booking";
+const pendingBooking = (e) => instant(e) && e.status === "ACCEPTED";
+const engagementLabel = (e) => pendingBooking(e) ? "รอร้านยืนยัน" : engagementStatus[e.status] || e.status;
 const requestStatus = { OPEN: "เปิดรับใบเสนอราคา", AWARDED: "เลือกผู้ให้บริการแล้ว", CANCELLED: "ยกเลิก", EXPIRED: "หมดอายุ" };
 let csrf = null, me = null, favs = new Set();
 // Deployment channel (server /api/public/release). Unknown = sign-up treated as closed (fail closed).
@@ -288,9 +292,9 @@ async function requestsView() {
       el("div", { class: "bk-main" }, el("strong", {}, r.title), el("small", {}, `${region(r.region_code)} · ${r.quotations} ใบเสนอราคา`), el("span", { class: "badge" }, requestStatus[r.status] || r.status), r.request_mode === "TARGETED_REQUEST" ? el("span", { class: "badge" }, "ส่งถึงร้านเดียว") : null),
       button(r.channel === "MARKETPLACE" && r.status === "OPEN" ? "เปรียบเทียบ" : "ดู", () => go(`#/requests/${r.id}`), "small"))))
       : empty("ยังไม่มีคำขอ", "ค้นหาผู้ให้บริการแล้วกด “ขอใบเสนอราคา”"),
-    eng.length ? el("section", { class: "stack" }, el("h2", {}, "งานที่เลือกแล้ว"), el("ul", { class: "bk-list" }, eng.map((e) => el("li", { class: "bk-card tone-green", "data-engagement": e.id },
+    eng.length ? el("section", { class: "stack" }, el("h2", {}, "งานที่เลือกแล้ว"), el("ul", { class: "bk-list" }, eng.map((e) => el("li", { class: pendingBooking(e) || e.status === "CANCELLED" ? "bk-card" : "bk-card tone-green", "data-engagement": e.id },
       el("span", { class: "bk-ic", "aria-hidden": true }, icon("shield")),
-      el("div", { class: "bk-main" }, el("strong", {}, money(e.price_satang)), el("small", {}, new Date(e.created_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })), el("span", { class: "badge" }, engagementStatus[e.status] || e.status)),
+      el("div", { class: "bk-main" }, el("strong", {}, money(e.price_satang)), el("small", {}, new Date(e.created_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })), el("span", { class: "badge" }, engagementLabel(e))),
       button("ดู", () => go(`#/e/${e.id}`), "small"))))) : null));
 }
 async function requestDetailView(id) {
@@ -325,11 +329,16 @@ async function requestDetailView(id) {
 async function engagementView(id) {
   if (!me) return shell("#/requests", authBox(() => render()));
   const e = await call(`/consumer/engagements/${id}`, { auth: true });
-  return shell("#/requests", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ คำขอทั้งหมด", () => go("#/requests"), "ghost small")),
-    el("h1", {}, "งานที่เลือกแล้ว"),
-    el("dl", { class: "facts" }, el("dt", {}, "สถานะ"), el("dd", {}, engagementStatus[e.status] || e.status), el("dt", {}, "ผู้ให้บริการ"), el("dd", {}, e.award?.provider?.display_name || "-"),
-      el("dt", {}, "ราคาตามใบเสนอราคา"), el("dd", {}, money(e.price_satang))),
-    el("p", { class: "hint" }, e.status === "AWARDED" ? "รอผู้ให้บริการตอบรับ หากปฏิเสธ คุณเลือกใบเสนอราคาอื่นได้จากคำขอเดิม" : "ผู้ให้บริการจะนัดหมายเวลากับคุณตามข้อมูลติดต่อที่คุณให้ไว้"),
+  const booking = instant(e);
+  const back = booking ? "#/mine" : "#/requests";
+  const hint = pendingBooking(e) ? "ส่งคำขอแล้ว นัดนี้จะยืนยันเมื่อร้านตอบรับ"
+    : e.status === "AWARDED" ? "รอผู้ให้บริการตอบรับ หากปฏิเสธ คุณเลือกใบเสนอราคาอื่นได้จากคำขอเดิม"
+    : e.status === "ACCEPTED" ? "ผู้ให้บริการจะนัดหมายเวลากับคุณตามข้อมูลติดต่อที่คุณให้ไว้" : null;
+  return shell(back, el("div", { class: "stack" }, el("div", { class: "row" }, button(booking ? "‹ งานและการจองของฉัน" : "‹ คำขอทั้งหมด", () => go(back), "ghost small")),
+    el("h1", {}, booking ? "รายละเอียดการจอง" : "งานที่เลือกแล้ว"),
+    el("dl", { class: "facts" }, el("dt", {}, "สถานะ"), el("dd", {}, engagementLabel(e)), el("dt", {}, "ผู้ให้บริการ"), el("dd", {}, e.award?.provider?.display_name || "-"),
+      el("dt", {}, booking ? "ค่าบริการ" : "ราคาตามใบเสนอราคา"), el("dd", {}, money(e.price_satang))),
+    hint ? el("p", { class: "hint" }, hint) : null,
     e.status === "COMPLETED" ? ext.reviewForm(id) : null,
     e.responsibility?.length ? el("p", { class: "hint" }, "ผู้ให้บริการที่ได้รับงานเป็นผู้ทำสัญญาและรับประกันงาน") : null));
 }

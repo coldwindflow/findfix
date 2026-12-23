@@ -106,6 +106,11 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       const q = await ok("POST", `/api/network/requests/${targeted.id}/quotations`, { price_satang: 120000, duration_min: 90 }, P.p1.tenant.owner);
       const sel = await ok("POST", `/api/consumer/requests/${targeted.id}/select`, { quotation_id: q.id }, c, 201, NET);
       assert.equal((await admin.query("SELECT original_channel,receiving_channel FROM engagements WHERE id=$1", [sel.engagement_id])).rows[0].original_channel, "MARKETPLACE");
+      const listFor = (actor) => ok("GET", "/api/consumer/engagements", undefined, actor, 200, NET);
+      const chosen = (await listFor(c)).find((e) => e.id === sel.engagement_id);
+      assert.equal(chosen.instant_booking, false);
+      assert.equal(Object.hasOwn(chosen, "origin_evidence"), false);
+      assert.ok(!(await listFor(c2)).some((e) => e.id === sel.engagement_id));
       // an OPEN structured request is visible to every eligible matching provider
       const open = await ok("POST", "/api/consumer/requests", { ...body, mode: "OPEN_REQUEST", title: "ล้างแอร์ เปิดรับทุกร้าน" }, c2, 201, NET);
       assert.equal(open.request_mode, "OPEN_REQUEST");
@@ -159,6 +164,10 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       const slot = av.slots[0];
       booked = await ok("POST", "/api/consumer/instant/book", { provider_slug: P.p1.slug, service: s1.id, date, quantity: 1, minute: slot.minute, quote_fingerprint: av.quote_fingerprint, attributes: { unit_size: "กลาง", units: 1 }, config_hash: s1.config_hash, after_hours_satang: slot.after_hours_satang, contact_name: "ลูกค้า 3", contact_phone: "0899991111", address: "5 ถนนสมมติ" }, customer, 201, NET);
       assert.equal(booked.state, "REQUESTED");
+      const pending = (await ok("GET", "/api/consumer/engagements", undefined, customer, 200, NET)).find((e) => e.id === booked.engagement_id);
+      assert.equal(pending.instant_booking, true);
+      assert.equal(pending.status, "ACCEPTED");
+      assert.equal(Object.hasOwn(pending, "origin_evidence"), false);
       for (const p of ["/api/consumer/instant/book", "/api/consumer/instant/series"]) {
         const blocked = await req("POST", p, { kind: "MULTI_DAY_PROJECT", billing_basis: "PROJECT", project_quote_id: randomUUID() }, customer, NET);
         assert.deepEqual([blocked.status, blocked.data.error], [409, "PROJECT_BILLING_UNAPPROVED"]);

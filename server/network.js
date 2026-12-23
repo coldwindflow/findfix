@@ -349,7 +349,7 @@ function installNetwork(app, db, route, trust = require("./public-trust").public
       return { engagement_id: e.id, award_id: a.id, provider_id: q.provider_id, status: "AWARDED" };
     });
   });
-  net("get", "/api/consumer/engagements", async (client) => (await client.query("SELECT e.id,e.original_channel,e.receiving_channel,e.status,e.price_satang,e.created_at,e.completed_at,(SELECT count(*)::int FROM responsibility_snapshots s WHERE s.engagement_id=e.id) AS snapshots FROM engagements e WHERE e.consumer_user_id IS NOT NULL ORDER BY e.created_at DESC LIMIT 100")).rows);
+  net("get", "/api/consumer/engagements", async (client) => (await client.query("SELECT e.id,e.original_channel,e.receiving_channel,e.status,e.price_satang,e.created_at,e.completed_at,COALESCE(e.origin_evidence->>'via'='instant_booking',false) AS instant_booking,(SELECT count(*)::int FROM responsibility_snapshots s WHERE s.engagement_id=e.id) AS snapshots FROM engagements e WHERE e.consumer_user_id IS NOT NULL ORDER BY e.created_at DESC LIMIT 100")).rows);
   net("get", "/api/consumer/engagements/:id", async (client, req) => {
     const e = (await client.query("SELECT * FROM engagements WHERE id=$1", [uuid(req.params.id)])).rows[0];
     if (!e) fail(404, "NOT_FOUND");
