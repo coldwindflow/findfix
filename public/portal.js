@@ -1,3 +1,5 @@
+import { SupportingVisual } from "./ff-v2.js";
+import { consoleButton, consoleSelection } from "./ui.js";
 import { visual } from "./app-visuals.js";
 // Network portal: independent providers and consumers sign in here with a network session (no business workspace, no subscription).
 import { el, button, field, form, toast, card, table } from "./ui.js";
@@ -40,24 +42,40 @@ async function shell() {
   const show = async (key) => {
     view = key;
     const version = ++revision;
-    root.querySelectorAll("[data-tab]").forEach(button => button.setAttribute("aria-current", String(button.dataset.tab === key)));
+    consoleSelection(root.querySelector("nav"), key);
     panel.replaceChildren(el("p", { class: "loading", role: "status" }, "กำลังโหลด…"));
     try {
       const content = await views[key](me, () => key === view && show(key));
       if (version === revision) panel.replaceChildren(content);
     } catch (error) {
-      if (version === revision) panel.replaceChildren(el("p", { class: "error", role: "alert" }, error.message));
+      if (version === revision) panel.replaceChildren(el("p", { class: "error", role: "alert" }, error.message),
+        button("ลองอีกครั้ง", () => show(key), "small"));
     }
   };
   root.replaceChildren(el("main", { id: "main", class: "console-layout" }, el("div", { class: "row spread console-header" }, el("div", { class: "console-brand" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("h1", {}, `พอร์ทัลเครือข่าย · ${me.name}`)), button("ออกจากระบบ", async () => { await call("/network/logout", { method: "POST", body: {} }); csrf = null; auth(); }, "ghost small")),
-    el("nav", { "aria-label": "เมนูพอร์ทัล", class: "row" }, tabs.map(([k, l]) => el("button", { class: "btn small", "data-tab": k, type: "button", onclick: () => show(k) }, l))), panel));
+    el("nav", { "aria-label": "เมนูพอร์ทัล", class: "row" }, tabs.map(([k, l]) => consoleButton(k, l, () => show(k)))), panel));
   await show(view);
 }
 const privacyText = { GRANTED: "ให้ความยินยอม", WITHDRAWN: "ถอนความยินยอม" };
 const views = {
   async home(me) {
-    return el("div", { class: "stack" }, card("สถานะ", el("p", { "data-network": me.network_active ? "active" : "inactive" }, me.network_active ? "เครือข่ายเปิดใช้งานในสภาพแวดล้อมทดสอบนี้" : "เครือข่ายยังไม่เปิดให้บริการ (ต้องได้รับอนุญาตแยกต่างหาก) — เตรียมโปรไฟล์ได้แต่ยังทำธุรกรรมไม่ได้")),
-      me.provider ? card("โปรไฟล์ผู้ให้บริการ", el("p", {}, `${me.provider.display_name} · ${me.provider.participation} · ${me.provider.verification}`)) : null);
+    const profile = me.provider;
+    const status = { ACTIVE: "โปรไฟล์ใช้งานอยู่", PAUSED: "พักรับงาน", SUSPENDED: "ระงับการรับงาน", INACTIVE: "ยังไม่เปิดรับงาน" };
+    const verification = { VERIFIED: "ผ่านการตรวจสอบ", UNVERIFIED: "ยังไม่ผ่านการตรวจสอบ", PENDING: "รอตรวจสอบ", REJECTED: "ไม่ผ่านการตรวจสอบ", SUSPENDED: "ระงับชั่วคราว" };
+    const openTab = (key) => root.querySelector(`nav [data-tab="${key}"]`)?.click();
+    return el("div", { class: "stack" },
+      el("section", { class: "card network-intro" },
+        el("div", { class: "stack" }, el("h2", {}, profile?.display_name || (me.consumer ? "งานและคำขอของฉัน" : "เริ่มต้นเป็นผู้ให้บริการ")),
+          el("p", { "data-network": me.network_active ? "active" : "inactive" },
+            me.network_active ? "เครือข่ายเปิดให้บริการ" : "เครือข่ายยังไม่เปิดให้รับงาน คุณเตรียมโปรไฟล์ได้แล้ว"),
+          el("div", { class: "row" },
+            !me.consumer || profile ? button(profile ? "จัดการโปรไฟล์และงาน" : "เตรียมโปรไฟล์", () => openTab("provider"), "primary") : null,
+            me.network_active ? button("ดูงานของฉัน", () => openTab("engagements"), me.consumer ? "primary" : "small") : null)),
+        SupportingVisual(me.consumer ? "support-job-tracking" : "support-technician-workspace")),
+      profile ? card("โปรไฟล์ผู้ให้บริการ", el("dl", { class: "facts" },
+        el("dt", {}, "สถานะโปรไฟล์"), el("dd", {}, status[profile.participation] || "ดูรายละเอียดในโปรไฟล์"),
+        el("dt", {}, "ผลตรวจสอบ"), el("dd", {}, release.test_data_only !== false && profile.verification === "VERIFIED"
+          ? "ผ่านเฉพาะการทดสอบ" : verification[profile.verification] || "ตรวจสอบในโปรไฟล์"))) : null);
   },
   async provider(me, refresh) { return providerPanels(io, refresh); },
   async requests(me, refresh) {

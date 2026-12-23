@@ -335,10 +335,12 @@ async function engagementView(id) {
     : pendingBooking(e) ? "ส่งคำขอแล้ว นัดนี้จะยืนยันเมื่อร้านตอบรับ"
     : e.status === "AWARDED" ? "รอผู้ให้บริการตอบรับ หากปฏิเสธ คุณเลือกใบเสนอราคาอื่นได้จากคำขอเดิม"
     : e.status === "ACCEPTED" ? "ผู้ให้บริการจะนัดหมายเวลากับคุณตามข้อมูลติดต่อที่คุณให้ไว้" : null;
-  return shell(back, el("div", { class: "stack" }, el("div", { class: "row" }, button(booking ? "‹ งานและการจองของฉัน" : "‹ คำขอทั้งหมด", () => go(back), "ghost small")),
-    el("h1", {}, booking ? "รายละเอียดการจอง" : "งานที่เลือกแล้ว"),
+  const art = pendingBooking(e) ? "job-tracking" : ({ SCHEDULED: "booking-confirmed", IN_PROGRESS: "service-in-progress", COMPLETED: "service-completed" })[e.status];
+  return shell(back, el("div", { class: "stack mp-record", "data-state": pendingBooking(e) ? "PENDING" : e.status }, el("div", { class: "row" }, button(booking ? "‹ งานและการจองของฉัน" : "‹ คำขอทั้งหมด", () => go(back), "ghost small")),
+    el("div", { class: "mp-record-heading" },
+      el("h1", {}, booking ? "รายละเอียดการจอง" : "งานที่เลือกแล้ว"), art ? SupportingVisual("support-" + art) : null),
     el("dl", { class: "facts" }, el("dt", {}, "สถานะ"), el("dd", {}, engagementLabel(e)), el("dt", {}, "ผู้ให้บริการ"), el("dd", {}, e.award?.provider?.display_name || "-"),
-      el("dt", {}, booking ? "ค่าบริการ" : "ราคาตามใบเสนอราคา"), el("dd", {}, money(e.price_satang))),
+      el("dt", {}, booking ? (e.status === "CANCELLED" ? "ราคาที่จองไว้" : "ค่าบริการ") : "ราคาตามใบเสนอราคา"), el("dd", {}, money(e.price_satang))),
     hint ? el("p", { class: "hint" }, hint) : null,
     e.status === "COMPLETED" ? ext.reviewForm(id) : null,
     e.status !== "CANCELLED" && e.responsibility?.length ? el("p", { class: "hint" }, "ผู้ให้บริการที่ได้รับงานเป็นผู้ทำสัญญาและรับประกันงาน") : null));
@@ -368,12 +370,24 @@ async function bookView([slug, serviceId], series = false) {
       el("dt", {}, "ค่าบริการ"), el("dd", {}, av ? money(av.price_satang + (av.slots.find((s) => s.minute === minute)?.after_hours_satang || 0)) : "-")));
     slotsBox.replaceChildren(...(av ? (av.slots.length ? av.slots.map((s) => el("button", { type: "button", class: "btn slot", "aria-pressed": String(s.minute === minute), onclick: () => { minute = s.minute; paint(); confirmBtn.disabled = false; } }, s.start)) : [empty("ไม่มีคิวว่างในวันนี้", "ลองเลือกวันอื่น")]) : []));
   };
-  const load = async () => {
-    err.hidden = true; av = null; minute = null; confirmBtn.disabled = true; paint();
+  let revision = 0, submitting = false;
+  const load = async ({ keepError = false } = {}) => {
+    const current = ++revision;
+    if (!keepError) err.hidden = true;
+    av = null; minute = null; confirmBtn.disabled = true; paint();
     if (!date) return;
-    const asked = qty;
-    try { const r = await call("/consumer/instant/availability", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty } }); if (asked !== qty) return; av = r; } catch (e) { err.textContent = e.message; err.hidden = false; }
-    paint();
+    slotsBox.replaceChildren(el("span", { class: "loading", role: "status" }, "กำลังตรวจคิวว่าง…"));
+    try {
+      const r = await call("/consumer/instant/availability", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty } });
+      // The user may have changed dates (even back to the first date) while this request was in flight.
+      if (current !== revision) return;
+      av = r;
+      paint();
+    } catch (e) {
+      if (current !== revision) return;
+      slotsBox.replaceChildren(el("div", { class: "row" }, el("p", { class: "error", role: "alert" }, e.message),
+        button("ตรวจคิวอีกครั้ง", () => load(), "small")));
+    }
   };
   const strip = el("div", { class: "date-strip", role: "group", "aria-label": "เลือกวันที่รับบริการ" }, Array.from({ length: 14 }, (_, i) => {
     const k = plus(i), dt = new Date(k + "T12:00:00Z");
@@ -383,16 +397,29 @@ async function bookView([slug, serviceId], series = false) {
   }));
   const qtyInput = el("input", { id: "bk-qty", type: "number", min: 1, max: 20, value: 1, onchange: (e) => { qty = Math.min(20, Math.max(1, Number(e.target.value) || 1)); e.target.value = qty; load(); } });
   const f = el("form", { class: "form", onsubmit: async (e) => {
-    e.preventDefault(); if (!f.reportValidity() || minute === null || !av) return;
+    e.preventDefault(); if (submitting || !f.reportValidity() || minute === null || !av) return;
     const v = Object.fromEntries(new FormData(f)); confirmBtn.disabled = true; err.hidden = true;
     try {
       const slot = av.slots.find((s) => s.minute === minute);
       const attributes = collectAnswers(f, svc.attributes || []);
       if (qAttr && attributes[qAttr.key] !== qty) { qty = attributes[qAttr.key]; await load(); return; } // the slot must be re-quoted for the answered quantity
+      submitting = true;
+      f.setAttribute("aria-busy", "true");
+      f.inert = true;
+      confirmBtn.textContent = "กำลังส่งคำขอ…";
       const r = await call("/consumer/instant/book", { method: "POST", body: { provider_slug: slug, service: serviceId, date, quantity: qty, minute, quote_fingerprint: av.quote_fingerprint, after_hours_satang: slot.after_hours_satang || 0,
         attributes, config_hash: svc.config_hash, contact_name: v.contact_name, contact_phone: v.contact_phone, address: v.address, notes: v.notes || undefined } });
       toast(r.state === "REQUESTED" ? "ส่งคำขอจองแล้ว รอร้านยืนยัน" : "จองสำเร็จ"); go(`#/e/${r.engagement_id}`);
-    } catch (x) { err.textContent = x.code === "CUSTOMER_SLOT_STALE" ? "คิวนี้ถูกจองไปแล้ว กรุณาเลือกเวลาอื่น" : x.message; err.hidden = false; if (x.code === "ATTRIBUTES_CHANGED") return; await load(); }
+    } catch (x) {
+      err.textContent = x.code === "CUSTOMER_SLOT_STALE" ? "คิวนี้ถูกจองไปแล้ว กรุณาเลือกเวลาอื่น" : x.message;
+      err.hidden = false;
+      if (x.code !== "ATTRIBUTES_CHANGED") await load({ keepError: true });
+    } finally {
+      f.inert = false;
+      f.removeAttribute("aria-busy");
+      confirmBtn.textContent = "ส่งคำขอจอง";
+      submitting = false;
+    }
   } },
     reqNodes.length ? el("fieldset", { class: "mp-attrs" }, el("legend", {}, "รายละเอียดที่ร้านต้องการทราบ"), ...reqNodes) : null,
     qAttr ? null : el("label", { class: "field", for: "bk-qty" }, "จำนวน", qtyInput),
@@ -406,8 +433,10 @@ async function bookView([slug, serviceId], series = false) {
     err, el("button", { type: "submit", class: "btn primary block", id: "bk-confirm", disabled: true }, "ส่งคำขอจอง"));
   const confirmBtn = f.querySelector("#bk-confirm");
   paint();
-  return shell("#/", el("div", { class: "stack" }, el("div", { class: "row" }, button("‹ โปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "ghost small")),
-    el("h1", {}, "ส่งคำขอจองบริการ"), button("จองหลายครั้ง / นัดประจำ", () => go(`#/book-series/${encodeURIComponent(slug)}/${serviceId}`)), summary, f));
+  return shell("#/", el("div", { class: "stack mp-checkout" }, el("div", { class: "row" }, button("‹ โปรไฟล์", () => go(`#/p/${encodeURIComponent(slug)}`), "ghost small")),
+    el("div", { class: "row spread" }, el("h1", {}, "ส่งคำขอจองบริการ"),
+      button("จองหลายครั้ง / นัดประจำ", () => go(`#/book-series/${encodeURIComponent(slug)}/${serviceId}`))),
+    el("div", { class: "mp-checkout-body" }, summary, f)));
 }
 function favList() {
   const box = el("section", { class: "stack", "aria-label": "รายการโปรด" }, el("h2", {}, "รายการโปรด"));

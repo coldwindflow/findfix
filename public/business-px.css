@@ -182,3 +182,77 @@
   .business-goal .btn { padding-inline: 9px; }
   .plan-quick-compare .plan-table :is(th, td) { padding-inline: 4px; font-size: .74rem; }
 }
+
+/* Keep operational priorities visible ahead of the reporting sections. */
+.business-dash .business-hero { padding: clamp(18px,2vw,28px); background: linear-gradient(120deg,#fff 24%,#edf5ff 88%); border-color:var(--work-edge); box-shadow:var(--work-lift); }
+.business-date { color:var(--blue); display:flex; align-items:center; gap:7px; font-size:14px; font-weight:600; margin-bottom:6px; }
+.business-dash .business-hero h1 { font-size:clamp(23px,2.2vw,30px); line-height:1.35; }
+.business-dash .business-metric { border-color: var(--work-edge); box-shadow:var(--work-lift); background:linear-gradient(110deg,#fff 58%,color-mix(in srgb,var(--metric-bg) 56%,white)); }
+.business-dash .business-metric:hover { border-color:var(--metric-fg); }
+.business-metric .business-icon { border-radius: 15px; }
+.business-work-grid > .card:has(.business-next) { background: linear-gradient(150deg,#fff 36%,#eef6ff); }
+.business-work .business-next { gap: 8px; }
+.appointment-time { display:flex; gap:8px; align-items:center; color:var(--blue); font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
+.business-next .btn { margin-top: 6px; }
+.setup-wizard .business-goal { background:linear-gradient(115deg,#f1f7ff,#fff); border-radius:16px; border-color:#d5e6fa; }
+.business-goal .ffv2-support { width:clamp(78px,10vw,128px); }
+.business-goal .stack > strong { font-size:17px; color:var(--navy); }
+.setup-wizard .setup-next { background:#f5f8fc; padding:14px; border-radius:14px; }
+.setup-wizard .setup-progress { height:8px; border-radius:8px; }
+.app-shell .card:has(> [data-access-state]) { text-align:center; max-width:640px; padding:clamp(20px,4vw,40px); margin:4vh auto; }
+.app-shell [data-access-state] { justify-items:center; gap:12px; }
+.app-shell [data-access-state] > img { max-width:174px; height:auto; }
+.app-shell [data-access-state] > .btn { justify-self:center; min-width:12rem; }
+.app-shell :is(.kpi-row,.kpi-grid) { grid-template-columns:repeat(auto-fit,minmax(min(100%,202px),1fr)); gap:12px; }
+.app-shell .kpi { min-width:0; container-type:inline-size; }
+#main[data-view=business] .kpi-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+@media(min-width:1300px) {
+  #main[data-view=business] .kpi-row { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+.app-shell .kpi-note { grid-column:1/-1; }
+.app-shell .business-dash .business-fold { opacity:.48; width:min(41%,450px); }
+.app-shell .sched-board { background-color:white; border-radius:var(--radius); box-shadow:var(--work-lift); }
+.app-shell .sched-title { color:var(--navy); font-weight:700; }
+.app-shell .sched-nav .btn { min-width:42px; }
+.app-shell .sched-filters { row-gap:10px; }
+.app-shell .tabbar button[aria-selected=true] { color:var(--blue); }
+.app-shell .card > .card-head:first-child { margin-bottom:12px; }
+@media(max-width:640px) {
+  .app-shell .business-dash .business-fold { opacity:.2; }
+  .app-shell .business-work .business-metric { min-height:100px; }
+  .app-shell .business-hero .page-head .business-actions .btn { min-height:46px; }
+}
+.app-shell .kpi-value { font-size:clamp(18px,10cqi,25px); }
+@container (max-width: 205px) {
+  .app-shell .kpi .kpi-value { grid-column:1 / -1; }
+  .app-shell .kpi .kpi-icon { grid-row:1; width:34px; height:34px; }
+}
+.app-shell .plan-card.is-current { box-shadow: 0 0 0 1px var(--blue),0 10px 24px #005bc513; }
+.app-shell .plan-card .plan-stats { border-radius:12px; background: #f4f8fd; padding:12px; }
+.app-shell .plan-table-scroll { scrollbar-width:thin; }
+.app-shell .booking-layout .card { min-width:0; }
+.app-shell .booking-layout > :last-child { border-top:3px solid var(--blue); }
+.app-shell .steps .step.active { background:linear-gradient(130deg,var(--navy),#074897); color:white; }
+.app-shell .bk-card { border-radius:15px; }
+.app-shell .bk-card .bk-main > strong { color:var(--navy); }
+@media(max-width:640px) {
+  .business-dash .business-hero { padding:15px; }
+  .business-dash .business-date { font-size:12px; }
+  .business-dash .business-hero .page-head { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+  .business-dash .business-actions { display:flex; flex-direction:row; gap:8px; flex-wrap:wrap; width:100%; }
+  .business-dash .business-actions .btn { flex:1 1 116px; justify-content:center; }
+  .business-dash .business-metric { grid-template-columns:1fr; gap:6px; padding:12px 6px; justify-items:center; text-align:center; }
+  .business-dash .business-metric .business-icon { width:32px; height:32px; }
+  .business-dash .business-metric-label { font-size:12px; line-height:1.5; }
+  .business-dash .business-metric strong { font-size:22px; }
+  .setup-wizard .business-goal { display:grid; grid-template-columns:70px minmax(0,1fr); gap:12px; padding:14px; }
+  .setup-wizard .business-goal .btn { grid-column:1/-1; justify-self:stretch; }
+  .setup-wizard .business-goal .ffv2-support { width:70px; }
+  .app-shell :is(.kpi-row,.kpi-grid) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .app-shell .kpi { padding:12px; column-gap:7px; grid-template-columns:auto minmax(0,1fr); }
+  .app-shell .kpi-value { font-size:clamp(15px,12cqi,19px); }
+}
+@media(min-width:1000px) {
+  .app-shell .booking-layout > :last-child { position:sticky; top:88px; align-self:start; }
+  .app-shell #main[data-view=finance] .card > .stack > .btn.primary { width:fit-content; justify-self:end; }
+}

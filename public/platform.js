@@ -1,4 +1,4 @@
-import { el, button, card, empty, toast, select, check, table, datetime, field, form, modal, money } from "./ui.js";
+import { consoleButton, consoleSelection, el, button, card, empty, toast, select, check, table, datetime, field, form, modal, money } from "./ui.js";
 import { platformNetworkTabs } from "./platform-network.js";
 import { openPlatformCredit } from "./merchant-credit.js";
 import { platformOpsTabs } from "./platform-ops.js";
@@ -55,13 +55,21 @@ async function shell() {
   const known = new Set(groups.flatMap(([, keys]) => keys));
   const leftover = tabs.filter(([key]) => !known.has(key)).map(([key]) => key);
   if (leftover.length) groups.push(["อื่น ๆ", leftover]);
-  const button1 = ([key, label]) => el("button", { class: "btn small", "data-tab": key, type: "button", onclick: () => { tab = key; draw(); } }, label);
+  const button1 = ([key, label]) => consoleButton(key, label, () => { tab = key; draw(); });
   const nav = el("nav", { "aria-label": "เมนูแพลตฟอร์ม" }, groups.map(([title, keys]) => { const items = keys.map((k) => tabs.find(([key]) => key === k)).filter(Boolean); return items.length ? el("div", { class: "console-group" }, el("p", { class: "nav-caption" }, title), items.map(button1)) : null; }));
   root.replaceChildren(el("main", { id: "main", class: "console-layout" }, el("div", { class: "row spread console-header" }, el("div", { class: "console-brand" }, el("img", { src: "/assets/findfix-logo.jpeg", alt: "FindFix" }), el("h1", {}, "FindFix Platform Console")), el("div", { class: "row" }, el("small", {}, `สิทธิ์: ${role === "admin" ? "ผู้ดูแล" : "อ่านอย่างเดียว"}`), button("ออกจากระบบ", run(async () => { await api("/logout", { method: "POST", body: {} }); csrf = null; login(); }), "ghost small"))), nav, panel));
+  let revision = 0;
   async function draw() {
-    nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.tab === tab)));
-    panel.replaceChildren(el("p", { role: "status" }, "กำลังโหลด…"));
-    try { panel.replaceChildren(await views[tab](draw)); } catch (e) { panel.replaceChildren(el("p", { class: "error", role: "alert" }, e.message)); }
+    const id = ++revision, selected = tab;
+    consoleSelection(nav, selected);
+    panel.replaceChildren(el("p", { class: "loading", role: "status" }, "กำลังโหลด…"));
+    try {
+      const content = await views[selected](() => selected === tab && draw());
+      if (id === revision) panel.replaceChildren(content);
+    } catch (e) {
+      if (id === revision) panel.replaceChildren(el("p", { class: "error", role: "alert" }, e.message),
+        button("ลองอีกครั้ง", draw, "small"));
+    }
   }
   await draw();
 }

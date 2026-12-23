@@ -34,13 +34,22 @@ import { moneyCenter } from "./command-center.js";
 import { calculatorButton } from "./pricing-calculator.js";
 import { tabs, facts, regroup } from "./kit.js";
 import { Geometry, Icon, SupportingVisual } from "./ff-v2.js";
+const sectionIcons = {
+  calendar: "calendar", jobs: "job-list", booking: "booking-add", catalog: "pricing-tag", team: "team",
+  business: "customers", hours: "clock", settings: "settings", service: "shield-verified", finance: "wallet",
+  inventory: "inventory", storefront: "storefront", branches: "business", workforce: "member-settings",
+  leave: "calendar", subscription: "premium", network: "network", documents: "document", notifications: "notification",
+  analytics: "analytics", claims: "support", locations: "location", offers: "briefcase",
+};
 export const head = (title, subtitle, action) =>
   el(
     "div",
     { class: "page-head" },
     el(
       "div",
-      {},
+      { class: "section-title" },
+      sectionIcons[document.querySelector("#main")?.dataset.view]
+        ? el("span", { class: "section-symbol", "aria-hidden": true }, Icon(sectionIcons[document.querySelector("#main").dataset.view], { size: 26 })) : null,
       el("h1", {}, title),
       el("p", { class: "subtitle" }, subtitle),
     ),
@@ -159,14 +168,18 @@ export async function dashboard(ctx) {
       metric("team", "gold", "รอจัดช่าง", awaiting.length, "jobs", { filter: "assign" }),
       metric("checklist", "green", "ต้องดำเนินการ", attention.length, "jobs", { filter: "act" })),
     el("div", { class: "business-work-grid" }, todayCard, next ? card("นัดหมายถัดไป",
-      el("div", { class: "stack business-next" }, Icon("calendar"), el("strong", {}, lineName(next)),
-        el("span", { class: "hint" }, `${new Date(next.start_at).toLocaleDateString("th-TH", { day: "numeric", month: "short", timeZone: tz })} · ${range(next)}`),
+      el("div", { class: "stack business-next" },
+        el("span", { class: "appointment-time" }, Icon("clock", { size: 20 }), time(next.start_at, tz), " น."),
+        el("strong", {}, lineName(next)),
+        el("span", { class: "hint" }, `${new Date(next.start_at).toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", timeZone: tz })} · ${next.duration_min} นาที`),
         button("ดูรายละเอียดนัดหมาย", () => showJob(next.id, ctx), "small"))) : card("นัดหมายถัดไป",
       empty("ยังไม่มีนัดที่ยืนยันแล้ว", "นัดที่ร้านยืนยันจะแสดงที่นี่", null, SupportingVisual("support-empty-assigned-jobs")))));
   return el(
     "div",
     { class: "stack dash business-dash", "data-dashboard": isNew ? "new" : "operating" },
     el("section", { class: "business-hero" }, Geometry("GEO-007", "business-fold"),
+      el("div", { class: "business-date" }, Icon("calendar", { size: 16 }),
+        new Date().toLocaleDateString("th-TH", { timeZone: tz, weekday: "long", day: "numeric", month: "long", year: "numeric" })),
       head("ภาพรวมกิจการ", el("span", { class: "business-identity-row" }, identity,
         manager ? el("button", { type: "button", class: "link-btn business-settings-quick",
           onclick: () => ctx.navigate("settings", { section: "profile" }) }, "ตั้งค่ากิจการ") : null),

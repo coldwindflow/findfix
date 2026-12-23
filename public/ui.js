@@ -1,4 +1,5 @@
 import { th } from "./thai.js";
+import { Icon, SupportingVisual } from "./ff-v2.js";
 export const el = (tag, attrs = {}, ...children) => {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -128,15 +129,48 @@ export function toast(message) {
     5000,
   );
 }
+// Pick a decorative asset only when the empty state has a matching purpose.
+const emptyArtwork = [
+  [/ไม่พบ|ค้นหา/, "empty-search"], [/แจ้งเตือน/, "empty-notifications"], [/เอกสาร|ใบเสนอราคา|ใบเสร็จ|ใบแจ้งหนี้/, "empty-documents"],
+  [/ประกัน|เคลม/, "service-warranty"], [/สินค้า|สต็อก|คลัง|วัสดุ/, "inventory-management"],
+  [/ช่าง|สมาชิก|ทีมงาน/, "workforce-management"], [/การจอง|นัดหมาย|คิวงาน|ยังไม่มีงาน/, "empty-bookings"],
+];
+function emptySymbol(title) {
+  const state = emptyArtwork.find(([pattern]) => pattern.test(title))?.[1];
+  return el("div", { class: "empty-symbol", "aria-hidden": true },
+    state ? SupportingVisual("support-" + state) : icon("doc"));
+}
 export const empty = (title, description, action, illustration) =>
   el(
     "div",
     { class: "empty" },
-    illustration || el("div", { class: "empty-symbol", "aria-hidden": true }, "◇"),
+    illustration || emptySymbol(title),
     el("h2", {}, title),
     el("p", {}, description),
     action,
   );
+const consoleSymbols = {
+  home: "dashboard", overview: "dashboard", provider: "member-settings", requests: "document",
+  engagements: "briefcase", claims: "support", privacy: "shield", tenants: "business", plans: "layers",
+  planreq: "document-approved", billing: "receipt", settings: "settings", audit: "history", worker: "activity",
+  providers: "team", policies: "shield-verified", waitlist: "member-add", integrations: "link", dispatch: "route",
+};
+export const consoleButton = (key, label, onclick) =>
+  el("button", { class: "btn small", "data-tab": key, type: "button", onclick },
+    Icon(consoleSymbols[key] || "layers", { size: 18 }), label);
+
+export function consoleSelection(nav, key) {
+  for (const b of nav.querySelectorAll("[data-tab]")) {
+    b.setAttribute("aria-current", String(b.dataset.tab === key));
+    if (b.dataset.tab !== key) continue;
+    if (nav.scrollWidth > nav.clientWidth) {
+      const margin = 12;
+      const a = b.getBoundingClientRect(), n = nav.getBoundingClientRect();
+      if (a.left < n.left + margin) nav.scrollLeft += a.left - n.left - margin;
+      else if (a.right > n.right - margin) nav.scrollLeft += a.right - n.right + margin;
+    }
+  }
+}
 export const card = (title, content, action) =>
   el(
     "section",
@@ -367,9 +401,14 @@ export const icon = (name) => {
   return svg;
 };
 // KPI tile shared by the Business, Pay and Growth overviews. Values must be passed as already-formatted text from real API data.
+const kpiArtwork = {
+  "฿": "wallet", "⌂": "home", "⟳": "refresh", "▤": "document", "▥": "analytics", "◇": "package",
+  "◎": "target", "↗": "revenue-growth", "♙": "customers", "✓": "check", "◷": "clock",
+};
 export const kpiTile = (iconText, tone, label, value, note, onclick) =>
   el(onclick ? "button" : "div", { class: "kpi", type: onclick ? "button" : undefined, onclick },
-    el("span", { class: `kpi-icon ${tone}`, "aria-hidden": true }, iconText),
+    el("span", { class: `kpi-icon ${tone}`, "aria-hidden": true },
+      kpiArtwork[iconText] ? Icon(kpiArtwork[iconText], { size: 22 }) : iconText),
     el("span", { class: "kpi-label" }, label), el("span", { class: "kpi-value" }, String(value)),
     note ? el("span", { class: "kpi-note" }, note) : null);
 // SYS-02: contextual help. A small "?" button next to a label opens a short explanation (click or keyboard; Esc or a second press

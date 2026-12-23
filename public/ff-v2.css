@@ -181,4 +181,22 @@
 /* FF-V5-01 public entry links */
 .au-public { display: grid; gap: 6px; justify-items: center; margin: 14px 0 4px; }
 .au-public a { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 40px; display: inline-flex; align-items: center; }
-@media (max-width: 520px) { .mp-top .mp-pill { display: none; } 
+@media (max-width: 520px) { .mp-top .mp-pill { display: none; } }
+/* Personal workspaces retain the shop identity and the shared mobile shell. */
+.app-shell .partner-home .partner-top { border-radius:20px; box-shadow:var(--work-lift); }
+.partner-home .metric-strip .m { border:1px solid var(--work-edge); box-shadow:var(--work-lift); border-radius:15px; }
+.partner-home .metric-strip .m strong { color:var(--navy); font-variant-numeric:tabular-nums; }
+.partner-home .metric-strip .m:first-child strong { color:var(--blue); }
+.partner-home .metric-strip .m:nth-child(3) strong { color:var(--green); }
+.partner-home .job-now { border-radius:20px; box-shadow:0 10px 24px #06234d16; }
+.partner-home .job-now .actions .btn { min-height:46px; }
+.app-shell[data-role=customer] .ffv2-section { padding-block:4px; }
+.app-shell[data-role=customer] .ffv2-cat { padding:10px 4px; border-radius:14px; border:1px solid var(--ffv2-line); background:white; }
+.app-shell[data-role=customer] :is(.ffv2-search,.ffv2-card,.ffv2-links) { box-shadow:var(--work-lift); }
+.app-shell[data-role=customer] .ffv2-linkrow { min-height:56px; }
+@media(min-width:960px) {
+  .partner-home { max-width:1080px; margin-inline:auto; }
+  .partner-home .metric-strip .m { padding:18px 12px; }
+  .partner-home .job-now .actions { justify-content:flex-end; }
+  .partner-home .job-now .btn { max-width:320px; }
+}

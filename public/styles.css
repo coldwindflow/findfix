@@ -2987,3 +2987,105 @@ html.ff-native :is(.mp-top, .pj-header) { top: env(safe-area-inset-top, 0px); }
 html.ff-native .mp-top { padding-top: 8px; }
 html.ff-native .skip:focus { top: calc(8px + env(safe-area-inset-top, 0px)); }
 .ff-native-role { margin: 8px 12px 0; padding: 10px 12px; border-radius: 10px; background: #fff7e0; border: 1px solid #b7791f; color: #5c3d00; font-size: 14px; }
+
+/* White Premium • shared working surfaces and interaction states */
+:root {
+  --work-paper: #f4f7fc;
+  --work-edge: #dce5f1;
+  --work-lift: 0 1px 2px #06234d06, 0 6px 18px #16396108;
+  --work-press: 140ms cubic-bezier(.22,.61,.36,1);
+}
+.app-shell, .platform-app { background-color: var(--work-paper); }
+:is(.app-shell, .console-layout, .mp-shell) :is(h1,h2,h3,dt,button) { text-wrap: pretty; }
+:is(.app-shell, .console-layout, .mp-shell) :is(.card,.kpi,.bk-card,.plan-card) {
+  border-color: var(--work-edge);
+  box-shadow: var(--work-lift);
+}
+:is(.app-shell,.console-layout) .card-head h2 { color: var(--navy); line-height: 1.45; }
+.app-shell .section-title:has(.section-symbol) {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(0,1fr);
+  column-gap: 14px;
+  align-items: center;
+}
+.section-title > .section-symbol {
+  grid-row: 1 / span 2;
+  width: 52px; height: 52px;
+  border-radius: 16px;
+  background: linear-gradient(145deg,#fff,#e4f0ff);
+  box-shadow: inset 0 0 0 1px #d0e3ff,0 3px 8px #005bc50a;
+  color: var(--blue);
+  display: grid;
+  place-items: center;
+}
+.section-title > h1 { font-size: clamp(21px,2.3vw,29px); line-height: 1.42; }
+.section-title .subtitle:empty { display: none; }
+.app-shell #main[data-view="finance"] .section-symbol { color: var(--green); background: #e7f8ee; box-shadow: none; }
+.app-shell #main:is([data-view="service"],[data-view="inventory"]) .section-symbol { color:#8a5700; background: #fff3d8; box-shadow:none; }
+:is(.app-shell,.console-layout,.mp-shell) :is(.btn.primary,button.primary:not(.ghost)) {
+  background-image: linear-gradient(160deg,#0867d9,var(--blue) 54%,#044caa);
+  box-shadow: 0 3px 8px #005bc51e;
+  border-color: transparent;
+  color: white;
+}
+:is(.app-shell,.console-layout,.mp-shell) .btn.primary:hover:not(:disabled) { background-image: linear-gradient(160deg,var(--blue),#003f90); }
+:is(.app-shell,.console-layout,.mp-shell) :is(.field input:not([type="checkbox"],[type="radio"]),.field textarea,.field select) {
+  border-color: #c4d2e3; border-radius: 11px; background-color: white; min-height: 44px;
+}
+:is(.app-shell,.console-layout,.mp-shell) :is(input,select,textarea):focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 1px; box-shadow: 0 0 0 5px #005bc512;
+}
+:is(.app-shell,.console-layout,.mp-shell) :is(input,textarea,select)[aria-invalid="true"] { border-color: var(--danger); }
+:is(.app-shell,.console-layout,.mp-shell) button:disabled { cursor: not-allowed; }
+:is(.app-shell,.console-layout,.mp-shell) [aria-busy=true] button:disabled { cursor: progress; }
+:is(.app-shell,.console-layout,.mp-shell) :is(td,.kpi-value,.facts dd,.metric-strip,.when) { font-variant-numeric: tabular-nums; }
+:is(.app-shell,.console-layout) th { background: #f1f6fc; color: #354c6a; }
+:is(.app-shell,.console-layout) tbody tr:hover > td { background-color: #f7fbff; }
+:is(.app-shell,.console-layout,.mp-shell) .empty {
+  border-color: #d7e3f3; border-radius: 16px; background: linear-gradient(180deg,#f7fbff,#fff);
+}
+.empty .empty-symbol { display: grid; place-items: center; margin: 0 auto 8px; }
+.empty .empty-symbol .ffv2-support { width: clamp(88px,20vw,128px); height: auto; margin: 0; }
+.empty-symbol > svg { background: var(--blue-soft); width: 44px; height: 44px; border-radius: 14px; padding: 11px; }
+.loading[role=status] { color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; }
+.loading[role=status]::before { content:""; width:18px; height:18px; border-radius:50%; border: 3px solid #cfe1f9; border-top-color:var(--blue); }
+@keyframes ff-wait { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion:no-preference) {
+  .loading[role=status]::before { animation: ff-wait .85s linear infinite; }
+  :is(.app-shell,.console-layout,.mp-shell) :is(.btn,.chip,.business-metric,.date-chip,.tabbar button) {
+    transition: background-color var(--work-press),box-shadow var(--work-press),border-color var(--work-press),transform var(--work-press);
+  }
+  :is(.app-shell,.console-layout,.mp-shell) .btn:active:not(:disabled) { transform: translateY(1px); }
+}
+@media (min-width:901px) {
+  .app-shell .sidebar, .platform-app .console-layout > nav { background: linear-gradient(170deg,#082d5e 0%,var(--navy) 55%,#021a3b); }
+  .app-shell .sidebar .nav [aria-current=page], .platform-app .console-layout nav .btn[aria-current=true] {
+    background: linear-gradient(115deg,#0065d6,#004da9); box-shadow: 0 4px 14px #00153854; color: white;
+  }
+}
+.platform-app .console-layout > nav .btn {
+  display: flex; gap: 10px; align-items: center; justify-content: flex-start; text-align: start;
+}
+.console-layout .console-brand h1 { font-size: clamp(17px,2vw,23px); }
+.console-layout .console-header { border:1px solid var(--work-edge); box-shadow:var(--work-lift); }
+.console-layout .console-panel { align-content:start; }
+.console-layout > nav { scrollbar-width:thin; scrollbar-color: #83a6cf transparent; }
+.console-layout > nav .ffv2-icon { flex-shrink:0; display:inline-flex; width:18px; height:18px; }
+.console-layout > nav .ffv2-icon svg { width:100%; height:100%; }
+.network-intro { display: grid; grid-template-columns: minmax(0,1fr) minmax(112px,30%); align-items: center; gap: 16px; background:linear-gradient(122deg,#fff 40%,#eaf3ff); }
+.network-intro h2 { color:var(--navy); font-size:clamp(20px,2.4vw,28px); }
+.network-intro img { width: 100%; max-width:240px; height:auto; justify-self:center; }
+.network-intro p { color:var(--muted); }
+.network-intro [data-network=active] { color:var(--green); }
+@media(max-width:640px) {
+  .app-shell .section-title:has(.section-symbol) { column-gap: 10px; }
+  .section-title > .section-symbol { width:40px; height:40px; border-radius:12px; }
+  .section-title .section-symbol svg { width:22px; height:22px; }
+  .console-layout .console-brand { min-width:0; }
+  .console-layout .console-header { gap:8px; padding:12px; }
+  .network-intro { grid-template-columns:1fr; }
+  .network-intro img { grid-row:1; width: 132px; }
+  .console-panel td .btn { min-height:40px; }
+  .app-shell :is(input,select,textarea):not([type=checkbox],[type=radio]) { font-size:16px; }
+}

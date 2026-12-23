@@ -75,3 +75,14 @@
   .sf-actions .ffv2-btn { flex: 1 1 calc(50% - 8px); justify-content: center; }
   .sf-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Preserve owner photography, theme and approved geometry. */
+.sf .sf-hero, .sf .sf-card { box-shadow: var(--work-lift); }
+.sf .sf-profile h1 { line-height:1.4; text-wrap:balance; }
+.sf .sf-services > li { min-width:0; }
+.sf .sf-services :is(button,a) { min-height:44px; }
+.sf .sf-cover:not(:has(img:not(.sf-cover__geo))) { aspect-ratio:5 / 1; }
+.sf :is(button,a):focus-visible { outline:3px solid var(--sf-accent); outline-offset:4px; }
+@media(min-width:960px) {
+  .sf .sf-services:has(> li:only-child) { grid-template-columns:minmax(0,1fr); max-width:720px; }
+}

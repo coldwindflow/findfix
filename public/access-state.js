@@ -28,6 +28,7 @@ export async function accessState(error, { label, openPlans, retry }) {
     const compatible = subscription?.self_service_plans.filter(p => p.available_features?.includes(error.feature));
     const names = compatible?.map(p => p.name).join(", ");
     return card("แพ็กเกจปัจจุบันไม่รวมฟังก์ชันนี้", el("div", { class: "stack", "data-access-state": "plan" },
+      supportVisual("access-restricted"),
       el("strong", {}, label),
       el("p", {}, uses[error.feature] || "ฟังก์ชันนี้ขึ้นอยู่กับสิทธิ์ในแพ็กเกจของกิจการ"),
       el("p", {}, names ? "แพ็กเกจที่รองรับ " + names

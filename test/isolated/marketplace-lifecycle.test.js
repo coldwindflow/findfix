@@ -205,6 +205,51 @@ test("marketplace lifecycle: structured/targeted requests, comparison, customer 
       assert.equal(jobsOf2.length, 1);
       assert.notEqual(jobsOf2[0].id, jobs[0].id);
       assert.equal((await req("GET", `/api/jobs/${jobs[0].id}`, undefined, S2)).status, 404, "object-level authorization between customers of one provider");
+      // A confirmed single booking cancelled on schema 076 needs projection on upgrade.
+      const cancelledId = jobsOf2[0].id;
+      const merchant = P.p1.tenant.owner;
+      await ok("POST", `/api/jobs/${cancelledId}/request/accept`, {}, merchant);
+      const transition = `/api/jobs/${cancelledId}/transition`;
+      const cancel = { action: "cancel", reason: "Synthetic UAT-01" };
+      for (const wrong of [P.p6.tenant.owner, S]) {
+        assert.ok([403, 404].includes((await req("POST", transition, cancel, wrong)).status));
+      }
+      const project = async () => (await admin.query(`
+        SELECT j.version,j.state,j.price_satang,j.request_decided_at,e.status AS engagement,
+          a.status AS award,s.status AS request,a.ended_at,
+          (SELECT count(*)::int FROM allocations WHERE job_id=j.id AND active) AS holds,
+          (SELECT count(*)::int FROM responsibility_snapshots WHERE engagement_id=e.id) AS history,
+          (SELECT max(created_at) FROM audit_log WHERE entity_id=j.id AND action='job.cancel') AS cancelled_at
+        FROM jobs j JOIN engagements e ON e.id=j.engagement_id
+        JOIN engagement_awards a ON a.id=e.current_award_id JOIN service_requests s ON s.id=e.request_id
+        WHERE j.id=$1 AND j.tenant_id=$2`, [cancelledId, P.p1.tenant.id])).rows[0];
+      const confirmed = await project();
+      assert.equal(confirmed.state, "CONFIRMED");
+      assert.equal(confirmed.engagement, "SCHEDULED");
+      const migration = (file) => require("node:fs").readFileSync(require("node:path").join(__dirname, "../../migrations", file), "utf8");
+      const down = migration("rollback/077_marketplace_single_cancel.down.sql");
+      const up = migration("077_marketplace_single_cancel.sql");
+      assert.match((await admin.query("SELECT current_database() AS db")).rows[0].db, /^findfix_test_[a-f0-9]+$/);
+      await admin.query(down);
+      try {
+        await ok("POST", transition, { ...cancel, expected_version: confirmed.version }, merchant);
+        const old = await project();
+        assert.equal(old.state, "CANCELLED");
+        assert.equal(old.engagement, "SCHEDULED");
+        assert.equal(old.holds, 0);
+        assert.ok(old.cancelled_at);
+        await admin.query("BEGIN");
+        try {
+          const repaired = { ...old, engagement: "CANCELLED", award: "RELEASED", request: "CANCELLED", ended_at: old.cancelled_at };
+          await admin.query(up);
+          assert.deepEqual(await project(), repaired);
+          await admin.query(down);
+          assert.deepEqual(await project(), repaired);
+          await admin.query(up);
+          assert.deepEqual(await project(), repaired);
+        } finally { await admin.query("ROLLBACK"); }
+      } finally { await require("../../scripts/migrate").migrate(); }
+      assert.equal((await project()).engagement, "CANCELLED");
       // tracking: the token issued for the Marketplace job reveals the minimal projection only, and revocation is permanent
       const t1 = (await ok("GET", `/api/jobs/${jobs[0].id}/ticket`, undefined, S, 200)).tracking_url;
       assert.ok(t1, "the customer has a secure tracking link for the Marketplace job");
