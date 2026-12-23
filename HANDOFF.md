@@ -299,3 +299,52 @@ Candidate `a17752a38777f4e0c0c135ec37d8df867521300a` on `fix/v5-04-beta-guard-si
 ## FF-V5-05
 
 FF-V5-05-TOOLKIT-RELEASE-001 shipped `ce30a9b39b5d1947915b12ffc840b230510a4dfd` to app.findfix.net with the guard fix and dashboard calculator. Schema 073, synthetic only, pilot and signup closed. Both test businesses are closed. See TEST_EVIDENCE.md for recovery and public verification. Next work follows the V5 queue under the Founder completion directive. Keep future candidates separate from this approval.
+
+### FF-V5-05 / FF-V5-06 — 2026-12-16 ICT
+
+**Live** — https://app.findfix.net runs `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` on Schema 076. The 05:37 ICT 1033 incident is resolved. Dedicated FindFix tunnel uses HTTP/2. Do not redeploy or repeat CI.
+
+CI 49661752750 and scoped reviews passed. The server rehearsal and frozen restore passed. Keep the original 073 recovery point and use forward recovery for new 076 history. See TEST_EVIDENCE.md.
+
+**Partial Live acceptance** — Journeys 1 and 5 passed with synthetic accounts. The second visit in the full project was moved to the same day with buyer consent. Journey 4 passed for Free upgrade request and cancellation, Team payroll, stock, profit, CRM, warranty and cycle creation. The upgrade did not activate a paid plan. No change to billing or signup.
+
+**Update 23 December** — The Access-dependent checks and closure are recorded below. Use the latest UAT section for outstanding prerequisites. Preserve the single-checkout exception until the approved fix passes on Live.
+
+**เส้นทางตรวจรับบน app.findfix.net หลังปล่อยรุ่นนี้** ใช้กิจการและบัญชีสมมติที่ได้รับอนุญาตเท่านั้น
+
+1. ร้าน Free ตั้งค่าบริการและทีม ให้ลูกค้าขอนัด ร้านยืนยัน ช่างทำงานและขออนุมัติงานเพิ่ม ลูกค้ารับงาน ตรวจใบแจ้งหนี้ ใบเสร็จ ประกัน โควตา และค่าธรรมเนียม OWN เป็นศูนย์
+2. ลูกค้าค้นหาร้านใน Marketplace จองนัดเดียวและหลายครั้ง ตรวจยอดรายนัด ให้ร้านยืนยันและส่งช่าง ตรวจเอกสารและการรีวิวหลังปิดงาน
+3. ร้านที่รับงานต่อไม่ได้ส่งคำขอถึง FindFix ตรวจผู้รับช่วง ปฏิทินและผู้รับผิดชอบหลังส่งมอบงาน
+4. เปรียบเทียบ Free กับ Business ลองใช้สิทธิ์ทดสอบ ตรวจรายรับ ต้นทุน ค่าแรงและกำไรขั้นต้น เปิดเอกสาร ประกันและรอบบริการจากประวัติลูกค้า เมื่อลดแพ็กเกจ การเตือนแบบเสียเงินต้องหยุด
+5. ให้ลูกค้าตอบรับใบเสนอราคา เจ้าของเลือกงานเดียวหลายวัน จัดสองวันแล้วตรวจว่าก่อนรับงานครบยังออกบิลไม่ได้ หลังรับครบมียอดเดียว ลองยกเลิกบางวันในโครงการอีกชุดและตกลงยอดใหม่ก่อนออกบิล
+
+### FF-V5-06-TAKEOVER — Claude Code (2026-12-17 ICT)
+
+**Live** — unchanged `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68`, Schema 076. Synthetic dispatch, subscription and Marketplace API evidence in TEST_EVIDENCE.md. See the 23 December handoff below for the browser exception and actual closure. Kept older 6–11 December test data, AI Browser and Founder accounts outside this release cleanup.
+
+**Platform Admin access** — `cloudflared access login https://app.findfix.net/platform.html` opens the Founder's Access sign-in; then the documented synthetic Platform Admin. Platform login is limited to 10 per 15 minutes; batch admin operations into one session.
+
+**Update 23 Dec** — `cb688c1` deployed on 076. See TEST_EVIDENCE.md for checkout and `ca52f0b` for the separate pending appointment display fix.
+
+### FF-V5-06 — ตรวจรับตามบทบาทบน [app.findfix.net](https://app.findfix.net) · 23 ธันวาคม 2569
+
+ตรวจรุ่น `cb688c1` ที่เมนูบัญชี ใช้ข้อมูลสมมติเท่านั้น บนเครื่องทดสอบที่มีสิทธิ์ให้เปิด `.local/ff506-final/Founder-UAT.cmd` ใน worktree FindFix-V504-Credit แล้วเลือกบทบาทและร้าน เปิดอีกหน้าต่างเมื่อต้องสลับบทบาท ออกจากระบบหลังทดสอบ บัญชี Platform ใช้ Cloudflare Access และการเข้าสู่ระบบเดิม
+
+- เลือก 1 ร้าน Free `ff-uat-tapqhjba` หรือ 3 ร้าน Team ต้นทาง `ff-uat-tqtmxrlf` เพื่อลองงานภายในและการส่งต่อ
+- เลือก 2 ร้าน Team [แอร์ทดสอบ FindFix](https://app.findfix.net/marketplace.html#/p/ff-uat-pztbtvgm) เพื่อรับงาน ใช้บทบาท 7 เป็นผู้ซื้อและ 8 เป็นช่างอิสระ นัดทดสอบวันที่ 25 ธ.ค. เวลา 09:00 น. ราคา 600 บาท ร้านยืนยันแล้ว
+- สิทธิ์ทดสอบชุดนี้มีรอบถึง 30 ธ.ค. 2569 เวลา 22:02 น. โดยประมาณ ให้ปิดร้านผ่านขั้นตอนเดิมหลังตรวจงานคงค้าง เก็บประวัติไว้
+
+| บทบาทและทางเข้า | สิ่งที่ตรวจ | ผลที่ควรเห็น |
+|---|---|---|
+| เจ้าของร้าน [ร้านค้า](https://app.findfix.net/?login) | เปิดบริการ สาขา เวลาและทีมของร้าน Free เทียบกับร้าน Team | รายการที่บันทึกยังอยู่เมื่อโหลดใหม่ ข้อมูลแยกกันตามร้าน |
+| ผู้ดูแลร้านและผู้จัดคิว [ร้านค้า](https://app.findfix.net/?login) | ยืนยันคำขอของลูกค้า มอบหมายช่าง แล้วลองเวลาซ้ำ | เห็นคิวตรงกัน เปลี่ยนเวลาตามสิทธิ์ เห็นเฉพาะสาขาที่รับผิดชอบ |
+| ช่างและลูกค้าประจำร้าน [เข้าตามบทบาท](https://app.findfix.net/?login) | ลูกค้าขอนัด ช่างรับงาน แจ้งเดินทาง ขออนุมัติงานเพิ่ม เก็บหลักฐาน ลูกค้าตรวจรับ | ช่างอนุมัติแทนไม่ได้ ลูกค้าเปิดเอกสารและประกันได้ งาน OWN ไม่มีค่าธรรมเนียม Marketplace |
+| เจ้าของและบัญชี [ร้านค้า](https://app.findfix.net/?login) | เปรียบเทียบ Free กับสิทธิ์ Business ทดสอบ ตรวจต้นทุน ค่าแรง กำไรขั้นต้น เอกสารและรอบบริการ แล้วลดกลับ Free | คำขออย่างเดียวไม่ปลดสิทธิ์ หลังลดแพ็กเกจรายงานตามสิทธิ์ถูกล็อกและหยุดการเตือนแบบเสียเงิน |
+| เจ้าของและลูกค้าโครงการ | อนุมัติใบเสนอราคาเดียวของร้าน จัดสองนัด รับงานครบ แล้วลองอีกชุดที่ยกเลิกบางส่วน | บิลเดียวหลังรับครบ กรณียกเลิกบางส่วนต้องตกลงยอดใหม่ก่อนออกบิล |
+| ผู้ซื้อ [Marketplace](https://app.findfix.net/marketplace.html) และเจ้าของร้านพันธมิตร | หลังเปิดรายการทดสอบโดยเจ้าของร้าน ให้ลองจองนัดเดียวและสองนัด ตรวจราคารายนัด ยืนยันงาน ออกเอกสารและรีวิว | ผู้ซื้อเลือกช่างเองไม่ได้ เจ้าของร้านต้องยืนยัน รีวิวซ้ำไม่ได้ ข้อความทดสอบไม่แสดงต่อสาธารณะ |
+| พันธมิตร [ช่างอิสระ](https://app.findfix.net/portal.html) หรือร้านพันธมิตร [ร้านค้า](https://app.findfix.net/?login) | หลังเปิดสิทธิ์ทดสอบตามขั้นตอน ให้ร้านต้นทางขอส่งต่อโดยมีความยินยอม พันธมิตรตอบข้อเสนอ จัดคิว ทำงาน แล้วปิดงาน | FindFix มอบหมายงาน คิวไม่ซ้อน ประวัติผู้รับผิดชอบครบ |
+| [Platform Admin](https://app.findfix.net/platform.html) ผู้อนุมัติและผู้ตรวจรีวิว | ผ่าน Cloudflare Access ด้วยบัญชีที่กำหนด ตรวจร้าน อนุมัติสิทธิ์แบบ GRANT เฉพาะการทดสอบ มอบหมายงานและตรวจรีวิว | มีประวัติการตัดสินใจ ไม่มีการเรียกเงินจริง |
+
+**ข้อควรระวัง** บน Live คำว่า “ผู้ให้บริการตอบรับแล้ว” อาจขึ้นก่อนร้านยืนยัน ให้ตรวจสถานะงานในร้านประกอบ การยืนยันต้องเปลี่ยนงานจาก REQUESTED เป็น CONFIRMED ตัวแก้หน้าจอ `ca52f0b` ยังรออนุมัติปล่อยรุ่น
+
+ผลตรวจทางเทคนิคอยู่ใน TEST_EVIDENCE.md ส่วนชุดตัดสินใจก่อนเปิดบริการอยู่ใน RELEASE_GATES.md การตรวจรับของ Founder ยังรอดำเนินการ

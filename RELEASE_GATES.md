@@ -89,6 +89,16 @@ HQ accepted `7d9e49e232ca232352e5144d44c634a9ab7f5992` in CI 48971277641. The Fo
 
 FF-V5-04-DISPATCH-LIVE-CLOSE-001 verified all three pending platform-admin cases on 2026-12-13 ICT through the normal Access and FindFix sign-in flow. Fixture cleanup preserved dispatch history and closed the synthetic accounts and open work. The Live SHA, schema and Controlled Synthetic Beta gates remain in force. See TEST_EVIDENCE.md.
 
+## FF-V5-05 / FF-V5-06 — Business workflows (2026-12-16 ICT)
+
+CI 49661752750 passed 45/45 steps. Scoped independent reviews passed. Founder authorized only the dedicated FindFix HTTP/2 tunnel and `bb02922bb67c9d408ca1b0f9b817db0e6a6d0b68` with 074–076 for Controlled Synthetic Beta after public recovery.
+
+The 05:37 ICT public failure (HTTP 530 / 1033) is resolved. Confirmed external health and previous release `ce30a9b` before deployment. Four HTTP/2 connections ready. No change to shared services or Platform Access.
+
+DEPLOYED on 2026-12-16 ICT. Frozen 073 backup and disposable restore matched 197 tables. Rehearsal, 074 → 075 → 076, data and credit authorization comparisons, public SHA, session, service worker and selected Live journeys passed. New payroll and project history exists. Recover forward only. Access-dependent checks completed by 23 December. See the final section for the remaining checkout defect, UAT and launch gates.
+
+074 introduces compensation bases and branch policies. 075 protects one OWN project price. 076 lets the signed notification worker read the current tenant's subscription and associated plan. Rehearsal on local synthetic records cannot replace a frozen server restore. Reverse only before incompatible writes and with verified safeguards. After new payroll or project history, preserve records and recover forward. Do not roll back code alone.
+
 ## FF-V5-05-TOOLKIT-RELEASE-001 (2026-12-15 ICT)
 
 Founder authorized Codex to deploy `ce30a9b39b5d1947915b12ffc840b230510a4dfd` only, combining the reviewed Beta Guard fix and Dashboard calculator. Controlled Synthetic Beta released on Schema 073. Write freeze, verified backup and restore, protected history comparison, upgrade and live smoke passed. Prior `55b5e03` retained on the same schema. No commercial activation, public signup, real billing, real top-up or synthetic pilot. This approval excludes later releases.
@@ -96,3 +106,21 @@ Founder authorized Codex to deploy `ce30a9b39b5d1947915b12ffc840b230510a4dfd` on
 ## FF-V5-04-CREDIT-RELEASE-001 (2026-12-15 ICT)
 
 HQ accepted `55b5e031e1fa6820750364a9643b7ce0089a35c3` and the Founder authorized Codex to deploy only this release and Migration 073 to Controlled Synthetic Beta. Both the frozen 072 restore and post-cleanup 073 restore passed. The synthetic pilot ended with zero active authorizations. Keep real funding, billing, signup and synthetic writes off. Preserve credit history and recover forward with Schema 073. Before reopening after restore, verify ledger reconciliation, revocations, runtime denial and the authorization table fingerprints in TEST_EVIDENCE.md. No code-only or destructive rollback. The single-booking guard limitation remains open.
+
+## FF-V5-06 — ชุดตัดสินใจก่อนเปิดบริการ · 23 ธันวาคม 2569
+
+**สถานะ** Founder อนุมัติและติดตั้ง `cb688c10f9475b57c69365e2efbd3fcd5e062a55` เฉพาะ Controlled Synthetic Beta / Schema 076 ไม่มี Migration การจองผ่านเว็บด้วยค่าเดิมผ่านแล้ว ยังรอแก้ข้อความสถานะบน Live และ Founder UAT
+
+| จังหวะตัดสินใจ | เรื่องที่ Founder ต้องยืนยัน | ระหว่างรอ |
+|---|---|---|
+| ก่อนปิดหน้าจอง | อนุมัติรุ่นแก้ข้อความ [ca52f0b](https://github.com/coldwindflow/findfix/compare/cb688c1...ca52f0b) เฉพาะ Beta | คง `cb688c1` จนได้รับอนุมัติและผ่าน Release Gate รุ่นใหม่ [CI](https://github.com/coldwindflow/findfix/actions/runs/51366022292) ผ่าน 45/45 |
+| ก่อนรับข้อมูลจริง | ขอบเขตผู้สมัคร นโยบายข้อมูลส่วนบุคคล ข้อความแจ้งและความยินยอม ระยะเก็บและการลบ ผู้ให้บริการ OTP และปลายทางสำรองข้อมูลนอกเครื่องที่อนุญาต | ให้ฝ่ายกฎหมายตรวจเอกสาร ฝ่ายวิศวกรรมตรวจสิทธิ์และซ้อมกู้คืนก่อนเปิดสมัคร |
+| ก่อนเปิด Free และ Marketplace | โควตางาน พื้นที่เก็บไฟล์และสื่อต่อแพ็กเกจ เกณฑ์ยืนยันผู้ให้บริการ การกลั่นกรองและเผยแพร่รีวิว SLA การจัดการข้อร้องเรียนและเกณฑ์ระงับสิทธิ์ | ใช้เฉพาะข้อมูลสมมติ ไม่เปิด KYC จริง |
+| ก่อนเปิดช่องทางสื่อสาร | ผู้ให้บริการและความยินยอมแยกตามวัตถุประสงค์และช่องทาง อีเมล LINE และ SMS | งดส่งออกภายนอก |
+| ก่อนขายแพ็กเกจ | ราคา โควตา ช่วงทดลองและโปรโมชัน ขอบเขตเครื่องมือปรับแต่งร้าน สื่อ ส่วนเสริมและ AI รวมสิทธิ์และเพดานค่าใช้จ่าย | แยกการเปิด Paid ออกจาก Free ไม่มีการเปิดสิทธิ์เก็บเงินจริง |
+| ก่อนเปิดธุรกรรม | อัตราค่าธรรมเนียมรายแผน เงื่อนไขเครดิตซื้อและส่งเสริมการขาย การกัน หัก ปรับยอด ลำดับใช้ อายุ คืนเครดิตและยอดไม่พอ รวมข้อกำหนดโครงการ Marketplace ผู้ให้บริการชำระเงิน บัญชีและเอกสารภาษี | รอการตรวจด้านกฎหมายและบัญชี คงปิดการเติมและหักเงินจริง โครงการราคาเดียวใช้ได้เฉพาะ OWN |
+| ก่อนเปิดบริการ | Founder ตรวจเส้นทางใน HANDOFF.md บนรุ่นที่ผ่าน Gate แล้วตัดสินใจเปิดเฉพาะส่วนที่พร้อม | ยังไม่มีการอนุมัติเปิดเชิงพาณิชย์ |
+
+**งานวิศวกรรมที่ยังต้องพิสูจน์** หลังปล่อยรุ่นแก้ข้อความ ให้ตรวจหน้าเว็บก่อนและหลังร้านยืนยัน เมื่อโหลดใหม่และเมื่อยกเลิก ก่อนรับข้อมูลจริงยังต้องตรวจความปลอดภัยการสมัครโดยผู้ตรวจอิสระ ทดสอบอุปกรณ์จริง โปรแกรมอ่านหน้าจอ และการทดสอบความปลอดภัยที่ได้รับอนุญาต ซ้อมกู้คืนจากปลายทางนอกเครื่องเมื่อได้รับอนุมัติ การกู้คืน 197 ตารางบนเครื่องเดียวกันเป็นหลักฐานคนละส่วน
+
+ห้ามเปิดรับสมัครจริง ใช้ข้อมูลลูกค้าจริง เรียกเก็บเงินจริง เติมเครดิต เปิด Pilot ส่งข้อความออกภายนอก หรือเปิด Marketplace Project โดยไม่มีการอนุมัติเฉพาะเรื่อง
