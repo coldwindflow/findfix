@@ -1621,7 +1621,8 @@ button.kpi:hover { border-color: #c3d3e8; box-shadow: var(--shadow-2); }
 .tabbar { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
 .tabbar::-webkit-scrollbar { display: none; }
 .tabbar button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--text-2); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.tabbar button[aria-selected="true"] { color: var(--navy); border-bottom-color: var(--blue); }
+.tabbar button[aria-selected="true"] { color: var(--navy); background: var(--blue-soft); border-radius: 10px 10px 0 0; border-bottom-color: var(--blue); }
+.tabbar button:focus-visible { outline-offset: -3px; }
 .tab-panel { min-width: 0; }
 .notice.error { padding: 12px 14px; border-radius: 12px; background: #fdecec; color: #8a1c1c; border: 1px solid #f3c2c2; }
 .facts { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 8px 16px; margin: 0; }

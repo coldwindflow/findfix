@@ -38,10 +38,21 @@ export function tabs(items, initial = items[0].id, onChange, { section } = {}) {
   const panel = el("div", { class: "tab-panel", role: "tabpanel", tabindex: 0 });
   const built = new Map();
   let token = 0;
+  // Reveal restored and programmatic selections without moving the page or stealing focus.
+  function revealSelection() {
+    const active = bar.querySelector('[aria-selected="true"]');
+    if (!active || !bar.clientWidth || bar.scrollWidth <= bar.clientWidth) return;
+    const bounds = bar.getBoundingClientRect(), tab = active.getBoundingClientRect();
+    const gutter = Math.max(0, Math.min(46, (bar.clientWidth - tab.width) / 2));
+    const left = tab.left - bounds.left - gutter, right = tab.right - bounds.right + gutter;
+    if (left < 0) bar.scrollLeft += left;
+    else if (right > 0) bar.scrollLeft += right;
+  }
   async function show(id) {
     const mine = ++token;
     tabMemory.set(memKey, id);
     [...bar.querySelectorAll("[role=tab]")].forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+    requestAnimationFrame(revealSelection);
     const item = items.find((i) => i.id === id);
     panel.setAttribute("aria-labelledby", "tab-" + id);
     panel.replaceChildren(el("div", { class: "loading", role: "status" }, "กำลังโหลด…"));
@@ -61,9 +72,12 @@ export function tabs(items, initial = items[0].id, onChange, { section } = {}) {
     bar.append(el("button", { type: "button", role: "tab", id: "tab-" + i.id, "data-group": i.group, class: i.group && i.group !== items[0].group ? "tab-advanced" : "", "data-id": i.id, onclick: () => show(i.id),
       onkeydown: (e) => {
         const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-        if (!k) return;
-        const next = items[(items.findIndex((x) => x.id === i.id) + k + items.length) % items.length];
-        show(next.id); bar.querySelector(`[data-id="${next.id}"]`).focus();
+        if (!k && e.key !== "Home" && e.key !== "End") return;
+        e.preventDefault();
+        const next = e.key === "Home" ? items[0] : e.key === "End" ? items[items.length - 1]
+          : items[(items.indexOf(i) + k + items.length) % items.length];
+        show(next.id);
+        bar.querySelector('[aria-selected="true"]').focus({ preventScroll: true });
       } }, i.label, i.badge !== undefined ? el("span", { class: "chip-count" }, String(i.badge)) : null));
   }
   show(first);
@@ -75,7 +89,7 @@ export function tabs(items, initial = items[0].id, onChange, { section } = {}) {
     node.classList.toggle("tabs-more-left", room > 2 && bar.scrollLeft > 2);
   };
   bar.addEventListener("scroll", sync, { passive: true });
-  if (typeof ResizeObserver === "function") new ResizeObserver(sync).observe(bar);
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => { revealSelection(); sync(); }).observe(bar);
   requestAnimationFrame(sync);
   return { node, show, invalidate: () => built.clear() };
 }

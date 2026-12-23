@@ -212,6 +212,24 @@ async function run() {
     await phone.goto(`${origin}/marketplace.html#/e/${cancelledVisit.id}`);
     await expect(phone.locator(".facts dd").first()).toHaveText("ยกเลิก");
     await expect(phone.getByText(/ผู้ให้บริการจะนัดหมายเวลากับคุณ/)).toHaveCount(0);
+    // Shared workspace tabs: an off-screen selection must be visible without scrolling the document.
+    await phone.evaluate(async () => {
+      const { tabs } = await import("/kit.js");
+      const labels = ["ภาพรวม", "การจอง", "จองอีกครั้ง", "เอกสาร", "ประกันและหลังการขาย", "เคลม", "การแจ้งเตือน"];
+      const items = labels.map((label, i) => ({ id: "nav" + i, label, build: () => document.createTextNode(label) }));
+      document.body.replaceChildren(tabs(items, "nav6").node);
+    });
+    const selected = phone.locator('.tabbar [aria-selected="true"]');
+    await expect(selected).toHaveText("การแจ้งเตือน");
+    await expect(selected).toBeInViewport({ ratio: 0.99 });
+    await selected.press("Home");
+    await expect(selected).toHaveText("ภาพรวม");
+    await expect(selected).toBeFocused();
+    await expect(selected).toBeInViewport({ ratio: 0.99 });
+    await selected.press("ArrowLeft");
+    await expect(selected).toHaveText("การแจ้งเตือน");
+    await expect(selected).toBeInViewport({ ratio: 0.99 });
+    assert.ok(await responsive(phone));
     assert.deepEqual(errors, []);
     console.log("PASS Marketplace series and synthetic merchant credits at 390/1440: quotes, confirmation, cancellation, grant, fee history and reconciled balances");
   } finally {
