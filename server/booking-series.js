@@ -10,7 +10,7 @@ const { bookingTeam } = require("./workforce");
 
 const staff = ["owner", "admin", "dispatcher"];
 const participants = [...staff, "customer"];
-const cancellable = ["REQUESTED", "CONFIRMED", "ADMIN_FALLBACK"];
+const editableStates = ["REQUESTED", "CONFIRMED", "ADMIN_FALLBACK"];
 const MAX_VISITS = 12;
 
 function shiftDate(date, days) {
@@ -68,7 +68,10 @@ function plan(body, role, { marketplace = false } = {}) {
 }
 
 const future = (v) => +new Date(v.start_at) > Date.now();
-const editable = (v) => future(v) && cancellable.includes(v.state) && !v.transfer_status;
+const editable = (v) => future(v) && editableStates.includes(v.state) && !v.transfer_status;
+// A future Marketplace visit awaiting dispatch can be cancelled, but not rescheduled.
+const cancellable = (v) => editable(v) || (v.source === "MARKETPLACE" && v.state === "SEARCHING"
+  && v.request_status === "ACCEPTED" && future(v) && !v.transfer_status);
 const pending = (v) => editable(v) && v.state === "REQUESTED" && v.request_status === "PENDING";
 const confirmed = (v) => editable(v) && v.state === "CONFIRMED";
 const countered = (v) => editable(v) && v.state === "REQUESTED" && v.request_status === "COUNTER_PROPOSED";
@@ -111,7 +114,7 @@ function response(series, visits, role, proposal = null) {
       request_respond_by: v.request_respond_by, proposed: v.proposed || null }),
     items: v.snapshot.lines.map(({ name, quantity, duration_min, unit_price_satang }) => ({ name, quantity, duration_min, unit_price_satang })),
     ...(role !== "customer" && v.snapshot.visit_team ? { team: v.snapshot.visit_team } : {}),
-    cancellable: editable(v), pending: pending(v), confirmed: confirmed(v),
+    cancellable: cancellable(v), pending: pending(v), confirmed: confirmed(v),
   })), proposal };
 }
 
@@ -218,7 +221,7 @@ function defineActions(change) {
   });
 
   change("cancel", participants, async (db, b, ctx, series, visits) => {
-    const selected = visits.filter(editable);
+    const selected = visits.filter(cancellable);
     requireVersions(selected, b.expected_visits);
     const reason = text(b.reason, 500);
     for (const visit of selected) {

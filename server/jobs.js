@@ -387,6 +387,10 @@ async function createBooking(db, ctx, b, extra = {}) {
     job.auto_assigned = autoAssigned;
     return job;
 }
+function canCancelJobState(state) {
+  return ["CONFIRMED", "EN_ROUTE", "SEARCHING", "ADMIN_FALLBACK", "REQUESTED"].includes(state);
+}
+
 async function cancelJob(db, ctx, job, reason) {
   const args = [ctx.tenant_id, job.id];
   const update = () => db.query(
@@ -816,12 +820,7 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
           if (job.state === "CANCELLED") return job;
           // An open request is withdrawn by the customer; the shop answers it with decline (or accept / propose a time) instead.
           if (job.state === "REQUESTED" && ctx.role !== "customer") fail(409, "USE_REQUEST_DECISION");
-          if (
-            !["CONFIRMED", "EN_ROUTE", "SEARCHING", "ADMIN_FALLBACK", "REQUESTED"].includes(
-              job.state,
-            )
-          )
-            fail(409, "INVALID_TRANSITION");
+          if (!canCancelJobState(job.state)) fail(409, "INVALID_TRANSITION");
           text(req.body.reason, 1000);
           if (job.state === "REQUESTED") return require("./booking-requests").withdrawRequest(db, ctx, job, req.body.reason);
           return cancelJob(db, ctx, job, req.body.reason);
@@ -1295,4 +1294,4 @@ function installJobs(route, { now = () => new Date(), pool = null, limits = {} }
     },
   );
 }
-module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking, technicianInScope, dispatchZone, cancelJob, rescheduleSlot, applyReschedule, decideReschedule, isMarketplaceSeries };
+module.exports = { installJobs, jobFor, idempotent, availabilityFor, createBooking, technicianInScope, dispatchZone, canCancelJobState, cancelJob, rescheduleSlot, applyReschedule, decideReschedule, isMarketplaceSeries };

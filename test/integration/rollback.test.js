@@ -103,6 +103,12 @@ test("installed migrations roll back to 019 in reverse order and reapply cleanly
       await db.query(down(name));
       if (name === "077_marketplace_single_cancel.sql") {
         assert.equal((await db.query("SELECT 1 FROM pg_trigger WHERE tgrelid='public.jobs'::regclass AND tgname='marketplace_single_confirmed_cancel'")).rowCount, 0);
+        const original = fs.readFileSync(path.join(live, dispatch), "utf8").replace(/\r\n/g, "\n")
+          .split("CREATE OR REPLACE FUNCTION public.marketplace_series_confirmed_change()")[1].split("AS $$")[1].split("$$;")[0];
+        const { rows: [fn] } = await db.query(`SELECT prosrc, prosecdef, pg_get_userbyid(proowner) AS owner,
+          has_function_privilege('findfix_app',oid,'EXECUTE') AS runtime_execute
+          FROM pg_proc WHERE oid='public.marketplace_series_confirmed_change()'::regprocedure`);
+        assert.deepEqual(fn, { prosrc: original, prosecdef: true, owner: "findfix_authz", runtime_execute: false });
       }
       if (name === "076_retention_delivery.sql") {
         assert.equal((await db.query("SELECT 1 FROM pg_policies WHERE schemaname='public' AND policyname IN ('notify_plan','notify_subscription')")).rowCount, 0);

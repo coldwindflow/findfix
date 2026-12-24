@@ -240,5 +240,93 @@ async function exercise(t) {
       assert.deepEqual(after[1],original[1]);
       assert.equal((await forClient(series.id,a)).scheduled_price_satang,60000);
     });
+    await t.test("077 projects a cancelled search on upgrade and at runtime, including individual and grouped visits", async () => {
+      const worker = await h.invite(owner, "technician", "search");
+      const [branch] = await sql("SELECT id FROM branches WHERE tenant_id=$1 LIMIT 1", [tenant.id]);
+      await ok("POST", "/api/technicians", { user_id: worker.user_id, branch_id: branch.id, visible: true,
+        work_start: 480, work_end: 1200, work_days: [0,1,2,3,4,5,6], max_jobs: 8, max_units: 20, service_ids: [tenant.service.id] }, owner);
+      for (const tech of [tenant.technician, worker]) await ok("POST", "/api/technicians/ready", { ready: true }, tech);
+      const view = async (id) => (await sql(`SELECT j.state,j.version,j.source,j.price_satang,j.request_decided_at,
+          e.status AS engagement,a.status AS award,a.ended_at,r.status AS request,
+          (SELECT count(*)::int FROM allocations WHERE job_id=j.id AND active) AS active,
+          (SELECT count(*)::int FROM offers WHERE job_id=j.id AND status='pending') AS pending,
+          (SELECT count(*)::int FROM audit_log WHERE entity_id=j.id AND action='job.cancel') AS audits,
+          (SELECT max(created_at) FROM audit_log WHERE entity_id=j.id AND action='job.cancel') AS cancelled_at,
+          (SELECT jsonb_agg(s ORDER BY version) FROM responsibility_snapshots s WHERE s.engagement_id=e.id) AS history,
+          (SELECT jsonb_agg(l ORDER BY l.id) FROM merchant_credit_ledger l WHERE l.tenant_id=j.tenant_id) AS ledger
+        FROM jobs j JOIN engagements e ON e.id=j.engagement_id JOIN engagement_awards a ON a.id=e.current_award_id
+        JOIN service_requests r ON r.id=e.request_id WHERE j.id=$1 AND j.tenant_id=$2`, [id, tenant.id]))[0];
+      const search = async (id) => {
+        const path = "/api/jobs/" + id;
+        await ok("POST", path + "/request/accept", { assign: "MANUAL" }, owner);
+        const sent = await ok("POST", path + "/dispatch", {}, owner);
+        const before = await view(id);
+        assert.ok(sent.offer_count > 0 && before.history);
+        assert.deepEqual([before.state, before.engagement, before.award, before.request, before.active, before.pending, before.audits],
+          ["SEARCHING", "SCHEDULED", "ACCEPTED", "AWARDED", 1, sent.offer_count, 0]);
+        return before;
+      };
+      const checkCancelled = async (id, before) => {
+        const after = await view(id);
+        assert.ok(after.ended_at && after.cancelled_at);
+        assert.deepEqual(after, { ...before, state: "CANCELLED", version: before.version + 1, engagement: "CANCELLED",
+          award: "RELEASED", request: "CANCELLED", active: 0, pending: 0, audits: 1,
+          ended_at: after.ended_at, cancelled_at: after.cancelled_at });
+      };
+      const single = async (offset, legacy) => {
+        const params = { provider_slug: slug, date: day(offset), service: basic.id, quantity: 1 };
+        const available = await ok("POST", "/api/consumer/instant/availability", params, a, 201, NET);
+        const slot = available.slots.find((s) => s.available !== false);
+        const booking = await ok("POST", "/api/consumer/instant/book", { ...base, ...params, minute: slot.minute,
+          config_hash: basic.config_hash, attributes: {}, after_hours_satang: slot.after_hours_satang,
+          quote_fingerprint: available.quote_fingerprint }, a, 201, NET);
+        const [{ id }] = await sql("SELECT id FROM jobs WHERE engagement_id=$1 AND tenant_id=$2", [booking.engagement_id, tenant.id]);
+        const before = await search(id);
+        const path = "/api/jobs/" + id + "/transition";
+        const cancel = { action: "cancel", reason: "Synthetic search cancellation", expected_version: before.version };
+        for (const wrong of [other.tenant.owner, worker]) assert.ok([403, 404].includes((await req("POST", path, cancel, wrong)).status));
+        assert.deepEqual(await view(id), before);
+        const key = { "Idempotency-Key": randomUUID() };
+        const result = await ok("POST", path, cancel, owner, 201, key);
+        assert.deepEqual(await ok("POST", path, cancel, owner, 201, key), result);
+        if (legacy) {
+          const old = await view(id);
+          assert.deepEqual([old.state, old.engagement, old.active, old.pending], ["CANCELLED", "SCHEDULED", 0, 0]);
+          await require("../../scripts/migrate").migrate();
+          assert.deepEqual(await view(id), { ...old, engagement: "CANCELLED", award: "RELEASED", request: "CANCELLED", ended_at: old.cancelled_at });
+        }
+        await checkCancelled(id, before);
+        const list = await ok("GET", "/api/consumer/engagements", undefined, a, 200, NET);
+        assert.equal(list.find((e) => e.id === booking.engagement_id).status, "CANCELLED");
+      };
+      assert.match((await sql("SELECT current_database() AS db"))[0].db, /^findfix_test_[a-f0-9]+$/);
+      await admin.query(readFileSync(require("node:path").join(__dirname, "../../migrations/rollback/077_marketplace_single_cancel.down.sql"), "utf8"));
+      await single(65, true);
+      await single(66, false);
+
+      const visits = [await quote(67, basic), await quote(68, basic)];
+      const series = await ok("POST", postSeries, { ...base, kind: "MULTI_VISIT", visits }, a, 201, NET);
+      const [one, two] = series.visits;
+      const first = await search(one.id), second = await search(two.id);
+      const root = groupPath(series.id);
+      assert.deepEqual((await forClient(series.id, a)).visits.map((v) => v.cancellable), [true, true]);
+      const path = root + "/visits/" + one.id + "/cancel";
+      const cancel = { reason: "Synthetic individual", expected_version: first.version };
+      await ok("POST", path, cancel, b, 404, NET);
+      await ok("POST", path, { ...cancel, expected_version: one.version }, a, 409, NET, "VERSION_CONFLICT");
+      assert.deepEqual(await view(one.id), first);
+      const key = { ...NET, "Idempotency-Key": randomUUID() };
+      const result = await ok("POST", path, cancel, a, 201, key);
+      assert.deepEqual(await ok("POST", path, cancel, a, 201, key), result);
+      await checkCancelled(one.id, first);
+      assert.deepEqual(await view(two.id), second);
+      const remaining = (await forClient(series.id, a)).visits.filter((v) => v.cancellable);
+      assert.deepEqual(versions(remaining), [{ id: two.id, version: second.version }]);
+      const group = { expected_visits: versions(remaining), reason: "Synthetic remaining search" };
+      const headers = { ...NET, "Idempotency-Key": randomUUID() };
+      for (let i = 0; i < 2; i++) assert.equal((await ok("POST", root + "/cancel", group, a, 201, headers)).cancelled, 1);
+      await checkCancelled(one.id, first);
+      await checkCancelled(two.id, second);
+    });
   } finally { await admin.end(); await h.close(); }
 }

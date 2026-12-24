@@ -10,7 +10,7 @@ const { signedContext, withEvent } = require("./security-context");
 const { newSession, context, rateLimit } = require("./auth");
 const { runner, asEvent, requireActive, snapshot } = require("./network");
 const { feeTermsAt } = require("./monetization");
-const { availabilityFor, createBooking, idempotent, cancelJob, decideReschedule } = require("./jobs");
+const { availabilityFor, createBooking, idempotent, canCancelJobState, cancelJob, decideReschedule } = require("./jobs");
 const seriesBookings = require("./booking-series");
 const { withdrawRequest, answerRequest } = require("./booking-requests");
 const { calendarLock } = require("./scheduling/core");
@@ -371,7 +371,7 @@ function installMarketplace(app, db, route, trust = require("./public-trust").pu
     });
   });
   visitRoute("/cancel", async (client, ctx, visit, req) => {
-    if (!["REQUESTED","CONFIRMED","ADMIN_FALLBACK","EN_ROUTE"].includes(visit.state) || visit.transfer_status) fail(409, "INVALID_TRANSITION");
+    if (!canCancelJobState(visit.state) || visit.transfer_status) fail(409, "INVALID_TRANSITION");
     const reason = text(req.body.reason, 500);
     if (visit.state === "REQUESTED") await withdrawRequest(client, ctx, visit, reason);
     else await cancelJob(client, ctx, visit, reason);
