@@ -1,3 +1,4 @@
+import { requestJSON } from "./api.js";
 import { SupportingVisual } from "./ff-v2.js";
 import { consoleButton, consoleSelection } from "./ui.js";
 import { visual } from "./app-visuals.js";
@@ -11,8 +12,7 @@ const root = document.querySelector("#app");
 let csrf = null, view = "home";
 const messages = { NETWORK_INACTIVE: "เครือข่ายยังไม่เปิดให้บริการ", INVALID_CREDENTIALS: "อีเมลหรือรหัสผ่านไม่ถูกต้อง", ALREADY_EXISTS: "มีบัญชีนี้อยู่แล้ว", PROFILE_ERASED: "โปรไฟล์นี้ถูกลบแล้ว", PROVIDER_NOT_ELIGIBLE: "ผู้ให้บริการนี้ยังไม่ผ่านการอนุมัติ/ตรวจสอบ" };
 async function call(path, { method = "GET", body } = {}) {
-  const response = await fetch(`/api${path}`, { method, credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Actor": "network", ...(csrf ? { "X-CSRF-Token": csrf } : {}), "Idempotency-Key": crypto.randomUUID() }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const data = await response.json();
+  const { response, data } = await requestJSON(`/api${path}`, { method, credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Actor": "network", ...(csrf ? { "X-CSRF-Token": csrf } : {}), "Idempotency-Key": crypto.randomUUID() }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   if (!response.ok) { const e = new Error(messages[data.error] || `ทำรายการไม่สำเร็จ (${data.error})`); e.code = data.error; throw e; }
   return data;
 }

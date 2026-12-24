@@ -1,3 +1,4 @@
+import { requestJSON } from "./api.js";
 import { consoleButton, consoleSelection, el, button, card, empty, toast, select, check, table, datetime, field, form, modal, money } from "./ui.js";
 import { platformNetworkTabs } from "./platform-network.js";
 import { openPlatformCredit } from "./merchant-credit.js";
@@ -20,8 +21,7 @@ const messages = {
   APPROVAL_REFERENCE_REQUIRED: "ต้องระบุเลขอ้างอิงการอนุมัติ", INVALID_LIFECYCLE_CHANGE: "ต้องระบุเหตุผลอย่างน้อย 3 ตัวอักษร", VERSION_CONFLICT: "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว โหลดใหม่",
 };
 async function api(path, { method = "GET", body } = {}) {
-  const response = await fetch(`/api/platform${path}`, { method, credentials: "same-origin", headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const data = await response.json();
+  const { response, data } = await requestJSON(`/api/platform${path}`, { method, credentials: "same-origin", headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
   if (!response.ok) {
     const error = new Error(messages[data.error] || `ทำรายการไม่สำเร็จ (${data.error})`);
     error.code = data.error;

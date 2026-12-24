@@ -1,3 +1,22 @@
+// Keep session, actor and idempotency headers with the caller. Never replay a mutation
+// when the connection failed after sending it, since it may already have committed.
+export async function requestJSON(url, options) {
+  const read = options.method === "GET";
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    throw new Error(read ? "เชื่อมต่อไม่ได้ ตรวจสอบเครือข่ายแล้วลองอีกครั้ง"
+      : "การเชื่อมต่อขัดข้อง กรุณาตรวจสอบสถานะรายการก่อนส่งอีกครั้ง");
+  }
+  try {
+    return { response, data: await response.json() };
+  } catch {
+    throw new Error(read ? "อ่านข้อมูลจากระบบไม่ได้ กรุณาลองอีกครั้ง"
+      : "ยังยืนยันผลไม่ได้ กรุณาตรวจสอบสถานะรายการก่อนส่งอีกครั้ง");
+  }
+}
+
 export let session = null;
 export const setSession = (value) => {
   session = value;

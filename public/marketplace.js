@@ -1,3 +1,4 @@
+import { requestJSON } from "./api.js";
 // FindFix Marketplace (customer): discover published providers, read their public profile, request quotations, compare and choose.
 // Built only on existing APIs: /api/public/providers (approved public projection), /api/consumer/* (network session), the award flow on the provider side.
 // Nothing here is invented: no rating without published reviews, no "verified" without manual review, no price list (prices come from quotations), no live availability
@@ -44,8 +45,7 @@ async function call(path, { method = "GET", body, auth = false, key } = {}) {
   if (auth || me) headers["X-Actor"] = "network";
   if (csrf && method !== "GET") headers["X-CSRF-Token"] = csrf;
   if (method !== "GET") headers["Idempotency-Key"] = key || crypto.randomUUID();
-  const r = await fetch(`/api${path}`, { method, credentials: "same-origin", headers, body: body ? JSON.stringify(body) : undefined });
-  const data = await r.json().catch(() => ({}));
+  const { response: r, data } = await requestJSON(`/api${path}`, { method, credentials: "same-origin", headers, body: body ? JSON.stringify(body) : undefined });
   if (!r.ok) throw Object.assign(new Error(messages[data.error] || `ทำรายการไม่สำเร็จ (${data.error || r.status})`), { code: data.error, status: r.status });
   return data;
 }
@@ -117,7 +117,7 @@ const problemHref = (text = "", key = "", code = "") => `#/new?${new URLSearchPa
 async function homeView() {
   const route = location.hash;
   // FF-V5-02: the home lists SERVICES with their shops (public/marketplace-home.js); the closed state is unchanged.
-  const [catList, campaigns] = await Promise.all([call("/public/categories").catch(() => ({ open: false, items: [] })), call("/public/home-campaigns").catch(() => ({ primary: [], secondary: [] }))]);
+  const [catList, campaigns] = await Promise.all([call("/public/categories"), call("/public/home-campaigns").catch(() => ({ primary: [], secondary: [] }))]);
   if (location.hash !== route) return;
   if (!catList.open) return shell("#/", el("div", { class: "stack" }, el("section", { class: "mp-intro" }, el("h1", {}, "วันนี้มีอะไรให้เราช่วย?"), el("p", {}, "ทุกปัญหาเรื่องบ้าน มีทางแก้")), closedNotice()));
   let region = "";
@@ -127,7 +127,7 @@ async function homeView() {
 }
 // FF-V2-PX-001: the ค้นหา tab — the same search, area, categories and results, without the home's banners.
 async function searchView(params) {
-  const catList = await call("/public/categories").catch(() => ({ open: false, items: [] }));
+  const catList = await call("/public/categories");
   if (!catList.open) return shell("#/search", closedNotice());
   let region = "";
   try { region = localStorage.getItem("ff.mp.region") || ""; } catch { /* optional */ }
@@ -147,10 +147,14 @@ function problemSection() {
 // ---------- provider profile
 async function providerView(slug) {
   let d;
-  try { d = await call(`/public/providers/${encodeURIComponent(slug)}`); } catch (e) { return shell("#/", el("div", { class: "stack" }, empty("ไม่พบผู้ให้บริการ", "โปรไฟล์นี้ไม่เปิดเผยหรือถูกถอดออกแล้ว"), button("กลับหน้าแรก", () => go("#/"), "primary"))); }
+  try {
+    d = await call(`/public/providers/${encodeURIComponent(slug)}`);
+  } catch (e) {
+    if (e.status !== 404) throw e;
+    return shell("#/", el("div", { class: "stack" }, empty("ไม่พบผู้ให้บริการ", "โปรไฟล์นี้ไม่เปิดเผยหรือถูกถอดออกแล้ว"), button("กลับหน้าแรก", () => go("#/"), "primary")));
+  }
   const cta = () => go(`#/new?from=${encodeURIComponent(slug)}`);
-  let offers = [];
-  try { offers = (await call(`/public/providers/${encodeURIComponent(slug)}/services`)).services; } catch { offers = []; }
+  const { services: offers } = await call(`/public/providers/${encodeURIComponent(slug)}/services`);
   const modeText = { INSTANT_BOOKING: "ส่งคำขอจอง (ร้านยืนยัน)", REQUEST_QUOTATION: "ขอใบเสนอราคา", BOTH: "ส่งคำขอจองหรือขอใบเสนอราคา" };
   const t = tabs([
     ...(offers.length ? [{ id: "offers", label: "บริการที่เปิดจอง", badge: offers.length, build: () => el("ul", { class: "mp-offers" }, offers.map((o) => el("li", { class: "mp-offer", "data-service": o.id }, el("span", { class: "mp-offer-photo", "aria-hidden": "true" }, ServiceImage({ category: CATEGORY_OF_KEY[taxonomyOf(o.name).key] !== "all-services" && CATEGORY_OF_KEY[taxonomyOf(o.name).key] || CATEGORY_OF_KEY[taxonomyOf({ name: o.category }).key] || "all-services" })),
@@ -446,6 +450,7 @@ function favList() {
 
 // ---------- router
 async function render() {
+  const route = location.hash;
   window.dispatchEvent(new Event("ffv2:route"));
   const [path, query = ""] = (location.hash.slice(1) || "/").split("?"), params = new URLSearchParams(query);
   root.replaceChildren(el("p", { class: "loading", role: "status" }, "กำลังโหลด…"));
@@ -470,6 +475,7 @@ async function render() {
     if (path === "/account") return await accountView();
     return await homeView();
   } catch (e) {
+    if (location.hash !== route) return;
     shell("#/", el("div", { class: "stack" }, el("div", { class: "notice error", role: "alert" }, e.message), button("ลองอีกครั้ง", () => render(), "primary")));
   } finally {
     window.scrollTo({ top: 0 });

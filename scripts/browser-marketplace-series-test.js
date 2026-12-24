@@ -58,7 +58,17 @@ async function run() {
     await admin.query("UPDATE platform_settings SET value='true' WHERE key='policy_governance_active'");
     await expectApi("POST", `/api/platform/policies/${fee.data.id}/activate`, {}, f.moderator);
     const consolePage = await asUser(f.moderator.cookie, 1440);
-    await consolePage.goto(origin + "/platform.html");
+    // Interrupt only a read. A retry must recover from the real server without re-authenticating.
+    const retryRead = async (page, url, apiPath) => {
+      await page.route(origin + apiPath, (route) => route.abort(), { times: 1 });
+      await page.goto(origin + url);
+      await expect(page.getByRole("alert").filter({ hasText: "เชื่อมต่อไม่ได้" })).toBeVisible();
+      const recovered = page.waitForResponse((r) => r.url() === origin + apiPath && r.request().method() === "GET");
+      await page.getByRole("button", { name: "ลองอีกครั้ง", exact: true }).click();
+      assert.equal((await recovered).status(), 200);
+      await expect(page.getByText("เชื่อมต่อไม่ได้", { exact: false })).toHaveCount(0);
+    };
+    await retryRead(consolePage, "/platform.html", "/api/platform/tenants");
     await consolePage.locator(`[data-tenant="${slug}"]`).getByRole("button", { name: "เครดิตทดสอบ", exact: true }).click();
     const platformCredit = consolePage.getByRole("dialog", { name: /^เครดิตกิจการ/ });
     await platformCredit.getByRole("button", { name: "เพิ่มเครดิตทดสอบ", exact: true }).click();
@@ -80,6 +90,14 @@ async function run() {
     const shopper = await expectApi("POST", "/api/network/register", { email: "mpseries-ui-buyer@example.test", password: PASSWORD,
       name: "Synthetic shopper", role: "consumer" });
     const phone = await asUser(shopper.cookie, 390);
+    await retryRead(phone, "/marketplace.html#/search", "/api/public/categories");
+    await expect(phone.locator(".mp-home")).toBeVisible();
+    await retryRead(phone, "/marketplace.html#/p/" + slug, "/api/public/providers/" + slug);
+    await expect(phone.locator(".mp-offer").first()).toBeVisible();
+    await phone.goto(origin + "/marketplace.html#/search");
+    await expect(phone.locator(".mp-home")).toBeVisible();
+    await retryRead(phone, "/marketplace.html#/p/" + slug, "/api/public/providers/" + slug + "/services");
+    await expect(phone.locator(".mp-offer").first()).toBeVisible();
     await phone.goto(`${origin}/marketplace.html#/book/${slug}/${service.id}`);
     await phone.getByRole("button", { name: "จองหลายครั้ง / นัดประจำ" }).click();
     await expect(phone.getByRole("heading", { name: "จองหลายครั้ง / นัดประจำ" })).toBeVisible();
