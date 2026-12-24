@@ -124,3 +124,7 @@ HQ accepted `55b5e031e1fa6820750364a9643b7ce0089a35c3` and the Founder authorize
 **ก่อนรับข้อมูลจริง** ยังต้องตรวจความปลอดภัยการสมัครโดยผู้ตรวจอิสระ ทดสอบอุปกรณ์จริง โปรแกรมอ่านหน้าจอ และการทดสอบความปลอดภัยที่ได้รับอนุญาต ซ้อมกู้คืนจากปลายทางนอกเครื่องเมื่อได้รับอนุมัติ การกู้คืน 197 ตารางบนเครื่องเดียวกันเป็นหลักฐานคนละส่วน
 
 ห้ามเปิดรับสมัครจริง ใช้ข้อมูลลูกค้าจริง เรียกเก็บเงินจริง เติมเครดิต เปิด Pilot ส่งข้อความออกภายนอก หรือเปิด Marketplace Project โดยไม่มีการอนุมัติเฉพาะเรื่อง
+
+### FF-ASTRA-FULL-PRODUCT-UPGRADE-001 · HOLD · 24 Dec 2026 ICT
+
+`3ccac4b41a837577626f32de499208c85e588ce8` is for review only. Keep `ca52f0b` / 076 live. Require independent review of signed cancellation, tenant and calendar boundaries, historical repair, and recovery before requesting Founder release approval. 077 SHA-256 `f861811e7fb4f1021b25053dc9dcced511d21ae00e8eae43b2d4bf00540ee75a` uses the migration runner's LF normalization. At release, verify the actual backup and restore, rehearse on that restore and pair 077 with the matching signed writer while traffic and workers are paused. Stop on unresolved evidence or active allocation. Trigger rollback does not reverse repaired history. Preserve writes and follow the recovery runbook. Public signup, real data, billing, top-up and commercial activation remain closed.
