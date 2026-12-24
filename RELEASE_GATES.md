@@ -124,3 +124,15 @@ HQ accepted `55b5e031e1fa6820750364a9643b7ce0089a35c3` and the Founder authorize
 **ก่อนรับข้อมูลจริง** ยังต้องตรวจความปลอดภัยการสมัครโดยผู้ตรวจอิสระ ทดสอบอุปกรณ์จริง โปรแกรมอ่านหน้าจอ และการทดสอบความปลอดภัยที่ได้รับอนุญาต ซ้อมกู้คืนจากปลายทางนอกเครื่องเมื่อได้รับอนุมัติ การกู้คืน 197 ตารางบนเครื่องเดียวกันเป็นหลักฐานคนละส่วน
 
 ห้ามเปิดรับสมัครจริง ใช้ข้อมูลลูกค้าจริง เรียกเก็บเงินจริง เติมเครดิต เปิด Pilot ส่งข้อความออกภายนอก หรือเปิด Marketplace Project โดยไม่มีการอนุมัติเฉพาะเรื่อง
+
+### FF-ASTRA-FULL-PRODUCT-UPGRADE-001 · HOLD · 24 Dec 2026 ICT
+
+`3ccac4b41a837577626f32de499208c85e588ce8` is for review only. Keep `ca52f0b` / 076 live. Require independent review of signed cancellation, tenant and calendar boundaries, historical repair, and recovery before requesting Founder release approval. 077 SHA-256 `f861811e7fb4f1021b25053dc9dcced511d21ae00e8eae43b2d4bf00540ee75a` uses the migration runner's LF normalization. At release, verify the actual backup and restore, rehearse on that restore and pair 077 with the matching signed writer while traffic and workers are paused. Stop on unresolved evidence or active allocation. Trigger rollback does not reverse repaired history. Preserve writes and follow the recovery runbook. Public signup, real data, billing, top-up and commercial activation remain closed.
+
+### FF-ASTRA-RELEASE-FIX-001 · Independent review passed · 24 Dec 2026 ICT
+
+Use only `0f666904d1f777af66201fc22331d515e1b0702c` with migration 077 SHA-256 `a3da252742063fffe707784d3342036a0691cce342089a8ed5080057af53d80f`. This supersedes the previous 077 checksum above. Independent reviewer `independent_077` accepted the seven-file correction for Controlled Synthetic Beta. 072 remains unchanged. Verify Live ca52f0b / 076, take a fresh backup and rehearse recovery and upgrade on an isolated restore. Pause writes and workers for the paired migration and backend switch. Stop if audit evidence is missing or any affected slot or offer remains active. Down restores the 072 function and removes the single trigger while retaining repaired history. Follow the recovery runbook. Public signup, real data, billing, top-up and commercial activation stay closed.
+
+### FF-ASTRA-FULL-PRODUCT-RELEASE-001 · DONE-DEPLOYED · 24 Dec 2026 ICT
+
+Founder approved only `0f666904d1f777af66201fc22331d515e1b0702c` with 077 for Controlled Synthetic Beta. Frozen backup, verified restore, rehearsal, migration, public smoke and recovery checks passed. See TEST_EVIDENCE.md. No Live rollback. Keep the matched backend and 077 together. Preserve later writes and repaired history in any recovery. Founder Product UAT open. Public signup, real billing, real top-up and commercial activation OFF.
