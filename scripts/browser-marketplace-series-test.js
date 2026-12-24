@@ -242,9 +242,14 @@ async function run() {
     const cancel = () => req("POST", `/api/jobs/${job.id}/transition`,
       { action: "cancel", reason: "Synthetic UAT-01", expected_version: confirmed.version }, tenant.owner,
       { "Idempotency-Key": job.id });
-    const result = await cancel();
+    const [result, replay] = await Promise.all([cancel(), cancel()]);
     assert.equal(result.status, 201);
+    assert.equal(replay.status, 201);
+    assert.deepEqual(replay.data, result.data);
     assert.deepEqual((await cancel()).data, result.data);
+    assert.equal((await admin.query(
+      "SELECT count(*)::int n FROM audit_log WHERE entity_id=$1 AND tenant_id=$2 AND action='job.cancel'",
+      [job.id, tenant.id])).rows[0].n, 1);
     assert.deepEqual(await projection(), { ...confirmed, version: confirmed.version + 1, state: "CANCELLED",
       engagement: "CANCELLED", award: "RELEASED", request: "CANCELLED", held: 0 });
     await phone.reload();

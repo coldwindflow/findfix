@@ -911,9 +911,15 @@ withTestDatabase(async () => {
           ok(await wizard.locator("li.is-next[data-step=services]").count() === 1, "next is the step after the skipped one");
         });
         await check(`${width} PX-V2 close (X) removes the guide (no leftover card), stays closed after reload, reopens from the account menu, completion unchanged`, async () => {
+          // Setup and revenue load independently. Establish the KPI before closing
+          // the guide, then check immediately that the same dashboard survived.
+          const revenue = page.locator("[data-kpi=net_revenue]");
+          await revenue.waitFor({ state: "attached" });
+          const original = await revenue.elementHandle();
           await wizard.locator("[data-guide-close]").click();
           ok(await page.locator(".setup-wizard, .setup-guide").count() === 0, "gone from the page at once");
           ok(await page.locator("[data-kpi=net_revenue]").count() === 1, "dashboard keeps working");
+          ok(await original.evaluate((node) => node.isConnected && document.querySelector("[data-kpi=net_revenue]") === node), "same revenue tile retained");
           await page.reload();
           await page.locator("[data-dashboard]").waitFor();
           await page.waitForTimeout(800);
